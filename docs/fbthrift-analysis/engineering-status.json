@@ -430,12 +430,16 @@
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
-    "validation": "validation/20261021-performance-diagnostics-tooling.json",
+    "validation": "validation/20261021-performance-panorama-tooling.json",
     "status": "local_tooling_verified_target_profiling_pending",
-    "recommended_first_point": "65536:4",
+    "recommended_first_point": "overview",
     "recommended_first_suites": [
+      "pool",
       "app",
-      "perf-stat"
+      "perf-stat",
+      "perf-record",
+      "bpf-syscalls",
+      "bpf-offcpu"
     ],
     "automatic_uninstrumented_control": true,
     "hardware_profile_evidence_observed": false,
@@ -443,7 +447,15 @@
       "SDK cold-path operation latency breakdown",
       "exact profiler and application-window synchronization",
       "per-WR software post-to-CQE latency",
-      "same-window URMA transport-counter deltas"
-    ]
+      "same-window URMA transport-counter deltas",
+      "target UB NIC/TP/uncore counters and cold-path profiler campaign"
+    ],
+    "design": "21-performance-panorama.md",
+    "conditions_per_diagnostic_layer": 78,
+    "diagnostic_layers": 6,
+    "diagnostic_process_pairs_at_repeats_1": 468,
+    "total_process_pairs_for_guide": 553,
+    "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
+    "continue_after_incomplete_capture": true
   }
 }

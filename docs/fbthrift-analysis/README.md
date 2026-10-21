@@ -9,8 +9,9 @@
 - [双机故障说明](16-two-host-troubleshooting.md)：现场现象、定位依据、修复与恢复入口。
 - [内存分配与大页](17-memory-allocation.md)：大页优先与回退、NUMA 准备、实际分配证据和性能对照。
 - [本轮双机结果](18-two-host-results-20261021.md)：功能复测、首轮 TCP/URMA 性能、大页证据和后续实验。
-- [性能诊断操作](19-performance-diagnostics-workflow.md)：相同负载采集应用阶段、perf/BPF，打印有限结果；当前先定位 64 KiB/C4。
+- [全景性能采集操作](19-performance-diagnostics-workflow.md)：在不同传输、负载、执行和轮询方式下统一采集应用、perf/BPF与系统数据，查看覆盖和有限结果。
 - [性能诊断参考](20-performance-diagnostics-reference.md)：阶段与系统指标覆盖、证据边界、待补能力和优化实验。
+- [全景性能实验设计](21-performance-panorama.md)：78条件、六层采集、池生命周期、全局分析交付及下一阶段扩展。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
 2026-10-21 已取得原 Redis 双机环境的原生 URMA 结果：两次功能各 31 项、首轮性能 16 项全部通过，原 2 MiB SEND 失败场景已两次通过。性能中 12 项 URMA 两端实际使用 2 MiB HugeTLB。逐项成绩、传输证据边界及下一步见[本轮双机结果](18-two-host-results-20261021.md)。当前仅为单连接短基线，重复测量、多连接、池性能及长期稳定性仍待验证。
@@ -26,6 +27,9 @@
 | [双机操作指南](16-two-host-workflow.md) | 当前环境：直接执行功能、性能，查看结果和回传错误 |
 | [双机测试参考](16-two-host-reference.md) | 环境依据、负载矩阵、统计解释和扩展实验 |
 | [双机故障说明](16-two-host-troubleshooting.md) | 已遇问题的现象、定位、修复和恢复 |
+| [全景性能采集操作](19-performance-diagnostics-workflow.md) | 新终端运行全景采集、查看覆盖、补采和池实验 |
+| [性能诊断参考](20-performance-diagnostics-reference.md) | 阶段/系统指标、源码、分母/窗口、观测缺口和优化验证 |
+| [全景实验设计](21-performance-panorama.md) | 为什么这些负载足以启动系统画像、还缺哪些扩展、怎样形成全局结论 |
 | [架构与场景](01-architecture-and-scenarios.md) | 4+1 视图；连接、Rocket unary、Header、stream／sink、超时与过载；时序、IPO、源码入口 |
 | [组件内性能](02-internal-performance.md) | 线程交接、排队、同步／异步、内存与复制、锁与原子、回压、测量边界、基准入口及补丁审计 |
 | [fbthrift 与 brpc 对比](03-fbthrift-vs-brpc.md) | 北向语言与协议、服务治理、线程模型、扩展性、公平性能对比及本地 UB 改造 |

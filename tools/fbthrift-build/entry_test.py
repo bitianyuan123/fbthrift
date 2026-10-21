@@ -491,6 +491,109 @@ max_jfr_sge : 1
         self.assertEqual(entries[0]["status"], "failed")
         self.assertEqual(entries[1]["status"], "blocked")
 
+    def test_overview_plan_matches_all_layers_and_exposes_budget(self):
+        output = self.root / "overview-plan"
+        result = subprocess.run(
+            ["bash", str(ENTRY), "--plan-only", "--diagnostic-points=overview",
+             "--suites=pool,app,perf-stat,perf-record,bpf-syscalls,bpf-offcpu",
+             "--repeats=1", "--continue-diagnostics", "--output", str(output)],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        workflow = json.loads((output / "workflow-index.json").read_text())
+        selected = [entry for entry in workflow["plans"] if entry["selected"]]
+        diagnostic = [entry for entry in selected
+                      if entry["suite"] in ("diagnostic-control", *NAMESPACE["DIAGNOSTIC_SUITES"])]
+        self.assertEqual(len(diagnostic), 6)
+        cases = [json.loads(Path(entry["plan"]).read_text())["cases"] for entry in diagnostic]
+        self.assertTrue(all(case_list == cases[0] for case_list in cases))
+        self.assertEqual(len(cases[0]), 78)
+        self.assertTrue(all(entry["capacity_filter"] == "per_case_queue_depths" for entry in diagnostic))
+        self.assertEqual(workflow["campaign_budget"]["diagnostic_process_pair_runs"], 468)
+        self.assertEqual(workflow["diagnostic_campaign"]["process_pair_runs"], 468)
+        self.assertEqual(workflow["campaign_budget"]["requested_process_pair_runs"], 553)
+        self.assertEqual(workflow["campaign_budget"]["diagnostic_warmup_and_measure_seconds"], 7956)
+        self.assertTrue(workflow["continue_diagnostics"])
+
+    def test_capacity_filter_keeps_requested_plan_and_records_each_omission(self):
+        plan_path = self.root / "requested.json"
+        cases = [{"transport": "tcp", "tx_slots": 64, "rx_slots": 128},
+                 {"transport": "urma", "tx_slots": 64, "rx_slots": 128},
+                 {"transport": "urma", "tx_slots": 16, "rx_slots": 1024}]
+        plan = {"cases": cases, "repeats": 3, "matrix": {}}
+        plan_path.write_text(json.dumps(plan))
+        original = plan_path.read_bytes()
+        entry = {"id": "v2-app", "plan": str(plan_path), "process_pair_runs": 9,
+                 "run_command": ["python", "run.py", str(plan_path), "--output", "result"]}
+        limits = [{"max_jfs_depth": 64, "max_jfr_depth": 128, "max_jfc_depth": 192}] * 2
+        self.assertTrue(NAMESPACE["filter_capacity_cases"](self.root, entry, limits))
+        self.assertEqual(plan_path.read_bytes(), original)
+        self.assertEqual(entry["planned_process_pair_runs"], 9)
+        self.assertEqual(entry["process_pair_runs"], 6)
+        self.assertEqual(entry["skipped_process_pair_runs"], 3)
+        self.assertEqual(entry["skipped_cases"][0]["required"]["max_jfc_depth"], 1040)
+        filtered = Path(entry["run_command"][2])
+        self.assertEqual(json.loads(filtered.read_text())["cases"], cases[:2])
+        self.assertEqual(NAMESPACE["digest"](filtered), entry["executable_plan_sha256"])
+
+    def test_capacity_omissions_continue_other_cases_but_leave_incomplete_campaign(self):
+        output = self.root / "capacity-execution"
+        output.mkdir()
+        limits = {"max_jfs_depth": 64, "max_jfr_depth": 128, "max_jfc_depth": 192}
+        report = {"urma": {"capabilities": {"limits": limits}}}
+        (output / "peer-preflight.json").write_text(json.dumps(report))
+        entries = []
+        for name in ("diagnostic-control", "app"):
+            plan_path = output / (name + ".json")
+            plan_path.write_text(json.dumps({"cases": [
+                {"transport": "tcp", "tx_slots": 64, "rx_slots": 128},
+                {"transport": "urma", "tx_slots": 16, "rx_slots": 1024}], "repeats": 1, "matrix": {}}))
+            results = output / name / "run-1"
+            results.mkdir(parents=True)
+            (results / "run.json").write_text('{"status":"completed"}')
+            entries.append({"id": name, "suite": name, "selected": True,
+                            "capacity_filter": "per_case_queue_depths", "plan": str(plan_path),
+                            "result_dir": str(results.parent), "process_pair_runs": 2,
+                            "run_command": ["python", "run.py", str(plan_path), "--output", str(results.parent)]})
+        workflow = {"plans": entries, "stage_status": {}}
+        with mock.patch.dict(NAMESPACE, {"run": mock.Mock(), "capture_quality": mock.Mock(return_value={"status": "recorded"})}):
+            self.assertFalse(NAMESPACE["execute_workflow"](output, workflow, report))
+        self.assertTrue(all(entry["status"] == "passed" and entry["process_pair_runs"] == 1 for entry in entries))
+        self.assertTrue(all(entry["skipped_process_pair_runs"] == 1 for entry in entries))
+        self.assertEqual(workflow["stage_status"]["run"]["status"], "failed")
+
+    def test_incomplete_capture_continues_only_when_requested_and_never_passes(self):
+        for keep_going in (False, True):
+            with self.subTest(keep_going=keep_going):
+                output = self.root / str(keep_going)
+                output.mkdir()
+                entries = []
+                for name in ("perf-stat", "perf-record"):
+                    results = output / name / "case-1"
+                    results.mkdir(parents=True)
+                    (results / "run.json").write_text('{"status":"completed"}')
+                    entries.append({"id": name, "suite": name, "selected": True,
+                                    "result_dir": str(results.parent), "process_pair_runs": 1,
+                                    "run_command": ["fixture"]})
+                workflow = {"plans": entries, "stage_status": {}, "continue_diagnostics": keep_going}
+                with mock.patch.dict(NAMESPACE, {"run": mock.Mock(), "capture_quality": mock.Mock(
+                        side_effect=[{"status": "incomplete"}, {"status": "recorded"}])}):
+                    self.assertFalse(NAMESPACE["execute_workflow"](output, workflow, {}))
+                self.assertEqual(entries[0]["status"], "diagnostic_incomplete")
+                self.assertEqual(entries[1]["status"], "passed" if keep_going else "blocked")
+                self.assertEqual(workflow["stage_status"]["run"]["status"], "failed")
+
+    def test_continue_diagnostics_does_not_continue_workload_or_cleanup_failure(self):
+        output = self.root / "execution-error"
+        output.mkdir()
+        entries = [{"id": name, "suite": name, "selected": True,
+                    "run_command": ["fixture"], "result_dir": str(output / name),
+                    "process_pair_runs": 1} for name in ("perf-stat", "perf-record")]
+        workflow = {"plans": entries, "stage_status": {}, "continue_diagnostics": True}
+        with mock.patch.dict(NAMESPACE, {"run": mock.Mock(side_effect=RuntimeError("cleanup failed"))}):
+            self.assertFalse(NAMESPACE["execute_workflow"](output, workflow, {}))
+        self.assertEqual(entries[0]["status"], "failed")
+        self.assertEqual(entries[1]["status"], "blocked")
+
     def test_profiler_zero_exit_without_two_endpoint_artifacts_is_incomplete(self):
         results = self.root / "profiles/run-1"
         results.mkdir(parents=True)

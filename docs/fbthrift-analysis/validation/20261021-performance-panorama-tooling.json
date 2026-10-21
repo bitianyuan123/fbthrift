@@ -1,0 +1,122 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-21",
+  "scope": "Local plan generation, reporting and orchestration tests; no target ARM/URMA profiling execution or hardware performance acceptance",
+  "tests": [
+    {
+      "command": "python3 -B -m unittest discover -s tools/fbthrift-lab/tests -v",
+      "passed": 139,
+      "failed": 0
+    },
+    {
+      "command": "python3 -B tools/fbthrift-build/entry_test.py",
+      "passed": 59,
+      "failed": 0
+    }
+  ],
+  "documentation_checks": {
+    "local_links": 141,
+    "shell_blocks_syntax": 11,
+    "errors": []
+  },
+  "plan_only_smoke": {
+    "status": "prepared_not_executed",
+    "conditions": 78,
+    "budget": {
+      "requested_process_pair_runs": 553,
+      "diagnostic_process_pair_runs": 468,
+      "diagnostic_warmup_and_measure_seconds": 7956.0,
+      "scope": "Requested load windows only; excludes startup, drain, cleanup, retrieval and decoding. Not a wall-time or disk-space bound."
+    },
+    "selected": [
+      {
+        "id": "v2-functional",
+        "process_pair_runs": 22
+      },
+      {
+        "id": "v3-functional",
+        "process_pair_runs": 7
+      },
+      {
+        "id": "v2-functional-send-large",
+        "process_pair_runs": 2
+      },
+      {
+        "id": "v3-active",
+        "process_pair_runs": 14
+      },
+      {
+        "id": "v3-churn",
+        "process_pair_runs": 14
+      },
+      {
+        "id": "v3-churn-pause",
+        "process_pair_runs": 14
+      },
+      {
+        "id": "v3-prepared",
+        "process_pair_runs": 12
+      },
+      {
+        "id": "v2-diagnostic-control",
+        "process_pair_runs": 78
+      },
+      {
+        "id": "v2-app",
+        "process_pair_runs": 78
+      },
+      {
+        "id": "v2-perf-stat",
+        "process_pair_runs": 78
+      },
+      {
+        "id": "v2-perf-record",
+        "process_pair_runs": 78
+      },
+      {
+        "id": "v2-bpf-syscalls",
+        "process_pair_runs": 78
+      },
+      {
+        "id": "v2-bpf-offcpu",
+        "process_pair_runs": 78
+      }
+    ],
+    "continue_diagnostics": true,
+    "ssh_executed": false,
+    "hardware_accessed": false
+  },
+  "report_scale_regression": {
+    "conditions": 78,
+    "layers": 6,
+    "additional_functional_plans": 3,
+    "printed_all_conditions": true,
+    "omitted_records": 0,
+    "bytes": 50808,
+    "stdout_budget_bytes": 65536
+  },
+  "features": [
+    "same 78 workload conditions across control/application/perf-stat/perf-record/syscalls/off-CPU",
+    "matching global inflight and connection dimensions with validated arena envelopes",
+    "per-case queue capacity omission preserves original plan and never becomes complete acceptance",
+    "missing capture can continue independently while workload/cleanup failures halt",
+    "same-workflow control pairing checks parameters, window and actual memory before reporting observed QPS change",
+    "bounded read-only overview preserves missing, failed, skipped and unpaired evidence"
+  ],
+  "pending_target_validation": [
+    "target device eligibility and memory footprint",
+    "profiler availability, supported events, actual samples and perturbation",
+    "six-layer workload execution and pool lifecycle results"
+  ],
+  "unimplemented_observation_details": [
+    "cold SDK operation timing and cold-path profiler campaign",
+    "exact external profiler/application-window synchronization",
+    "sampled post-to-CQE latency and same-window transport deltas",
+    "UB hardware port/TP/congestion counters and architecture-specific PMU groups"
+  ],
+  "source_sha256": {
+    "tools/fbthrift-build/run-server1.sh": "0cfb9cd29736db5852b449b6d29397c73cd1b99503dc9dd620452a54e0640996",
+    "tools/fbthrift-lab/v2_plans.py": "48359056c0962d8608d4e65fdec8d564d083a64410e97128f1e6c4851bbd379e",
+    "tools/fbthrift-lab/overview_report.py": "0bb1cb91d92a16c29228927e22d74fd3135e6f8c497e157a02c9774266567e49"
+  }
+}

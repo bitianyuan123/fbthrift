@@ -227,7 +227,7 @@ scheduled == attempt + dropped_inflight + dropped_generator_late;
 
 正式成绩、应用 observer、OS 采样分别运行相同参数，不同时打开所有工具。
 完成同版制品部署和功能检查后，按[性能诊断操作](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)
-选择采集层。下面使用保存的双机配置，运行当前 64 KiB/C4 慢点的 `perf-stat` 诊断计划：
+执行全景首轮，不只选择已知慢点。下面是同版制品已部署后，使用保存的双机配置补采全景 `perf-stat` 层的例子；首次完整采集用上述操作指南的完整命令：
 
 ```bash
 cd /home/bty/dev_fbthrift
@@ -235,15 +235,20 @@ source .fbthrift-lab-results/host-args.sh
 LAB_DIAG=/home/bty/fbthrift_diag/perf-stat-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
   --stages preflight,run,analyze --suites perf-stat --scale quick \
-  --diagnostic-points 65536:4 --repeats 1 --urma-memory-mode prefer_hugetlb \
+  --diagnostic-points overview --repeats 1 --continue-diagnostics \
+  --urma-memory-mode prefer_hugetlb \
   --perf-events 'task-clock,{cycles,instructions},context-switches,cpu-migrations,page-faults' \
   --output "$LAB_DIAG"
 ```
 
 查看 `$LAB_DIAG/workflow-index.json` 中的实际负载、采集状态和生成计划；
-诊断结果不并入关闭采样的基线。`--diagnostic-points` 默认 `64:1`，支持
-`65536:4`、逗号分隔的点或 `baseline`（64 B/64 KiB × 在途 1/4）；每点固定
-1 条连接，配对 TCP、SEND、WRITE_IMM、READ。它只改变诊断计划，不改变功能/基线/池。
+诊断结果不并入关闭采样的基线。指南显式选择 `--diagnostic-points overview`：
+78 个条件覆盖 TCP、SEND、WRITE_IMM、READ，消息大小、全局在途数、连接数、
+CPU/EVB 方法与轮询/唤醒策略，完整矩阵见[全景设计](../../docs/fbthrift-analysis/21-performance-panorama.md)。
+六层均执行相同条件；设备队列容量不足的条件明确跳过，不算通过。
+`--continue-diagnostics` 只让业务/清理正常但采集不完整的轮次继续，仍保留失败状态。
+原有 CLI 默认仍为 `64:1`，也支持 `65536:4`、逗号分隔的点或 `baseline`
+（64 B/64 KiB × 全客户端在途 1/4，均为 1 条连接）。选择器只改变诊断计划，不改变功能/基线/池。
 选择任一诊断层会先执行同点、同长度的 `diagnostic-control` 无采样对照。
 `--perf-events` 保存到实际计划；事件不支持时不偷偷移除。
 分析分组包含有效计划的采集配置、应用开关和预热/测量时间，旧结果缺少配置时标为 unknown。
@@ -258,7 +263,9 @@ bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
 | `bpf-syscalls` | 按 TID/syscall 的次数、错误、墙钟直方图 | 阻塞系统调用时间含等待，不是纯内核 CPU |
 | `bpf-offcpu` | 按 TID 的 offcpu、可运行后等待直方图 | runqueue 是 offcpu 的部分，不相加 |
 
-`python3 -B tools/fbthrift-lab/profile_report.py "$LAB_DIAG"` 只读打印有限摘要，
+`python3 -B tools/fbthrift-lab/overview_report.py "$LAB_DIAG"` 先打印全部条件的对照成绩、
+各采集层和容量缺口；默认列定义在 scope 中，`--detail` 展开。再用
+`python3 -B tools/fbthrift-lab/profile_report.py "$LAB_DIAG"` 只读打印有限工具摘要，
 包含事件值/单位/运行时/运行比例，默认最多 8 个诊断轮次、24 KiB；原件留在原目录。
 该摘要不替代传输验收，不把连接生命周期 WR/CQE 总数除以应用测量窗口 RPC 数。
 

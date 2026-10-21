@@ -624,6 +624,8 @@ def prepare_workflow(args, output, bin_dir, library):
         "source_root": str(source_root(ROOT)), "project_root": str(ROOT), "artifact_root": str(output),
         "stages_requested": args.stages, "suites_requested": args.suites,
         "scale": args.scale, "two_host": True, "diagnostic_points": v2["diagnostic_points"],
+        "diagnostic_campaign": v2.get("diagnostic_campaign"),
+        "continue_diagnostics": args.continue_diagnostics,
         "stage_status": {stage: {"status": "not_executed" if stage in args.stages else "skipped",
                                   "reason": None if stage in args.stages else "not_selected"} for stage in STAGES},
         "plans": [],
@@ -684,7 +686,24 @@ def prepare_workflow(args, output, bin_dir, library):
         }
         if name == "functional-send-large":
             entry["requires"] = {"max_jfr_depth": 1024, "max_jfc_depth": 1040}
+        if args.diagnostic_points == "overview" and suite in ("diagnostic-control", *DIAGNOSTIC_SUITES):
+            entry["capacity_filter"] = "per_case_queue_depths"
         workflow["plans"].append(entry)
+    selected = [entry for entry in workflow["plans"] if entry["selected"]]
+    workflow["campaign_budget"] = {
+        "requested_process_pair_runs": sum(entry["process_pair_runs"] for entry in selected),
+        "diagnostic_process_pair_runs": sum(entry["process_pair_runs"] for entry in selected
+            if entry["suite"] in ("diagnostic-control", *DIAGNOSTIC_SUITES)),
+        "diagnostic_warmup_and_measure_seconds": sum(
+            entry["process_pair_runs"] * (entry["warmup_ms"] + entry["duration_ms"]) / 1000
+            for entry in selected if entry["suite"] in ("diagnostic-control", *DIAGNOSTIC_SUITES)),
+        "scope": "Requested load windows only; excludes startup, drain, cleanup, retrieval and decoding. Not a wall-time or disk-space bound.",
+    }
+    from v2_plans import diagnostic_campaign
+    v2["diagnostic_campaign"] = diagnostic_campaign(
+        {name: json.loads(pathlib.Path(item["path"]).read_text())
+         for name, item in v2["plans"].items()}, args.diagnostic_points)
+    workflow["diagnostic_campaign"] = v2["diagnostic_campaign"]
     save(output / "v2-plans/index.json", v2)
     save(destination / "index.json", v3)
     ACTIVE_WORKFLOW = workflow
@@ -736,14 +755,59 @@ def capture_quality(entry):
             "scope": "Capture presence and tool validity only; inspect loss, multiplexing and sampled windows before causal claims."}
 
 
+def filter_capacity_cases(output, entry, limits):
+    """Keep the requested plan immutable and make capacity omissions reviewable."""
+    plan_path = pathlib.Path(entry["plan"])
+    plan = json.loads(plan_path.read_text())
+    eligible, skipped = [], []
+    for case in plan["cases"]:
+        required = ({"max_jfs_depth": case["tx_slots"], "max_jfr_depth": case["rx_slots"],
+                     "max_jfc_depth": case["tx_slots"] + case["rx_slots"]}
+                    if case.get("transport") == "urma" else {})
+        if all(all(type(cap.get(key)) is int and cap[key] >= value
+                   for key, value in required.items()) for cap in limits):
+            eligible.append(case)
+        else:
+            skipped.append({"parameters": case, "required": required,
+                            "reason": "device_capacity_unavailable_or_insufficient"})
+    entry["planned_process_pair_runs"] = entry["process_pair_runs"]
+    entry["skipped_cases"] = skipped
+    entry["capacity_observed"] = limits
+    if not skipped:
+        return True
+    entry["skipped_process_pair_runs"] = len(skipped) * plan["repeats"]
+    if not eligible:
+        entry.update(status="skipped", reason="device_capacity", process_pair_runs=0)
+        return False
+    plan["cases"] = eligible
+    executable = output / "eligible-plans" / (entry["id"] + ".json")
+    executable.parent.mkdir(exist_ok=True)
+    save(executable, plan)
+    entry["executable_plan"] = str(executable)
+    entry["executable_plan_sha256"] = digest(executable)
+    entry["run_command"] = [*entry["run_command"][:2], str(executable), *entry["run_command"][3:]]
+    entry["process_pair_runs"] = plan_runs(plan)
+    return True
+
+
 def execute_workflow(output, workflow, report):
     failed = False
+    halt = False
     for entry in workflow["plans"]:
         if not entry["selected"]:
             continue
-        if failed:
+        if halt:
             entry.update(status="blocked", reason="prior_selected_plan_failed")
             continue
+        if entry.get("capacity_filter"):
+            peer = json.loads((output / "peer-preflight.json").read_text())
+            limits = [r["urma"]["capabilities"]["limits"] for r in (report, peer)]
+            eligible = filter_capacity_cases(output, entry, limits)
+            if entry.get("skipped_cases"):
+                failed = True
+                persist_workflow(output, workflow)
+            if not eligible:
+                continue
         required = entry.get("requires")
         if required:
             peer = json.loads((output / "peer-preflight.json").read_text())
@@ -761,11 +825,15 @@ def execute_workflow(output, workflow, report):
                 raise RuntimeError("Runner case count/status does not match the planned matrix")
             entry["capture"] = capture_quality(entry)
             if entry["capture"]["status"] == "incomplete":
-                raise RuntimeError("Profiler evidence is incomplete on one or both endpoints")
-            entry["status"] = "passed"
+                entry.update(status="diagnostic_incomplete", reason="Profiler evidence is incomplete on one or both endpoints")
+                failed = True
+                halt = not workflow.get("continue_diagnostics", False)
+            else:
+                entry["status"] = "passed"
         except Exception as error:
             entry.update(status="failed", reason=str(error))
             failed = True
+            halt = True
         persist_workflow(output, workflow)
     workflow["stage_status"]["run"] = {"status": "failed" if failed else "passed"}
     persist_workflow(output, workflow)
@@ -1016,13 +1084,15 @@ def check_peer(args, output, report):
 
 def main():
     global ACTIVE_OUTPUT, ACTIVE_WORKFLOW
-    from v2_plans import DEFAULT_PERF_EVENTS, checked_perf_events, parse_diagnostic_points
+    from v2_plans import DEFAULT_PERF_EVENTS, checked_perf_events, canonical_diagnostic_points
     parser = argparse.ArgumentParser(description="Build and test an isolated fbthrift lab on server1.")
     parser.add_argument("--stages", default="preflight,build,deploy,run,analyze", help="comma-separated preflight,build,deploy,run,analyze; analyze-only is offline")
     parser.add_argument("--suites", default="functional,baseline,pool", help="functional,baseline,pool,app,perf-stat,perf-record,bpf-syscalls,bpf-offcpu or all")
     parser.add_argument("--scale", choices=("quick", "full"), default="quick")
     parser.add_argument("--diagnostic-points", default="64:1",
-                        help="app/perf/BPF loads: baseline or size:inflight pairs; sizes 64/65536, inflight 1/4")
+                        help="app/perf/BPF loads: overview, baseline or size:inflight pairs; overview spans modes/load/dispatch/polling")
+    parser.add_argument("--continue-diagnostics", action="store_true",
+                        help="continue later layers after incomplete capture; workload/cleanup errors still stop and missing evidence never passes")
     parser.add_argument("--perf-events", default=DEFAULT_PERF_EVENTS,
                         help="perf-stat event/group expression; unsupported events are not silently removed")
     parser.add_argument("--results", type=pathlib.Path, help="existing workflow output for offline --stages=analyze")
@@ -1071,8 +1141,7 @@ def main():
     try:
         args.stages = selection(args.stages, STAGES, "stages")
         args.suites = selection(args.suites, SUITES, "suites")
-        args.diagnostic_points = ",".join(
-            f"{size}:{inflight}" for size, inflight in parse_diagnostic_points(args.diagnostic_points))
+        args.diagnostic_points = canonical_diagnostic_points(args.diagnostic_points)
         args.perf_events = checked_perf_events(args.perf_events)
     except ValueError as error:
         parser.error(str(error))

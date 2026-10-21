@@ -16,6 +16,8 @@ import run as runner
 
 MEMORY_MODES = ("system", "hugetlb", "prefer_hugetlb")
 DIAGNOSTIC_BASELINE_POINTS = ((64, 1), (64, 4), (65536, 1), (65536, 4))
+DIAGNOSTIC_LAYERS = ("diagnostic-control", "app", "perf-stat", "perf-record",
+                     "bpf-syscalls", "bpf-offcpu")
 DEFAULT_PERF_EVENTS = (
     "task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults,cache-misses")
 
@@ -38,6 +40,13 @@ def parse_diagnostic_points(value):
             raise ValueError("duplicate diagnostic point: " + item.strip())
         result.append(point)
     return tuple(result)
+
+
+def canonical_diagnostic_points(value):
+    """Preserve named recipes; canonicalize the legacy size:inflight spelling."""
+    if isinstance(value, str) and value.strip() in ("overview", "baseline"):
+        return value.strip()
+    return ",".join(f"{size}:{inflight}" for size, inflight in parse_diagnostic_points(value))
 
 
 def checked_perf_events(value):
@@ -139,10 +148,25 @@ def resource_config(size, inflight, transfer_mode, memory_mode="system", hugepag
     elif size == 65536:
         slot_bytes, tx_slots = 262144, 32
         rx_slots = 256 if transfer_mode == "send" else 32
+    elif size == 4096:
+        # A 4-KiB application payload includes additional Thrift/Rocket bytes.
+        # Keep an 8-KiB TX slot and allow multiple 4072-byte SEND fragments;
+        # a 4-KiB slot would not hold the encoded request/response.
+        slot_bytes = 8192
+        tx_slots = max(64, 4 * inflight + 16)
+        rx_slots = max(128, 4 * inflight + 16)
     else:
         slot_bytes = 8192
         tx_slots = max(64, 4 * inflight + 16)
         rx_slots = max(128, 4 * inflight + 16)
+    if transfer_mode == "send":
+        # Conservative per-connection envelope: provision for the global
+        # inflight limit, even when several connections share that limit.
+        # Two extra frames provide framing headroom, not an exact wire-size
+        # assertion. Preserve all existing C=1/C=4 allocations.
+        minimum_rx = ((size + 4071) // 4072 + 2) * inflight
+        if minimum_rx > rx_slots:
+            rx_slots = 1 << (minimum_rx - 1).bit_length()
     tx_stride = (slot_bytes + 24 + 63) & ~63
     rx_capacity = min(slot_bytes, 4072) if transfer_mode == "send" else slot_bytes
     rx_stride = (rx_capacity + 24 + 63) & ~63
@@ -194,6 +218,96 @@ def paired_cases(ports, size, inflight=1, connections=1, **kwargs):
             continue
         yield make_case(ports, "urma", size, inflight, connections,
                         transfer_mode=mode, **kwargs)
+
+
+def overview_cases(ports):
+    """Bounded main-effect survey, not an exhaustive Cartesian product."""
+    cases = []
+
+    def add(size, inflight=1, connections=1, *, method="serialize_cpu",
+            poll_mode="adaptive", idle_fallback="timer", urma_only=False):
+        variants = [("urma", mode) for mode in ("send", "write_imm", "read")]
+        if not urma_only:
+            variants.insert(0, ("tcp", "send"))
+        for transport, transfer_mode in variants:
+            case = make_case(ports, transport, size, inflight, connections,
+                             transfer_mode=transfer_mode, method=method,
+                             poll_mode=poll_mode, idle_fallback=idle_fallback)
+            cases.append(case)
+
+    for size in (64, 4096, 65536, 2097152):
+        add(size)
+    for size, inflight, connections in (
+            (64, 4, 1), (64, 16, 1), (64, 16, 4), (64, 64, 4),
+            (65536, 4, 1), (65536, 16, 4)):
+        add(size, inflight, connections)
+    for method in ("noop_evb", "noop_cpu"):
+        add(0, method=method)
+    for method in ("serialize_evb", "echo_evb", "echo_cpu"):
+        add(65536, 4, method=method)
+    for size, inflight in ((64, 1), (65536, 4)):
+        for poll, fallback in (("busy", "timer"), ("adaptive", "event"), ("event", "event")):
+            add(size, inflight, poll_mode=poll,
+                idle_fallback=fallback, urma_only=True)
+    return cases
+
+
+def diagnostic_campaign(plans, selection):
+    """Describe actual generated work and bounded arena estimates, not host use."""
+    selection = canonical_diagnostic_points(selection)
+    cases = plans["diagnostic-control"]["cases"]
+    families = {}
+    for case in cases:
+        family = "selected_points"
+        if selection == "overview":
+            if case["method"] != "serialize_cpu":
+                family = "application"
+            elif (case["poll_mode"], case["idle_fallback"]) != ("adaptive", "timer"):
+                family = "polling"
+            elif (case["inflight"], case["connections"]) != (1, 1):
+                family = "load"
+            else:
+                family = "payload"
+        families[family] = families.get(family, 0) + 1
+    layers = {}
+    for name in DIAGNOSTIC_LAYERS:
+        plan = plans[name]
+        runs = len(runner.matrix(plan))
+        layers[name] = {
+            "conditions": len(plan["cases"]), "repeats": plan["repeats"],
+            "process_pair_runs": runs,
+            "scheduled_workload_seconds": runs * (plan["warmup_ms"] + plan["duration_ms"]) / 1000,
+        }
+    urma = [case for case in cases if case["transport"] == "urma"]
+    mapped = [case["estimated_mapped_arena_bytes_per_connection"]
+              for case in urma]
+    return {
+        "selection": selection,
+        "design": "bounded main effects and selected interactions; not a full Cartesian product",
+        "conditions": len(cases), "family_conditions": families,
+        "layers": layers,
+        "process_pair_runs": sum(layer["process_pair_runs"] for layer in layers.values()),
+        "scheduled_workload_seconds": sum(layer["scheduled_workload_seconds"] for layer in layers.values()),
+        "duration_scope": "sum of per-run warmup + measurement; excludes setup, drain, close, profiling decode, functional gates and orchestration",
+        "inflight_scope": "global client maximum across all connections and IO threads; not per connection",
+        "resource_peak": {
+            "estimated_logical_arena_bytes_per_endpoint": max(
+                case["estimated_logical_arena_bytes_per_connection"] * case["connections"] for case in urma),
+            "estimated_mapped_candidate_bytes_per_endpoint": (
+                None if any(value is None for value in mapped) else max(
+                    case["estimated_mapped_arena_bytes_per_connection"] * case["connections"] for case in urma)),
+            "rx_slots_per_connection": max(case["rx_slots"] for case in urma),
+            "scope": "one simultaneous process pair, arenas only; excludes provider/driver, descriptors, stacks, metadata and profiling storage; HugeTLB is a candidate, not observed allocation",
+        },
+        "hardware_requirements": {
+            "large_send": {"max_jfr_depth": 1024, "max_jfc_depth": 1040}
+        } if any(case["transport"] == "urma" and case["transfer_mode"] == "send"
+                 and case["payload_bytes"] == 2097152 for case in cases) else {},
+        "not_covered": ["process memory pools and churn (separate connection plans)",
+                        "open-loop rate saturation and asymmetric request/response sizes",
+                        "multi-IO-thread and NUMA-placement sweeps", "provider/driver hardware network counters",
+                        "per-SDK-call and per-WR latency instrumentation"],
+    }
 
 
 def build_plan(base, namespace, name, cases, purpose, *,
@@ -282,7 +396,8 @@ def generate(base, namespace, *, memory_mode=None, hugepage_bytes=None,
              diagnostic_points="64:1", perf_events=DEFAULT_PERF_EVENTS):
     ports = check_base(base)
     memory_mode, hugepage_bytes = memory_settings(base, memory_mode, hugepage_bytes)
-    points = parse_diagnostic_points(diagnostic_points)
+    selection = canonical_diagnostic_points(diagnostic_points)
+    points = None if selection == "overview" else parse_diagnostic_points(selection)
     perf_events = checked_perf_events(perf_events)
     specs = {}
 
@@ -347,15 +462,27 @@ def generate(base, namespace, *, memory_mode=None, hugepage_bytes=None,
          for c in (1, 16)
          for count, period in ((-1, -1), (8, -1), (-1, 4), (8, 4))),
         "Optional provider-dependent JFC moderation; fail explicitly if unsupported")
-    add("diagnostic-control", (case for size, inflight in points
-                               for case in paired_cases(ports, size, inflight)),
+    diagnostic_cases = (overview_cases(ports) if selection == "overview" else
+                        [case for size, inflight in points
+                         for case in paired_cases(ports, size, inflight)])
+    add("diagnostic-control", diagnostic_cases,
         "Uninstrumented control at the selected diagnostic points and matching measurement windows")
     specs["diagnostic-control"].update(warmup_ms=2000, duration_ms=15000)
     for mode in ("app", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
-        add(mode, (case for size, inflight in points
-                   for case in paired_cases(ports, size, inflight)),
+        add(mode, diagnostic_cases,
             "Separate both-endpoint " + mode + " diagnostic; do not merge with baseline",
             profile=mode, perf_events=perf_events)
+    if selection == "overview":
+        # Noop is an explicit protocol/dispatch floor. The survey varies the
+        # method, not business CPU work; do not inherit a custom base workload.
+        for name in DIAGNOSTIC_LAYERS:
+            set_flag(specs[name], "client", "work_iterations", 0)
+        # Large-message points have fewer RPCs. Use a declared 1/100 sample
+        # rate across the survey's app layer, retaining fixed record limits.
+        # The paired control quantifies its overhead; other layers stay off.
+        for flag in ("sample_every", "profile_every", "scheduler_sample_every"):
+            set_flag(specs["app"], "server", flag, 100)
+        set_flag(specs["app"], "client", "sample_every", 100)
     # Validate all placeholder expansion locally; no host agent is created.
     for plan in specs.values():
         runner.validate_plan(plan)
@@ -380,13 +507,15 @@ def main():
     parser.add_argument("--output", required=True, type=Path,
                         help="new directory; existing directories are never overwritten")
     parser.add_argument("--diagnostic-points", default="64:1",
-                        help="app/perf/BPF loads: baseline or size:inflight pairs; sizes 64/65536, inflight 1/4")
+                        help="app/perf/BPF loads: overview (78 conditions), baseline, or size:inflight pairs; legacy sizes 64/65536, inflight 1/4")
     parser.add_argument("--perf-events", default=DEFAULT_PERF_EVENTS,
                         help="perf-stat event/group expression; unsupported events are not silently removed")
     memory_arguments(parser)
     args = parser.parse_args()
     try:
-        points = parse_diagnostic_points(args.diagnostic_points)
+        args.diagnostic_points = canonical_diagnostic_points(args.diagnostic_points)
+        points = (None if args.diagnostic_points == "overview" else
+                  parse_diagnostic_points(args.diagnostic_points))
         args.perf_events = checked_perf_events(args.perf_events)
     except ValueError as error:
         parser.error(str(error))
@@ -403,7 +532,9 @@ def main():
         "base_plan": str(base_path),
         "base_sha256": hashlib.sha256(base_path.read_bytes()).hexdigest(),
         "generator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "artifact_namespace": namespace, "diagnostic_points": points, "plans": {},
+        "artifact_namespace": namespace,
+        "diagnostic_points": args.diagnostic_points if points is None else points,
+        "diagnostic_campaign": diagnostic_campaign(plans, args.diagnostic_points), "plans": {},
         "notes": [
             "No binary, RPC, SSH or profiler was executed during generation.",
             "Default: functional then comparison. Optional plans are not automatically executed.",

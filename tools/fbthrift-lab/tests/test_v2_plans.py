@@ -3,9 +3,12 @@
 from __future__ import annotations
 
 import copy
+import json
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -235,6 +238,108 @@ class PlanTests(unittest.TestCase):
         bad["cases"].append({"transport": "tcp", "port": 20000})
         with self.assertRaises(ValueError):
             v2_plans.generate(bad, "unit")
+
+
+class OverviewPlanTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.base = fixture()
+        cls.plans = v2_plans.generate(cls.base, "overview-unit", diagnostic_points="overview")
+
+    def test_selector_canonicalization_preserves_legacy_contract(self):
+        for value, expected in ((" overview ", "overview"), ("baseline", "baseline"),
+                                ("65536:4, 64:1", "65536:4,64:1")):
+            self.assertEqual(v2_plans.canonical_diagnostic_points(value), expected)
+        for value in ("overview,64:1", "all", "64:16", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                v2_plans.canonical_diagnostic_points(value)
+
+    def test_identical_survey_conditions_across_layers_and_explicit_dimensions(self):
+        control = self.plans["diagnostic-control"]
+        cases = control["cases"]
+        self.assertEqual(len(cases), 78)
+        identity = ("transport", "transfer_mode", "payload_bytes", "inflight", "connections",
+                    "method", "poll_mode", "idle_fallback")
+        self.assertEqual(len({tuple(case[key] for key in identity) for case in cases}), 78)
+        for name in v2_plans.DIAGNOSTIC_LAYERS:
+            plan = self.plans[name]
+            self.assertEqual(plan["cases"], cases)
+            self.assertEqual((plan["warmup_ms"], plan["duration_ms"]), (2000, 15000))
+            for case in plan["cases"]:
+                runner.start_spec(plan["client"], {
+                    **plan["variables"], **case, "run_id": "overview", "artifact_dir": "/test/artifact",
+                    "warmup_ms": plan["warmup_ms"], "duration_ms": plan["duration_ms"],
+                    "drain_ms": plan["drain_ms"],
+                }, "client")
+        self.assertEqual({case["payload_bytes"] for case in cases}, {0, 64, 4096, 65536, 2097152})
+        self.assertEqual({case["connections"] for case in cases}, {1, 4})
+        self.assertEqual({case["inflight"] for case in cases}, {1, 4, 16, 64})
+        self.assertEqual({case["method"] for case in cases},
+                         {"serialize_cpu", "serialize_evb", "echo_cpu", "echo_evb", "noop_cpu", "noop_evb"})
+        self.assertEqual(sum(case["transport"] == "tcp" for case in cases), 15)
+        self.assertEqual(sum(case["transport"] == "urma" for case in cases), 63)
+        app = self.plans["app"]
+        for flag in ("sample_every", "profile_every", "scheduler_sample_every"):
+            self.assertIn(f"--{flag}=100", argv_for(app, "server", cases[0]))
+        self.assertIn("--sample_every=100", argv_for(app, "client", cases[0]))
+        other_plans = v2_plans.generate(self.base, "overview-unit")
+        for name in self.plans.keys() - set(v2_plans.DIAGNOSTIC_LAYERS):
+            self.assertEqual(self.plans[name], other_plans[name])
+
+    def test_noop_arguments_and_new_resource_conditions_are_valid(self):
+        base = fixture()
+        base["client"]["argv"].append("--work_iterations=1000")
+        plans = v2_plans.generate(base, "overview", diagnostic_points="overview")
+        for name in v2_plans.DIAGNOSTIC_LAYERS:
+            for case in plans[name]["cases"]:
+                argv = argv_for(plans[name], "client", case)
+                self.assertIn("--work_iterations=0", argv)
+                if case["method"].startswith("noop"):
+                    self.assertIn("--request_bytes=0", argv)
+                    self.assertIn("--response_bytes=0", argv)
+                if case["transport"] != "urma":
+                    continue
+                self.assertLess(case["estimated_logical_arena_bytes_per_connection"] * case["connections"],
+                                256 * 1024 * 1024)
+                if case["payload_bytes"] == 4096:
+                    self.assertGreater(case["slot_bytes"], 4096)
+                if case["transfer_mode"] == "send":
+                    required = ((case["payload_bytes"] + 4071) // 4072 + 2) * case["inflight"]
+                    self.assertGreaterEqual(case["rx_slots"], required)
+                    if (case["payload_bytes"], case["inflight"]) == (65536, 16):
+                        self.assertEqual(case["rx_slots"], 512)
+        for inflight in (1, 4):
+            self.assertEqual(v2_plans.resource_config(65536, inflight, "send")["rx_slots"], 256)
+
+    def test_manifest_budget_and_unknown_hugepage_mapping_are_explicit(self):
+        manifest = v2_plans.diagnostic_campaign(self.plans, "overview")
+        self.assertEqual(manifest["family_conditions"],
+                         {"payload": 16, "load": 24, "application": 20, "polling": 18})
+        self.assertEqual(manifest["conditions"], 78)
+        self.assertEqual(manifest["process_pair_runs"], 936)
+        self.assertEqual(manifest["scheduled_workload_seconds"], 15912)
+        self.assertEqual(manifest["hardware_requirements"]["large_send"],
+                         {"max_jfr_depth": 1024, "max_jfc_depth": 1040})
+        huge = v2_plans.generate(self.base, "huge", diagnostic_points="overview",
+                                 memory_mode="prefer_hugetlb", hugepage_bytes=0)
+        self.assertIsNone(v2_plans.diagnostic_campaign(huge, "overview")["resource_peak"][
+            "estimated_mapped_candidate_bytes_per_endpoint"])
+
+    def test_cli_emits_overview_manifest_without_running_workload(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            base = Path(temporary) / "base.json"
+            base.write_text(json.dumps(self.base))
+            output = Path(temporary) / "plans"
+            result = subprocess.run([
+                sys.executable, "-B", str(Path(v2_plans.__file__)), "--base", str(base),
+                "--output", str(output), "--diagnostic-points", "overview",
+            ], capture_output=True, text=True, timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            index = json.loads((output / "index.json").read_text())
+            self.assertEqual(index["status"], "prepared_not_executed")
+            self.assertEqual(index["diagnostic_points"], "overview")
+            self.assertEqual(index["diagnostic_campaign"]["conditions"], 78)
+            self.assertEqual(index["plans"]["app"]["estimated_rounds"], 156)
 
 
 if __name__ == "__main__":
