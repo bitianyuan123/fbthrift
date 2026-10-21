@@ -41,6 +41,7 @@
 #include <thrift/lib/cpp2/server/DecoratorDataStorage.h>
 #include <thrift/lib/cpp2/server/RequestEncryptionState.h>
 #include <thrift/lib/cpp2/server/ServiceInterceptorStorage.h>
+#include <thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h>
 #include <thrift/lib/cpp2/util/TypeErasedValue.h>
 #include <wangle/ssl/SSLUtil.h>
 
@@ -117,6 +118,8 @@ class Cpp2ConnContext : public apache::thrift::server::TConnectionContext {
       std::size_t numServiceInterceptors,
       detail::ConnectionInternalFieldsT internalFields)
       : transport_(transport),
+        responseIOBufFactory_(
+            transport ? getTransportIOBufFactory(*transport) : nullptr),
         manager_(manager),
         worker_(worker),
         workerContext_(workerContext),
@@ -329,6 +332,11 @@ class Cpp2ConnContext : public apache::thrift::server::TConnectionContext {
 
   virtual const folly::AsyncTransport* getTransport() const {
     return transport_;
+  }
+
+  const std::shared_ptr<folly::IOBufFactory>& getResponseIOBufFactory()
+      const noexcept {
+    return responseIOBufFactory_;
   }
 
   /*
@@ -629,6 +637,9 @@ class Cpp2ConnContext : public apache::thrift::server::TConnectionContext {
     bool receivedCert{false};
   } transportInfo_;
   const folly::AsyncTransport* transport_;
+  // Snapshot on the connection's EventBase. Requests may retain this callable
+  // after transport_ has been cleared/destroyed; it owns no transport pointer.
+  std::shared_ptr<folly::IOBufFactory> responseIOBufFactory_;
 
   folly::EventBaseManager* manager_;
   PeerCred peerCred_;
@@ -712,6 +723,8 @@ class Cpp2RequestContext : public apache::thrift::server::TConnectionContext {
       std::string methodName = std::string{})
       : TConnectionContext(header),
         ctx_(ctx),
+        responseIOBufFactory_(
+            ctx ? ctx->getResponseIOBufFactory() : nullptr),
         methodName_(std::move(methodName)),
         serviceInterceptorsStorage_(std::move(serviceInterceptorsStorage)),
         decoratorDataStorage_(std::move(decoratorDataStorage)),
@@ -733,7 +746,15 @@ class Cpp2RequestContext : public apache::thrift::server::TConnectionContext {
             header,
             std::move(methodName)) {}
 
-  void setConnectionContext(Cpp2ConnContext* ctx) { ctx_ = ctx; }
+  void setConnectionContext(Cpp2ConnContext* ctx) {
+    ctx_ = ctx;
+    responseIOBufFactory_ = ctx ? ctx->getResponseIOBufFactory() : nullptr;
+  }
+
+  const std::shared_ptr<folly::IOBufFactory>& getResponseIOBufFactory()
+      const noexcept {
+    return responseIOBufFactory_;
+  }
 
   // Forward all connection-specific information
   const folly::SocketAddress* getPeerAddress() const override {
@@ -1012,6 +1033,7 @@ class Cpp2RequestContext : public apache::thrift::server::TConnectionContext {
   }
 
   Cpp2ConnContext* ctx_;
+  std::shared_ptr<folly::IOBufFactory> responseIOBufFactory_;
   folly::erased_unique_ptr requestData_{nullptr, nullptr};
   std::chrono::milliseconds requestTimeout_{0};
   std::string methodName_;

@@ -94,6 +94,8 @@ thrift_generate(
 
 if (THRIFT_TESTS)
   add_subdirectory(protocol/test)
+endif ()
+if (THRIFT_TESTS OR THRIFT_BENCHMARKS)
   add_subdirectory(test)
 endif ()
 
@@ -487,6 +489,13 @@ if (THRIFT_RPC)
            thriftanyrep
            serverdbginfo
            ${thrift_xxhash})
+
+  # Some compiler/libstdc++ combinations lower struct compare_exchange to
+  # the generic libatomic entry point, even for the 8-byte controller counters.
+  # Propagate the runtime dependency to executables consuming this static lib.
+  if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_libraries(thriftcpp2 PUBLIC atomic)
+  endif()
 
   add_library(quic_thriftcpp2 server/ThriftQuicServer.cpp)
   add_dependencies(quic_thriftcpp2 thriftcpp2 mvfst::mvfst_server_async_tran)

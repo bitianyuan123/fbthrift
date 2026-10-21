@@ -20,6 +20,7 @@
 #include <thrift/lib/cpp2/async/ResponseChannel.h>
 #include <thrift/lib/cpp2/async/ServerBiDiStreamFactory.h>
 #include <thrift/lib/cpp2/async/processor/HandlerCallbackBase.h>
+#include <thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h>
 
 #include <thrift/lib/cpp2/util/IntrusiveSharedPtr.h>
 
@@ -555,8 +556,12 @@ void HandlerCallback<T>::doResult(InputType r) {
   } else {
     execPtr = eb_;
   }
-  auto reply =
-      Helper::call(cp_, this->ctx_.get(), execPtr, std::forward<InputType>(r));
+  auto reply = [&] {
+    detail::ScopedResponseIOBufFactory scope(
+        reqCtx_ ? reqCtx_->getResponseIOBufFactory() : nullptr);
+    return Helper::call(
+        cp_, this->ctx_.get(), execPtr, std::forward<InputType>(r));
+  }();
   sendReply(std::move(reply));
 }
 

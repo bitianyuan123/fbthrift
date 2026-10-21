@@ -281,6 +281,7 @@ class RefactoredRocketServerConnection final : public IRocketServerConnection {
   // **CACHE LINE 1: HOT PATH DATA** - Most frequently accessed together
   folly::EventBase& evb_;
   folly::AsyncTransport::UniquePtr const socket_;
+  std::shared_ptr<folly::IOBufFactory> responseIOBufFactory_;
   folly::AsyncSocket* const rawSocket_;
 
   Parser<RefactoredRocketServerConnection> parser_;

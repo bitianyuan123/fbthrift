@@ -1,0 +1,100 @@
+{
+  "timestamp_utc": "2026-10-20T10:17:26.170267+00:00",
+  "passed": true,
+  "results": [
+    {
+      "name": "native_and_core_ctest",
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "/tmp/fbthrift-urmalab-native",
+        "--output-on-failure",
+        "-V"
+      ],
+      "environment_overrides": {},
+      "exit_code": 0,
+      "elapsed_seconds": 0.036745309829711914,
+      "stdout": "Internal ctest changing into directory: /tmp/fbthrift-urmalab-native\nUpdateCTestConfiguration  from :/tmp/fbthrift-urmalab-native/DartConfiguration.tcl\nUpdateCTestConfiguration  from :/tmp/fbthrift-urmalab-native/DartConfiguration.tcl\nTest project /tmp/fbthrift-urmalab-native\nConstructing a list of tests\nDone constructing a list of tests\nUpdating test list for fixtures\nAdded 0 tests to meet fixture requirements\nChecking test dependency graph...\nChecking test dependency graph end\ntest 1\n    Start 1: urmalab_core_test\n\n1: Test command: /tmp/fbthrift-urmalab-native/urmalab_core_test\n1: Working Directory: /tmp/fbthrift-urmalab-native\n1: Test timeout computed to be: 10000000\n1: 9 core scenarios passed (deterministic fake; not URMA hardware validation)\n1/2 Test #1: urmalab_core_test ................   Passed    0.02 sec\ntest 2\n    Start 2: urmalab_native_load_test\n\n2: Test command: /tmp/fbthrift-urmalab-native/urmalab_native_load_test\n2: Working Directory: /tmp/fbthrift-urmalab-native\n2: Test timeout computed to be: 10000000\n2: missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback\n2/2 Test #2: urmalab_native_load_test .........   Passed    0.00 sec\n\n100% tests passed, 0 tests failed out of 2\n\nTotal Test time (real) =   0.02 sec\n",
+      "stderr": ""
+    },
+    {
+      "name": "core_asan_ubsan",
+      "argv": [
+        "/tmp/fbthrift-urmalab-sanitize/urmalab_core_test"
+      ],
+      "environment_overrides": {
+        "LD_PRELOAD": "/lib/x86_64-linux-gnu/libasan.so.8"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.02652263641357422,
+      "stdout": "9 core scenarios passed (deterministic fake; not URMA hardware validation)\n",
+      "stderr": ""
+    },
+    {
+      "name": "folly_adapter_asan_ubsan",
+      "argv": [
+        "/tmp/urmalab_transport_asan"
+      ],
+      "environment_overrides": {
+        "LD_LIBRARY_PATH": "/usr/lib/llvm-19/lib/clang/19/lib/linux",
+        "LD_PRELOAD": "/usr/lib/llvm-19/lib/clang/19/lib/linux/libclang_rt.asan-x86_64.so"
+      },
+      "exit_code": 0,
+      "elapsed_seconds": 0.031190156936645508,
+      "stdout": "5 AsyncTransport scenarios passed (fake provider)\n",
+      "stderr": ""
+    }
+  ],
+  "source_sha256": {
+    "Core.cpp": "f81289e7f2dd40de439ae3c41d28d37703004b5d0a8a8dcaa56438cc45c4b006",
+    "Core.h": "5b21cb16c61c4fd7ac281f5634247e3de07f68c1a5b055e79a98c608e67249f1",
+    "NativeProvider.cpp": "98f7b38a3bc7cefd472b0af818379d68b04d712d987121620672ce833f0fbf28",
+    "NativeProvider.h": "baa5fd2fedd7ec808ec49188e31df35346aa547204623deb1c7f549f7fa294e8",
+    "UrmaAsyncTransport.cpp": "a997cd0f0c4c5f57949b0f687f340e3ac3511c0f5b88a4872b8e15eb34e4c494",
+    "UrmaAsyncTransport.h": "2cc001a034d3e7bb033be18d2383acf35b27c151a9eccedd97e48e0296d11139",
+    "tests/AsyncTransportTest.cpp": "bc470debddf19bd181e5a65fd9a064a48946b23fe307488f28bd426216679f29",
+    "tests/CoreTest.cpp": "b8288bc84a885f8515b5e224c580ba06ebfb2be107f0e25b8283fd46df4975c3",
+    "tests/FakeProvider.cpp": "a9a652f6fdf48efe3f7fbd291b60b2b5a4e64e6dba81516c397ce9249e38dfab",
+    "tests/FakeProvider.h": "5b544b7189471cb34f6a48c5b155f588a3373389a0bcd6f676193202e984c623",
+    "tests/NativeLoadTest.cpp": "9082d21e3aea58f6d4c6bb29881ea81cf51d50ac3a0b191dfa0cc0962d23bb9e"
+  },
+  "binary_sha256": {
+    "/tmp/fbthrift-urmalab-native/urmalab_core_test": "abb8427f6bcb66e9d0aacadf711b4f2cc90e01e8c229bd53b28254a4ed40e339",
+    "/tmp/fbthrift-urmalab-native/urmalab_native_load_test": "fa6dcb4fb5ab52653ce79045858bfa1d714a8b82e5ef292d718d89903001dc0f",
+    "/tmp/fbthrift-urmalab-sanitize/urmalab_core_test": "dfaa015212bb7f56e47327536005f15e9a0556082addca49368389408765a502",
+    "/tmp/urmalab_transport_asan": "38d8a604fbc0951306e8b4956dd31ad8b62eb0b83362b7f04d46fa77855265c3"
+  },
+  "builds": {
+    "native": "/tmp/fbthrift-urmalab-native; GCC 14, CMake default build type, real SDK headers; dynamic provider not hardware exercised",
+    "core_sanitizer": "/tmp/fbthrift-urmalab-sanitize; GCC 14, RelWithDebInfo, -fsanitize=address,undefined -fno-omit-frame-pointer",
+    "folly_adapter_sanitizer": "clang++-19 -std=c++20 -O1 -g -fsanitize=address,undefined -shared-libasan -fno-omit-frame-pointer; linked pinned Folly static libraries from .build-fbthrift-lab/build/lib; pinned Folly headers .build-fbthrift-lab/deps/folly; Folly static library not sanitizer instrumented"
+  },
+  "sdk_head": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+  "hardware_nodes": [],
+  "scope": {
+    "core_scenarios": 9,
+    "folly_scenario_groups": 5,
+    "native_load_checks": [
+      "missing library",
+      "missing urma_init symbol",
+      "unknown bonding policy",
+      "standalone-iodie requires CTP",
+      "named bonding device requires explicit policy"
+    ],
+    "provider_data_path": "deterministic fake only",
+    "native_provider_device_tested": false,
+    "tcp_vs_urma_performance_tested": false,
+    "write_imm_implemented": false,
+    "read_implemented": false,
+    "bonding_device_configuration_tested": false,
+    "native_bonding_configuration": "Explicit standalone-iodie context option added; compiled against SDK. Requires hardware verification.",
+    "sanitizer_instrumented_sources": [
+      "Core.cpp",
+      "UrmaAsyncTransport.cpp",
+      "tests/CoreTest.cpp",
+      "tests/AsyncTransportTest.cpp",
+      "tests/FakeProvider.cpp"
+    ]
+  },
+  "loader_note": "Existing /etc/ld.so.preload requires sanitizer library first via per-process LD_PRELOAD; file was not modified."
+}

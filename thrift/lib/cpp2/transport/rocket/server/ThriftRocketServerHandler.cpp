@@ -361,7 +361,8 @@ void ThriftRocketServerHandler::handleSetupFrame(
     }
 
     connection.sendMetadataPush(
-        PayloadSerializer::getInstance()->packCompact(serverMeta));
+        PayloadSerializer::getInstance()->packCompact(
+            serverMeta, connContext_.getResponseIOBufFactory().get()));
   } catch (const std::exception& e) {
     return connection.close(
         folly::make_exception_wrapper<RocketException>(

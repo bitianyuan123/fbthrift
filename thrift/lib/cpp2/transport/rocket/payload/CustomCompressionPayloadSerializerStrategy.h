@@ -90,8 +90,9 @@ class CustomCompressionPayloadSerializerStrategy final
   }
 
   template <typename T>
-  FOLLY_ERASE std::unique_ptr<folly::IOBuf> packCompact(const T& data) {
-    return delegate_.packCompact(data);
+  FOLLY_ERASE std::unique_ptr<folly::IOBuf> packCompact(
+      const T& data, folly::IOBufFactory* ioBufFactory = nullptr) {
+    return delegate_.packCompact(data, ioBufFactory);
   }
 
   template <typename Metadata>

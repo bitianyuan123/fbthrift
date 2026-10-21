@@ -1,0 +1,506 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <cstdlib>
+#include <dlfcn.h>
+#include <urma_api.h>
+#include <array>
+#include <algorithm>
+#include <cstring>
+#include <vector>
+#include <poll.h>
+#include <thread>
+#include <future>
+#include <chrono>
+#include "NativeShim.h"
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include "NativeProvider.h"
+#include "ProcessMemoryPool.h"
+
+using namespace apache::thrift::urmalab;
+
+#define CHECK(expr) do { if (!(expr)) { \
+  std::cerr << "native ABI check failed: " #expr " line " << __LINE__ << "\n"; \
+  std::abort(); } } while (false)
+namespace {
+template<class Function>
+Function symbol(void* library, const char* name) {
+  auto ptr = reinterpret_cast<Function>(dlsym(library, name));
+  CHECK(ptr != nullptr);
+  return ptr;
+}
+void checkProcessPoolAbi(const char* path, void* library) {
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto expect = symbol<decltype(&urmalab_shim_expect)>(library, "urmalab_shim_expect");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  auto emit = symbol<decltype(&urmalab_shim_emit_async)>(library, "urmalab_shim_emit_async");
+  auto failImport = symbol<decltype(&urmalab_shim_fail_import)>(library, "urmalab_shim_fail_import");
+  auto blockImport = symbol<decltype(&urmalab_shim_block_import)>(library, "urmalab_shim_block_import");
+  auto waitAsync = symbol<decltype(&urmalab_shim_unimport_wait_async)>(library, "urmalab_shim_unimport_wait_async");
+  auto failUnimport = symbol<decltype(&urmalab_shim_fail_unimport)>(library, "urmalab_shim_fail_unimport");
+  auto failRegister = symbol<decltype(&urmalab_shim_fail_register)>(library, "urmalab_shim_fail_register");
+  auto failAsyncGet = symbol<decltype(&urmalab_shim_fail_async_get)>(library, "urmalab_shim_fail_async_get");
+  NativeConfig native;
+  native.library = path; native.device = "urmalab-test-only";
+  native.tpType = 1; native.bonding = "standalone-iodie";
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    reset();
+    PoolConfig config;
+    config.connection = Config{4, 2, 8192, 4};
+    config.connection.transferMode = mode;
+    config.txSlots = 12; config.receiveWindows = 3;
+    auto memory = std::make_shared<ProcessMemoryPool>(config);
+    auto pool = std::make_shared<NativeProcessPool>(native, memory, 2);
+    // The caller must explicitly pay setup cost before admitting connections.
+    auto unprepared = makeNativeProvider(native, pool);
+    CHECK(!unprepared->preparePool(memory->region(0), config.connection));
+    CHECK(unprepared->retire());
+    unprepared.reset();
+    pool->prewarm(); pool->prewarm();
+    CHECK(stat(SHIM_CONTEXT_CREATE_CALLS) == 1);
+    CHECK(stat(SHIM_CONTEXT_OPTION_CALLS) == 1);
+    const uint64_t registrations = mode == TransferMode::Send ? 1 : 2;
+    CHECK(stat(SHIM_REGISTER_CALLS) == registrations);
+    CHECK(pool->snapshotStats().registrations == registrations);
+    std::array<std::unique_ptr<Provider>, 3> providers;
+    std::array<Endpoint, 3> endpoints;
+    std::array<uint32_t, 3> windows;
+    for (size_t i = 0; i < providers.size(); ++i) {
+      windows[i] = memory->acquireWindow();
+      CHECK(windows[i] != ProcessMemoryPool::invalid);
+      providers[i] = makeNativeProvider(native, pool);
+      CHECK(providers[i]->preparePool(memory->region(windows[i]), config.connection));
+      endpoints[i] = providers[i]->endpoint();
+      CHECK(get32(endpoints[i].data() + 4) == 3);
+      CHECK(get64(endpoints[i].data() + 132) == memory->region().poolEpoch);
+      if (mode == TransferMode::WriteImm)
+        CHECK(get64(endpoints[i].data() + 140) == memory->region(windows[i]).receiveWindowOffset);
+    }
+    CHECK(providers[0]->connect(endpoints[1]));
+    CHECK(providers[1]->connect(endpoints[0]));
+    CHECK(providers[2]->connect(endpoints[1]));
+    CHECK(pool->snapshotStats().connectionsActive == 3);
+    CHECK(stat(SHIM_CONTEXT_CREATE_CALLS) == 1 && stat(SHIM_REGISTER_CALLS) == registrations);
+    if (mode != TransferMode::Send) {
+      auto counters = pool->snapshotStats();
+      CHECK(stat(SHIM_IMPORT_SEG_CALLS) == 1);
+      CHECK(counters.importCalls == 1 && counters.importSuccesses == 1);
+      CHECK(counters.importMisses == 1 && counters.importHits == 2);
+      CHECK(counters.importedEntries == 1 && counters.importedActiveRefs == 3);
+    }
+    WorkRequest request{};
+    request.id = 1; request.count = 1; request.signaled = true;
+    request.kind = mode == TransferMode::Send ? WorkKind::Send :
+        mode == TransferMode::WriteImm ? WorkKind::WriteImm : WorkKind::Read;
+    // Global TX index 9 is outside the per-connection quota of four slots.
+    // READ offsets therefore cannot be reconstructed from local slot numbers.
+    request.spans[0] = {memory->txSlot(9) + kWireHeader, 64};
+    request.remoteOffset = mode == TransferMode::Read ? 9 * memory->txStride() + kWireHeader : 0;
+    const auto opcode = mode == TransferMode::Send ? URMA_OPC_SEND :
+        mode == TransferMode::WriteImm ? URMA_OPC_WRITE_IMM : URMA_OPC_READ;
+    expect(opcode, 1, 1, mode == TransferMode::Read);
+    CHECK(providers[0]->postBatch(&request, 1) == PostResult::Accepted);
+    if (mode != TransferMode::Send) {
+      CHECK(stat(SHIM_LAST_REMOTE_ADDR) == get64(endpoints[1].data() + 96) +
+          get64(endpoints[1].data() + 140) + request.remoteOffset);
+      const uint64_t postCalls = stat(SHIM_POST_CALLS);
+      request.remoteOffset = mode == TransferMode::WriteImm ?
+          get64(endpoints[1].data() + 148) : get64(endpoints[1].data() + 104);
+      CHECK(providers[0]->postBatch(&request, 1) == PostResult::Uncertain);
+      CHECK(stat(SHIM_POST_CALLS) == postCalls); // Checked before native submission.
+      CHECK(!providers[0]->retire());
+      CHECK(pool->snapshotStats().importedActiveRefs == 3);
+    }
+    for (size_t i = 0; i < providers.size(); ++i) {
+      providers[i]->peerQuiesced();
+      CHECK(providers[i]->retire());
+      providers[i].reset();
+      memory->releaseWindow(windows[i]);
+    }
+    CHECK(pool->snapshotStats().connectionsActive == 0);
+    CHECK(pool->snapshotStats().importedActiveRefs == 0);
+    CHECK(stat(SHIM_UNREGISTER_CALLS) == 0 && stat(SHIM_UNIMPORT_SEG_CALLS) == 0);
+    // Repeated short connections retain registrations and reuse idle imports.
+    for (unsigned i = 0; i < 25; ++i) {
+      auto window = memory->acquireWindow();
+      auto provider = makeNativeProvider(native, pool);
+      CHECK(provider->preparePool(memory->region(window), config.connection));
+      CHECK(provider->connect(provider->endpoint()));
+      provider->peerQuiesced(); CHECK(provider->retire());
+      memory->releaseWindow(window);
+    }
+    CHECK(stat(SHIM_CONTEXT_CREATE_CALLS) == 1 && stat(SHIM_REGISTER_CALLS) == registrations);
+    CHECK(stat(SHIM_IMPORT_SEG_CALLS) == (mode == TransferMode::Send ? 0 : 1));
+    // A shared context has one SDK async consumer. Queue errors affect only
+    // their owner; context errors poison the pool and wake every connection.
+    for (size_t i = 0; i < 2; ++i) {
+      windows[i] = memory->acquireWindow();
+      providers[i] = makeNativeProvider(native, pool);
+      CHECK(providers[i]->preparePool(memory->region(windows[i]), config.connection));
+      endpoints[i] = providers[i]->endpoint();
+      CHECK(providers[i]->connect(endpoints[i]));
+    }
+    CHECK(providers[0]->asyncFd() != providers[1]->asyncFd());
+    CHECK(emit(URMA_EVENT_JETTY_ERR, get32(endpoints[0].data() + 28)) == 0);
+    pollfd ready{providers[0]->asyncFd(), POLLIN, 0};
+    CHECK(::poll(&ready, 1, 1000) == 1 && (ready.revents & POLLIN));
+    CHECK(!providers[0]->consumeAsyncEvents());
+    CHECK(providers[1]->consumeAsyncEvents());
+    CHECK(!pool->snapshotStats().failed);
+    CHECK(emit(URMA_EVENT_DEV_FATAL, get32(endpoints[1].data() + 28)) == 0);
+    ready = {providers[1]->asyncFd(), POLLIN, 0};
+    CHECK(::poll(&ready, 1, 1000) == 1 && (ready.revents & POLLIN));
+    CHECK(!providers[1]->consumeAsyncEvents());
+    CHECK(pool->snapshotStats().failed);
+    // The owner can wake just before the worker has acknowledged the event.
+    for (unsigned spin = 0; stat(SHIM_ASYNC_ACK_CALLS) != 2 && spin < 10000; ++spin)
+      std::this_thread::yield();
+    CHECK(stat(SHIM_ASYNC_GET_CALLS) == 2 && stat(SHIM_ASYNC_ACK_CALLS) == 2);
+    auto refused = makeNativeProvider(native, pool);
+    CHECK(!refused->preparePool(memory->region(2), config.connection));
+    CHECK(refused->retire()); refused.reset();
+    for (size_t i = 0; i < 2; ++i) {
+      providers[i]->peerQuiesced(); CHECK(providers[i]->retire());
+      providers[i].reset(); memory->releaseWindow(windows[i]);
+    }
+    pool.reset();
+    CHECK(stat(SHIM_CONTEXT_DELETE_CALLS) == 1);
+    CHECK(stat(SHIM_UNREGISTER_CALLS) == registrations);
+    CHECK(stat(SHIM_UNIMPORT_SEG_CALLS) == stat(SHIM_IMPORT_SEG_CALLS));
+    CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  }
+  // Cache admission, exact epoch identity, eviction, and SDK import failure.
+  reset();
+  PoolConfig config;
+  config.connection = Config{4, 2, 8192, 4};
+  config.connection.transferMode = TransferMode::WriteImm;
+  config.txSlots = 12; config.receiveWindows = 3;
+  auto memory = std::make_shared<ProcessMemoryPool>(config);
+  auto pool = std::make_shared<NativeProcessPool>(native, memory, 1);
+  pool->prewarm();
+  auto first = makeNativeProvider(native, pool);
+  CHECK(first->preparePool(memory->region(0), config.connection));
+  auto endpoint = first->endpoint();
+  CHECK(first->connect(endpoint));
+  auto otherEpoch = endpoint;
+  put64(otherEpoch.data() + 132, get64(endpoint.data() + 132) ^ 1);
+  if (!get64(otherEpoch.data() + 132)) put64(otherEpoch.data() + 132, 2);
+  auto second = makeNativeProvider(native, pool);
+  CHECK(second->preparePool(memory->region(1), config.connection));
+  CHECK(!second->connect(otherEpoch)); // One entry, still in use.
+  CHECK(pool->snapshotStats().importFailures == 1);
+  CHECK(stat(SHIM_IMPORT_SEG_CALLS) == 1);
+  second->peerQuiesced(); CHECK(second->retire()); second.reset();
+  first->peerQuiesced(); CHECK(first->retire()); first.reset();
+  second = makeNativeProvider(native, pool);
+  CHECK(second->preparePool(memory->region(1), config.connection));
+  CHECK(second->connect(otherEpoch)); // Idle entry can now be evicted.
+  CHECK(stat(SHIM_IMPORT_SEG_CALLS) == 2 && stat(SHIM_UNIMPORT_SEG_CALLS) == 1);
+  CHECK(pool->snapshotStats().importEvictions == 1);
+  second->peerQuiesced(); CHECK(second->retire()); second.reset();
+  failImport(1);
+  second = makeNativeProvider(native, pool);
+  CHECK(second->preparePool(memory->region(1), config.connection));
+  CHECK(!second->connect(endpoint));
+  CHECK(pool->snapshotStats().importCalls == 3);
+  CHECK(pool->snapshotStats().importSuccesses == 2);
+  CHECK(pool->snapshotStats().importedEntries == 0);
+  CHECK(second->retire()); second.reset();
+  failImport(0);
+  second = makeNativeProvider(native, pool);
+  CHECK(second->preparePool(memory->region(1), config.connection));
+  CHECK(second->connect(endpoint));
+  second->peerQuiesced(); CHECK(second->retire()); second.reset();
+  CHECK(pool->snapshotStats().importCalls == 4);
+  CHECK(pool->snapshotStats().importSuccesses == 3);
+  pool.reset();
+  CHECK(stat(SHIM_UNIMPORT_SEG_CALLS) == 3);
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  // A slow cold miss cannot serialize an unrelated warm cache hit. Also
+  // exercise SDK eviction waiting for an async ACK: its owner uses a separate
+  // membership mutex, so the SDK and dispatcher can both make progress.
+  reset();
+  pool = std::make_shared<NativeProcessPool>(native, memory, 2);
+  pool->prewarm();
+  first = makeNativeProvider(native, pool);
+  CHECK(first->preparePool(memory->region(0), config.connection));
+  endpoint = first->endpoint(); CHECK(first->connect(endpoint));
+  otherEpoch = endpoint;
+  put64(otherEpoch.data() + 132, get64(endpoint.data() + 132) + 1);
+  second = makeNativeProvider(native, pool);
+  CHECK(second->preparePool(memory->region(1), config.connection));
+  blockImport(1);
+  auto miss = std::async(std::launch::async, [&] { return second->connect(otherEpoch); });
+  auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while (!stat(SHIM_IMPORT_WAITING) && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::yield();
+  CHECK(stat(SHIM_IMPORT_WAITING));
+  auto third = makeNativeProvider(native, pool);
+  CHECK(third->preparePool(memory->region(2), config.connection));
+  auto hit = std::async(std::launch::async, [&] { return third->connect(endpoint); });
+  auto hitStatus = hit.wait_for(std::chrono::milliseconds(200));
+  blockImport(0);
+  CHECK(hitStatus == std::future_status::ready);
+  CHECK(hit.get() && miss.get());
+  first->peerQuiesced(); CHECK(first->retire()); first.reset();
+  second->peerQuiesced(); CHECK(second->retire()); second.reset();
+  third->peerQuiesced(); CHECK(third->retire()); third.reset();
+  // Both cache entries are idle. A third epoch must evict one of them.
+  second = makeNativeProvider(native, pool);
+  CHECK(second->preparePool(memory->region(1), config.connection));
+  auto ownEndpoint = second->endpoint();
+  waitAsync(get32(ownEndpoint.data() + 28));
+  put64(otherEpoch.data() + 132, get64(endpoint.data() + 132) + 2);
+  CHECK(!second->connect(otherEpoch)); // The injected queue fault is observed.
+  CHECK(stat(SHIM_ASYNC_ACK_CALLS) == 1 && stat(SHIM_VIOLATIONS) == 0);
+  CHECK(!pool->snapshotStats().failed); // A queue error is connection-local.
+  second->peerQuiesced(); CHECK(second->retire()); second.reset();
+  pool.reset();
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  // Concurrent misses for one descriptor issue only one SDK import.
+  reset();
+  pool = std::make_shared<NativeProcessPool>(native, memory, 2);
+  pool->prewarm();
+  first = makeNativeProvider(native, pool);
+  second = makeNativeProvider(native, pool);
+  CHECK(first->preparePool(memory->region(0), config.connection));
+  CHECK(second->preparePool(memory->region(1), config.connection));
+  endpoint = first->endpoint();
+  blockImport(1);
+  auto firstMiss = std::async(std::launch::async, [&] { return first->connect(endpoint); });
+  deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while (!stat(SHIM_IMPORT_WAITING) && std::chrono::steady_clock::now() < deadline)
+    std::this_thread::yield();
+  CHECK(stat(SHIM_IMPORT_WAITING));
+  auto sameMiss = std::async(std::launch::async, [&] { return second->connect(endpoint); });
+  blockImport(0);
+  CHECK(firstMiss.get() && sameMiss.get());
+  CHECK(stat(SHIM_IMPORT_SEG_CALLS) == 1 && pool->snapshotStats().importHits == 1);
+  first->peerQuiesced(); CHECK(first->retire()); first.reset();
+  second->peerQuiesced(); CHECK(second->retire()); second.reset();
+  pool.reset();
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  // Partial prewarm retains the successful registration until cleanup, does
+  // not admit a connection, and does not silently retry with a private pool.
+  reset();
+  failRegister(2);
+  pool = std::make_shared<NativeProcessPool>(native, memory, 2);
+  bool threw = false;
+  try { pool->prewarm(); } catch (const std::runtime_error&) { threw = true; }
+  CHECK(threw && pool->snapshotStats().failed);
+  CHECK(pool->snapshotStats().registrations == 1);
+  first = makeNativeProvider(native, pool);
+  CHECK(!first->preparePool(memory->region(0), config.connection));
+  CHECK(first->retire()); first.reset();
+  threw = false;
+  try { pool->prewarm(); } catch (const std::runtime_error&) { threw = true; }
+  CHECK(threw && stat(SHIM_REGISTER_CALLS) == 2);
+  pool.reset();
+  CHECK(stat(SHIM_UNREGISTER_CALLS) == 1);
+  CHECK(stat(SHIM_CONTEXT_CREATE_CALLS) == 1 && stat(SHIM_CONTEXT_DELETE_CALLS) == 1);
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  // Failed unimport consumes its bounded cache entry until pool shutdown.
+  reset();
+  pool = std::make_shared<NativeProcessPool>(native, memory, 1);
+  pool->prewarm();
+  first = makeNativeProvider(native, pool);
+  CHECK(first->preparePool(memory->region(0), config.connection));
+  endpoint = first->endpoint(); CHECK(first->connect(endpoint));
+  first->peerQuiesced(); CHECK(first->retire()); first.reset();
+  otherEpoch = endpoint;
+  put64(otherEpoch.data() + 132, get64(endpoint.data() + 132) + 1);
+  failUnimport(1);
+  for (unsigned attempt = 0; attempt < 2; ++attempt) {
+    second = makeNativeProvider(native, pool);
+    CHECK(second->preparePool(memory->region(1), config.connection));
+    CHECK(!second->connect(otherEpoch));
+    CHECK(second->retire()); second.reset();
+  }
+  CHECK(stat(SHIM_UNIMPORT_SEG_CALLS) == 1 && stat(SHIM_IMPORT_SEG_CALLS) == 1);
+  CHECK(pool->snapshotStats().importFailures == 2);
+  pool.reset(); // Retry cleanup; the one-shot failure is no longer injected.
+  CHECK(stat(SHIM_UNIMPORT_SEG_CALLS) == 2);
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  // Per-connection quota is an upper bound; it may exceed global TX capacity.
+  reset();
+  config.connection.transferMode = TransferMode::Read;
+  config.txSlots = 2;
+  memory = std::make_shared<ProcessMemoryPool>(config);
+  pool = std::make_shared<NativeProcessPool>(native, memory, 1);
+  pool->prewarm();
+  first = makeNativeProvider(native, pool);
+  CHECK(first->preparePool(memory->region(0), config.connection));
+  CHECK(first->connect(first->endpoint()));
+  first->peerQuiesced(); CHECK(first->retire()); first.reset();
+  pool.reset();
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  std::cout << "native process-pool ABI: 3 modes, shared registration/context, window bounds, "
+               "25 reconnects/mode, bounded import cache/epoch/eviction/failure, "
+               "nonblocking cache hits, async ACK during SDK eviction, "
+               "async queue isolation/context broadcast passed (test-only SDK recorder)\n";
+  // Final scenario deliberately retains a failed context until process exit.
+  // The SDK read fails with an event still unacknowledged; delete_jfr in the
+  // deployed SDK may wait for ACK even when non_blocking was requested.
+  reset();
+  pool = std::make_shared<NativeProcessPool>(native, memory, 1);
+  pool->prewarm();
+  first = makeNativeProvider(native, pool);
+  CHECK(first->preparePool(memory->region(0), config.connection));
+  endpoint = first->endpoint(); CHECK(first->connect(endpoint));
+  failAsyncGet(1);
+  CHECK(emit(URMA_EVENT_JETTY_ERR, get32(endpoint.data() + 28)) == 0);
+  pollfd faultFd{first->asyncFd(), POLLIN, 0};
+  CHECK(::poll(&faultFd, 1, 1000) == 1);
+  CHECK(pool->snapshotStats().failed && pool->snapshotStats().asyncConsumerDead);
+  first->peerQuiesced();
+  CHECK(!first->retire()); // Known-dead ACK worker forbids SDK deletion.
+  CHECK(stat(SHIM_JETTY_DELETE_CALLS) == 0 && stat(SHIM_JFR_DELETE_CALLS) == 0);
+  CHECK(stat(SHIM_UNREGISTER_CALLS) == 0 && stat(SHIM_ASYNC_ACK_CALLS) == 0);
+  first.reset(); pool.reset(); // The bounded global pool registry retains it.
+  CHECK(stat(SHIM_CONTEXT_DELETE_CALLS) == 0);
+  CHECK(stat(SHIM_VIOLATIONS) == 0);
+  std::cout << "async consumer death: unacknowledged SDK objects quarantined; "
+               "zero subsequent delete/unregister calls (intentional process-lifetime retention)\n";
+}
+void checkNativeAbi(const char* path) {
+  void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
+  CHECK(library != nullptr);
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto expect = symbol<decltype(&urmalab_shim_expect)>(library, "urmalab_shim_expect");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  auto failAfter = symbol<decltype(&urmalab_shim_fail_after)>(library, "urmalab_shim_fail_after");
+  auto failModeration = symbol<decltype(&urmalab_shim_fail_moderation)>(library, "urmalab_shim_fail_moderation");
+  auto limits = symbol<decltype(&urmalab_shim_limits)>(library, "urmalab_shim_limits");
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    reset();
+    Config config{8, 8, 4 * 1024 * 1024, 8}; config.transferMode = mode;
+    const size_t txStride = (config.slotBytes + kWireHeader + 63) & ~size_t(63);
+    const size_t rxStride = mode == TransferMode::Send ? 4096 : txStride;
+    const size_t bytes = txStride * config.txSlots + rxStride * config.rxSlots +
+        kControlBytes * (config.txSlots + config.rxSlots);
+    std::vector<std::byte> arena(bytes);
+    NativeConfig native;
+    native.library = path; native.device = "urmalab-test-only"; native.tpType = 1;
+    native.bonding = "standalone-iodie";
+    native.cqModerationCount = 8; native.cqModerationPeriodUs = 16;
+    auto provider = makeNativeProvider(native);
+    CHECK(provider->prepare(arena.data(), arena.size(), config));
+    CHECK(provider->connect(provider->endpoint()));
+    CHECK(stat(SHIM_REGISTER_CALLS) == (mode == TransferMode::Send ? 1 : 2));
+    CHECK(stat(SHIM_IMPORT_SEG_CALLS) == (mode == TransferMode::Send ? 0 : 1));
+    CHECK(stat(SHIM_MODERATION_CALLS) == 1 && stat(SHIM_MODERATION_MASK) == 3);
+    CHECK(stat(SHIM_MODERATION_COUNT) == 8 && stat(SHIM_MODERATION_PERIOD_US) == 16);
+    CHECK(stat(SHIM_CONTEXT_OPTION_CALLS) == 1);
+    ReceiveRequest receive[] = {{1, arena.data() + 128, 64}, {2, arena.data() + 192, 64}};
+    CHECK(provider->receiveBatch(receive, 2) == PostResult::Accepted);
+    CHECK(stat(SHIM_RECEIVE_POST_CALLS) == 1 && stat(SHIM_RECEIVE_WRS) == 2);
+    WorkRequest requests[2];
+    size_t dataBytes = mode == TransferMode::Send ? 64 : 2 * 1024 * 1024;
+    for (size_t i = 0; i < 2; ++i) {
+      auto& w = requests[i];
+      w.id = 10 + i;
+      w.kind = mode == TransferMode::Send ? WorkKind::Send :
+          mode == TransferMode::WriteImm ? WorkKind::WriteImm : WorkKind::Read;
+      w.signaled = i == 1;
+      w.remoteOffset = i * txStride;
+      w.immediate = i;
+      w.count = mode == TransferMode::Read ? 1 : 2;
+      if (mode == TransferMode::Read) w.spans[0] = {arena.data() + 1024, dataBytes};
+      else {
+        w.spans[0] = {arena.data(), kWireHeader};
+        w.spans[1] = {arena.data() + 1024, dataBytes};
+      }
+    }
+    const auto opcode = mode == TransferMode::Send ? URMA_OPC_SEND :
+        mode == TransferMode::WriteImm ? URMA_OPC_WRITE_IMM : URMA_OPC_READ;
+    expect(opcode, 2, 2, mode == TransferMode::Read);
+    CHECK(provider->postBatch(requests, 2) == PostResult::Accepted);
+    CHECK(stat(SHIM_LAST_BATCH) == 2 && stat(SHIM_LAST_SIGNAL_MASK) == 2);
+    CHECK(stat(SHIM_LAST_FENCE_MASK) == (mode == TransferMode::Read ? 3 : 0));
+    CHECK(stat(SHIM_LAST_SRC_COUNT) == (mode == TransferMode::Read ? 1 : 2));
+    CHECK(stat(SHIM_LAST_DST_COUNT) == (mode == TransferMode::Send ? 0 : 1));
+    CHECK(stat(SHIM_MAX_REMOTE_SGE_BYTES) >= (mode == TransferMode::Send ? 0 : dataBytes));
+    const auto calls = stat(SHIM_POST_CALLS);
+    failAfter(1);
+    CHECK(provider->postBatch(requests, 2) == PostResult::Uncertain);
+    CHECK(stat(SHIM_POST_CALLS) == calls + 1); // No retry/replay of partial list.
+    failAfter(-1);
+    if (mode != TransferMode::Send) {
+      CHECK(!provider->retire());
+      CHECK(stat(SHIM_UNREGISTER_CALLS) == 0); // Exported window still reachable.
+    }
+    provider->peerQuiesced();
+    CHECK(provider->retire());
+    CHECK(stat(SHIM_UNREGISTER_CALLS) == stat(SHIM_REGISTER_CALLS));
+    CHECK(stat(SHIM_UNIMPORT_SEG_CALLS) == stat(SHIM_IMPORT_SEG_CALLS));
+    CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  }
+  // Unsupported requested moderation and bulk operation capacities fail cold.
+  for (unsigned failure = 0; failure < 3; ++failure) {
+    reset();
+    Config config{4, 4, 4096, 4};
+    NativeConfig native; native.library = path; native.device = "urmalab-test-only";
+    if (failure == 0) {
+      native.cqModerationCount = 8; failModeration(1);
+    } else {
+      config.transferMode = failure == 1 ? TransferMode::WriteImm : TransferMode::Read;
+      limits(65536, failure == 2 ? 1024 : 268435456, failure == 1 ? 1024 : 268435456);
+    }
+    std::array<std::byte, 65536> arena{};
+    auto provider = makeNativeProvider(native);
+    CHECK(!provider->prepare(arena.data(), arena.size(), config));
+    CHECK(provider->retire());
+    CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  }
+  checkProcessPoolAbi(path, library);
+  dlclose(library); // Native sharedApi retains its process-scoped library ref.
+  std::cout << "native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, "
+               "READ fence, remote bounds, moderation, cap limits, partial-post and retirement passed "
+               "(no device, DMA, CQ or network simulation)\n";
+}
+} // namespace
+int main(int argc, char** argv) {
+  bool missingLibrary = false, missingSymbol = false;
+  unsigned invalidPolicies = 0;
+  for (unsigned i = 0; i < 3; ++i) {
+    try {
+      NativeConfig config;
+      // Validation must reject these before attempting to load any library.
+      config.library = "/nonexistent/urmalab/liburma.so";
+      if (i == 0)
+        config.bonding = "implicit";
+      else if (i == 1)
+        config.bonding = "standalone-iodie"; // Default RTP is incompatible.
+      else
+        config.device = "bonding_dev_0"; // Missing explicit policy.
+      auto ignored = makeNativeProvider(config);
+    } catch (const std::invalid_argument&) {
+      ++invalidPolicies;
+    }
+  }
+  try {
+    NativeConfig config;
+    config.library = "/nonexistent/urmalab/liburma.so";
+    auto ignored = makeNativeProvider(config);
+  } catch (const std::runtime_error& error) {
+    missingLibrary =
+        std::string(error.what()).find("/nonexistent/urmalab/liburma.so") !=
+        std::string::npos;
+  }
+  try {
+    NativeConfig config;
+    config.library = "libc.so.6";
+    auto ignored = makeNativeProvider(config);
+  } catch (const std::runtime_error& error) {
+    missingSymbol =
+        std::string(error.what()).find("urma_init") != std::string::npos;
+  }
+  if (!missingLibrary || !missingSymbol || invalidPolicies != 3) {
+    std::cerr << "native runtime failure was not explicit\n";
+    return 1;
+  }
+  if (argc == 2) checkNativeAbi(argv[1]);
+  std::cout
+      << "missing-library, missing-symbol and 3 invalid bonding policies rejected; "
+         "no device, no TCP fallback\n";
+}

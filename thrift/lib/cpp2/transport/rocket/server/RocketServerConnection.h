@@ -225,6 +225,7 @@ class RocketServerConnection final : public IRocketServerConnection {
   // code
   folly::EventBase& evb_;
   folly::AsyncTransport::UniquePtr const socket_;
+  std::shared_ptr<folly::IOBufFactory> responseIOBufFactory_;
   folly::AsyncSocket* const rawSocket_;
   folly::SocketAddress peerAddress_;
 

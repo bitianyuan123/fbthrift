@@ -1,0 +1,1396 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "Core.h"
+#include "ProcessMemoryPool.h"
+
+#include <sys/eventfd.h>
+#include <unistd.h>
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cerrno>
+#include <cstdlib>
+#include <cstring>
+#include <limits>
+#include <stdexcept>
+
+namespace apache::thrift::urmalab {
+namespace {
+constexpr uint32_t kDataMagic = 0x55425231; // UBR1
+constexpr uint8_t kFree = 0, kHeld = 1, kPosted = 2, kReady = 3, kReleased = 4;
+constexpr uint8_t kRetained = 5;
+Config checkedConfig(Config c, bool processPool = false) {
+  if (!c.maxParts) c.maxParts = c.txSlots;
+  if (!c.sendChunkBytes || c.sendChunkBytes > 16 * 1024 * 1024 || !c.batchSize || c.batchSize > kPostBatch || !c.signalEvery ||
+      c.signalEvery > kPostBatch || c.maxParts > c.txSlots ||
+      static_cast<unsigned>(c.transferMode) > 2)
+    throw std::invalid_argument("invalid URMA submission bounds");
+  if (!c.txSlots || !c.rxSlots || !c.maxWrites || c.slotBytes < 64 ||
+      c.slotBytes > 16 * 1024 * 1024 || c.txSlots > 65536 ||
+      c.rxSlots > 65536 || c.maxWrites > 65536 ||
+      uint64_t(c.maxWrites) * c.maxParts > 4 * 1024 * 1024)
+    throw std::invalid_argument("invalid URMA pool bounds");
+  const uint64_t stride =
+      (uint64_t(c.slotBytes) + kWireHeader + 63) & ~uint64_t(63);
+  const uint64_t rxCapacity = c.transferMode == TransferMode::Send
+      ? std::min(c.slotBytes, c.sendChunkBytes) : c.slotBytes;
+  const uint64_t rxStride = (rxCapacity + kWireHeader + 63) & ~uint64_t(63);
+  const uint64_t bytes = stride * c.txSlots + rxStride * c.rxSlots +
+      kControlBytes * (uint64_t(c.txSlots) + c.rxSlots);
+  if (!processPool && (bytes > c.maxArenaBytes || bytes > SIZE_MAX))
+    throw std::invalid_argument("URMA arena exceeds configured memory budget");
+  return c;
+}
+} // namespace
+uint32_t get32(const std::byte* p) noexcept {
+  uint32_t n = 0;
+  for (unsigned i = 0; i < 4; ++i)
+    n = (n << 8) | uint8_t(p[i]);
+  return n;
+}
+uint64_t get64(const std::byte* p) noexcept {
+  return (uint64_t(get32(p)) << 32) | get32(p + 4);
+}
+void put32(std::byte* p, uint32_t n) noexcept {
+  for (int i = 3; i >= 0; --i) {
+    p[i] = std::byte(n & 255);
+    n >>= 8;
+  }
+}
+void put64(std::byte* p, uint64_t n) noexcept {
+  put32(p, uint32_t(n >> 32));
+  put32(p + 4, uint32_t(n));
+}
+
+PostResult Provider::postBatch(const WorkRequest* wr, size_t count) noexcept {
+  for (size_t i = 0; i < count; ++i) {
+    if (wr[i].kind != WorkKind::Send) return PostResult::Uncertain;
+    auto r = send(wr[i].id, wr[i].spans.data(), wr[i].count);
+    if (r != PostResult::Accepted)
+      return i ? PostResult::Uncertain : r;
+  }
+  return PostResult::Accepted;
+}
+PostResult Provider::receiveBatch(const ReceiveRequest* wr, size_t count) noexcept {
+  for (size_t i = 0; i < count; ++i) {
+    auto r = receive(wr[i].id, wr[i].data, wr[i].bytes);
+    if (r != PostResult::Accepted)
+      return i ? PostResult::Uncertain : r;
+  }
+  return PostResult::Accepted;
+}
+
+struct Resources {
+  Config config;
+  std::unique_ptr<Provider> provider;
+  std::byte* arena{nullptr};
+  size_t bytes{0}, stride{0}, rxStride{0}, rxCapacity{0};
+  std::vector<std::atomic<uint8_t>> tx, rx;
+  std::shared_ptr<ProcessMemoryPool> pool;
+  uint32_t window{ProcessMemoryPool::invalid};
+  std::vector<uint32_t> txMemory;
+  std::vector<std::atomic<bool>> txSafe;
+  bool windowQuarantined{false};
+  std::atomic<bool> retired{true}; // No DMA can exist before prepare starts.
+  std::atomic<bool> acceptTx{false};
+  std::atomic<uint64_t> poolMisses{0};
+  std::atomic<uint64_t> releaseWakeups{0}, releaseEpoch{0};
+  std::atomic<bool> releaseArmed{false};
+  int releaseFd{-1};
+  Resources(Config c, std::unique_ptr<Provider> p,
+            std::shared_ptr<ProcessMemoryPool> sharedPool)
+      : config(checkedConfig(c, bool(sharedPool))),
+        provider(std::move(p)),
+        tx(config.txSlots),
+        rx(config.rxSlots),
+        pool(std::move(sharedPool)),
+        txMemory(config.txSlots, ProcessMemoryPool::invalid),
+        txSafe(config.txSlots) {
+    stride = (size_t(c.slotBytes) + kWireHeader + 63) & ~size_t(63);
+    rxCapacity = c.transferMode == TransferMode::Send ? std::min(c.slotBytes, c.sendChunkBytes) : c.slotBytes;
+    rxStride = (rxCapacity + kWireHeader + 63) & ~size_t(63);
+    bytes = stride * c.txSlots + rxStride * c.rxSlots +
+        kControlBytes * (size_t(c.txSlots) + c.rxSlots);
+    if (pool) {
+      if (!pool->compatible(config))
+        throw std::invalid_argument("connection does not match process pool");
+      window = pool->acquireWindow();
+      if (window == ProcessMemoryPool::invalid)
+        throw std::runtime_error("process RX window capacity exhausted");
+      arena = pool->region().base;
+      bytes = pool->windowReservedBytes(); // Not the global registration size.
+    } else {
+      void* memory = nullptr;
+      if (posix_memalign(&memory, 4096, bytes))
+        throw std::bad_alloc();
+      arena = static_cast<std::byte*>(memory);
+      // Touch every byte once, outside the EventBase steady-state path.
+      std::memset(arena, 0, bytes);
+    }
+    releaseFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    if (releaseFd < 0) {
+      if (pool) pool->releaseWindow(window);
+      else std::free(arena);
+      arena = nullptr;
+      throw std::runtime_error("RX release eventfd");
+    }
+    for (auto& s : tx)
+      s.store(kFree);
+    for (auto& s : rx)
+      s.store(kFree);
+    for (auto& s : txSafe) s.store(true);
+  }
+
+  ~Resources() {
+    if (releaseFd >= 0)
+      ::close(releaseFd);
+    if (retired.load(std::memory_order_acquire)) {
+      if (pool) {
+        for (size_t i = 0; i < txMemory.size(); ++i) {
+          if (txMemory[i] == ProcessMemoryPool::invalid) continue;
+          if (tx[i].load() == kRetained) pool->unquarantineTx(txMemory[i]);
+          pool->releaseTx(txMemory[i]);
+        }
+        if (windowQuarantined) pool->unquarantineWindow(window);
+        pool->releaseWindow(window);
+      } else {
+        std::free(arena);
+      }
+    } else {
+      // Never free registered memory on ambiguous retirement. This is a
+      // bounded quarantined closure retained until process exit, not success.
+      provider.release();
+      if (pool && !windowQuarantined) pool->quarantineWindow(window);
+    }
+  }
+  std::byte* control(uint32_t id, bool receive) const noexcept {
+    if (pool) return pool->control(window, id, receive);
+    return arena + stride * config.txSlots + rxStride * config.rxSlots +
+        kControlBytes * (id + (receive ? config.txSlots : 0));
+  }
+  std::byte* slot(uint32_t id, bool receive) const noexcept {
+    if (pool) return receive ? pool->rxSlot(window, id) : pool->txSlot(txMemory[id]);
+    return receive ? arena + stride * config.txSlots + rxStride * id : arena + stride * id;
+  }
+};
+Lease::Lease(std::shared_ptr<Resources> r, uint32_t s, bool rx, size_t n)
+    : resources_(std::move(r)), slot_(s), receive_(rx), length_(n) {}
+Lease::Lease(Lease&& o) noexcept {
+  *this = std::move(o);
+}
+Lease& Lease::operator=(Lease&& o) noexcept {
+  if (this != &o) {
+    reset();
+    resources_ = std::move(o.resources_);
+    slot_ = o.slot_;
+    receive_ = o.receive_;
+    length_ = o.length_;
+    offset_ = o.offset_;
+  }
+  return *this;
+}
+Lease::~Lease() {
+  reset();
+}
+void Lease::reset() noexcept {
+  if (!resources_)
+    return;
+  if (!receive_ && resources_->pool) {
+    if (resources_->txSafe[slot_].load(std::memory_order_acquire) ||
+        resources_->retired.load(std::memory_order_acquire)) {
+      resources_->pool->releaseTx(resources_->txMemory[slot_]);
+      resources_->txMemory[slot_] = ProcessMemoryPool::invalid;
+      resources_->tx[slot_].store(kFree, std::memory_order_release);
+    } else {
+      // Core destruction/callback cancellation does not prove DMA completion.
+      // Keep the global slot charged until safe resource retirement.
+      resources_->pool->quarantineTx(resources_->txMemory[slot_]);
+      resources_->tx[slot_].store(kRetained, std::memory_order_release);
+    }
+  } else {
+    (receive_ ? resources_->rx[slot_] : resources_->tx[slot_])
+        .store(receive_ ? kReleased : kFree, std::memory_order_release);
+  }
+  if (receive_) resources_->releaseEpoch.fetch_add(1, std::memory_order_release);
+  if (receive_ &&
+      resources_->releaseArmed.exchange(false, std::memory_order_acq_rel)) {
+    eventfd_t wake = 1;
+    int result;
+    do { result = eventfd_write(resources_->releaseFd, wake); }
+    while (result < 0 && errno == EINTR);
+    if (result == 0)
+      resources_->releaseWakeups.fetch_add(1, std::memory_order_release);
+  }
+  resources_.reset();
+  length_ = 0;
+  offset_ = 0;
+}
+const std::byte* Lease::data() const noexcept {
+  return resources_ ? resources_->slot(slot_, receive_) + kWireHeader + offset_
+                    : nullptr;
+}
+std::byte* Lease::mutableData() noexcept {
+  return resources_ && !receive_
+      ? resources_->slot(slot_, false) + kWireHeader + offset_
+      : nullptr;
+}
+size_t Lease::capacity() const noexcept {
+  return resources_ ? (receive_ ? resources_->rxCapacity : resources_->config.slotBytes) - offset_ : 0;
+}
+bool Lease::resize(size_t n) noexcept {
+  if (!resources_ || receive_ || n > capacity())
+    return false;
+  length_ = n;
+  return true;
+}
+
+bool Lease::trimStart(size_t n) noexcept {
+  if (!resources_ || receive_ || n > length_)
+    return false;
+  offset_ += n;
+  length_ -= n;
+  return true;
+}
+
+Core::Core(Config c, std::unique_ptr<Provider> p,
+           std::shared_ptr<ProcessMemoryPool> pool)
+    : config_(c),
+      resources_(std::make_shared<Resources>(c, std::move(p), std::move(pool))),
+      operations_(c.maxWrites),
+      copyScratch_(c.txSlots),
+      flights_(c.txSlots),
+      rxOffsets_(c.rxSlots),
+      rxLengths_(c.rxSlots),
+      rxFlags_(c.rxSlots),
+      controlState_(c.rxSlots, kFree),
+      rxSequences_(c.rxSlots, UINT64_MAX),
+      rxGenerations_(c.rxSlots, 0),
+      readOffers_(c.rxSlots),
+      owner_(std::this_thread::get_id()) {
+  config_ = resources_->config;
+  for (auto& op : operations_) op.parts.resize(config_.maxParts);
+  resources_->retired.store(false, std::memory_order_release);
+  try {
+    const bool prepared = resources_->pool
+        ? resources_->provider->preparePool(
+              resources_->pool->region(resources_->window), config_)
+        : resources_->provider->prepare(resources_->arena, resources_->bytes, config_);
+    if (prepared)
+      counters_.registrationCalls = resources_->pool ? 0 :
+          (c.transferMode == TransferMode::Send ? 1 : 2);
+    else
+      state_ = State::Failed;
+  } catch (...) {
+    // Retain the complete partially prepared closure for the reserved
+    // retirement entry; never turn a failed queue deletion into free capacity.
+    state_ = State::Failed;
+  }
+}
+Core::~Core() {
+  close();
+}
+void Core::assertOwner() const noexcept {
+  assert(owner_ == std::this_thread::get_id());
+}
+void Core::bindOwner() {
+  owner_ = std::this_thread::get_id();
+}
+std::string Core::diagnostic() const {
+  return resources_->provider->diagnostic();
+}
+Endpoint Core::endpoint() const {
+  return resources_->provider->endpoint();
+}
+bool Core::connect(const Endpoint& peer) {
+  if (state_ != State::Prepared || !resources_->provider->connect(peer))
+    return false;
+  peerRxSlots_ = get32(peer.data() + 40);
+  peerStride_ = get64(peer.data() + 120);
+  peerSession_ = get64(peer.data() + 64);
+  if (config_.transferMode != TransferMode::Send) {
+    auto peerTxSlots = get32(peer.data() + 60);
+    if (!peerRxSlots_ || peerRxSlots_ > 65536 || !peerTxSlots || peerTxSlots > 65536 ||
+        peerStride_ != resources_->stride || !peerSession_ ||
+        get32(peer.data() + 56) != uint32_t(config_.transferMode)) return false;
+    peerReadBytes_ = get32(peer.data() + 4) >= 3
+        ? get64(peer.data() + 104) : peerStride_ * peerTxSlots;
+    readAckReady_.resize(peerTxSlots + 1, 0);
+  }
+  for (uint32_t begin = 0; begin < config_.rxSlots;) {
+    ReceiveRequest requests[kPostBatch];
+    size_t n = std::min<size_t>(config_.batchSize, config_.rxSlots - begin);
+    for (size_t j = 0; j < n; ++j)
+      requests[j] = {(uint64_t{1} << 16) | (begin + j),
+          config_.transferMode == TransferMode::Send
+              ? resources_->slot(begin + j, true) : resources_->control(begin + j, true),
+          config_.transferMode == TransferMode::Send
+              ? kWireHeader + std::min(config_.slotBytes, config_.sendChunkBytes) : kControlBytes};
+    ++counters_.receiveBatchPosts;
+    auto result = resources_->provider->receiveBatch(requests, n);
+    if (result != PostResult::Accepted) {
+      state_ = State::Failed;
+      return false;
+    }
+    for (size_t j = 0; j < n; ++j) {
+      rxGenerations_[begin + j] = 1;
+      if (config_.transferMode == TransferMode::Send) resources_->rx[begin + j].store(kPosted);
+      else controlState_[begin + j] = kPosted;
+    }
+    counters_.receivePosts += n;
+    begin += n;
+  }
+  state_ = State::Ready;
+  resources_->acceptTx.store(true, std::memory_order_release);
+  return true;
+}
+Lease Core::acquireTx() noexcept {
+  assertOwner();
+  return acquireTx(resources_);
+}
+Lease Core::acquireTx(const std::shared_ptr<Resources>& resources, bool draining) noexcept {
+  if (!draining && !resources->acceptTx.load(std::memory_order_acquire))
+    return {};
+  for (uint32_t i = 0; i < resources->config.txSlots; ++i) {
+    uint8_t expected = kFree;
+    if (resources->tx[i].compare_exchange_strong(
+            expected, kHeld, std::memory_order_acquire)) {
+      if (resources->pool) {
+        const auto memory = resources->pool->acquireTx();
+        if (memory == ProcessMemoryPool::invalid) {
+          resources->tx[i].store(kFree, std::memory_order_release);
+          resources->poolMisses.fetch_add(1, std::memory_order_relaxed);
+          return {};
+        }
+        resources->txMemory[i] = memory;
+        resources->txSafe[i].store(true, std::memory_order_release);
+      }
+      return Lease(resources, i, false, 0);
+    }
+  }
+  resources->poolMisses.fetch_add(1, std::memory_order_relaxed);
+  return {};
+}
+Counters Core::snapshotCounters() const noexcept {
+  Counters snapshot = counters_;
+  snapshot.poolMisses = resources_->poolMisses.load(std::memory_order_relaxed);
+  snapshot.rxReleaseWakeups =
+      resources_->releaseWakeups.load(std::memory_order_relaxed);
+  snapshot.rxHeldSlots = 0;
+  snapshot.rxReadySlots = 0;
+  snapshot.txHeldSlots = 0;
+  for (const auto& slot : resources_->rx) {
+    auto state = slot.load(std::memory_order_relaxed);
+    snapshot.rxHeldSlots += state == kHeld;
+    snapshot.rxReadySlots += state == kReady;
+  }
+  for (const auto& slot : resources_->tx)
+    snapshot.txHeldSlots += slot.load(std::memory_order_relaxed) != kFree;
+  return snapshot;
+}
+
+Status Core::write(
+    Lease* parts, size_t n, WriteCallback cb, void* ctx) noexcept {
+  assertOwner();
+  Status status = Status::Ok;
+  size_t bytes = 0;
+  if (state_ != State::Ready)
+    status = Status::Closed;
+  else if (!parts || n > config_.maxParts || n == 0)
+    status = Status::Invalid;
+  else if (count_ == operations_.size() ||
+           (config_.transferMode != TransferMode::Send &&
+            (nextId_ > kWatermarkLimit || n > kWatermarkLimit - nextId_ + 1)))
+    status = Status::Exhausted;
+  if (status == Status::Ok)
+    for (size_t i = 0; i < n; ++i) {
+      if (!parts[i] || parts[i].receive_ ||
+          parts[i].resources_.get() != resources_.get() || !parts[i].size()) {
+        status = Status::Invalid;
+        break;
+      }
+      bytes += parts[i].size();
+    }
+  if (status != Status::Ok) {
+    if (parts)
+      for (size_t i = 0; i < n; ++i)
+        parts[i].reset();
+    ++counters_.writeErrors;
+    if (cb)
+      cb(ctx, {status, 0});
+    return status;
+  }
+  auto& op = operations_[tail_];
+  assert(!op.active);
+  op.count = n;
+  op.bytes = bytes;
+  op.callback = cb;
+  op.context = ctx;
+  op.active = true;
+  op.cancelled = false;
+  for (size_t i = 0; i < n; ++i) {
+    auto& part = op.parts[i];
+    part.lease = std::move(parts[i]);
+    resources_->txSafe[part.lease.slot_].store(false, std::memory_order_release);
+    part.id = nextId_++;
+    part.posted = false;
+    part.completed = false;
+    part.successful = false;
+    part.streamOffset = sendOffset_;
+    part.postedBytes = part.completedBytes = 0;
+    part.localDone = part.remoteDone = false;
+    sendOffset_ += part.lease.size();
+  }
+  tail_ = (tail_ + 1) % operations_.size();
+  ++count_;
+  buffered_ += bytes;
+  counters_.peakBufferedBytes =
+      std::max<uint64_t>(counters_.peakBufferedBytes, buffered_);
+  pump();
+  return Status::Ok;
+}
+Status Core::writeCopy(
+    const Span* spans, size_t n, WriteCallback cb, void* ctx) noexcept {
+  assertOwner();
+  size_t bytes = 0;
+  if (!spans && n) {
+    if (cb)
+      cb(ctx, {Status::Invalid, 0});
+    return Status::Invalid;
+  }
+  for (size_t i = 0; i < n; ++i) {
+    if ((!spans[i].data && spans[i].size) || spans[i].size > SIZE_MAX - bytes) {
+      if (cb)
+        cb(ctx, {Status::Invalid, 0});
+      return Status::Invalid;
+    }
+    bytes += spans[i].size;
+  }
+  if (!bytes) {
+    if (cb)
+      cb(ctx, {Status::Ok, 0});
+    return Status::Ok;
+  }
+  const size_t required = (bytes - 1) / config_.slotBytes + 1;
+  if (required > config_.maxParts) {
+    if (cb)
+      cb(ctx, {Status::Exhausted, 0});
+    return Status::Exhausted;
+  }
+  auto& leases = copyScratch_;
+  for (size_t i = 0; i < required; ++i) {
+    leases[i] = acquireTx();
+    if (!leases[i]) {
+      for (auto& lease : leases) lease.reset();
+      if (cb)
+        cb(ctx, {Status::Exhausted, 0});
+      return Status::Exhausted;
+    }
+  }
+  size_t dst = 0, offset = 0;
+  for (size_t i = 0; i < n; ++i)
+    for (size_t src = 0; src < spans[i].size;) {
+      size_t length = std::min(spans[i].size - src, config_.slotBytes - offset);
+      std::memcpy(
+          leases[dst].mutableData() + offset, spans[i].data + src, length);
+      counters_.copiedTxBytes += length;
+      src += length;
+      offset += length;
+      leases[dst].resize(offset);
+      if (offset == config_.slotBytes) {
+        ++dst;
+        offset = 0;
+      }
+    }
+  return write(leases.data(), required, cb, ctx);
+}
+void Core::pump() noexcept {
+  if (config_.transferMode != TransferMode::Send) { pumpBulk(); return; }
+  if (state_ != State::Ready && state_ != State::Draining)
+    return;
+  WorkRequest requests[kPostBatch];
+  Flight* selected[kPostBatch];
+  size_t n = 0;
+  auto post = [&]() {
+    if (!n) return true;
+    uint64_t first = requests[0].id;
+    for (size_t i = 0; i < n; ++i) {
+      bool signal = !resources_->provider->selectiveCompletions() ||
+          ((i + 1) % config_.signalEvery == 0) || i + 1 == n;
+      requests[i].signaled = signal;
+      selected[i]->signaled = signal;
+      selected[i]->groupFirst = first;
+      if (signal && i + 1 < n) first = requests[i + 1].id;
+    }
+    ++counters_.postCalls;
+    ++counters_.batchPosts;
+    auto result = resources_->provider->postBatch(requests, n);
+    if (result == PostResult::Unposted) {
+      for (size_t i = 0; i < n; ++i) {
+        selected[i]->part->postedBytes -= selected[i]->bytes;
+        selected[i]->active = false;
+      }
+      return false;
+    }
+    if (result == PostResult::Uncertain) {
+      ++counters_.uncertainPosts;
+      fail(Status::ProviderError);
+      return false;
+    }
+    counters_.sendWrs += n;
+    for (size_t i = 0; i < n; ++i) counters_.signaledWrs += requests[i].signaled;
+    for (size_t i = 0; i < n; ++i)
+      counters_.wireTxBytes += selected[i]->bytes + kWireHeader;
+    n = 0;
+    return true;
+  };
+  for (size_t o = 0; o < count_; ++o) {
+    auto& op = operations_[(head_ + o) % operations_.size()];
+    for (size_t p = 0; p < op.count; ++p) {
+      auto& part = op.parts[p];
+      while (part.postedBytes < part.lease.size()) {
+        size_t index = 0;
+        while (index < flights_.size() && flights_[index].active) ++index;
+        if (index == flights_.size()) { (void)post(); return; }
+        auto& f = flights_[index];
+        size_t bytes = std::min<size_t>(config_.sendChunkBytes,
+                                      part.lease.size() - part.postedBytes);
+        auto* header = resources_->control(index, false);
+        put32(header, kDataMagic);
+        put32(header + 4, uint32_t(bytes));
+        put64(header + 8, part.streamOffset + part.postedBytes);
+        put64(header + 16, 0);
+        f = {};
+        f.active = true;
+        f.part = &part;
+        f.bytes = bytes;
+        f.id = nextWrId_++;
+        requests[n] = {};
+        requests[n].id = f.id;
+        requests[n].spans = {{{header, kWireHeader},
+                              {part.lease.data() + part.postedBytes, bytes}}};
+        requests[n].count = 2;
+        part.postedBytes += bytes;
+        selected[n++] = &f;
+        if (n == config_.batchSize && !post()) return;
+      }
+    }
+  }
+  if (!post()) return;
+  if (state_ == State::Draining && !count_ && !finPosted_) {
+    if (!finLease_) {
+      finLease_ = acquireTx(resources_, true);
+      if (!finLease_)
+        return;
+      resources_->txSafe[finLease_.slot_].store(false, std::memory_order_release);
+      finId_ = nextWrId_++;
+      auto* header = resources_->slot(finLease_.slot_, false);
+      put32(header, kDataMagic);
+      put32(header + 4, 0);
+      put64(header + 8, sendOffset_);
+      put64(header + 16, 1);
+    }
+    Span frame{resources_->slot(finLease_.slot_, false), kWireHeader};
+    ++counters_.postCalls;
+    auto result = resources_->provider->send(finId_, &frame, 1);
+    if (result == PostResult::Unposted)
+      return;
+    finPosted_ = true;
+    if (result == PostResult::Uncertain) {
+      ++counters_.uncertainPosts;
+      fail(Status::ProviderError);
+      return;
+    }
+    ++counters_.sendWrs;
+    ++counters_.signaledWrs;
+    ++counters_.controlWrs;
+    counters_.wireTxBytes += kWireHeader;
+  }
+}
+uint64_t Core::watermark() const noexcept {
+  return (config_.transferMode == TransferMode::WriteImm
+      ? releasedCredit_ : readAckWatermark_);
+}
+void Core::applyWatermark(uint64_t value) noexcept {
+  const uint64_t limit = config_.transferMode == TransferMode::WriteImm
+      ? bulkSequence_ : nextId_ - 1;
+  if (value > limit) { fail(Status::ProtocolError); return; }
+  if (value <= peerWatermark_) return;
+  peerWatermark_ = value;
+  if (config_.transferMode == TransferMode::Read) {
+    for (size_t o = 0; o < count_; ++o) {
+      auto& op = operations_[(head_ + o) % operations_.size()];
+      for (size_t p = 0; p < op.count; ++p) {
+        auto& part = op.parts[p];
+        if (part.id > value) continue;
+        if (!part.postedBytes) { fail(Status::ProtocolError); return; }
+        if (!part.remoteDone) counters_.wireTxBytes += part.lease.size();
+        part.remoteDone = true;
+        part.completed = part.successful = part.localDone;
+      }
+    }
+  }
+}
+void Core::finishBulkClose() noexcept {
+  if (!peerFin_ || !localFinCompleted_) return;
+  auto callback = error_;
+  error_ = nullptr;
+  close(Status::Closed);
+  if (callback) callback(readContext_, Status::Closed);
+}
+void Core::pumpBulk() noexcept {
+  if (state_ != State::Ready && state_ != State::Draining) return;
+  if (finPosted_) return; // QUIESCED promises no subsequent DMA submissions.
+  if (config_.transferMode == TransferMode::WriteImm) {
+    // Return only a contiguous consumed prefix. Out-of-order application
+    // releases cannot authorize overwrite of a still-owned remote slot.
+    while (releasedCredit_ < kWatermarkLimit) {
+      size_t slot = releasedCredit_ % config_.rxSlots;
+      if (rxSequences_[slot] != releasedCredit_ ||
+          resources_->rx[slot].load(std::memory_order_acquire) != kReleased) break;
+      resources_->rx[slot].store(kFree);
+      ++releasedCredit_;
+    }
+  } else {
+    const auto epoch = resources_->releaseEpoch.load(std::memory_order_acquire);
+    if (epoch != lastBulkReleaseEpoch_) {
+      for (auto& state : resources_->rx) {
+        ++counters_.rxScanSteps;
+        if (state.load(std::memory_order_acquire) == kReleased) state.store(kFree);
+      }
+      lastBulkReleaseEpoch_ = epoch;
+    }
+  }
+  WorkRequest requests[kPostBatch];
+  Flight* selected[kPostBatch];
+  size_t n = 0;
+  auto vacant = [&]() {
+    size_t i = 0;
+    while (i < flights_.size() && flights_[i].active) ++i;
+    return i;
+  };
+  auto post = [&]() {
+    if (!n) return true;
+    uint64_t first = requests[0].id;
+    for (size_t i = 0; i < n; ++i) {
+      requests[i].signaled = !resources_->provider->selectiveCompletions() ||
+          (i + 1) % config_.signalEvery == 0 || i + 1 == n;
+      selected[i]->signaled = requests[i].signaled;
+      selected[i]->groupFirst = first;
+      if (requests[i].signaled && i + 1 < n) first = requests[i + 1].id;
+    }
+    ++counters_.postCalls;
+    ++counters_.batchPosts;
+    auto result = resources_->provider->postBatch(requests, n);
+    if (result == PostResult::Unposted) {
+      for (size_t i = 0; i < n; ++i) {
+        auto& f = *selected[i];
+        if (f.part) f.part->postedBytes = 0;
+        if (f.kind == WorkKind::WriteImm) --bulkSequence_;
+        if (f.kind == WorkKind::Read) {
+          resources_->rx[f.targetSlot].store(kFree);
+          readOffers_[f.controlType].pending = true;
+          controlState_[f.controlType] = kReady;
+        }
+        if (f.controlType == 1 && f.kind == WorkKind::Send) finPosted_ = false;
+        if (f.controlType == 5 && f.kind == WorkKind::Send) stopPosted_ = false;
+        f.active = false;
+      }
+      return false;
+    }
+    if (result == PostResult::Uncertain) {
+      ++counters_.uncertainPosts;
+      fail(Status::ProviderError);
+      return false;
+    }
+    for (size_t i = 0; i < n; ++i) {
+      auto& f = *selected[i];
+      ++counters_.sendWrs;
+      counters_.signaledWrs += requests[i].signaled;
+      if (f.kind == WorkKind::WriteImm) { ++counters_.writeImmWrs; counters_.writeImmBytes += f.bytes; }
+      else if (f.kind == WorkKind::Read) { ++counters_.readWrs; counters_.readBytes += f.bytes; }
+      else {
+        ++counters_.controlWrs;
+        counters_.creditFrames += f.controlType == 2;
+        counters_.readOffers += f.controlType == 3;
+        counters_.readAcks += f.controlType == 4;
+      }
+      if (f.kind != WorkKind::Read)
+        for (size_t j = 0; j < requests[i].count; ++j)
+          counters_.wireTxBytes += requests[i].spans[j].size;
+      if (f.kind != WorkKind::Read) advertisedWatermark_ = watermark();
+    }
+    n = 0;
+    return true;
+  };
+  auto init = [&](size_t index) -> Flight& {
+    auto& f = flights_[index];
+    f = {};
+    f.active = true;
+    f.id = nextWrId_++;
+    requests[n] = {};
+    requests[n].id = f.id;
+    selected[n] = &f;
+    return f;
+  };
+  auto header = [&](size_t index, uint32_t length, uint64_t offset, uint32_t type) {
+    auto* p = resources_->control(index, false);
+    put32(p, kDataMagic);
+    put32(p + 4, length);
+    put64(p + 8, offset);
+    put64(p + 16, (watermark() << 8) | type);
+    return p;
+  };
+  // READ offers already contain offset, generation, and length. No descriptor
+  // lookup or registration is allowed here. READ targets are ordinary RX leases.
+  if (config_.transferMode == TransferMode::Read) {
+    for (size_t offerSlot = 0; offerSlot < readOffers_.size(); ++offerSlot) {
+      auto& offer = readOffers_[offerSlot];
+      if (!offer.pending) continue;
+      size_t index = vacant(), target = 0;
+      while (target < config_.rxSlots && resources_->rx[target].load() != kFree) ++target;
+      if (index == flights_.size() || target == config_.rxSlots) break;
+      auto& f = init(index);
+      f.kind = WorkKind::Read;
+      f.controlType = uint32_t(offerSlot);
+      f.targetSlot = uint32_t(target);
+      f.sourceId = offer.sourceId;
+      f.bytes = offer.bytes;
+      requests[n].kind = WorkKind::Read;
+      requests[n].remoteOffset = offer.remoteOffset;
+      requests[n].count = 1;
+      requests[n].spans[0] = {resources_->slot(target, true) + kWireHeader, offer.bytes};
+      resources_->rx[target].store(kPosted);
+      rxOffsets_[target] = offer.streamOffset;
+      rxLengths_[target] = offer.bytes;
+      rxFlags_[target] = 0;
+      offer.pending = false;
+      controlState_[offerSlot] = kReleased;
+      needsRepost_ = true;
+      ++n;
+      if (n == config_.batchSize && !post()) return;
+    }
+    if (!post()) return;
+  }
+  bool creditBlocked = false;
+  for (size_t o = 0; o < count_ && !creditBlocked; ++o) {
+    auto& op = operations_[(head_ + o) % operations_.size()];
+    for (size_t p = 0; p < op.count; ++p) {
+      auto& part = op.parts[p];
+      if (part.postedBytes) continue;
+      if (part.id > kWatermarkLimit || bulkSequence_ >= kWatermarkLimit) {
+        fail(Status::ProtocolError); return;
+      }
+      if (config_.transferMode == TransferMode::WriteImm &&
+          bulkSequence_ >= uint64_t(peerRxSlots_) + peerWatermark_) {
+        ++counters_.remoteCreditStalls; creditBlocked = true; break;
+      }
+      size_t index = vacant();
+      if (index == flights_.size()) { (void)post(); return; }
+      auto& f = init(index);
+      f.part = &part;
+      f.bytes = part.lease.size();
+      part.postedBytes = f.bytes;
+      if (config_.transferMode == TransferMode::WriteImm) {
+        f.kind = WorkKind::WriteImm;
+        auto* h = header(index, uint32_t(f.bytes), part.streamOffset, 0);
+        requests[n].kind = WorkKind::WriteImm;
+        requests[n].remoteOffset = (bulkSequence_ % peerRxSlots_) * peerStride_;
+        requests[n].immediate = bulkSequence_ & ((uint64_t{1} << 20) - 1);
+        ++bulkSequence_;
+        requests[n].spans = {{{h, kWireHeader}, {part.lease.data(), f.bytes}}};
+        requests[n].count = 2;
+      } else {
+        f.controlType = 3;
+        auto* h = header(index, uint32_t(f.bytes), part.streamOffset, 3);
+        put64(h + 24, size_t(part.lease.data() - resources_->arena));
+        put64(h + 32, part.id);
+        put64(h + 40, get64(endpoint().data() + 64));
+        requests[n].spans[0] = {h, 48};
+        requests[n].count = 1;
+      }
+      ++n;
+      if (n == config_.batchSize && !post()) return;
+    }
+  }
+  if (!post()) return;
+  // If no already queued reverse data carried the watermark, a bounded
+  // control frame is necessary for one-way progress. It is counted explicitly.
+  if (watermark() > advertisedWatermark_) {
+    size_t index = vacant();
+    if (index < flights_.size()) {
+      auto& f = init(index);
+      f.controlType = config_.transferMode == TransferMode::WriteImm ? 2 : 4;
+      auto* h = header(index, 0, sendOffset_, f.controlType);
+      requests[n].spans[0] = {h, kWireHeader};
+      requests[n].count = 1;
+      ++n;
+      if (!post()) return;
+    }
+  }
+  bool flights = false, offers = false;
+  for (const auto& f : flights_) flights |= f.active;
+  for (const auto& o : readOffers_) offers |= o.pending;
+  if (state_ == State::Draining && !count_ && !flights && !offers) {
+    const bool quiesce = stopPosted_ && peerStop_ && receiveOffset_ == peerStopOffset_;
+    if (stopPosted_ && !quiesce) return;
+    size_t index = vacant();
+    auto& f = init(index);
+    f.controlType = quiesce ? 1 : 5;
+    auto* h = header(index, 0, sendOffset_, f.controlType);
+    requests[n].spans[0] = {h, kWireHeader};
+    requests[n].count = 1;
+    if (quiesce) finPosted_ = true;
+    else stopPosted_ = true;
+    ++n;
+    (void)post();
+  }
+}
+void Core::completeBulk(const Completion& c) noexcept {
+  if (!c.success) { fail(Status::ProviderError); return; }
+  if (!c.receive) {
+    ++counters_.sendCqes;
+    Flight* completed = nullptr;
+    for (auto& f : flights_) if (f.active && f.id == c.id) { completed = &f; break; }
+    if (!completed || !completed->signaled) { fail(Status::ProtocolError); return; }
+    const auto first = completed->groupFirst;
+    for (auto& f : flights_) {
+      if (!f.active || f.id < first || f.id > c.id) continue;
+      if (f.kind == WorkKind::Read) {
+        if (resources_->rx[f.targetSlot].load() != kPosted ||
+            f.sourceId <= readAckWatermark_ ||
+            f.sourceId - readAckWatermark_ >= readAckReady_.size()) {
+          fail(Status::ProtocolError); return;
+        }
+        counters_.wireRxBytes += f.bytes;
+        resources_->rx[f.targetSlot].store(kReady);
+        ++readyCount_;
+        readAckReady_[f.sourceId % readAckReady_.size()] = f.sourceId;
+        while (readAckReady_[(readAckWatermark_ + 1) % readAckReady_.size()] == readAckWatermark_ + 1) {
+          ++readAckWatermark_;
+          readAckReady_[readAckWatermark_ % readAckReady_.size()] = 0;
+        }
+      } else if (f.part) {
+        f.part->localDone = true;
+        if (f.kind == WorkKind::WriteImm || f.part->remoteDone)
+          f.part->completed = f.part->successful = true;
+      } else if (f.controlType == 1) localFinCompleted_ = true;
+      f.active = false;
+    }
+    finishBulkClose();
+    return;
+  }
+  ++counters_.receiveCqes;
+  if (c.id >= config_.rxSlots || controlState_[c.id] != kPosted) {
+    fail(Status::ProtocolError); return;
+  }
+  controlState_[c.id] = kReleased;
+  needsRepost_ = true;
+  auto* h = resources_->control(uint32_t(c.id), true);
+  size_t target = 0;
+  uint64_t sequence = 0;
+  if (c.kind == WorkKind::WriteImm) {
+    if (config_.transferMode != TransferMode::WriteImm) { fail(Status::ProtocolError); return; }
+    constexpr uint64_t mask = (uint64_t{1} << 20) - 1;
+    if (c.immediate > mask) { fail(Status::ProtocolError); return; }
+    sequence = (releasedCredit_ & ~mask) | c.immediate;
+    if (sequence < releasedCredit_) sequence += mask + 1;
+    if (sequence >= releasedCredit_ + config_.rxSlots) { fail(Status::ProtocolError); return; }
+    target = sequence % config_.rxSlots;
+    if (resources_->rx[target].load() != kFree) { fail(Status::ProtocolError); return; }
+    h = resources_->slot(target, true);
+  } else if (c.bytes < kWireHeader || c.bytes > kControlBytes) {
+    fail(Status::ProtocolError); return;
+  }
+  uint32_t bytes = get32(h + 4);
+  uint64_t offset = get64(h + 8), flags = get64(h + 16);
+  uint32_t type = uint32_t(flags & 255);
+  if (get32(h) != kDataMagic || bytes > config_.slotBytes ||
+      offset > UINT64_MAX - bytes) { fail(Status::ProtocolError); return; }
+  applyWatermark(flags >> 8);
+  if (state_ != State::Ready && state_ != State::Draining) return;
+  if (c.kind != WorkKind::WriteImm) counters_.wireRxBytes += c.bytes;
+  if ((c.kind == WorkKind::WriteImm || type == 3) && bytes) {
+    for (size_t i = 0; i < config_.rxSlots; ++i) {
+      ++counters_.rxScanSteps;
+      auto state = resources_->rx[i].load();
+      if ((state == kReady || (config_.transferMode == TransferMode::Read && state == kPosted)) &&
+          offset < rxOffsets_[i] + rxLengths_[i] && rxOffsets_[i] < offset + bytes) {
+        fail(Status::ProtocolError); return;
+      }
+    }
+    for (const auto& offer : readOffers_)
+      if (offer.pending && offset < offer.streamOffset + offer.bytes && offer.streamOffset < offset + bytes) {
+        fail(Status::ProtocolError); return;
+      }
+  }
+  if (c.kind == WorkKind::WriteImm) {
+    if (type || !bytes || c.bytes > kWireHeader + config_.slotBytes || offset < receiveOffset_ ||
+        (peerStop_ && offset + bytes > peerStopOffset_)) {
+      fail(Status::ProtocolError); return;
+    }
+    counters_.wireRxBytes += kWireHeader + bytes;
+    ++counters_.writeNotifications;
+    rxSequences_[target] = sequence;
+    rxOffsets_[target] = offset;
+    rxLengths_[target] = bytes;
+    rxFlags_[target] = 0;
+    resources_->rx[target].store(kReady);
+    ++readyCount_;
+  } else if (type == 3 && config_.transferMode == TransferMode::Read) {
+    uint64_t remote = get64(h + 24), source = get64(h + 32);
+    if (finPosted_ || c.bytes != 48 || !bytes || offset < receiveOffset_ || !source ||
+        (peerStop_ && offset + bytes > peerStopOffset_) ||
+        source > kWatermarkLimit || source <= readAckWatermark_ ||
+        source - readAckWatermark_ >= readAckReady_.size() ||
+        get64(h + 40) != peerSession_ || remote > peerReadBytes_ ||
+        bytes > peerReadBytes_ - remote) { fail(Status::ProtocolError); return; }
+    for (const auto& offer : readOffers_)
+      if (offer.pending && offer.sourceId == source) { fail(Status::ProtocolError); return; }
+    for (const auto& f : flights_)
+      if (f.active && f.kind == WorkKind::Read && f.sourceId == source) { fail(Status::ProtocolError); return; }
+    if (readAckReady_[source % readAckReady_.size()] == source) { fail(Status::ProtocolError); return; }
+    readOffers_[c.id] = {source, remote, offset, bytes, true};
+    controlState_[c.id] = kReady;
+  } else if ((type == 2 && config_.transferMode == TransferMode::WriteImm) ||
+             (type == 4 && config_.transferMode == TransferMode::Read)) {
+    if (bytes || c.bytes != kWireHeader) { fail(Status::ProtocolError); return; }
+  } else if (type == 5 && !bytes && c.bytes == kWireHeader) {
+    if (peerStop_ || offset < receiveOffset_) { fail(Status::ProtocolError); return; }
+    peerStop_ = true;
+    peerStopOffset_ = offset;
+    if (state_ == State::Ready) {
+      state_ = State::Draining;
+      resources_->acceptTx.store(false, std::memory_order_release);
+    }
+  } else if (type == 1 && !bytes && c.bytes == kWireHeader) {
+    if (peerFin_ || !peerStop_ || offset != peerStopOffset_) { fail(Status::ProtocolError); return; }
+    peerFin_ = true;
+    resources_->provider->peerQuiesced();
+    finishBulkClose();
+  } else fail(Status::ProtocolError);
+}
+
+void Core::setReadCallback(
+    ReadCallback cb, ErrorCallback error, void* ctx) noexcept {
+  assertOwner();
+  read_ = cb;
+  error_ = error;
+  readContext_ = ctx;
+  deliver();
+}
+void Core::repostReleased() noexcept {
+  const auto epoch = resources_->releaseEpoch.load(std::memory_order_acquire);
+  if (!needsRepost_ && (config_.transferMode != TransferMode::Send || epoch == lastReleaseEpoch_)) return;
+  lastReleaseEpoch_ = epoch;
+  needsRepost_ = false;
+  ReceiveRequest requests[kPostBatch];
+  size_t n = 0;
+  auto post = [&]() {
+    if (!n) return true;
+    ++counters_.receiveBatchPosts;
+    auto result = resources_->provider->receiveBatch(requests, n);
+    if (result == PostResult::Unposted) { needsRepost_ = true; return false; }
+    if (result == PostResult::Uncertain) {
+      ++counters_.uncertainPosts;
+      fail(Status::ProviderError);
+      return false;
+    }
+    for (size_t j = 0; j < n; ++j) {
+      const size_t slot = requests[j].id & 65535;
+      rxGenerations_[slot] = requests[j].id >> 16;
+      if (config_.transferMode == TransferMode::Send) resources_->rx[slot].store(kPosted);
+      else controlState_[slot] = kPosted;
+    }
+    counters_.receivePosts += n;
+    n = 0;
+    return true;
+  };
+  for (uint32_t i = 0; i < config_.rxSlots; ++i) {
+    ++counters_.rxScanSteps;
+    if (rxGenerations_[i] == (UINT64_MAX >> 16)) { fail(Status::ProtocolError); return; }
+    const uint64_t receiveId = ((rxGenerations_[i] + 1) << 16) | i;
+    if (config_.transferMode == TransferMode::Send) {
+      if (resources_->rx[i].load(std::memory_order_acquire) != kReleased) continue;
+      requests[n++] = {receiveId, resources_->slot(i, true), std::min(config_.slotBytes, config_.sendChunkBytes) + kWireHeader};
+    } else {
+      if (controlState_[i] != kReleased) continue;
+      requests[n++] = {receiveId, resources_->control(i, true), kControlBytes};
+    }
+    if (n == config_.batchSize && !post()) return;
+  }
+  (void)post();
+}
+size_t Core::progress(size_t budget) noexcept {
+  assertOwner();
+  if (state_ != State::Ready && state_ != State::Draining)
+    return 0;
+  resources_->releaseArmed.store(false, std::memory_order_release);
+  if (resources_->releaseWakeups.load(std::memory_order_acquire) != releaseDrained_)
+    consumeReleaseEvents();
+  repostReleased();
+  pump();
+  size_t done = 0;
+  while (done < budget &&
+         (state_ == State::Ready || state_ == State::Draining)) {
+    Completion completions[kPollBatch];
+    size_t wanted = std::min(kPollBatch, budget - done);
+    ++counters_.pollCalls;
+    int n = resources_->provider->poll(completions, wanted);
+    if (n < 0 || size_t(n) > wanted) {
+      fail(Status::ProviderError);
+      break;
+    }
+    if (!n) {
+      ++counters_.emptyPolls;
+      break;
+    }
+    done += size_t(n);
+    for (int i = 0; i < n; ++i) {
+      complete(completions[i]);
+      if (state_ == State::Failed)
+        break;
+    }
+    finish();
+    deliver();
+    repostReleased();
+    pump();
+  }
+  resources_->releaseArmed.store(true, std::memory_order_release);
+  if (state_ == State::Ready || state_ == State::Draining)
+    repostReleased();
+  return done;
+}
+void Core::complete(const Completion& raw) noexcept {
+  auto c = raw;
+  if (c.receive) {
+    const size_t slot = c.id & 65535;
+    if (slot >= config_.rxSlots || (c.id >> 16) != rxGenerations_[slot]) {
+      fail(Status::ProtocolError); return;
+    }
+    c.id = slot;
+  }
+  if (config_.transferMode != TransferMode::Send) { completeBulk(c); return; }
+  if (c.receive) {
+    ++counters_.receiveCqes;
+    if (c.id >= config_.rxSlots || resources_->rx[c.id].load() != kPosted ||
+        !c.success || c.bytes < kWireHeader ||
+        c.bytes > kWireHeader + resources_->rxCapacity) {
+      fail(c.success ? Status::ProtocolError : Status::ProviderError);
+      return;
+    }
+    auto* header = resources_->slot(uint32_t(c.id), true);
+    uint32_t size = get32(header + 4);
+    uint64_t offset = get64(header + 8);
+    uint64_t flags = get64(header + 16);
+    if (get32(header) != kDataMagic || size != c.bytes - kWireHeader ||
+        flags > 1 || (flags == 0 && !size) || (flags == 1 && size) ||
+        offset < receiveOffset_ || size > UINT64_MAX - offset) {
+      fail(Status::ProtocolError);
+      return;
+    }
+    // Completion order may differ from stream order; bounded resident slots
+    // hold out-of-order data until the byte offset matches receiveOffset_.
+    for (uint32_t i = 0; i < config_.rxSlots; ++i) {
+      ++counters_.rxScanSteps;
+      if (resources_->rx[i].load() == kReady) {
+        uint64_t end = rxOffsets_[i] + rxLengths_[i];
+        if (offset < end && rxOffsets_[i] < offset + size) {
+          fail(Status::ProtocolError);
+          return;
+        }
+      }
+    }
+    rxOffsets_[c.id] = offset;
+    rxLengths_[c.id] = size;
+    rxFlags_[c.id] = uint8_t(flags);
+    resources_->rx[c.id].store(kReady);
+    ++readyCount_;
+    counters_.wireRxBytes += c.bytes;
+  } else {
+    ++counters_.sendCqes;
+    if (finPosted_ && c.id == finId_) {
+      if (!c.success) {
+        fail(Status::ProviderError);
+        return;
+      }
+      resources_->txSafe[finLease_.slot_].store(true, std::memory_order_release);
+      finLease_.reset();
+      state_ = State::Closed;
+      return;
+    }
+    Flight* completed = nullptr;
+    for (auto& flight : flights_)
+      if (flight.active && flight.id == c.id) { completed = &flight; break; }
+    if (!completed) { fail(Status::ProtocolError); return; }
+    // Error CQEs can be generated for unsignaled WRs. They never prove a
+    // successful prefix and never release any potentially DMA-owned lease.
+    if (!c.success) { fail(Status::ProviderError); return; }
+    if (!completed->signaled) { fail(Status::ProtocolError); return; }
+    const auto first = completed->groupFirst;
+    for (auto& flight : flights_) {
+      if (!flight.active || flight.id < first || flight.id > c.id) continue;
+      auto& part = *flight.part;
+      part.completedBytes += flight.bytes;
+      part.completed = part.completedBytes == part.lease.size();
+      part.successful = part.completed;
+      flight.active = false;
+    }
+    return;
+  }
+}
+void Core::deliver() noexcept {
+  if (dispatching_ || !read_ || !readyCount_ || (state_ != State::Ready && state_ != State::Draining))
+    return;
+  dispatching_ = true;
+  while (read_ && readyCount_ && (state_ == State::Ready || state_ == State::Draining)) {
+    uint32_t slot = config_.rxSlots;
+    for (uint32_t i = 0; i < config_.rxSlots; ++i) {
+      ++counters_.rxScanSteps;
+      if (resources_->rx[i].load() == kReady && rxOffsets_[i] == receiveOffset_) {
+        slot = i;
+        break;
+      }
+    }
+    if (slot == config_.rxSlots)
+      break;
+    --readyCount_;
+    if (rxFlags_[slot] == 1) {
+      resources_->rx[slot].store(kReleased);
+      auto callback = error_;
+      error_ = nullptr;
+      close(Status::Closed);
+      if (callback)
+        callback(readContext_, Status::Closed);
+      break;
+    }
+    auto n = rxLengths_[slot];
+    receiveOffset_ += n;
+    counters_.appRxBytes += n;
+    resources_->rx[slot].store(kHeld);
+    Lease lease(resources_, slot, true, n);
+    read_(readContext_, std::move(lease));
+  }
+  dispatching_ = false;
+}
+void Core::finish() noexcept {
+  if (state_ != State::Ready && state_ != State::Draining)
+    return;
+  while (count_) {
+    auto& op = operations_[head_];
+    bool done = true;
+    for (size_t i = 0; i < op.count; ++i)
+      done &= op.parts[i].completed && op.parts[i].successful;
+    if (!done)
+      return;
+    auto cb = op.callback;
+    auto ctx = op.context;
+    auto bytes = op.bytes;
+    for (size_t i = 0; i < op.count; ++i) {
+      resources_->txSafe[op.parts[i].lease.slot_].store(true, std::memory_order_release);
+      op.parts[i].lease.reset();
+    }
+    op.active = false;
+    op.callback = nullptr;
+    head_ = (head_ + 1) % operations_.size();
+    --count_;
+    buffered_ -= bytes;
+    counters_.appTxBytes += bytes;
+    ++counters_.writeSuccesses;
+    if (cb)
+      cb(ctx, {Status::Ok, bytes});
+    if (state_ == State::Closed || state_ == State::Failed)
+      return;
+  }
+}
+void Core::fail(Status status) noexcept {
+  if (status == Status::ProtocolError)
+    ++counters_.protocolErrors;
+  close(status);
+  state_ = State::Failed;
+  auto cb = error_;
+  error_ = nullptr;
+  read_ = nullptr;
+  if (cb)
+    cb(readContext_, status);
+}
+void Core::close(Status reason) noexcept {
+  if (state_ == State::Retired || state_ == State::Closed ||
+      state_ == State::Failed)
+    return;
+  state_ = State::Closed;
+  resources_->acceptTx.store(false, std::memory_order_release);
+  read_ = nullptr;
+  for (size_t o = 0; o < count_; ++o) {
+    auto& op = operations_[(head_ + o) % operations_.size()];
+    if (op.cancelled)
+      continue;
+    op.cancelled = true;
+    size_t prefix = 0;
+    for (size_t p = 0; p < op.count; ++p) {
+      auto& part = op.parts[p];
+      if (!part.completed || !part.successful)
+        break;
+      prefix += part.lease.size();
+    }
+    auto cb = op.callback;
+    op.callback = nullptr;
+    ++counters_.writeErrors;
+    if (cb)
+      cb(op.context, {reason, prefix});
+  }
+  buffered_ = 0;
+}
+void Core::drain() noexcept {
+  assertOwner();
+  if (state_ != State::Ready)
+    return;
+  resources_->acceptTx.store(false, std::memory_order_release);
+  state_ = State::Draining;
+  if (config_.transferMode == TransferMode::Send) read_ = nullptr;
+}
+bool Core::retireResources(const std::shared_ptr<Resources>& r) noexcept {
+  if (r->retired.load(std::memory_order_acquire))
+    return true;
+  if (!r->provider->retire()) {
+    if (r->pool && !r->windowQuarantined) {
+      r->pool->quarantineWindow(r->window);
+      r->windowQuarantined = true;
+    }
+    return false;
+  }
+  r->retired.store(true, std::memory_order_release);
+  return true;
+}
+bool Core::retire() noexcept {
+  if (state_ == State::Ready || state_ == State::Draining)
+    return false;
+  if (!retireResources(resources_))
+    return false;
+  for (auto& op : operations_) {
+    for (auto& p : op.parts)
+      p.lease.reset();
+    op.active = false;
+  }
+  count_ = 0;
+  finLease_.reset();
+  state_ = State::Retired;
+  return true;
+}
+bool Core::idle() const noexcept {
+  if (count_ || read_)
+    return false;
+  for (auto& s : resources_->rx)
+    if (s.load() != kPosted && s.load() != kFree)
+      return false;
+  for (auto& s : resources_->tx)
+    if (s.load() != kFree)
+      return false;
+  return true;
+}
+size_t Core::reservedBytes() const noexcept {
+  return resources_->bytes;
+}
+size_t Core::retainedWriteBytes() const noexcept {
+  size_t n = finLease_ ? resources_->stride : 0;
+  for (const auto& op : operations_)
+    for (const auto& p : op.parts)
+      if (p.lease)
+        n += resources_->stride;
+  return n;
+}
+void Core::consumeReleaseEvents() noexcept {
+  // Capture before draining: a later publication remains visible next time,
+  // even if its eventfd write raced the last EAGAIN from this drain.
+  const auto published = resources_->releaseWakeups.load(std::memory_order_acquire);
+  ++counters_.releaseDrainCalls;
+  eventfd_t wakes;
+  while (eventfd_read(resources_->releaseFd, &wakes) == 0) {}
+  releaseDrained_ = published;
+}
+int Core::releaseFd() const noexcept {
+  return resources_->releaseFd;
+}
+int Core::asyncFd() const noexcept {
+  return resources_->provider->asyncFd();
+}
+bool Core::consumeAsyncEvents() noexcept {
+  ++counters_.asyncEventCalls;
+  if (resources_->provider->consumeAsyncEvents())
+    return true;
+  fail(Status::ProviderError);
+  return false;
+}
+int Core::eventFd() const noexcept {
+  return resources_->provider->eventFd();
+}
+bool Core::consumeEvents() noexcept {
+  ++counters_.cqEventCalls;
+  if (resources_->provider->consumeEvents())
+    return true;
+  fail(Status::ProviderError);
+  return false;
+}
+bool Core::arm() noexcept {
+  ++counters_.cqArmCalls;
+  if (resources_->provider->arm())
+    return true;
+  fail(Status::ProviderError);
+  return false;
+}
+
+struct RetirementService::Entry {
+  std::atomic<uint8_t> state{0}; // free, reserved, published, retiring
+  std::shared_ptr<Resources> resources;
+};
+RetirementService::RetirementService(size_t n)
+    : entries_(new Entry[n]), capacity_(n), worker_([this] {
+        for (;;) {
+          for (size_t i = 0; i < capacity_; ++i) {
+            auto& e = entries_[i];
+            auto state = e.state.load(std::memory_order_acquire);
+            if (state < 2)
+              continue;
+            e.state.store(3, std::memory_order_release);
+            // Queue retirement does not free arena memory while an application
+            // IOBuf or serializer factory still holds it. Keep admission charged
+            // until this entry is the final owner. retireResources() is a cheap
+            // atomic check after the first successful driver retirement.
+            if (Core::retireResources(e.resources) &&
+                e.resources.use_count() == 1) {
+              e.resources.reset();
+              e.state.store(0, std::memory_order_release);
+            }
+          }
+          if (stop_.load(std::memory_order_acquire))
+            break;
+          std::this_thread::sleep_for(std::chrono::milliseconds(2));
+        }
+      }) {}
+RetirementService::~RetirementService() {
+  stop_.store(true, std::memory_order_release);
+  worker_.join();
+}
+size_t RetirementService::reserve() {
+  for (size_t i = 0; i < capacity_; ++i) {
+    uint8_t free = 0;
+    if (entries_[i].state.compare_exchange_strong(free, 1))
+      return i;
+  }
+  throw std::runtime_error("URMA retirement capacity exhausted");
+}
+void RetirementService::releaseReservation(size_t id) noexcept {
+  assert(id < capacity_);
+  entries_[id].state.store(0, std::memory_order_release);
+}
+void RetirementService::submit(
+    size_t id, std::shared_ptr<Resources> r) noexcept {
+  assert(id < capacity_ && entries_[id].state.load() == 1);
+  entries_[id].resources = std::move(r);
+  entries_[id].state.store(2, std::memory_order_release);
+}
+size_t RetirementService::quarantined() const noexcept {
+  size_t n = 0;
+  for (size_t i = 0; i < capacity_; ++i)
+    n += entries_[i].state.load(std::memory_order_acquire) >= 2;
+  return n;
+}
+} // namespace apache::thrift::urmalab

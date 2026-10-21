@@ -1,0 +1,85 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#pragma once
+#include <stdint.h>
+
+// Test-only liburma ABI recorder. No device, DMA, completion or network is
+// simulated. Calls are serialized to allow the process-pool async dispatcher.
+// Callers must retire every object before reset.
+enum UrmalabShimStat {
+  SHIM_VIOLATIONS,
+  SHIM_INIT_CALLS,
+  SHIM_QUERY_CALLS,
+  SHIM_CONTEXT_CREATE_CALLS,
+  SHIM_CONTEXT_DELETE_CALLS,
+  SHIM_CONTEXT_OPTION_CALLS,
+  SHIM_JFCE_CREATE_CALLS,
+  SHIM_JFCE_DELETE_CALLS,
+  SHIM_JFC_CREATE_CALLS,
+  SHIM_JFC_DELETE_CALLS,
+  SHIM_JFR_CREATE_CALLS,
+  SHIM_JFR_DELETE_CALLS,
+  SHIM_JETTY_CREATE_CALLS,
+  SHIM_JETTY_DELETE_CALLS,
+  SHIM_REGISTER_CALLS,
+  SHIM_UNREGISTER_CALLS,
+  SHIM_IMPORT_SEG_CALLS,
+  SHIM_UNIMPORT_SEG_CALLS,
+  SHIM_IMPORT_JETTY_CALLS,
+  SHIM_UNIMPORT_JETTY_CALLS,
+  SHIM_BIND_CALLS,
+  SHIM_UNBIND_CALLS,
+  SHIM_POST_CALLS,
+  SHIM_POSTED_WRS,
+  SHIM_RECEIVE_POST_CALLS,
+  SHIM_RECEIVE_WRS,
+  SHIM_POLL_CALLS,
+  SHIM_FLUSH_CALLS,
+  SHIM_MODERATION_CALLS,
+  SHIM_MODERATION_MASK,
+  SHIM_MODERATION_COUNT,
+  SHIM_MODERATION_PERIOD_US,
+  SHIM_LAST_OPCODE,
+  SHIM_LAST_BATCH,
+  SHIM_LAST_SIGNAL_MASK,
+  SHIM_LAST_FENCE_MASK,
+  SHIM_LAST_SRC_COUNT,
+  SHIM_LAST_DST_COUNT,
+  SHIM_LAST_IMMEDIATE,
+  SHIM_MAX_LOCAL_SGE_BYTES,
+  SHIM_MAX_REMOTE_SGE_BYTES,
+  SHIM_ARM_CALLS,
+  SHIM_WAIT_CALLS,
+  SHIM_ACK_CALLS,
+  SHIM_ASYNC_GET_CALLS,
+  SHIM_ASYNC_ACK_CALLS,
+  SHIM_LAST_REMOTE_ADDR,
+  SHIM_IMPORT_WAITING,
+  SHIM_LIVE_OBJECTS,
+  SHIM_STAT_COUNT
+};
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+void urmalab_shim_reset(void);
+void urmalab_shim_expect(
+    uint32_t opcode, uint32_t count, uint32_t signal_mask, uint32_t fence);
+uint64_t urmalab_shim_stat(uint32_t key);
+// >=0: fail post, pointing bad_wr at that index when it exists; -1: disable.
+// This does NOT assert that earlier WRs were accepted by a real device.
+void urmalab_shim_fail_after(int32_t prefix);
+void urmalab_shim_fail_moderation(int32_t enabled);
+void urmalab_shim_limits(
+    uint64_t max_msg, uint32_t max_read, uint32_t max_write);
+// Inject one SDK async record for a created Jetty; jetty_id identifies its
+// context even for a context-wide event. No completion or DMA is generated.
+int32_t urmalab_shim_emit_async(uint32_t event_type, uint32_t jetty_id);
+void urmalab_shim_fail_import(int32_t enabled);
+void urmalab_shim_block_import(int32_t enabled);
+void urmalab_shim_unimport_wait_async(uint32_t jetty_id);
+void urmalab_shim_fail_unimport(int32_t count);
+void urmalab_shim_fail_register(uint32_t call_number);
+void urmalab_shim_fail_async_get(int32_t enabled);
+#ifdef __cplusplus
+}
+#endif

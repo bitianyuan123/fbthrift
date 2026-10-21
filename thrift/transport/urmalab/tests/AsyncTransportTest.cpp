@@ -1,0 +1,394 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include <cstdlib>
+#include <cstring>
+#include <iostream>
+#include <thread>
+#include <folly/init/Init.h>
+#include "FakeProvider.h"
+#include "UrmaAsyncTransport.h"
+#define REQUIRE(expr)                                              \
+  do {                                                             \
+    if (!(expr)) {                                                 \
+      std::cerr << "failed: " #expr << " at " << __LINE__ << "\n"; \
+      std::abort();                                                \
+    }                                                              \
+  } while (false)
+
+using namespace apache::thrift::urmalab;
+using namespace apache::thrift::urmalab::test;
+namespace {
+struct Writer : folly::AsyncTransport::WriteCallback {
+  size_t success{0}, errors{0}, lastPrefix{0};
+  void writeSuccess() noexcept override { ++success; }
+  void writeErr(
+      size_t n, const folly::AsyncSocketException&) noexcept override {
+    ++errors;
+    lastPrefix = n;
+  }
+};
+struct Reader : folly::AsyncTransport::ReadCallback {
+  std::string bytes;
+  size_t eof{0}, errors{0};
+  bool hold{false};
+  std::unique_ptr<folly::IOBuf> held;
+  void getReadBuffer(void**, size_t*) override { std::abort(); }
+  void readDataAvailable(size_t) noexcept override { std::abort(); }
+  bool isBufferMovable() noexcept override { return true; }
+  void readBufferAvailable(std::unique_ptr<folly::IOBuf> b) noexcept override {
+    bytes.append(reinterpret_cast<const char*>(b->data()), b->length());
+    if (hold)
+      held = std::move(b);
+  }
+  void readEOF() noexcept override { ++eof; }
+  void readErr(const folly::AsyncSocketException&) noexcept override {
+    ++errors;
+  }
+};
+struct Pair {
+  folly::EventBase evb;
+  std::shared_ptr<RetirementService> retirement =
+      std::make_shared<RetirementService>(2);
+  UrmaAsyncTransport::UniquePtr left, right;
+  FakeProvider* leftProvider{nullptr};
+  explicit Pair(
+      Config config = Config{8, 8, 1024, 8},
+      PollingConfig polling = PollingConfig{.mode = PollingMode::Event}) {
+    auto a = std::make_unique<FakeProvider>(),
+         b = std::make_unique<FakeProvider>();
+    leftProvider = a.get();
+    a->pair(b.get());
+    b->pair(a.get());
+    auto l = std::make_unique<Core>(config, std::move(a));
+    auto r = std::make_unique<Core>(config, std::move(b));
+    REQUIRE(l->connect(r->endpoint()));
+    REQUIRE(r->connect(l->endpoint()));
+    left.reset(new UrmaAsyncTransport(
+        &evb, std::move(l), retirement, {}, {}, false, {}, polling));
+    right.reset(new UrmaAsyncTransport(
+        &evb, std::move(r), retirement, {}, {}, false, {}, polling));
+  }
+  void tick() {
+    for (unsigned i = 0; i < 8; ++i)
+      evb.loopOnce(EVLOOP_NONBLOCK);
+  }
+  ~Pair() {
+    left.reset();
+    right.reset();
+  }
+};
+void registeredFactoryAndCrossThreadRelease() {
+  Pair pair;
+  Writer writer;
+  Reader reader;
+  reader.hold = true;
+  pair.right->setReadCB(&reader);
+  auto factory = pair.left->makeIOBufFactory();
+  std::unique_ptr<folly::IOBuf> buffer;
+  // Serialization can allocate on a CPU worker; transport callbacks stay owner.
+  std::thread cpu([&] {
+    buffer = (*factory)(128);
+    buffer->advance(16);
+    std::memcpy(buffer->writableData(), "registered", 10);
+    buffer->append(10);
+  });
+  cpu.join();
+  pair.left->writeChain(&writer, std::move(buffer));
+  pair.tick();
+  REQUIRE(
+      writer.success == 1 && writer.errors == 0 &&
+      reader.bytes == "registered");
+  REQUIRE(
+      pair.left->counters().copiedTxBytes == 0 &&
+      pair.right->counters().copiedRxBytes == 0);
+  auto before = pair.right->counters().receivePosts;
+  std::thread release([&] { reader.held.reset(); });
+  release.join();
+  pair.tick();
+  REQUIRE(pair.right->counters().receivePosts == before + 1);
+  pair.left->closeNow();
+  pair.right->closeNow();
+  pair.left.reset();
+  pair.right.reset();
+  // A retained factory has no dangling transport pointer and rejects after
+  // close.
+  bool rejected = false;
+  try {
+    auto unused = (*factory)(4);
+  } catch (const std::bad_alloc&) {
+    rejected = true;
+  }
+  REQUIRE(rejected);
+  const auto deadline =
+      std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while (pair.retirement->quarantined() > 1 &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::yield();
+  REQUIRE(pair.retirement->quarantined() == 1);
+  // The closed left connection's retained factory still owns registered arena
+  // memory, so only the right connection's admission slot can be reused.
+  auto available = pair.retirement->reserve();
+  rejected = false;
+  try {
+    auto extra = pair.retirement->reserve();
+    pair.retirement->releaseReservation(extra);
+  } catch (const std::runtime_error&) {
+    rejected = true;
+  }
+  REQUIRE(rejected);
+  pair.retirement->releaseReservation(available);
+  factory.reset();
+  while (pair.retirement->quarantined() &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::yield();
+  REQUIRE(pair.retirement->quarantined() == 0);
+}
+void borrowedAndSharedHaveExplicitCopies() {
+  Pair pair;
+  Writer writer;
+  Reader reader;
+  pair.right->setReadCB(&reader);
+  auto factory = pair.left->makeIOBufFactory();
+  auto source = (*factory)(16);
+  std::memcpy(source->writableData(), "clone", 5);
+  source->append(5);
+  auto clone = source->clone();
+  pair.left->writeChain(&writer, std::move(clone));
+  pair.tick();
+  REQUIRE(reader.bytes == "clone" && pair.left->counters().copiedTxBytes == 5);
+  pair.left->setZeroCopy(true);
+  pair.left->write(&writer, "x", 1);
+  REQUIRE(writer.errors == 1);
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+void nonmovablePauseResume() {
+  Pair pair;
+  Writer writer;
+  struct CopyReader : folly::AsyncTransport::ReadCallback {
+    UrmaAsyncTransport* transport;
+    char buffer[2];
+    std::string bytes;
+    bool pause{true};
+    void getReadBuffer(void** p, size_t* n) override {
+      *p = buffer;
+      *n = 2;
+    }
+    void readDataAvailable(size_t n) noexcept override {
+      bytes.append(buffer, n);
+      if (pause) {
+        pause = false;
+        transport->setReadCB(nullptr);
+      }
+    }
+    void readEOF() noexcept override {}
+    void readErr(const folly::AsyncSocketException&) noexcept override {
+      std::abort();
+    }
+  } reader;
+  reader.transport = pair.right.get();
+  pair.right->setReadCB(&reader);
+  pair.left->write(&writer, "abcdef", 6);
+  pair.tick();
+  REQUIRE(reader.bytes == "ab");
+  pair.right->setReadCB(&reader);
+  pair.tick();
+  REQUIRE(
+      reader.bytes == "abcdef" && pair.right->counters().copiedRxBytes == 6);
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+void closeCallbacksBuffersAndIdle() {
+  Pair pair;
+  Writer writer;
+  Reader reader;
+  pair.right->setReadCB(&reader);
+  struct BufferObserver : folly::AsyncTransport::BufferCallback {
+    size_t buffered{0}, cleared{0};
+    void onEgressBuffered() override { ++buffered; }
+    void onEgressBufferCleared() override { ++cleared; }
+  } observer;
+  pair.left->setBufferCallback(&observer);
+  pair.tick();
+  auto polls = pair.left->counters().pollCalls;
+  pair.tick();
+  REQUIRE(pair.left->counters().pollCalls == polls);
+  pair.leftProvider->blockSend = true;
+  pair.left->write(&writer, "pending", 7);
+  REQUIRE(observer.buffered == 1 && pair.left->getAllocatedBytesBuffered() > 0);
+  pair.left->closeNow();
+  pair.left->closeNow();
+  REQUIRE(writer.errors == 1 && writer.success == 0 && observer.cleared == 1);
+  REQUIRE(
+      pair.left->getAppBytesBuffered() == 0 &&
+      pair.left->getAllocatedBytesBuffered() > 0);
+  pair.right->closeNow();
+  pair.left->setBufferCallback(nullptr);
+}
+void gracefulCloseSendsFinAfterData() {
+  Pair pair;
+  Writer writer;
+  Reader reader;
+  pair.right->setReadCB(&reader);
+  pair.left->write(&writer, "before-fin", 10);
+  pair.left->close();
+  pair.tick();
+  REQUIRE(
+      writer.success == 1 && reader.bytes == "before-fin" && reader.eof == 1 &&
+      reader.errors == 0);
+  REQUIRE(!pair.left->good() && !pair.right->good());
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+
+void registeredBatchBeyondSixteenNodes() {
+  Config config{64, 64, 128, 8};
+  config.maxParts = 64;
+  Pair pair(config);
+  pair.left->setZeroCopy(true);
+  Reader reader;
+  Writer writer;
+  pair.right->setReadCB(&reader);
+  auto factory = pair.left->makeIOBufFactory();
+  const auto registrations = pair.left->counters().registrationCalls;
+  std::string expected;
+  std::unique_ptr<folly::IOBuf> chain;
+  for (size_t i = 0; i < 48; ++i) {
+    auto block = (*factory)(64);
+    std::memset(block->writableData(), 'A' + i % 26, 64);
+    block->append(64);
+    expected.append(64, 'A' + i % 26);
+    if (chain) {
+      chain->appendToChain(std::move(block));
+    } else {
+      chain = std::move(block);
+    }
+  }
+  pair.left->writeChain(&writer, std::move(chain));
+  for (unsigned i = 0; i < 20 && !writer.success && !writer.errors; ++i) {
+    pair.tick();
+  }
+  pair.tick();
+  REQUIRE(
+      writer.success == 1 && writer.errors == 0 && reader.bytes == expected);
+  REQUIRE(pair.left->counters().copiedTxBytes == 0);
+  REQUIRE(pair.right->counters().copiedRxBytes == 0);
+  REQUIRE(pair.left->counters().registrationCalls == registrations);
+  REQUIRE(pair.left->counters().txHeldSlots == 0);
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+
+void pollingModesYieldAndDoNotArmWhenPolling() {
+  for (auto mode : {PollingMode::Busy, PollingMode::Adaptive}) {
+    PollingConfig polling;
+    polling.mode = mode;
+    polling.minSpinNs = 1;
+    polling.activeSpinNs = 1;
+    polling.maxPollsPerTurn = 2;
+    polling.idlePollMinNs = 10000;
+    polling.idlePollMaxNs = 10000;
+    Pair pair(Config{8, 8, 1024, 8}, polling);
+    pair.tick();
+    if (mode == PollingMode::Busy) {
+      REQUIRE(pair.left->pollingCounters().yields > 0);
+    } else {
+      REQUIRE(pair.left->pollingCounters().timerWaits > 0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+      pair.tick();
+      REQUIRE(pair.left->timerWakeCount() > 0);
+    }
+    REQUIRE(pair.left->counters().cqArmCalls == 0);
+    Writer writer;
+    Reader reader;
+    pair.right->setReadCB(&reader);
+    pair.left->write(&writer, "polling", 7);
+    pair.tick();
+    REQUIRE(writer.success == 1 && reader.bytes == "polling");
+    REQUIRE(pair.left->counters().cqArmCalls == 0);
+    pair.left->closeNow();
+    pair.right->closeNow();
+    const auto polls = pair.left->counters().pollCalls;
+    pair.tick();
+    REQUIRE(pair.left->counters().pollCalls == polls);
+  }
+}
+
+void gracefulBulkShutdownCanDestroyFromCallback() {
+  for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+    Config config{8, 8, 1024, 8};
+    config.transferMode = mode;
+    Pair pair(config);
+    Reader reader;
+    Writer writer;
+    pair.right->setReadCB(&reader);
+    pair.left->write(&writer, "bulk-before-stop", 16);
+    struct Completion {
+      UrmaAsyncTransport::UniquePtr* owner;
+      unsigned calls{0};
+      bool success{false};
+      static void done(void* context, bool success) noexcept {
+        auto& completion = *static_cast<Completion*>(context);
+        ++completion.calls;
+        completion.success = success;
+        // The callback may release the channel's last transport owner while
+        // Core::progress() and the adapter's drive() stack are still active.
+        completion.owner->reset();
+      }
+    } left{&pair.left}, right{&pair.right};
+    pair.left->closeGracefully(Completion::done, &left);
+    pair.right->closeGracefully(Completion::done, &right);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while ((!left.calls || !right.calls) &&
+           std::chrono::steady_clock::now() < deadline) {
+      pair.tick();
+    }
+    REQUIRE(left.calls == 1 && right.calls == 1);
+    REQUIRE(left.success && right.success);
+    REQUIRE(!pair.left && !pair.right);
+    REQUIRE(writer.success == 1 && !writer.errors);
+    REQUIRE(reader.bytes == "bulk-before-stop" && reader.eof == 1);
+    while (pair.retirement->quarantined() &&
+           std::chrono::steady_clock::now() < deadline) {
+      std::this_thread::yield();
+    }
+    REQUIRE(pair.retirement->quarantined() == 0);
+    const auto first = pair.retirement->reserve();
+    const auto second = pair.retirement->reserve();
+    pair.retirement->releaseReservation(first);
+    pair.retirement->releaseReservation(second);
+  }
+}
+
+void abortedConnectionIsNotSuccessfulGracefulShutdown() {
+  Pair pair;
+  pair.left->closeNow();
+  struct Result {
+    unsigned calls{0};
+    bool success{true};
+  } result;
+  pair.left->closeGracefully(
+      [](void* context, bool success) noexcept {
+        auto& result = *static_cast<Result*>(context);
+        ++result.calls;
+        result.success = success;
+      },
+      &result);
+  REQUIRE(result.calls == 1 && !result.success);
+  pair.right->closeNow();
+}
+
+} // namespace
+int main(int argc, char** argv) {
+  folly::Init init(&argc, &argv);
+  registeredFactoryAndCrossThreadRelease();
+  borrowedAndSharedHaveExplicitCopies();
+  nonmovablePauseResume();
+  closeCallbacksBuffersAndIdle();
+  gracefulCloseSendsFinAfterData();
+  registeredBatchBeyondSixteenNodes();
+  pollingModesYieldAndDoNotArmWhenPolling();
+  gracefulBulkShutdownCanDestroyFromCallback();
+  abortedConnectionIsNotSuccessfulGracefulShutdown();
+  std::cout << "9 AsyncTransport scenarios passed (fake provider)\n";
+}

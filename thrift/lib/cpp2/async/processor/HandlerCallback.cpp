@@ -87,7 +87,11 @@ void HandlerCallback<void>::complete(folly::Try<folly::Unit>&& r) {
 
 void HandlerCallback<void>::doDone() {
   assert(cp_ != nullptr);
-  auto queue = cp_(this->ctx_.get());
+  auto queue = [&] {
+    detail::ScopedResponseIOBufFactory scope(
+        reqCtx_ ? reqCtx_->getResponseIOBufFactory() : nullptr);
+    return cp_(this->ctx_.get());
+  }();
   this->ctx_.reset();
   sendReply(std::move(queue));
 }

@@ -85,10 +85,22 @@ class DefaultPayloadSerializerStrategy final
       bool skipCompression = false);
 
   template <typename T>
-  std::unique_ptr<folly::IOBuf> packCompact(const T& data) {
+  std::unique_ptr<folly::IOBuf> packCompact(
+      const T& data, folly::IOBufFactory* ioBufFactory = nullptr) {
     CompactProtocolWriter writer;
     folly::IOBufQueue queue;
-    writer.setOutput(&queue);
+    if (ioBufFactory) {
+      queue.setIOBufFactory(ioBufFactory);
+      // QueueAppender::ensureSlow in the pinned Folly version allocates
+      // directly, bypassing IOBufQueue's factory. Reserve the complete
+      // metadata size upper bound before giving the queue to the writer.
+      const size_t size = data.serializedSizeZC(&writer);
+      const size_t capacity = size ? size : 1;
+      queue.append((*ioBufFactory)(capacity));
+      writer.setOutput(&queue, capacity);
+    } else {
+      writer.setOutput(&queue);
+    }
     data.write(&writer);
     return queue.move();
   }

@@ -1,0 +1,330 @@
+#!/usr/bin/env python3
+"""Run real Rocket RPCs, then validate accounting and sampled timestamps."""
+
+import argparse
+import json
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+from pathlib import Path
+
+
+def records(path):
+    return [json.loads(line) for line in path.read_text().splitlines() if line]
+
+
+def validate(path, open_loop=False):
+    rows = records(path)
+    summary = next(row for row in rows if row["record_type"] == "summary")
+    cohort = summary["cohort"]
+    assert cohort["attempt"] == sum(
+        cohort[key] for key in ("success", "error", "timeout", "cancelled")
+    ), summary
+    assert summary["latency_ns"]["count"] == cohort["success"], summary
+    assert summary["error_latency_ns"]["count"] == cohort["error"], summary
+    assert summary["timeout_latency_ns"]["count"] == cohort["timeout"], summary
+    for name in ("latency_ns", "error_latency_ns", "timeout_latency_ns"):
+        hist = summary[name]
+        assert hist["count"] == sum(bucket["count"] for bucket in hist["buckets"])
+        assert all(
+            a["upper_bound"] < b["upper_bound"]
+            for a, b in zip(hist["buckets"], hist["buckets"][1:])
+        )
+    if open_loop:
+        assert summary["scheduled"] == (
+            cohort["attempt"]
+            + summary["dropped_inflight"]
+            + summary["dropped_generator_late"]
+        ), summary
+        assert summary["scheduled_latency_ns"]["count"] == cohort["success"]
+        assert summary["generator_lag_ns"]["count"] == cohort["attempt"]
+        rate = summary["rate_rps"]
+        begin = summary["warmup_ms"] * rate
+        end = (summary["warmup_ms"] + summary["duration_ms"]) * rate
+        assert summary["scheduled"] == (end + 999) // 1000 - (begin + 999) // 1000
+    else:
+        window = summary["window"]
+        assert (
+            window["inflight_at_begin"] + cohort["attempt"]
+            - sum(window[key] for key in ("success", "error", "timeout", "cancelled"))
+            == window["inflight_at_end"]
+        ), summary
+    for row in rows:
+        if row["record_type"] == "request":
+            assert row["start_ns"] <= row["end_ns"]
+            if open_loop:
+                assert row["scheduled_ns"] <= row["start_ns"]
+    return summary
+
+
+def validate_server_transports(rows, expect_complete=True):
+    coverage = next(row for row in rows if row["record_type"] == "transport_coverage")
+    snapshots = [row for row in rows if row["record_type"] == "transport_summary"]
+    assert coverage["complete"] == expect_complete, coverage
+    assert coverage["records"] == len(snapshots), coverage
+    assert coverage["capture_attempts"] == coverage["observed_connections"], coverage
+    assert coverage["capture_attempts"] == coverage["records"] + coverage["records_dropped"], coverage
+    assert coverage["unavailable_records"] == coverage["capture_errors"] == coverage["pending_captures"] == 0, coverage
+    assert len({row["connection_index"] for row in snapshots}) == len(snapshots)
+    for row in snapshots:
+        assert row["role"] == "server" and row["phase"] == "connection_lifetime", row
+        assert row["available"] and not row["capture_error"], row
+        assert row["transport"] == "tcp" and row["capture_ns"] > 0 and row["capture_tid"] > 0, row
+    assert sum(row["app_tx_bytes"] for row in snapshots) > 0
+    assert sum(row["app_rx_bytes"] for row in snapshots) > 0
+    return coverage
+
+
+def check_transport_record_limit(server, client, output):
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    ready = output / "bounded-transport.ready"
+    ready.unlink(missing_ok=True)
+    with (output / "bounded-transport.stderr").open("w") as log:
+        process = subprocess.Popen([
+            str(server), f"--port={port}", "--transport_records=1",
+            "--iobuf_mode=serialize_copy", "--verify_request",
+            "--enable_observer=false", f"--ready_file={ready}",
+            f"--output={output / 'bounded-transport.jsonl'}",
+        ], stdout=log, stderr=subprocess.STDOUT)
+        try:
+            deadline = time.monotonic() + 10
+            while not ready.exists():
+                if process.poll() is not None or time.monotonic() > deadline:
+                    raise RuntimeError("bounded transport test server failed readiness")
+                time.sleep(0.02)
+            result = subprocess.run([
+                str(client), f"--port={port}", "--connections=2", "--inflight=2",
+                "--warmup_ms=20", "--duration_ms=60", "--method=echo_cpu",
+                "--request_bytes=65536", "--response_bytes=65536", "--work_iterations=0",
+                "--iobuf_mode=serialize_copy", "--verify_payload",
+                f"--output={output / 'bounded-transport-client.jsonl'}",
+            ], capture_output=True, text=True, timeout=10)
+            assert result.returncode == 0, result.stderr
+        finally:
+            process.send_signal(signal.SIGTERM)
+            try:
+                process.wait(timeout=10)
+            except subprocess.TimeoutExpired:
+                process.kill()
+                process.wait()
+                raise
+    assert process.returncode == 0
+    coverage = validate_server_transports(
+        records(output / "bounded-transport.jsonl"), expect_complete=False)
+    assert coverage["records"] == 1 and coverage["records_dropped"] == 1, coverage
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--bin-dir", type=Path, required=True)
+    parser.add_argument("--artifacts", type=Path)
+    args = parser.parse_args()
+    output = args.artifacts or Path(tempfile.mkdtemp(prefix="fbthrift-lab-smoke-"))
+    output.mkdir(parents=True, exist_ok=True)
+    client = args.bin_dir.resolve() / "fbthrift_transport_lab_client"
+    server = args.bin_dir.resolve() / "fbthrift_transport_lab_server"
+    with socket.socket() as reservation:
+        reservation.bind(("127.0.0.1", 0))
+        port = reservation.getsockname()[1]
+    ready = output / "ready.json"
+    ready.unlink(missing_ok=True)
+    server_log = (output / "server.stderr").open("w")
+    process = subprocess.Popen(
+        [
+            str(server), f"--port={port}", "--io_threads=2", "--cpu_threads=2",
+            "--sample_every=1", "--max_response_bytes=2097152",
+            "--max_request_bytes=2097152",
+            "--profile_every=1", "--profile_records=10000",
+            "--scheduler_sample_every=100",
+            "--verify_request", f"--ready_file={ready}",
+            f"--output={output / 'server.jsonl'}",
+        ],
+        stdout=server_log, stderr=subprocess.STDOUT,
+    )
+    completed = []
+    try:
+        deadline = time.monotonic() + 20
+        while not ready.exists():
+            if process.poll() is not None:
+                raise RuntimeError(f"server exited: {output / 'server.stderr'}")
+            if time.monotonic() > deadline:
+                raise TimeoutError("server readiness timeout")
+            time.sleep(0.02)
+        # These checks exercise both handler execution paths, IOBuf payload
+        # chains, independent thread/connection counts, and post-window drain.
+        cases = [
+            ("noop_evb", 0, 0, [], 0),
+            ("noop_cpu", 0, 0, [], 0),
+            ("echo_evb", 17, 32768, [], 0),
+            ("echo_cpu", 32768, 17, [], 0),
+            ("echo_cpu", 64, 64,
+             ["--load_model=open_loop", "--rate_rps=10000"], 0),
+            ("echo_cpu", 64, 64,
+             ["--load_model=open_loop", "--rate_rps=13"], 0),
+            ("echo_cpu", 64, 2097153, [], 2),
+            ("serialize_evb", 64, 64, [], 0),
+            ("serialize_cpu", 65536, 65536, [], 0),
+            ("serialize_cpu", 2097152, 2097152, [], 0),
+        ]
+        for index, (method, request, response, extra, expected) in enumerate(cases):
+            path = output / f"case-{index}.jsonl"
+            command = [
+                str(client), f"--port={port}", f"--method={method}",
+                f"--request_bytes={request}", f"--response_bytes={response}",
+                "--work_iterations=0",
+                "--io_threads=2", "--connections=3", "--inflight=8",
+                "--warmup_ms=50", "--duration_ms=150", "--timeout_ms=500",
+                "--sample_every=7", "--verify_payload", f"--output={path}",
+                f"--run_id=smoke-{index}", *extra,
+            ]
+            result = subprocess.run(command, capture_output=True, text=True, timeout=15)
+            (output / f"case-{index}.stderr").write_text(result.stderr)
+            assert result.returncode == expected, (command, result.returncode, result.stderr)
+            summary = validate(path, bool(extra))
+            if expected == 0:
+                assert summary["cohort"]["success"] > 0
+                assert summary["cohort"]["error"] == 0
+            else:
+                assert summary["cohort"]["error"] > 0
+            completed.append({"case": index, "method": method, "status": "passed"})
+        path = output / "connection-rounds.jsonl"
+        result = subprocess.run([
+            str(client), f"--port={port}", "--method=serialize_cpu",
+            "--request_bytes=64", "--response_bytes=64", "--verify_payload",
+            "--io_threads=2", "--connections=3", "--inflight=3",
+            "--connection_rounds=3", "--connection_round_pause_ms=5",
+            "--warmup_ms=10", "--duration_ms=50", "--timeout_ms=500",
+            f"--output={path}",
+        ], capture_output=True, text=True, timeout=15)
+        (output / "connection-rounds.stderr").write_text(result.stderr)
+        assert result.returncode == 0, result.stderr
+        rows = records(path)
+        summaries = [row for row in rows if row["record_type"] == "summary"]
+        samples = [row for row in rows if row["record_type"] == "connection_sample"]
+        coverage = [row for row in rows if row["record_type"] == "connection_coverage"]
+        assert [row["round_index"] for row in summaries] == [0, 1, 2]
+        assert len(samples) == 9 and len(coverage) == 3
+        assert len({row["process_instance"] for row in summaries + samples}) == 1
+        assert len({row["connection_id"] for row in samples}) == 9
+        for row in summaries:
+            assert row["cohort"]["success"] > 0 and not row["cohort"]["error"]
+            assert row["connection_rounds"] == 3
+        for row in coverage:
+            assert row["complete"] and row["records"] == row["attempted"] == 3
+        for row in samples:
+            assert row["status"] == row["close_status"] == "success", row
+            assert row["attempt_begin_ns"] <= row["ready_ns"] <= row["close_begin_ns"] <= row["closed_ns"]
+            assert row["close_semantics"] == "local_close_return"
+        completed.append({"case": "same_process_connection_rounds", "status": "passed"})
+        # Drop arrivals at the client's inflight cap; this is not server admission.
+        path = output / "overload.jsonl"
+        result = subprocess.run([
+            str(client), f"--port={port}", "--method=echo_cpu",
+            "--request_bytes=0", "--response_bytes=0", "--work_iterations=10000",
+            "--load_model=open_loop", "--rate_rps=1000000", "--inflight=1",
+            "--warmup_ms=20", "--duration_ms=100", "--timeout_ms=1000",
+            "--sample_every=7", f"--output={path}",
+        ], capture_output=True, text=True, timeout=15)
+        (output / "overload.stderr").write_text(result.stderr)
+        assert result.returncode == 0, result.stderr
+        summary = validate(path, True)
+        assert summary["dropped_inflight"] > 0
+        completed.append({"case": "overload", "status": "passed"})
+        path = output / "timeout.jsonl"
+        result = subprocess.run([
+            str(client), f"--port={port}", "--method=echo_cpu",
+            "--request_bytes=0", "--response_bytes=0",
+            "--work_iterations=10000000", "--inflight=1",
+            "--warmup_ms=0", "--duration_ms=40", "--timeout_ms=1",
+            "--sample_every=1", f"--output={path}",
+        ], capture_output=True, text=True, timeout=15)
+        (output / "timeout.stderr").write_text(result.stderr)
+        assert result.returncode == 2, result.stderr
+        summary = validate(path)
+        assert summary["cohort"]["timeout"] > 0
+        completed.append({"case": "timeout_and_drain", "status": "passed"})
+    finally:
+        process.send_signal(signal.SIGTERM)
+        try:
+            process.wait(timeout=10)
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            raise
+        server_log.close()
+    assert process.returncode == 0, process.returncode
+    server_rows = records(output / "server.jsonl")
+    validate_server_transports(server_rows)
+    server_summary = next(
+        row for row in server_rows if row["record_type"] == "server_summary"
+    )
+    assert server_summary["record_type"] == "server_summary"
+    assert server_summary["received"] > 0
+    assert server_summary["stages_ns"]["read_end_to_write_end"]["count"] > 0
+    profile_summary = next(
+        row for row in server_rows if row["record_type"] == "processor_summary"
+    )
+    assert profile_summary["stages_ns"]["pre_read_to_post_read"]["count"] > 0
+    assert profile_summary["stages_ns"]["pre_write_to_post_write"]["count"] > 0
+    assert profile_summary["contexts_live"] == 0
+    scheduler_coverage = next(
+        row for row in server_rows if row["record_type"] == "scheduler_coverage"
+    )
+    assert scheduler_coverage["eventbase_observers_installed"] == 2
+    executor_summary = next(
+        row for row in server_rows if row["record_type"] == "executor_summary"
+    )
+    executors = executor_summary["executors"]
+    assert scheduler_coverage["resource_pool_mode"], scheduler_coverage
+    assert scheduler_coverage["executors_detected"] == len(executors)
+    assert scheduler_coverage["executor_observers_installed"] == sum(
+        executor["observer_installed"] for executor in executors
+    ) > 0
+    assert scheduler_coverage["executors_with_tasks"] == sum(
+        executor["tasks_processed"] > 0 for executor in executors
+    ) > 0
+    assert executor_summary["tasks_processed"] >= executor_summary["tasks_sampled"] > 0
+    for field in ("tasks_processed", "tasks_sampled"):
+        assert executor_summary[field] == sum(executor[field] for executor in executors)
+        assert scheduler_coverage[field] == executor_summary[field]
+    for distribution in ("wait_ns", "run_wall_ns"):
+        assert executor_summary[distribution]["count"] == executor_summary["tasks_sampled"]
+        for executor in executors:
+            assert executor[distribution]["count"] == executor["tasks_sampled"], executor
+    default_async = next(
+        executor for executor in executors
+        if "DefaultAsync" in executor["resource_pools"]
+    )
+    assert default_async["observer_installed"], default_async
+    assert default_async["tasks_processed"] >= default_async["tasks_sampled"] > 0, default_async
+    assert default_async["observation"] == "tasks_observed", default_async
+    path = output / "closed-port.jsonl"
+    result = subprocess.run([
+        str(client), f"--port={port}", "--method=noop_cpu",
+        "--request_bytes=0", "--response_bytes=0",
+        "--work_iterations=0",
+        "--warmup_ms=0", "--duration_ms=40", "--timeout_ms=100",
+        "--sample_every=7", f"--output={path}",
+    ], capture_output=True, text=True, timeout=15)
+    (output / "closed-port.stderr").write_text(result.stderr)
+    assert result.returncode == 1, result.stderr
+    assert "setup failed" in result.stderr, result.stderr
+    failed_connections = [
+        row for row in records(path) if row["record_type"] == "connection_sample"
+    ]
+    assert len(failed_connections) == 1
+    assert failed_connections[0]["status"] == "error"
+    assert "ready_ns" not in failed_connections[0]
+    completed.append({"case": "connection_refused", "status": "passed"})
+    check_transport_record_limit(server, client, output)
+    completed.append({"case": "bounded_server_transport_records", "status": "passed"})
+    (output / "test-result.json").write_text(json.dumps(completed, indent=2) + "\n")
+    print(json.dumps({"artifacts": str(output), "checks": completed}, indent=2))
+
+
+if __name__ == "__main__":
+    main()

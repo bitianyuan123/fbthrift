@@ -1,0 +1,68 @@
+Start testing: Oct 20 20:30 CST
+----------------------------------------------------------
+1/4 Testing: urmalab_core_test
+1/4 Test: urmalab_core_test
+Command: "/root/redis_dev/.build-urmalab-v2/urmalab_core_test"
+Directory: /root/redis_dev/.build-urmalab-v2
+"urmalab_core_test" start time: Oct 20 20:30 CST
+Output:
+----------------------------------------------------------
+20 core scenarios passed (deterministic fake; not URMA hardware validation)
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_core_test" end time: Oct 20 20:30 CST
+"urmalab_core_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/4 Testing: urmalab_polling_test
+2/4 Test: urmalab_polling_test
+Command: "/root/redis_dev/.build-urmalab-v2/urmalab_polling_test"
+Directory: /root/redis_dev/.build-urmalab-v2
+"urmalab_polling_test" start time: Oct 20 20:30 CST
+Output:
+----------------------------------------------------------
+PollingPolicyTest: 13 cases passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_polling_test" end time: Oct 20 20:30 CST
+"urmalab_polling_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/4 Testing: urmalab_native_load_test
+3/4 Test: urmalab_native_load_test
+Command: "/root/redis_dev/.build-urmalab-v2/urmalab_native_load_test"
+Directory: /root/redis_dev/.build-urmalab-v2
+"urmalab_native_load_test" start time: Oct 20 20:30 CST
+Output:
+----------------------------------------------------------
+missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_native_load_test" end time: Oct 20 20:30 CST
+"urmalab_native_load_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/4 Testing: urmalab_native_api_test
+4/4 Test: urmalab_native_api_test
+Command: "/root/redis_dev/.build-urmalab-v2/urmalab_native_load_test" "/root/redis_dev/.build-urmalab-v2/liburmalab_native_shim.so"
+Directory: /root/redis_dev/.build-urmalab-v2
+"urmalab_native_api_test" start time: Oct 20 20:30 CST
+Output:
+----------------------------------------------------------
+native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, READ fence, remote bounds, moderation, cap limits, partial-post and retirement passed (no device, DMA, CQ or network simulation)
+missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_native_api_test" end time: Oct 20 20:30 CST
+"urmalab_native_api_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Oct 20 20:30 CST

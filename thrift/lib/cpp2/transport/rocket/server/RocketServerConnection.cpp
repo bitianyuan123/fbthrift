@@ -15,6 +15,7 @@
  */
 
 #include <thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.h>
+#include <thrift/lib/cpp2/transport/core/BufferedTransport.h>
 
 #include <memory>
 #include <utility>
@@ -100,6 +101,8 @@ RocketServerConnection::RocketServerConnection(
     : IRocketServerConnection(),
       evb_(*socket->getEventBase()),
       socket_(std::move(socket)),
+      responseIOBufFactory_(
+          socket_ ? getTransportIOBufFactory(*socket_) : nullptr),
       rawSocket_(
           socket_ ? socket_->getUnderlyingTransport<folly::AsyncSocket>()
                   : nullptr),
@@ -124,9 +127,10 @@ RocketServerConnection::RocketServerConnection(
   peerAddress_ = socket_->getPeerAddress();
 
   socket_->setReadCB(&parser_);
+  setTransportBufferCallback(*socket_, this);
+  getEgressAccountingTransport(*socket_).setSendTimeout(
+      cfg.socketWriteTimeout.count());
   if (rawSocket_) {
-    rawSocket_->setBufferCallback(this);
-    rawSocket_->setSendTimeout(cfg.socketWriteTimeout.count());
 
     if (cfg.socketOptions != nullptr) {
       auto sockfd = rawSocket_->getNetworkSocket();
@@ -285,7 +289,8 @@ void RocketServerConnection::sendErrorAfterDrain(
       state_ == ConnectionState::CLOSING || state_ == ConnectionState::CLOSED);
 
   writeBatcher_.enqueueWrite(
-      ErrorFrame(streamId, std::move(rex)).serialize(),
+      ErrorFrame(streamId, std::move(rex))
+          .serialize(responseIOBufFactory_.get()),
       nullptr,
       streamId,
       folly::SocketFds{});
@@ -297,9 +302,7 @@ RocketServerConnection::~RocketServerConnection() {
   DCHECK(inflightSinkFinalResponses_ == 0);
   DCHECK(writeBatcher_.empty());
   DCHECK(activePausedHandlers_ == 0);
-  if (rawSocket_) {
-    rawSocket_->setBufferCallback(nullptr);
-  }
+  setTransportBufferCallback(*socket_, nullptr);
 
   // Subtle: Close the socket, which will fail all outstanding writes and
   // unsubscribe the read callback, but do not destroy the object itself, since
@@ -338,7 +341,8 @@ void RocketServerConnection::closeIfNeeded() {
       ServerPushMetadata serverMeta;
       serverMeta.drainCompletePush().ensure().drainCompleteCode().from_optional(
           drainCompleteCode_);
-      sendMetadataPush(getPayloadSerializer()->packCompact(serverMeta));
+      sendMetadataPush(getPayloadSerializer()->packCompact(
+          serverMeta, responseIOBufFactory_.get()));
       // Send CONNECTION_ERROR error in case client doesn't support
       // DrainCompletePush
       sendError(StreamId{0}, RocketException(ErrorCode::CONNECTION_ERROR));
@@ -468,7 +472,7 @@ void RocketServerConnection::handleFrame(std::unique_ptr<folly::IOBuf> frame) {
           // Echo back data without 'respond' flag
           send(
               KeepAliveFrame{Flags(), std::move(keepAliveFrame).data()}
-                  .serialize());
+                  .serialize(responseIOBufFactory_.get()));
         }
       } else {
         close(
@@ -805,7 +809,8 @@ void RocketServerConnection::writeErr(
 }
 
 void RocketServerConnection::onEgressBuffered() {
-  const auto buffered = rawSocket_->getAllocatedBytesBuffered();
+  auto& transport = getEgressAccountingTransport(*socket_);
+  const auto buffered = transport.getAllocatedBytesBuffered();
   const auto oldBuffered = egressBufferSize_;
   egressBufferSize_ = buffered;
   // track egress memory consumption, drop connection if necessary
@@ -817,7 +822,7 @@ void RocketServerConnection::onEgressBuffered() {
     const auto delta = buffered - oldBuffered;
     const auto exceeds = !egressMemoryTracker_.increment(delta);
     DVLOG(10) << fmt::format("buffered: {} (+{}) B", buffered, delta);
-    if (exceeds && rawSocket_->good()) {
+    if (exceeds && transport.good()) {
       DestructorGuard dg(this);
       FB_LOG_EVERY_MS(ERROR, 1000) << fmt::format(
           "Dropping connection for ({}): exceeded egress memory limit ({}). The config value of min increment size: ({})",
@@ -834,7 +839,7 @@ void RocketServerConnection::onEgressBuffered() {
         });
       }
 
-      rawSocket_->closeNow(); // triggers writeErr() events now
+      transport.closeNow(); // triggers writeErr() events now
       return;
     }
   }
@@ -881,7 +886,8 @@ void RocketServerConnection::sendPayload(
     apache::thrift::MessageChannel::SendCallbackPtr cb) {
   auto fds = std::move(payload.fds);
   send(
-      PayloadFrame(streamId, std::move(payload), flags).serialize(),
+      PayloadFrame(streamId, std::move(payload), flags)
+          .serialize(responseIOBufFactory_.get()),
       std::move(cb),
       streamId,
       std::move(fds));
@@ -892,22 +898,30 @@ void RocketServerConnection::sendError(
     RocketException&& rex,
     apache::thrift::MessageChannel::SendCallbackPtr cb) {
   send(
-      ErrorFrame(streamId, std::move(rex)).serialize(),
+      ErrorFrame(streamId, std::move(rex))
+          .serialize(responseIOBufFactory_.get()),
       std::move(cb),
       streamId);
 }
 
 void RocketServerConnection::sendRequestN(StreamId streamId, int32_t n) {
-  send(RequestNFrame(streamId, n).serialize(), nullptr, streamId);
+  send(
+      RequestNFrame(streamId, n).serialize(responseIOBufFactory_.get()),
+      nullptr,
+      streamId);
 }
 
 void RocketServerConnection::sendCancel(StreamId streamId) {
-  send(CancelFrame(streamId).serialize(), nullptr, streamId);
+  send(
+      CancelFrame(streamId).serialize(responseIOBufFactory_.get()),
+      nullptr,
+      streamId);
 }
 
 void RocketServerConnection::sendMetadataPush(
     std::unique_ptr<folly::IOBuf> metadata) {
-  send(MetadataPushFrame::makeFromMetadata(std::move(metadata)).serialize());
+  send(MetadataPushFrame::makeFromMetadata(std::move(metadata))
+           .serialize(responseIOBufFactory_.get()));
 }
 
 void RocketServerConnection::freeStream(

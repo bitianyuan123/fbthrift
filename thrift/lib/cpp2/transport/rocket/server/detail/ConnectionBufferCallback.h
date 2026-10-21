@@ -19,6 +19,7 @@
 #include <folly/Format.h>
 #include <folly/GLog.h>
 #include <folly/io/async/AsyncTransport.h>
+#include <thrift/lib/cpp2/transport/core/BufferedTransport.h>
 
 namespace apache::thrift::rocket {
 
@@ -32,7 +33,8 @@ class ConnectionBufferCallback : public folly::AsyncTransport::BufferCallback {
 
   // AsyncTransport::BufferCallback implementation
   void onEgressBuffered() final {
-    auto* rawSocket = connection_->getRawSocket();
+    auto* rawSocket =
+        &getEgressAccountingTransport(*connection_->getSocket());
 
     const auto buffered = rawSocket->getAllocatedBytesBuffered();
     const auto oldBuffered = connection_->getEgressBufferSize();

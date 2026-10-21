@@ -15,6 +15,7 @@
  */
 
 #include <thrift/lib/cpp2/transport/rocket/server/RefactoredRocketServerConnection.h>
+#include <thrift/lib/cpp2/transport/core/BufferedTransport.h>
 
 #include <memory>
 #include <utility>
@@ -70,6 +71,8 @@ RefactoredRocketServerConnection::RefactoredRocketServerConnection(
     : IRocketServerConnection(),
       evb_(*socket->getEventBase()),
       socket_(std::move(socket)),
+      responseIOBufFactory_(
+          socket_ ? getTransportIOBufFactory(*socket_) : nullptr),
       rawSocket_(
           socket_ ? socket_->getUnderlyingTransport<folly::AsyncSocket>()
                   : nullptr),
@@ -117,9 +120,10 @@ RefactoredRocketServerConnection::RefactoredRocketServerConnection(
   peerAddress_ = socket_->getPeerAddress();
 
   socket_->setReadCB(&parser_);
+  setTransportBufferCallback(*socket_, &bufferCallback_);
+  getEgressAccountingTransport(*socket_).setSendTimeout(
+      cfg.socketWriteTimeout.count());
   if (rawSocket_) {
-    rawSocket_->setBufferCallback(&bufferCallback_);
-    rawSocket_->setSendTimeout(cfg.socketWriteTimeout.count());
 
     if (cfg.socketOptions != nullptr) {
       auto sockfd = rawSocket_->getNetworkSocket();
@@ -279,7 +283,8 @@ void RefactoredRocketServerConnection::sendErrorAfterDrain(
       state_ == ConnectionState::CLOSING || state_ == ConnectionState::CLOSED);
 
   writeBatcher_.enqueueWrite(
-      ErrorFrame(streamId, std::move(rex)).serialize(),
+      ErrorFrame(streamId, std::move(rex))
+          .serialize(responseIOBufFactory_.get()),
       nullptr,
       streamId,
       folly::SocketFds{});
@@ -291,9 +296,7 @@ RefactoredRocketServerConnection::~RefactoredRocketServerConnection() {
   DCHECK(inflightSinkFinalResponses_ == 0);
   DCHECK(writeBatcher_.empty());
   DCHECK(activePausedHandlers_ == 0);
-  if (rawSocket_) {
-    rawSocket_->setBufferCallback(nullptr);
-  }
+  setTransportBufferCallback(*socket_, nullptr);
 
   // Subtle: Close the socket, which will fail all outstanding writes and
   // unsubscribe the read callback, but do not destroy the object itself, since
@@ -332,7 +335,8 @@ void RefactoredRocketServerConnection::closeIfNeeded() {
       ServerPushMetadata serverMeta;
       serverMeta.drainCompletePush().ensure().drainCompleteCode().from_optional(
           drainCompleteCode_);
-      sendMetadataPush(getPayloadSerializer()->packCompact(serverMeta));
+      sendMetadataPush(getPayloadSerializer()->packCompact(
+          serverMeta, responseIOBufFactory_.get()));
       // Send CONNECTION_ERROR error in case client doesn't support
       // DrainCompletePush
       sendError(StreamId{0}, RocketException(ErrorCode::CONNECTION_ERROR));
@@ -524,7 +528,8 @@ void RefactoredRocketServerConnection::sendPayload(
     apache::thrift::MessageChannel::SendCallbackPtr cb) {
   // FD-bearing payloads must bypass OutgoingFrameHandler because
   // FrameContainer::serialize() only produces an IOBuf and drops FDs.
-  if (THRIFT_FLAG(rocket_use_outgoing_frame_handler) && payload.fds.empty()) {
+  if (THRIFT_FLAG(rocket_use_outgoing_frame_handler) &&
+      !responseIOBufFactory_ && payload.fds.empty()) {
     // New path: Use OutgoingFrameHandler for frame-level batching
     evb_.dcheckIsInEventBaseThread();
     if (state_ != ConnectionState::ALIVE &&
@@ -549,7 +554,8 @@ void RefactoredRocketServerConnection::sendPayload(
     // Direct path: WriteBatcher (also used for FD-bearing payloads)
     auto fds = std::move(payload.fds);
     send(
-        PayloadFrame(streamId, std::move(payload), flags).serialize(),
+        PayloadFrame(streamId, std::move(payload), flags)
+            .serialize(responseIOBufFactory_.get()),
         std::move(cb),
         streamId,
         std::move(fds));
@@ -561,7 +567,7 @@ void RefactoredRocketServerConnection::sendError(
     RocketException&& rex,
     apache::thrift::MessageChannel::SendCallbackPtr cb) {
   if (THRIFT_FLAG(rocket_use_outgoing_frame_handler) &&
-      streamId != StreamId{0}) {
+      !responseIOBufFactory_ && streamId != StreamId{0}) {
     // New path: Use OutgoingFrameHandler for frame-level batching.
     // Connection-level errors (StreamId 0) bypass OutgoingFrameHandler and go
     // through WriteBatcher directly, so that dropConnection() can properly
@@ -588,7 +594,8 @@ void RefactoredRocketServerConnection::sendError(
   } else {
     // Existing path: Use WriteBatcher directly
     send(
-        ErrorFrame(streamId, std::move(rex)).serialize(),
+        ErrorFrame(streamId, std::move(rex))
+            .serialize(responseIOBufFactory_.get()),
         std::move(cb),
         streamId);
   }
@@ -596,7 +603,7 @@ void RefactoredRocketServerConnection::sendError(
 
 void RefactoredRocketServerConnection::sendRequestN(
     StreamId streamId, int32_t n) {
-  if (THRIFT_FLAG(rocket_use_outgoing_frame_handler)) {
+  if (THRIFT_FLAG(rocket_use_outgoing_frame_handler) && !responseIOBufFactory_) {
     // New path: Use OutgoingFrameHandler for frame-level batching
     evb_.dcheckIsInEventBaseThread();
     if (state_ != ConnectionState::ALIVE &&
@@ -616,12 +623,15 @@ void RefactoredRocketServerConnection::sendRequestN(
     handler->handle(RequestNFrame(streamId, n), connectionAdapter_, nullptr);
   } else {
     // Existing path: Use WriteBatcher directly
-    send(RequestNFrame(streamId, n).serialize(), nullptr, streamId);
+    send(
+        RequestNFrame(streamId, n).serialize(responseIOBufFactory_.get()),
+        nullptr,
+        streamId);
   }
 }
 
 void RefactoredRocketServerConnection::sendCancel(StreamId streamId) {
-  if (THRIFT_FLAG(rocket_use_outgoing_frame_handler)) {
+  if (THRIFT_FLAG(rocket_use_outgoing_frame_handler) && !responseIOBufFactory_) {
     // New path: Use OutgoingFrameHandler for frame-level batching
     evb_.dcheckIsInEventBaseThread();
     if (state_ != ConnectionState::ALIVE &&
@@ -641,7 +651,10 @@ void RefactoredRocketServerConnection::sendCancel(StreamId streamId) {
     handler->handle(CancelFrame(streamId), connectionAdapter_, nullptr);
   } else {
     // Existing path: Use WriteBatcher directly
-    send(CancelFrame(streamId).serialize(), nullptr, streamId);
+    send(
+        CancelFrame(streamId).serialize(responseIOBufFactory_.get()),
+        nullptr,
+        streamId);
   }
 }
 
@@ -651,7 +664,8 @@ void RefactoredRocketServerConnection::sendMetadataPush(
   // WriteBatcher. This ensures MetadataPush frames (e.g. setup response) are
   // batched together with other frames in the same event loop iteration,
   // matching the behavior of the non-refactored connection.
-  send(MetadataPushFrame::makeFromMetadata(std::move(metadata)).serialize());
+  send(MetadataPushFrame::makeFromMetadata(std::move(metadata))
+           .serialize(responseIOBufFactory_.get()));
 }
 
 void RefactoredRocketServerConnection::freeStream(

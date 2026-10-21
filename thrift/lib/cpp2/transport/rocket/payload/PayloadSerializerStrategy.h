@@ -61,8 +61,9 @@ class PayloadSerializerStrategy {
   }
 
   template <typename T>
-  FOLLY_ALWAYS_INLINE std::unique_ptr<folly::IOBuf> packCompact(const T& data) {
-    return child_.packCompact(data);
+  FOLLY_ALWAYS_INLINE std::unique_ptr<folly::IOBuf> packCompact(
+      const T& data, folly::IOBufFactory* ioBufFactory = nullptr) {
+    return child_.packCompact(data, ioBufFactory);
   }
 
   template <typename Metadata>

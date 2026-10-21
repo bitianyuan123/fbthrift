@@ -177,9 +177,11 @@ class PayloadSerializer {
   }
 
   template <typename T>
-  std::unique_ptr<folly::IOBuf> packCompact(const T& data) {
-    return visit(
-        [&](auto& strategy) { return strategy.template packCompact<T>(data); });
+  std::unique_ptr<folly::IOBuf> packCompact(
+      const T& data, folly::IOBufFactory* ioBufFactory = nullptr) {
+    return visit([&](auto& strategy) {
+      return strategy.template packCompact<T>(data, ioBufFactory);
+    });
   }
 
   template <typename T>

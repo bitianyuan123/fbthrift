@@ -1,0 +1,798 @@
+/* SPDX-License-Identifier: Apache-2.0 */
+#include "UrmaAsyncTransport.h"
+
+#include <sys/timerfd.h>
+#include <unistd.h>
+#include <algorithm>
+#include <cassert>
+#include <chrono>
+#include <cstring>
+#include <memory_resource>
+#include <stdexcept>
+
+namespace apache::thrift::urmalab {
+namespace {
+uint64_t monotonicNs() noexcept {
+  timespec value{};
+  clock_gettime(CLOCK_MONOTONIC, &value);
+  return uint64_t(value.tv_sec) * 1000000000 + value.tv_nsec;
+}
+} // namespace
+
+UrmaAsyncTransport::TimerFd::TimerFd()
+    : fd(timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC)) {
+  if (fd < 0) {
+    throw std::runtime_error("URMA polling timerfd creation failed");
+  }
+}
+UrmaAsyncTransport::TimerFd::~TimerFd() {
+  ::close(fd);
+}
+// IOBuf's PMR path allocates its node + SharedInfo from this bounded arena.
+// Each metadata allocation retains the arena through its own deallocation,
+// including when the final IOBuf reference dies on a CPU executor thread.
+class UrmaAsyncTransport::MetadataPool final
+    : public std::pmr::memory_resource,
+      public std::enable_shared_from_this<MetadataPool> {
+ public:
+  struct Holder {
+    std::atomic<bool> busy{false};
+    Lease lease;
+    MetadataPool* owner{nullptr};
+  };
+  explicit MetadataPool(size_t n) : holders_(n), blocks_(n * 2) {}
+  std::unique_ptr<folly::IOBuf> wrap(Lease&& lease, bool empty = false) {
+    Holder* holder = nullptr;
+    for (auto& h : holders_) {
+      bool free = false;
+      if (h.busy.compare_exchange_strong(
+              free, true, std::memory_order_acquire)) {
+        holder = &h;
+        break;
+      }
+    }
+    if (!holder)
+      throw std::bad_alloc();
+    holder->owner = this;
+    holder->lease = std::move(lease);
+    try {
+      return folly::IOBuf::takeOwnership(
+          this,
+          const_cast<std::byte*>(holder->lease.data()),
+          holder->lease.capacity(),
+          0,
+          empty ? 0 : holder->lease.size(),
+          release,
+          holder,
+          false);
+    } catch (...) {
+      holder->lease.reset();
+      holder->busy.store(false, std::memory_order_release);
+      throw;
+    }
+  }
+  bool owns(const folly::IOBuf& buffer) const noexcept {
+    if (buffer.getFreeFn() != release || !buffer.getUserData())
+      return false;
+    auto* holder = static_cast<Holder*>(buffer.getUserData());
+    return holder->owner == this && bool(holder->lease) &&
+        holder->lease.mutableData() != nullptr && !buffer.isSharedOne();
+  }
+  Lease take(folly::IOBuf& buffer) noexcept {
+    assert(owns(buffer));
+    auto* h = static_cast<Holder*>(buffer.getUserData());
+    size_t offset = size_t(
+        buffer.data() - reinterpret_cast<const uint8_t*>(h->lease.data()));
+    bool resized = h->lease.resize(offset + buffer.length());
+    bool trimmed = h->lease.trimStart(offset);
+    assert(resized && trimmed);
+    return std::move(h->lease);
+  }
+
+ private:
+  struct alignas(std::max_align_t) Block {
+    std::atomic<bool> busy{false};
+    std::shared_ptr<MetadataPool> owner;
+    alignas(std::max_align_t) std::array<std::byte, 512> data;
+  };
+  static void release(void*, void* context) {
+    auto* holder = static_cast<Holder*>(context);
+    holder->lease.reset();
+    holder->busy.store(false, std::memory_order_release);
+  }
+  void* do_allocate(size_t bytes, size_t align) override {
+    if (bytes > 512 || align > alignof(std::max_align_t))
+      throw std::bad_alloc();
+    for (auto& block : blocks_) {
+      bool free = false;
+      if (block.busy.compare_exchange_strong(
+              free, true, std::memory_order_acquire)) {
+        block.owner = shared_from_this();
+        return block.data.data();
+      }
+    }
+    throw std::bad_alloc();
+  }
+  void do_deallocate(void* p, size_t, size_t) override {
+    for (auto& block : blocks_)
+      if (block.data.data() == p) {
+        auto keepAlive = std::move(block.owner);
+        block.busy.store(false, std::memory_order_release);
+        return;
+      }
+    std::terminate();
+  }
+  bool do_is_equal(
+      const std::pmr::memory_resource& other) const noexcept override {
+    return this == &other;
+  }
+  std::vector<Holder> holders_;
+  std::vector<Block> blocks_;
+};
+
+UrmaAsyncTransport::Watcher::Watcher(
+    UrmaAsyncTransport* o, folly::EventBase* evb, int fd, int kind)
+    : folly::EventHandler(evb, folly::NetworkSocket::fromFd(fd)),
+      owner_(o),
+      kind_(kind) {}
+void UrmaAsyncTransport::Watcher::handlerReady(uint16_t) noexcept {
+  owner_->drive(kind_);
+}
+UrmaAsyncTransport::RetirementGuard::RetirementGuard(
+    std::shared_ptr<RetirementService> s,
+    std::shared_ptr<Resources> r,
+    std::optional<size_t> reserved)
+    : service(std::move(s)),
+      slot(reserved ? *reserved : service->reserve()),
+      resources(std::move(r)) {}
+UrmaAsyncTransport::RetirementGuard::~RetirementGuard() {
+  service->submit(slot, std::move(resources));
+}
+UrmaAsyncTransport::UrmaAsyncTransport(
+    folly::EventBase* evb,
+    std::unique_ptr<Core> core,
+    std::shared_ptr<RetirementService> retirement,
+    folly::SocketAddress local,
+    folly::SocketAddress peer,
+    bool strict,
+    std::optional<size_t> reservedRetirementSlot,
+    PollingConfig polling)
+    : folly::AsyncTimeout(evb),
+      retirementGuard_(
+          std::move(retirement), core->resources(), reservedRetirementSlot),
+      core_(std::move(core)),
+      metadata_(std::make_shared<MetadataPool>(
+          size_t(core_->config().txSlots) + core_->config().rxSlots)),
+      eventBase_(evb),
+      local_(std::move(local)),
+      peer_(std::move(peer)),
+      pending_(core_->config().maxWrites),
+      cqWatcher_(this, evb, core_->eventFd(), 1),
+      releaseWatcher_(this, evb, core_->releaseFd(), 4),
+      asyncWatcher_(this, evb, core_->asyncFd(), 2),
+      timerWatcher_(this, evb, pollTimerFd_.fd, 3),
+      polling_(polling),
+      strictZeroCopy_(strict) {
+  if (!evb || core_->state() != State::Ready)
+    throw std::invalid_argument(
+        "UrmaAsyncTransport requires connected Core and owner EventBase");
+  assertOwner();
+  for (auto& pending : pending_) {
+    pending.leases.resize(core_->maxParts());
+  }
+  core_->bindOwner();
+  if ((core_->eventFd() >= 0 &&
+       !cqWatcher_.registerHandler(
+           folly::EventHandler::READ | folly::EventHandler::PERSIST)) ||
+      !releaseWatcher_.registerHandler(
+          folly::EventHandler::READ | folly::EventHandler::PERSIST) ||
+      !timerWatcher_.registerHandler(
+          folly::EventHandler::READ | folly::EventHandler::PERSIST)) {
+    throw std::runtime_error("URMA event registration failed");
+  }
+  if (core_->asyncFd() >= 0 &&
+      !asyncWatcher_.registerHandler(
+          folly::EventHandler::READ | folly::EventHandler::PERSIST))
+    throw std::runtime_error("URMA async-event registration failed");
+  factory_ = makeIOBufFactory();
+  core_->setReadCallback(nullptr, coreError, this);
+  scheduleProgress();
+}
+UrmaAsyncTransport::~UrmaAsyncTransport() {
+  closeNow();
+  cqWatcher_.unregisterHandler();
+  releaseWatcher_.unregisterHandler();
+  asyncWatcher_.unregisterHandler();
+  timerWatcher_.unregisterHandler();
+}
+void UrmaAsyncTransport::assertOwner() const {
+  assert(eventBase_ && eventBase_->isInEventBaseThread());
+}
+std::unique_ptr<folly::IOBuf> UrmaAsyncTransport::allocateRegisteredIOBuf() {
+  assertOwner();
+  auto lease = core_->acquireTx();
+  if (!lease)
+    return nullptr;
+  return metadata_->wrap(std::move(lease), true);
+}
+std::shared_ptr<folly::IOBufFactory> UrmaAsyncTransport::makeIOBufFactory() {
+  if (factory_)
+    return factory_;
+  auto resources = core_->resources();
+  auto metadata = metadata_;
+  size_t capacity = core_->config().slotBytes;
+  return std::make_shared<folly::IOBufFactory>([resources =
+                                                    std::move(resources),
+                                                metadata = std::move(metadata),
+                                                capacity](size_t size) {
+    if (size > capacity)
+      throw std::length_error("registered IOBuf exceeds configured slotBytes");
+    auto lease = Core::acquireTx(resources);
+    if (!lease)
+      throw std::bad_alloc();
+    return metadata->wrap(std::move(lease), true);
+  });
+}
+Lease UrmaAsyncTransport::acquireRegisteredLease() noexcept {
+  assertOwner();
+  return core_->acquireTx();
+}
+folly::AsyncSocketException UrmaAsyncTransport::exception(Status status) {
+  using Ex = folly::AsyncSocketException;
+  auto type = status == Status::TimedOut                        ? Ex::TIMED_OUT
+      : status == Status::Closed || status == Status::Cancelled ? Ex::NOT_OPEN
+      : status == Status::Exhausted ? Ex::INTERNAL_ERROR
+                                    : Ex::CORRUPTED_DATA;
+  return Ex(type, "URMA transport status=" + std::to_string(unsigned(status)));
+}
+void UrmaAsyncTransport::reject(WriteCallback* cb, Status status) {
+  if (cb)
+    cb->writeErr(0, exception(status));
+}
+bool UrmaAsyncTransport::validFlags(folly::WriteFlags flags) const noexcept {
+  // CORK is a hint; logical order is unchanged. Unsupported ancillary flags
+  // must fail explicitly rather than silently alter caller semantics.
+  return flags == folly::WriteFlags::NONE || flags == folly::WriteFlags::CORK;
+}
+UrmaAsyncTransport::PendingWrite* UrmaAsyncTransport::begin(WriteCallback* cb) {
+  if (!good()) {
+    reject(cb, Status::Closed);
+    return nullptr;
+  }
+  for (auto& p : pending_)
+    if (!p.active) {
+      p.active = true;
+      p.owner = this;
+      p.callback = cb;
+      if (cb)
+        cb->writeStarting();
+      if (!good()) {
+        p.active = false;
+        reject(cb, Status::Closed);
+        return nullptr;
+      }
+      return &p;
+    }
+  reject(cb, Status::Exhausted);
+  return nullptr;
+}
+void UrmaAsyncTransport::writeDone(void* context, WriteResult result) noexcept {
+  auto* p = static_cast<PendingWrite*>(context);
+  auto* owner = p->owner;
+  auto* cb = p->callback;
+  for (auto& lease : p->leases) {
+    lease.reset();
+  }
+  p->active = false;
+  p->callback = nullptr;
+  owner->updateBufferState();
+  if (!owner->core_->bufferedBytes() && !owner->gracefulGuard_)
+    owner->cancelTimeout();
+  if (cb) {
+    if (result.status == Status::Ok)
+      cb->writeSuccess();
+    else
+      cb->writeErr(result.bytes, exception(result.status));
+  }
+}
+void UrmaAsyncTransport::writeRegistered(WriteCallback* cb, Lease&& lease) {
+  DestructorGuard guard(this);
+  assertOwner();
+  auto* pending = begin(cb);
+  if (!pending)
+    return;
+  core_->write(&lease, 1, writeDone, pending);
+  updateBufferState();
+  scheduleProgress();
+}
+void UrmaAsyncTransport::write(
+    WriteCallback* cb,
+    const void* data,
+    size_t bytes,
+    folly::WriteFlags flags) {
+  iovec v{const_cast<void*>(data), bytes};
+  writev(cb, &v, 1, flags);
+}
+void UrmaAsyncTransport::writev(
+    WriteCallback* cb,
+    const iovec* vectors,
+    size_t count,
+    folly::WriteFlags flags) {
+  DestructorGuard guard(this);
+  assertOwner();
+  if (!validFlags(flags) || count > 64 || (!vectors && count) ||
+      strictZeroCopy_) {
+    reject(cb, Status::Invalid);
+    return;
+  }
+  auto* pending = begin(cb);
+  if (!pending)
+    return;
+  Span spans[64];
+  for (size_t i = 0; i < count; ++i)
+    spans[i] = {
+        static_cast<const std::byte*>(vectors[i].iov_base), vectors[i].iov_len};
+  core_->writeCopy(spans, count, writeDone, pending);
+  updateBufferState();
+  scheduleProgress();
+}
+void UrmaAsyncTransport::writeChain(
+    WriteCallback* cb,
+    std::unique_ptr<folly::IOBuf>&& buffer,
+    folly::WriteFlags flags) {
+  DestructorGuard guard(this);
+  assertOwner();
+  auto input = std::move(buffer);
+  auto* release = cb ? cb->getReleaseIOBufCallback() : nullptr;
+  auto rejectInput = [&](Status status) {
+    if (release)
+      release->releaseIOBuf(std::move(input));
+    else
+      input.reset();
+    reject(cb, status);
+  };
+  if (!validFlags(flags)) {
+    rejectInput(Status::Invalid);
+    return;
+  }
+  size_t bytes = input ? input->computeChainDataLength() : 0;
+  if (!bytes) {
+    if (release)
+      release->releaseIOBuf(std::move(input));
+    else
+      input.reset();
+    if (cb)
+      cb->writeSuccess();
+    return;
+  }
+  bool registered = true;
+  size_t count = 0;
+  auto* node = input.get();
+  do {
+    if (node->length()) {
+      ++count;
+      registered &= metadata_->owns(*node);
+    }
+    node = node->next();
+  } while (node != input.get());
+  registered &= release == nullptr;
+  if (!registered && strictZeroCopy_) {
+    rejectInput(Status::Invalid);
+    return;
+  }
+  const size_t required =
+      registered ? count : (bytes - 1) / core_->config().slotBytes + 1;
+  if (required > core_->maxParts()) {
+    rejectInput(Status::Exhausted);
+    return;
+  }
+  PendingWrite* pending = nullptr;
+  if (good()) {
+    for (auto& candidate : pending_) {
+      if (!candidate.active) {
+        pending = &candidate;
+        pending->active = true;
+        pending->owner = this;
+        pending->callback = cb;
+        break;
+      }
+    }
+  }
+  if (!pending) {
+    rejectInput(good() ? Status::Exhausted : Status::Closed);
+    return;
+  }
+  auto& leases = pending->leases;
+  size_t used = 0;
+  if (registered) {
+    node = input.get();
+    do {
+      if (node->length())
+        leases[used++] = metadata_->take(*node);
+      node = node->next();
+    } while (node != input.get());
+  } else {
+    for (size_t i = 0; i < required; ++i) {
+      leases[i] = core_->acquireTx();
+      if (!leases[i]) {
+        if (release) {
+          release->releaseIOBuf(std::move(input));
+        } else {
+          input.reset();
+        }
+        writeDone(pending, {Status::Exhausted, 0});
+        return;
+      }
+    }
+    used = required;
+    size_t dst = 0, offset = 0;
+    node = input.get();
+    do {
+      for (size_t src = 0; src < node->length();) {
+        size_t n =
+            std::min(node->length() - src, leases[dst].capacity() - offset);
+        std::memcpy(leases[dst].mutableData() + offset, node->data() + src, n);
+        core_->recordTxCopy(n);
+        offset += n;
+        src += n;
+        leases[dst].resize(offset);
+        if (offset == leases[dst].capacity()) {
+          ++dst;
+          offset = 0;
+        }
+      }
+      node = node->next();
+    } while (node != input.get());
+  }
+  // The direct path transfers sole pool ownership into Core. ReleaseIOBuf
+  // callbacks use staging, so returned caller buffers are never still in DMA.
+  if (release)
+    release->releaseIOBuf(std::move(input));
+  else
+    input.reset();
+  if (cb) {
+    cb->writeStarting();
+  }
+  if (!good()) {
+    writeDone(pending, {Status::Closed, 0});
+    return;
+  }
+  core_->write(leases.data(), used, writeDone, pending);
+  updateBufferState();
+  scheduleProgress();
+}
+void UrmaAsyncTransport::setReadCB(ReadCallback* cb) {
+  DestructorGuard guard(this);
+  assertOwner();
+  read_ = cb;
+  if (pendingRead_)
+    deliverRead();
+  core_->setReadCallback(
+      read_ && !pendingRead_ ? readDone : nullptr, coreError, this);
+  scheduleProgress();
+}
+void UrmaAsyncTransport::readDone(void* context, Lease&& lease) noexcept {
+  auto* self = static_cast<UrmaAsyncTransport*>(context);
+  if (self->discardReads_) {
+    lease.reset();
+    return;
+  }
+  assert(!self->pendingRead_);
+  self->pendingRead_ = std::move(lease);
+  self->readOffset_ = 0;
+  self->deliverRead();
+}
+void UrmaAsyncTransport::deliverRead() noexcept {
+  while (read_ && pendingRead_ && !shutdownComplete()) {
+    if (read_->isBufferMovable()) {
+      try {
+        auto buffer = metadata_->wrap(std::move(pendingRead_));
+        readOffset_ = 0;
+        read_->readBufferAvailable(std::move(buffer));
+      } catch (...) {
+        readError(Status::Exhausted);
+      }
+      break;
+    }
+    void* data = nullptr;
+    size_t capacity = 0;
+    auto* callback = read_;
+    try {
+      callback->getReadBuffer(&data, &capacity);
+    } catch (...) {
+      readError(Status::Invalid);
+      break;
+    }
+    if (shutdownComplete())
+      break;
+    if (read_ != callback)
+      continue;
+    if (!data || !capacity) {
+      readError(Status::Invalid);
+      break;
+    }
+    size_t bytes = std::min(capacity, pendingRead_.size() - readOffset_);
+    std::memcpy(data, pendingRead_.data() + readOffset_, bytes);
+    core_->recordRxCopy(bytes);
+    readOffset_ += bytes;
+    if (readOffset_ == pendingRead_.size()) {
+      pendingRead_.reset();
+      readOffset_ = 0;
+    }
+    callback->readDataAvailable(bytes);
+  }
+  if (pendingRead_ && !read_)
+    core_->setReadCallback(nullptr, coreError, this);
+}
+void UrmaAsyncTransport::coreError(void* context, Status status) noexcept {
+  auto* self = static_cast<UrmaAsyncTransport*>(context);
+  if (status == Status::Closed) {
+    self->reportShutdown(true);
+    self->eof();
+  } else {
+    self->readError(status);
+  }
+}
+void UrmaAsyncTransport::readError(Status status) noexcept {
+  failed_ = true;
+  reportShutdown(false);
+  auto* cb = read_;
+  read_ = nullptr;
+  core_->close(status);
+  polling_.stop();
+  cancelPollTimer();
+  pendingRead_.reset();
+  if (cb)
+    cb->readErr(exception(status));
+}
+void UrmaAsyncTransport::eof() noexcept {
+  auto* cb = read_;
+  read_ = nullptr;
+  pendingRead_.reset();
+  if (cb)
+    cb->readEOF();
+}
+void UrmaAsyncTransport::close() {
+  DestructorGuard guard(this);
+  startDrain(true);
+}
+void UrmaAsyncTransport::closeGracefully(
+    ShutdownCallback callback, void* context) {
+  DestructorGuard guard(this);
+  shutdownCallback_ = callback;
+  shutdownContext_ = context;
+  startDrain(false);
+}
+void UrmaAsyncTransport::reportShutdown(bool success) noexcept {
+  auto callback = shutdownCallback_;
+  auto* context = shutdownContext_;
+  shutdownCallback_ = nullptr;
+  shutdownContext_ = nullptr;
+  if (callback) {
+    callback(context, success);
+  }
+}
+void UrmaAsyncTransport::startDrain(bool immediateEof) {
+  assertOwner();
+  if (shutdownComplete()) {
+    reportShutdown(core_->state() == State::Closed && !failed_ && !aborted_);
+    eof();
+    return;
+  }
+  if (!gracefulGuard_) {
+    gracefulGuard_.emplace(this);
+  }
+  deferredEof_ = !immediateEof;
+  discardReads_ = immediateEof;
+  core_->drain();
+  if (immediateEof) {
+    eof();
+  }
+  scheduleTimeout(sendTimeout_ ? sendTimeout_ : 5000, {});
+  scheduleProgress();
+}
+void UrmaAsyncTransport::closeNow() {
+  DestructorGuard guard(this);
+  aborted_ = aborted_ || !shutdownComplete();
+  reportShutdown(false);
+  cancelLoopCallback();
+  cancelTimeout();
+  cancelPollTimer();
+  polling_.stop();
+  timerWatcher_.unregisterHandler();
+  cqWatcher_.unregisterHandler();
+  releaseWatcher_.unregisterHandler();
+  asyncWatcher_.unregisterHandler();
+  core_->close();
+  eof();
+  updateBufferState();
+  gracefulGuard_.reset();
+}
+void UrmaAsyncTransport::cancelPollTimer() noexcept {
+  if (!timerDeadlineNs_) {
+    return;
+  }
+  timerDeadlineNs_ = 0;
+  itimerspec disabled{};
+  (void)timerfd_settime(pollTimerFd_.fd, 0, &disabled, nullptr);
+}
+void UrmaAsyncTransport::schedulePollTimer(uint64_t delayNs) noexcept {
+  timerDeadlineNs_ = monotonicNs() + delayNs;
+  itimerspec timer{};
+  timer.it_value.tv_sec = timerDeadlineNs_ / 1000000000;
+  timer.it_value.tv_nsec = timerDeadlineNs_ % 1000000000;
+  if (timerfd_settime(pollTimerFd_.fd, TFD_TIMER_ABSTIME, &timer, nullptr) !=
+      0) {
+    timerDeadlineNs_ = 0;
+    readError(Status::ProviderError);
+  }
+}
+void UrmaAsyncTransport::scheduleProgress() {
+  if (!eventBase_)
+    return;
+  if (core_->state() == State::Ready || core_->state() == State::Draining) {
+    polling_.onWakeup(PollingWakeup::LocalWork, monotonicNs());
+    cancelPollTimer();
+    eventBase_->runInLoop(this);
+  }
+  if (core_->bufferedBytes() && sendTimeout_ && !isScheduled())
+    scheduleTimeout(sendTimeout_, {});
+}
+void UrmaAsyncTransport::drive(int notification) noexcept {
+  DestructorGuard guard(this);
+  if (driving_ || !eventBase_)
+    return;
+  assertOwner();
+  driving_ = true;
+  const auto before = core_->counters().sendCqes;
+  const auto now = monotonicNs();
+  if (notification == 1) {
+    core_->consumeEvents();
+    polling_.onWakeup(PollingWakeup::CqEvent, now);
+  } else if (notification == 2) {
+    core_->consumeAsyncEvents();
+  } else if (notification == 3) {
+    uint64_t expirations;
+    (void)::read(pollTimerFd_.fd, &expirations, sizeof(expirations));
+    if (timerDeadlineNs_) {
+      ++timerWakeCount_;
+      timerWakeLateNs_ += now > timerDeadlineNs_ ? now - timerDeadlineNs_ : 0;
+      timerDeadlineNs_ = 0;
+    }
+    polling_.onWakeup(PollingWakeup::Timer, now);
+  } else if (notification == 4) {
+    core_->consumeReleaseEvents();
+    polling_.onWakeup(PollingWakeup::RxRelease, now);
+  }
+  polling_.beginTurn(now);
+  bool yield = false;
+  while (core_->state() == State::Ready || core_->state() == State::Draining) {
+    const auto done = core_->progress(64);
+    if (core_->state() != State::Ready && core_->state() != State::Draining) {
+      break;
+    }
+    const auto decision = polling_.afterPoll(monotonicNs(), done);
+    if (decision.action == PollingAction::Continue) {
+      continue;
+    }
+    if (decision.action == PollingAction::ArmEvent) {
+      if (!core_->arm()) {
+        break;
+      }
+      polling_.noteArmed();
+      // Mandatory CQ recheck before allowing WaitEvent, even at the end of
+      // this turn's normal budget. A CQE may race with the arm operation.
+      continue;
+    }
+    if (decision.action == PollingAction::Yield) {
+      cancelPollTimer();
+      yield = true;
+    } else if (decision.action == PollingAction::Timer) {
+      schedulePollTimer(decision.delayNs);
+    }
+    break;
+  }
+  if (core_->counters().sendCqes != before && core_->bufferedBytes() &&
+      sendTimeout_)
+    scheduleTimeout(sendTimeout_, {});
+  updateBufferState();
+  driving_ = false;
+  if (yield) {
+    eventBase_->runInLoop(this, false);
+  }
+  if (core_->state() == State::Closed || core_->state() == State::Failed) {
+    reportShutdown(core_->state() == State::Closed && !failed_ && !aborted_);
+    polling_.stop();
+    cancelLoopCallback();
+    cancelPollTimer();
+    cqWatcher_.unregisterHandler();
+    releaseWatcher_.unregisterHandler();
+    asyncWatcher_.unregisterHandler();
+    timerWatcher_.unregisterHandler();
+    cancelTimeout();
+    if (deferredEof_) {
+      deferredEof_ = false;
+      eof();
+    }
+    // drive() still owns a stack DestructorGuard while this member is released.
+    gracefulGuard_.reset();
+  }
+}
+void UrmaAsyncTransport::runLoopCallback() noexcept {
+  drive();
+}
+void UrmaAsyncTransport::timeoutExpired() noexcept {
+  DestructorGuard guard(this);
+  readError(Status::TimedOut);
+  closeNow();
+}
+void UrmaAsyncTransport::updateBufferState() {
+  bool pending = core_->bufferedBytes() != 0;
+  if (pending != buffered_) {
+    buffered_ = pending;
+    if (bufferCallback_) {
+      if (pending)
+        bufferCallback_->onEgressBuffered();
+      else
+        bufferCallback_->onEgressBufferCleared();
+    }
+  }
+}
+void UrmaAsyncTransport::setSendTimeout(uint32_t ms) {
+  assertOwner();
+  sendTimeout_ = ms;
+  cancelTimeout();
+  if (gracefulGuard_)
+    scheduleTimeout(ms ? ms : 5000, {});
+  else if (ms && core_->bufferedBytes())
+    scheduleTimeout(ms, {});
+}
+void UrmaAsyncTransport::setEorTracking(bool enabled) {
+  if (enabled)
+    throw std::invalid_argument("URMA EOR tracking is unsupported");
+}
+bool UrmaAsyncTransport::isDetachable() const {
+  return core_->idle() && !pendingRead_ && !isScheduled();
+}
+void UrmaAsyncTransport::detachEventBase() {
+  assertOwner();
+  if (!isDetachable())
+    throw std::logic_error("URMA transport has live callbacks or leases");
+  cancelLoopCallback();
+  cancelPollTimer();
+  timerWatcher_.unregisterHandler();
+  timerWatcher_.detachEventBase();
+  cqWatcher_.unregisterHandler();
+  releaseWatcher_.unregisterHandler();
+  asyncWatcher_.unregisterHandler();
+  cqWatcher_.detachEventBase();
+  releaseWatcher_.detachEventBase();
+  asyncWatcher_.detachEventBase();
+  folly::AsyncTimeout::detachEventBase();
+  eventBase_ = nullptr;
+}
+void UrmaAsyncTransport::attachEventBase(folly::EventBase* evb) {
+  if (eventBase_ || !evb || !evb->isInEventBaseThread())
+    throw std::logic_error("invalid URMA EventBase attach");
+  eventBase_ = evb;
+  core_->bindOwner();
+  cqWatcher_.attachEventBase(evb);
+  releaseWatcher_.attachEventBase(evb);
+  asyncWatcher_.attachEventBase(evb);
+  timerWatcher_.attachEventBase(evb);
+  folly::AsyncTimeout::attachEventBase(evb);
+  if ((core_->eventFd() >= 0 &&
+       !cqWatcher_.registerHandler(
+           folly::EventHandler::READ | folly::EventHandler::PERSIST)) ||
+      !releaseWatcher_.registerHandler(
+          folly::EventHandler::READ | folly::EventHandler::PERSIST) ||
+      !timerWatcher_.registerHandler(
+          folly::EventHandler::READ | folly::EventHandler::PERSIST))
+    throw std::runtime_error("URMA event registration failed");
+  if (core_->asyncFd() >= 0 &&
+      !asyncWatcher_.registerHandler(
+          folly::EventHandler::READ | folly::EventHandler::PERSIST))
+    throw std::runtime_error("URMA async-event registration failed");
+  scheduleProgress();
+}
+} // namespace apache::thrift::urmalab

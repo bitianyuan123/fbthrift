@@ -26,6 +26,7 @@
 #include <thrift/lib/cpp2/async/processor/ServerInterface.h>
 #include <thrift/lib/cpp2/async/processor/ServerRequest.h>
 #include <thrift/lib/cpp2/protocol/BinaryProtocol.h>
+#include <thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h>
 
 namespace apache::thrift {
 
@@ -277,9 +278,14 @@ Response GeneratedAsyncProcessorBase::serializeResponseImpl(
 
   // Preallocate small buffer headroom for transports metadata & framing.
   constexpr size_t kHeadroomBytes = 128;
-  auto buf = folly::IOBuf::create(kHeadroomBytes + bufSize);
+  auto* factory = detail::getResponseIOBufFactory();
+  auto buf = factory ? (*factory)(kHeadroomBytes + bufSize)
+                     : folly::IOBuf::create(kHeadroomBytes + bufSize);
   buf->advance(kHeadroomBytes);
   queue.append(std::move(buf));
+  if (factory) {
+    queue.setIOBufFactory(factory);
+  }
 
   prot->setOutput(&queue, bufSize);
   if (ctx) {

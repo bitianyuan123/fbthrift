@@ -84,6 +84,8 @@ option(
   "Enable the RPC transport stack and its dependencies (fizz, wangle, mvfst)."
   ON)
 option(THRIFT_BENCHMARKS "Enable benchmarks (requires google/benchmark)." ON)
+option(THRIFT_TRANSPORT_LAB "Build the controlled Rocket transport benchmark." OFF)
+option(THRIFT_URMA "Build the experimental native URMA Rocket transport." OFF)
 option(THRIFT_TESTS "Enable tests (requires GTest)." OFF)
 option(THRIFT_PY_DEPRECATED
        "Enable the deprecated thrift-py library; use thrift-python instead" ON)
@@ -148,6 +150,12 @@ endif ()
 find_package(folly CONFIG QUIET)
 if (NOT folly_FOUND)
   thrift_fetch_github(facebook folly)
+endif ()
+
+# A system fmt discovered by a fetched Folly has directory-local imported
+# targets. Thrift also links fmt directly, so resolve it in this scope.
+if (NOT TARGET fmt::fmt)
+  find_package(fmt CONFIG REQUIRED)
 endif ()
 
 # Older folly installs export Threads::Threads without declaring it.
@@ -331,6 +339,21 @@ if (thrift_skipped_install)
 endif ()
 
 add_subdirectory(thrift)
+if (THRIFT_URMA)
+  if (NOT THRIFT_RPC)
+    message(FATAL_ERROR "THRIFT_URMA requires THRIFT_RPC")
+  endif ()
+  set(URMALAB_NATIVE ON)
+  set(URMALAB_FOLLY ON)
+  add_subdirectory(thrift/transport/urmalab)
+  add_subdirectory(thrift/transport/urma_rpc)
+endif ()
+if (THRIFT_TRANSPORT_LAB)
+  if (NOT THRIFT_RPC)
+    message(FATAL_ERROR "THRIFT_TRANSPORT_LAB requires THRIFT_RPC")
+  endif ()
+  add_subdirectory(thrift/benchmark/transport_lab)
+endif ()
 
 # include(CPack) snapshots the CPACK_* variables where it is called, so keep it
 # after every target, install rule and CPACK_* setting.

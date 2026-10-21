@@ -1,0 +1,46 @@
+native_and_core_ctest
+["ctest", "--test-dir", "/tmp/fbthrift-urmalab-native", "--output-on-failure", "-V"]
+exit_code=0
+Internal ctest changing into directory: /tmp/fbthrift-urmalab-native
+UpdateCTestConfiguration  from :/tmp/fbthrift-urmalab-native/DartConfiguration.tcl
+UpdateCTestConfiguration  from :/tmp/fbthrift-urmalab-native/DartConfiguration.tcl
+Test project /tmp/fbthrift-urmalab-native
+Constructing a list of tests
+Done constructing a list of tests
+Updating test list for fixtures
+Added 0 tests to meet fixture requirements
+Checking test dependency graph...
+Checking test dependency graph end
+test 1
+    Start 1: urmalab_core_test
+
+1: Test command: /tmp/fbthrift-urmalab-native/urmalab_core_test
+1: Working Directory: /tmp/fbthrift-urmalab-native
+1: Test timeout computed to be: 10000000
+1: 9 core scenarios passed (deterministic fake; not URMA hardware validation)
+1/2 Test #1: urmalab_core_test ................   Passed    0.02 sec
+test 2
+    Start 2: urmalab_native_load_test
+
+2: Test command: /tmp/fbthrift-urmalab-native/urmalab_native_load_test
+2: Working Directory: /tmp/fbthrift-urmalab-native
+2: Test timeout computed to be: 10000000
+2: missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback
+2/2 Test #2: urmalab_native_load_test .........   Passed    0.00 sec
+
+100% tests passed, 0 tests failed out of 2
+
+Total Test time (real) =   0.02 sec
+
+
+core_asan_ubsan
+["/tmp/fbthrift-urmalab-sanitize/urmalab_core_test"]
+exit_code=0
+9 core scenarios passed (deterministic fake; not URMA hardware validation)
+
+
+folly_adapter_asan_ubsan
+["/tmp/urmalab_transport_asan"]
+exit_code=0
+5 AsyncTransport scenarios passed (fake provider)
+

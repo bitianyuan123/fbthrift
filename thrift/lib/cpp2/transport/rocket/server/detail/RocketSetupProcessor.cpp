@@ -407,7 +407,8 @@ void RocketSetupProcessor::configureConnectionSettings(
   }
 
   connection.sendMetadataPush(
-      PayloadSerializer::getInstance()->packCompact(serverMeta));
+      PayloadSerializer::getInstance()->packCompact(
+          serverMeta, connContext_.getResponseIOBufFactory().get()));
 }
 
 folly::Expected<std::optional<CustomCompressionSetupResponse>, std::string>

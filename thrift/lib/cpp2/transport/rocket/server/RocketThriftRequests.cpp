@@ -585,7 +585,8 @@ void ThriftServerRequestResponse::sendThriftResponse(
           std::move(data),
           std::move(getRequestContext()->getHeader()->fds),
           context_.connection().isDecodingMetadataUsingBinaryProtocol(),
-          context_.connection().getRawSocket());
+          context_.connection().getRawSocket(),
+          getRequestContext()->getResponseIOBufFactory().get());
     }
   } catch (std::exception const& ex) {
     auto error = makeResponseRpcError(
