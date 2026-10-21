@@ -247,6 +247,25 @@ def check_run_evidence(run, directory, expected, requirements):
             fail_run(run, key, key + " failed; inspect errors and missing_evidence")
 
 
+def endpoint_stderr_tail(directory, role):
+    """Read only a bounded tail of the endpoint's retrieved stderr artifact."""
+    path = directory / role / (role + ".stderr")
+    result = {"source_file": str(path), "limit_bytes": 1024}
+    try:
+        with path.open("rb") as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - result["limit_bytes"]))
+            tail = stream.read(result["limit_bytes"])
+    except FileNotFoundError:
+        return {**result, "status": "not_collected"}
+    except OSError as exc:
+        return {**result, "status": "read_error", "error": type(exc).__name__}
+    omitted = max(0, size - len(tail))
+    return {**result, "status": "valid", "text": tail.decode(errors="replace"),
+            "size_bytes": size, "included_bytes": len(tail),
+            "omitted_bytes": omitted, "truncated": omitted > 0}
+
+
 def console_result(run, directory):
     """Bound console diagnostics; full raw evidence remains in the run tree."""
     result = {key: run.get(key) for key in ("run_id", "parameters", "status", "error")}
@@ -254,6 +273,8 @@ def console_result(run, directory):
         return result
     result["result_file"] = str(directory / "run.json")
     result["failure_stage"] = run.get("failure_stage")
+    result["endpoint_stderr"] = {
+        role: endpoint_stderr_tail(directory, role) for role in ("server", "client")}
     for role in ("server", "client"):
         if role + "_exit" in run:
             result[role + "_exit"] = run[role + "_exit"]
@@ -382,7 +403,7 @@ def execute(plan, output, repeat, parameters, index):
                 except Exception as exc:
                     run.setdefault("cleanup_errors", []).append(role + " agent: " + str(exc))
                     fail_run(run, "cleanup", role + " agent: " + str(exc))
-        if run.get("client_returncode") == 0 and plan.get("expected_transport") is not None:
+        if plan.get("expected_transport") is not None:
             try:
                 check_run_evidence(run, directory, expand(plan["expected_transport"], variables),
                                    expand(plan.get("urma_requirements", {}), variables))

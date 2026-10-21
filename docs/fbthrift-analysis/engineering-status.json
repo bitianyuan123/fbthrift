@@ -160,6 +160,66 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
+    "output": "/home/bty/fbthrift_diag/functional-IcEy7V63/run",
+    "status": "first_64k_write_imm_client_exception_pending_stderr",
+    "source_identity": "Operator terminal excerpt; commit and binary hashes not independently collected.",
+    "hardware_free_handshake_checks_passed": 6,
+    "deployment_and_peer_checks_passed": true,
+    "two_host_rpc_started": true,
+    "completed_cases": [
+      {
+        "case": "0000-8c9c212dc1",
+        "transport": "tcp",
+        "payload_bytes": 64
+      },
+      {
+        "case": "0001-1259eec12d",
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 64
+      },
+      {
+        "case": "0002-5d51722109",
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 64
+      },
+      {
+        "case": "0003-20015d5eee",
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 64
+      },
+      {
+        "case": "0004-8f41433569",
+        "transport": "tcp",
+        "payload_bytes": 65536
+      },
+      {
+        "case": "0005-c7d7176295",
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 65536
+      }
+    ],
+    "failed_case": {
+      "case": "0006-221b4fa2bf",
+      "transport": "urma",
+      "transfer_mode": "write_imm",
+      "payload_bytes": 65536,
+      "slot_bytes": 262144,
+      "tx_slots": 32,
+      "rx_slots": 32,
+      "client_exit": 1,
+      "server_exit": 0,
+      "server_forced_kill": false
+    },
+    "acceptance": "partial; six cases reported completed by runner, complete functional matrix and performance acceptance remain pending",
+    "root_cause": "not established; client top-level exception text needed, not the previous server SIGABRT",
+    "next_action": "Read existing client/server stderr and bounded summaries from failed case on server1; no rerun or full log upload required."
+  },
+  "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
+  "previous_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-lO595AS2/run",
     "status": "native_send_server_sigabrt_after_client_success",
     "hardware_free_handshake_checks_passed": 6,
@@ -183,5 +243,19 @@
     "source_identity": "operator terminal and core paths supplied; commit/build hashes not independently read",
     "next_action": "Update both source checkouts and execute operation guide step 2 with a fresh output; do not run performance until functionality passes."
   },
-  "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json"
+  "failure_diagnostic_update": {
+    "date": "2026-10-21",
+    "base_commit": "d6490b9aef",
+    "changes": [
+      "Validate retrieved evidence after nonzero client exit while preserving the first failure",
+      "Console includes at most 1024 source bytes of stderr per endpoint and explicit truncation counts",
+      "Early native capability failures report actual requested transfer mode and required versus advertised capacities"
+    ],
+    "local_validation": {
+      "lab_python_tests_passed": 76,
+      "native_load_and_api_shim_tests_passed": 2,
+      "native_target_incremental_build": "passed"
+    },
+    "hardware_root_cause": "pending failed-case stderr; no capacity threshold or transport protocol change"
+  }
 }

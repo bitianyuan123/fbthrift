@@ -19,7 +19,7 @@
 
 后续 `blocked` 是前项失败导致未执行，不是独立的负载错误。`--local-only` 走 same-EID loopback，不能替代双机验收；部分 CTP 设备不支持它，其失败也不能直接证明双机不通。
 
-双机用例现在直接打印失败阶段、两端退出状态、传输/特性验收的前几条原因。完整原因仍在 `run.json`；先看进程退出，再看缺失汇总，不能用客户端成功覆盖服务端崩溃。
+双机用例现在直接打印失败阶段、两端退出状态、传输/特性验收的前几条原因，以及每端 stderr 最后 1 KiB（注明源文件和省略字节数）。客户端非零退出时仍分析已回收证据，保留原始失败原因。完整原因仍在 `run.json`；先看进程退出，再看缺失汇总，不能用客户端成功覆盖服务端崩溃。
 
 ## 编辑器目录被误当成工程改动
 
@@ -98,3 +98,14 @@ urmalab/UrmaAsyncTransport.cpp   drive()
 **原因：** 操作指南为每轮创建唯一父目录，末级统一叫 `run`。旧 `check_peer()` 仅用末级名称生成远端 `.fbthrift-lab-peer-check/run`，第二轮可能碰到旧检查目录；这与业务 URMA 通信无关。
 
 **修复与操作：** 每次对端检查使用独立 UUID 目录，并在本地 `peer-check.json` 保存该次对应关系。下载报告只读取本次目录，原始结果保留。用户继续原有操作指南，不需要手工删除旧目录。
+
+
+## 64 KiB WRITE_IMM：客户端退出 1，服务端正常退出
+
+**现场：** 后续 `functional-IcEy7V63/run` 的前六项完成：64 B 的 TCP、URMA SEND / WRITE_IMM / READ，以及 64 KiB 的 TCP、URMA SEND。`0006-221b4fa2bf`（64 KiB WRITE_IMM）客户端退出 1；服务端收到测试器 TERM 后正常退出 0，没有强杀。此前 SEND 的 SIGABRT 在这轮对应场景未重现，但不代表整个功能矩阵已通过。
+
+**判断边界：** 客户端 `main()` 捕获 `std::exception` 时返回 1，并在 stderr 写 `transport_lab_client: ...`。普通 RPC 错误、超时或关闭失败的汇总结果通常返回 2。仅凭退出 1 不能判定 DMA 故障或性能不足，应先读本次已回收的 `client/client.stderr`、`server/server.stderr` 与 JSONL 记录。成功的其他传输模式不能替代失败项证据；后续未执行项也不能记为通过。
+
+**取证与下一步：** 所有文件已回收到控制端的 `results/v2-functional/0006-221b4fa2bf/`。先打印两端 stderr 最后约 2 KiB，以及 summary 的 `first_error`、退出和传输字段，无需重跑、上传完整日志或调整超时。当前根因仍待该异常文本确认，功能矩阵通过前不进入性能对照。
+
+**诊断字段修复：** 资源准备提前失败时，旧 native provider 从尚未赋值的运行配置取 `transfer_mode`，可能显示默认的 SEND（0）。现单独保存本次请求配置，打印真实模式、`slot_bytes`、所需读写字节数及设备公布的能力；进程池能力不足异常也附相同数值。该修复不改变能力门槛和传输行为，旧失败日志中的 `transfer_mode=0` 不能单独证明实际改走 SEND 或 TCP。本轮是否由设备能力门槛触发，仍需 stderr 确认。

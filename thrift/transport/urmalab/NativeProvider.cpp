@@ -34,6 +34,16 @@ NativeConfig checkedNativeConfig(NativeConfig config) {
         "URMA bonding device requires explicit standalone-iodie");
   return config;
 }
+std::string requestedCapacityDiagnostic(const Config& config) {
+  const uint64_t readBytes = config.transferMode == TransferMode::Read
+      ? config.slotBytes : 0;
+  const uint64_t writeBytes = config.transferMode == TransferMode::WriteImm
+      ? uint64_t(config.slotBytes) + kWireHeader : 0;
+  return " transfer_mode=" + std::to_string(unsigned(config.transferMode)) +
+      " slot_bytes=" + std::to_string(config.slotBytes) +
+      " required_read_bytes=" + std::to_string(readBytes) +
+      " required_write_bytes=" + std::to_string(writeBytes);
+}
 #define URMA_FUNCTIONS(F)                                                \
   F(init)                                                                \
   F(get_device_by_name)                                                  \
@@ -200,7 +210,11 @@ struct NativeProcessPool::Impl {
       if ((c.transferMode == TransferMode::WriteImm &&
            caps.max_write_size < uint64_t(c.slotBytes) + kWireHeader) ||
           (c.transferMode == TransferMode::Read && caps.max_read_size < c.slotBytes))
-        throw std::runtime_error("native process pool bulk capacity unsupported");
+        throw std::runtime_error(
+            "native process pool bulk capacity unsupported:" +
+            requestedCapacityDiagnostic(c) +
+            " advertised_max_read=" + std::to_string(caps.max_read_size) +
+            " advertised_max_write=" + std::to_string(caps.max_write_size));
       context = api->create_context(device, config.eidIndex);
       if (!context) throw std::runtime_error("native process pool create_context failed");
       { std::lock_guard guard(mutex); ++counters.contextsCreated; }
@@ -510,13 +524,14 @@ class NativeProvider final : public Provider {
         " advertised_max_read=" + std::to_string(maxRead_) +
         " advertised_max_write=" + std::to_string(maxWrite_) +
         " CTP_SEND_limit=4096" +
-        " transfer_mode=" + std::to_string(unsigned(poolConfig_.transferMode)) +
+        requestedCapacityDiagnostic(requestedConfig_) +
         " cq_moderation_count=" + std::to_string(config_.cqModerationCount) +
         " cq_moderation_period_us=" + std::to_string(config_.cqModerationPeriodUs) +
         " cq_moderation_applied=" + std::to_string(moderationApplied_) +
         " process_pool=" + std::to_string(bool(shared_));
   }
   bool preparePool(const MemoryRegion& region, const Config& config) override {
+    requestedConfig_ = config;
     if (!shared_ || !shared_->memory->compatible(config) ||
         region.owner.get() != shared_->memory.get() ||
         region.base != shared_->region.base || region.bytes != shared_->region.bytes ||
@@ -531,6 +546,7 @@ class NativeProvider final : public Provider {
     return prepare(region.base, region.bytes, config);
   }
   bool prepare(void* arena, size_t bytes, const Config& config) override {
+    requestedConfig_ = config;
     if (context_ || (shared_ && (!view_.owner || shared_->failed.load(std::memory_order_acquire))))
       return false;
     frameBytes_ = config.transferMode == TransferMode::Send
@@ -1120,6 +1136,7 @@ class NativeProvider final : public Provider {
   NativeProcessPool::Impl::Route* route_{nullptr};
   MemoryRegion view_;
   Config poolConfig_;
+  Config requestedConfig_; // Diagnostic snapshot, including failed preparation.
   urma_context_t* context_{nullptr};
   urma_jfce_t* jfce_{nullptr};
   urma_jfc_t* jfc_{nullptr};

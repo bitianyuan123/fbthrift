@@ -362,6 +362,55 @@ void checkProcessPoolAbi(const char* path, void* library) {
   std::cout << "async consumer death: unacknowledged SDK objects quarantined; "
                "zero subsequent delete/unregister calls (intentional process-lifetime retention)\n";
 }
+void checkBulkCapacityDiagnostics(const char* path, void* library) {
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  auto limits = symbol<decltype(&urmalab_shim_limits)>(library, "urmalab_shim_limits");
+  NativeConfig native;
+  native.library = path; native.device = "urmalab-test-only";
+  for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+    reset();
+    // Fail before context creation or poolConfig_ assignment, including the
+    // WRITE_IMM wire header above a power-of-two advertised write capacity.
+    limits(65536, 262143, 262144);
+    Config config{2, 2, 262144, 2}; config.transferMode = mode;
+    auto checkDiagnostic = [mode](const std::string& message) {
+      const auto diagnostic = message + " ";
+      CHECK(diagnostic.find(" slot_bytes=262144 ") != std::string::npos);
+      CHECK(diagnostic.find(" advertised_max_read=262143 ") != std::string::npos);
+      CHECK(diagnostic.find(" advertised_max_write=262144 ") != std::string::npos);
+      if (mode == TransferMode::WriteImm) {
+        CHECK(diagnostic.find(" transfer_mode=1 ") != std::string::npos);
+        CHECK(diagnostic.find(" required_read_bytes=0 ") != std::string::npos);
+        CHECK(diagnostic.find(" required_write_bytes=262168 ") != std::string::npos);
+      } else {
+        CHECK(diagnostic.find(" transfer_mode=2 ") != std::string::npos);
+        CHECK(diagnostic.find(" required_read_bytes=262144 ") != std::string::npos);
+        CHECK(diagnostic.find(" required_write_bytes=0 ") != std::string::npos);
+      }
+    };
+    Core core(config, makeNativeProvider(native));
+    CHECK(core.state() == State::Failed);
+    CHECK(core.diagnostic().find("stage=capability_validation ") != std::string::npos);
+    checkDiagnostic(core.diagnostic());
+    CHECK(core.retire());
+
+    auto memory = std::make_shared<ProcessMemoryPool>(PoolConfig{config, 2, 1});
+    auto pool = std::make_shared<NativeProcessPool>(native, memory, 1);
+    bool failed = false;
+    try {
+      pool->prewarm();
+    } catch (const std::runtime_error& error) {
+      failed = true;
+      CHECK(std::string(error.what()).find("native process pool bulk capacity unsupported") == 0);
+      checkDiagnostic(error.what());
+    }
+    CHECK(failed);
+    pool.reset();
+    CHECK(stat(SHIM_CONTEXT_CREATE_CALLS) == 0);
+    CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  }
+}
 void checkNativeAbi(const char* path) {
   void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   CHECK(library != nullptr);
@@ -452,6 +501,7 @@ void checkNativeAbi(const char* path) {
     CHECK(provider->retire());
     CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
   }
+  checkBulkCapacityDiagnostics(path, library);
   checkProcessPoolAbi(path, library);
   dlclose(library); // Native sharedApi retains its process-scoped library ref.
   std::cout << "native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, "
