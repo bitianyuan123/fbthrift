@@ -5,6 +5,7 @@
 #include <array>
 #include <algorithm>
 #include <cstring>
+#include <cerrno>
 #include <vector>
 #include <poll.h>
 #include <thread>
@@ -15,6 +16,7 @@
 #include <stdexcept>
 #include <string>
 #include "NativeProvider.h"
+#include "MemoryLayout.h"
 #include "ProcessMemoryPool.h"
 
 using namespace apache::thrift::urmalab;
@@ -23,6 +25,21 @@ using namespace apache::thrift::urmalab;
   std::cerr << "native ABI check failed: " #expr " line " << __LINE__ << "\n"; \
   std::abort(); } } while (false)
 namespace {
+class AlignedArena {
+ public:
+  explicit AlignedArena(size_t bytes)
+      : storage_(bytes + kRegistrationAlignment - 1), bytes_(bytes) {}
+  std::byte* data() {
+    const auto address = reinterpret_cast<uintptr_t>(storage_.data());
+    return reinterpret_cast<std::byte*>(
+        (address + kRegistrationAlignment - 1) & ~(kRegistrationAlignment - 1));
+  }
+  size_t size() const { return bytes_; }
+ private:
+  std::vector<std::byte> storage_;
+  size_t bytes_;
+};
+
 template<class Function>
 Function symbol(void* library, const char* name) {
   auto ptr = reinterpret_cast<Function>(dlsym(library, name));
@@ -411,6 +428,163 @@ void checkBulkCapacityDiagnostics(const char* path, void* library) {
     CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
   }
 }
+
+void checkRegistrationDiagnostics(const char* path, void* library) {
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  auto fail = symbol<decltype(&urmalab_shim_fail_register_errno)>(library, "urmalab_shim_fail_register_errno");
+  auto extension = symbol<decltype(&urmalab_shim_register_extension)>(library, "urmalab_shim_register_extension");
+  auto cleanup = symbol<decltype(&urmalab_shim_cleanup_errno)>(library, "urmalab_shim_cleanup_errno");
+  NativeConfig native;
+  native.library = path; native.device = "urmalab-test-only";
+  struct Failure { uint32_t call; int error; uint32_t flags, length; };
+  const Failure failures[] = {
+      {1, ENOMEM, 0, 0}, {2, 0, 0, 0}, {2, ENOMEM, 0, 0},
+      {2, 0, 1, 0}, {2, 0, 0, 16}};
+  for (bool pooled : {false, true}) {
+    for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+      for (const auto& failure : failures) {
+        reset();
+        const bool ext = failure.flags || failure.length;
+        if (ext) extension(failure.call, failure.flags, failure.length);
+        else fail(failure.call, failure.error);
+        cleanup(ENOTTY);
+        Config config{3, 2, 65536, 3}; config.transferMode = mode;
+        const uint64_t stride = (config.slotBytes + kWireHeader + 63) & ~uint64_t(63);
+        const uint64_t rxOffset = receiveAreaOffset(stride * config.txSlots, mode);
+        AlignedArena arena(rxOffset + stride * config.rxSlots +
+                           kControlBytes * (config.txSlots + config.rxSlots));
+        std::shared_ptr<ProcessMemoryPool> memory;
+        std::shared_ptr<NativeProcessPool> pool;
+        std::unique_ptr<Provider> provider;
+        uint64_t va = reinterpret_cast<uintptr_t>(arena.data());
+        uint64_t length = arena.size();
+        if (pooled) {
+          memory = std::make_shared<ProcessMemoryPool>(PoolConfig{config, 5, 2});
+          pool = std::make_shared<NativeProcessPool>(native, memory, 1);
+          va = reinterpret_cast<uintptr_t>(memory->region().base);
+          length = memory->region().bytes;
+        } else {
+          provider = makeNativeProvider(native);
+        }
+        if (failure.call == 2) {
+          const bool write = mode == TransferMode::WriteImm;
+          va += pooled ? (write ? memory->region().rxOffset : memory->region().txOffset) :
+              (write ? rxOffset : 0);
+          length = pooled ? (write ? memory->region().rxBytes : memory->region().txBytes) :
+              stride * (write ? config.rxSlots : config.txSlots);
+        }
+        const uint32_t access = failure.call == 1 ? URMA_ACCESS_LOCAL_ONLY :
+            mode == TransferMode::WriteImm ? URMA_ACCESS_READ | URMA_ACCESS_WRITE : URMA_ACCESS_READ;
+        std::string diagnostic;
+        errno = E2BIG; // Must not survive an SDK failure that leaves errno unset.
+        if (pooled) {
+          try { pool->prewarm(); }
+          catch (const std::runtime_error& error) { diagnostic = error.what(); }
+          CHECK(pool->snapshotStats().failed);
+          const std::string prefix = ext ? "native process pool segment extension unsupported:" :
+              failure.call == 1 ? "native process pool register local failed:" :
+                                  "native process pool register export failed:";
+          CHECK(diagnostic.find(prefix) == 0);
+        } else {
+          CHECK(!provider->prepare(arena.data(), arena.size(), config));
+          errno = EBUSY;
+          diagnostic = provider->diagnostic();
+          const std::string stage = ext ? "exported_window_extension_validation" :
+              failure.call == 1 ? "register_seg" : "register_exported_window";
+          CHECK(diagnostic.find("stage=" + stage + " ") != std::string::npos);
+        }
+        CHECK(diagnostic.find("requested_va=" + std::to_string(va) + " ") != std::string::npos);
+        CHECK(diagnostic.find("requested_len=" + std::to_string(length) + " ") != std::string::npos);
+        CHECK(diagnostic.find("requested_access=" + std::to_string(access) + " ") != std::string::npos);
+        CHECK(diagnostic.find("token") == std::string::npos);
+        if (ext) {
+          CHECK(diagnostic.find("registration_result=unsupported_extension ") != std::string::npos);
+          CHECK(diagnostic.find("returned_ext_flags=" + std::to_string(failure.flags) + " ") != std::string::npos);
+          CHECK((diagnostic + " ").find("returned_ext_len=" + std::to_string(failure.length) + " ") != std::string::npos);
+          CHECK(diagnostic.find("sdk_errno") == std::string::npos);
+        } else {
+          CHECK(diagnostic.find("registration_result=nullptr ") != std::string::npos);
+          CHECK(diagnostic.find("sdk_errno=" + std::to_string(failure.error) + " ") != std::string::npos);
+          CHECK(diagnostic.find(failure.error ? "sdk_errno_status=set" : "sdk_errno_status=not_set") != std::string::npos);
+        }
+        if (pooled) {
+          pool.reset();
+        } else {
+          CHECK(provider->retire());
+          CHECK(errno == ENOTTY);
+          CHECK(provider->diagnostic() == diagnostic);
+          provider.reset();
+        }
+        CHECK(stat(SHIM_UNREGISTER_CALLS) == (failure.call - 1 + uint32_t(ext)));
+        CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+      }
+    }
+  }
+}
+
+void checkRegistrationAlignment(const char* path, void* library) {
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  NativeConfig native;
+  native.library = path; native.device = "urmalab-test-only";
+  Config config{32, 32, 262144, 32}; config.transferMode = TransferMode::WriteImm;
+  const uint64_t stride = 262208;
+  CHECK(stride * config.txSlots % 4096 == 2048); // The failing hardware layout.
+  reset();
+  {
+    auto provider = makeNativeProvider(native);
+    auto* owned = provider.get();
+    Core core(config, std::move(provider));
+    CHECK(core.state() == State::Prepared);
+    const auto endpoint = core.endpoint();
+    CHECK(get64(endpoint.data() + 96) % 4096 == 0);
+    CHECK(get64(endpoint.data() + 104) == stride * config.rxSlots);
+    CHECK(get64(endpoint.data() + 120) == stride);
+    CHECK(get64(endpoint.data() + 140) == 0);
+    CHECK(get64(endpoint.data() + 148) == stride * config.rxSlots);
+    CHECK(core.reservedBytes() == stride * (config.txSlots + config.rxSlots) +
+        2048 + kControlBytes * (config.txSlots + config.rxSlots));
+    owned->peerQuiesced(); CHECK(core.retire());
+  }
+  CHECK(stat(SHIM_REGISTER_CALLS) == 2 && stat(SHIM_UNREGISTER_CALLS) == 2);
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  reset();
+  {
+    auto memory = std::make_shared<ProcessMemoryPool>(PoolConfig{config, 32, 2});
+    auto pool = std::make_shared<NativeProcessPool>(native, memory, 1);
+    pool->prewarm();
+    const auto region = memory->region();
+    CHECK(region.rxOffset == stride * 32 + 2048);
+    CHECK(region.txBytes == stride * 32);
+    CHECK(region.rxBytes == stride * config.rxSlots * 2);
+    auto provider = makeNativeProvider(native, pool);
+    CHECK(provider->preparePool(memory->region(1), config));
+    const auto endpoint = provider->endpoint();
+    CHECK(get64(endpoint.data() + 96) == reinterpret_cast<uintptr_t>(region.base) + region.rxOffset);
+    CHECK(get64(endpoint.data() + 96) % 4096 == 0);
+    CHECK(get64(endpoint.data() + 104) == region.rxBytes);
+    CHECK(get64(endpoint.data() + 120) == stride);
+    CHECK(get64(endpoint.data() + 140) == stride * config.rxSlots);
+    CHECK(get64(endpoint.data() + 148) == stride * config.rxSlots);
+    provider->peerQuiesced(); CHECK(provider->retire());
+  }
+  CHECK(stat(SHIM_REGISTER_CALLS) == 2 && stat(SHIM_UNREGISTER_CALLS) == 2);
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  // Prove the shim rejects a misaligned remote range, while accepting its
+  // containing local-only segment; no device or DMA is simulated.
+  reset();
+  config = Config{2, 2, 4096, 2}; config.transferMode = TransferMode::Read;
+  AlignedArena arena(65536);
+  auto provider = makeNativeProvider(native);
+  CHECK(!provider->prepare(arena.data() + 1, arena.size() - 1, config));
+  CHECK(provider->diagnostic().find("stage=register_exported_window ") != std::string::npos);
+  CHECK(provider->diagnostic().find("sdk_errno=" + std::to_string(EINVAL) + " ") != std::string::npos);
+  CHECK(provider->retire());
+  CHECK(stat(SHIM_REGISTER_CALLS) == 2 && stat(SHIM_UNREGISTER_CALLS) == 1);
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+}
+
 void checkNativeAbi(const char* path) {
   void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   CHECK(library != nullptr);
@@ -425,9 +599,9 @@ void checkNativeAbi(const char* path) {
     Config config{8, 8, 4 * 1024 * 1024, 8}; config.transferMode = mode;
     const size_t txStride = (config.slotBytes + kWireHeader + 63) & ~size_t(63);
     const size_t rxStride = mode == TransferMode::Send ? 4096 : txStride;
-    const size_t bytes = txStride * config.txSlots + rxStride * config.rxSlots +
+    const size_t bytes = receiveAreaOffset(txStride * config.txSlots, mode) + rxStride * config.rxSlots +
         kControlBytes * (config.txSlots + config.rxSlots);
-    std::vector<std::byte> arena(bytes);
+    AlignedArena arena(bytes);
     NativeConfig native;
     native.library = path; native.device = "urmalab-test-only"; native.tpType = 1;
     native.bonding = "standalone-iodie";
@@ -502,6 +676,8 @@ void checkNativeAbi(const char* path) {
     CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
   }
   checkBulkCapacityDiagnostics(path, library);
+  checkRegistrationDiagnostics(path, library);
+  checkRegistrationAlignment(path, library);
   checkProcessPoolAbi(path, library);
   dlclose(library); // Native sharedApi retains its process-scoped library ref.
   std::cout << "native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, "

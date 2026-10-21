@@ -36,6 +36,8 @@ bool blockImport = false;
 int32_t failUnimport = 0;
 uint32_t unimportAsyncJetty = 0;
 uint32_t failRegisterAt = 0;
+int32_t registerErrno = 0, cleanupErrno = 0;
+uint32_t extensionAt = 0, extensionFlags = 0, extensionLength = 0;
 uint64_t maxMessage = 65536;
 uint32_t maxRead = 268435456, maxWrite = 268435456;
 
@@ -56,6 +58,7 @@ urma_status_t destroy(T* object) {
     return URMA_EINVAL;
   --stats[SHIM_LIVE_OBJECTS];
   delete object;
+  if (cleanupErrno) errno = cleanupErrno;
   return URMA_SUCCESS;
 }
 bool within(const urma_sge_t& sge, urma_target_seg_t* target) {
@@ -110,6 +113,8 @@ void urmalab_shim_reset() {
   failAsyncGet = false;
   blockImport = false; failUnimport = 0; unimportAsyncJetty = 0;
   failRegisterAt = 0;
+  registerErrno = cleanupErrno = 0;
+  extensionAt = extensionFlags = extensionLength = 0;
   maxMessage = 65536;
   maxRead = maxWrite = 268435456;
 }
@@ -151,6 +156,22 @@ void urmalab_shim_fail_unimport(int32_t count) {
 void urmalab_shim_fail_register(uint32_t call) {
   std::lock_guard guard(mutex);
   failRegisterAt = call;
+  registerErrno = 0;
+}
+void urmalab_shim_fail_register_errno(uint32_t call, int32_t error) {
+  std::lock_guard guard(mutex);
+  failRegisterAt = call;
+  registerErrno = error;
+}
+void urmalab_shim_register_extension(uint32_t call, uint32_t flags, uint32_t length) {
+  std::lock_guard guard(mutex);
+  extensionAt = call;
+  extensionFlags = flags;
+  extensionLength = length;
+}
+void urmalab_shim_cleanup_errno(int32_t error) {
+  std::lock_guard guard(mutex);
+  cleanupErrno = error;
 }
 void urmalab_shim_fail_async_get(int32_t enabled) {
   std::lock_guard guard(mutex);
@@ -359,9 +380,19 @@ int urma_flush_jetty(urma_jetty_t*, int, urma_cr_t*) {
 urma_target_seg_t* urma_register_seg(urma_context_t* c, urma_seg_cfg_t* config) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_REGISTER_CALLS];
-  if (stats[SHIM_REGISTER_CALLS] == failRegisterAt) return nullptr;
+  if (stats[SHIM_REGISTER_CALLS] == failRegisterAt) {
+    if (registerErrno) errno = registerErrno;
+    return nullptr;
+  }
   if (!check(c && config && config->va && config->len))
     return nullptr;
+  // The supported SDK's table-token protection region requires a 4 KiB VA.
+  // Local-only registrations do not allocate that protection-table region.
+  if ((config->flag.bs.access & (URMA_ACCESS_READ | URMA_ACCESS_WRITE | URMA_ACCESS_ATOMIC)) &&
+      config->va % 4096) {
+    errno = EINVAL;
+    return nullptr;
+  }
   for (auto& entry : segments) {
     if (entry.target)
       continue;
@@ -372,6 +403,10 @@ urma_target_seg_t* urma_register_seg(urma_context_t* c, urma_seg_cfg_t* config) 
     s->seg.attr.bs.access = config->flag.bs.access;
     s->seg.attr.bs.token_policy = config->flag.bs.token_policy;
     s->seg.token_id = nextId++;
+    if (stats[SHIM_REGISTER_CALLS] == extensionAt) {
+      s->seg.ext.flag.value = extensionFlags;
+      s->seg.ext.length = extensionLength;
+    }
     entry = {s, config->token_value};
     return s;
   }

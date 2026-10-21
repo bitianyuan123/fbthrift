@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "ProcessMemoryPool.h"
+#include "MemoryLayout.h"
 #include <sys/random.h>
 #include <algorithm>
 #include <bit>
@@ -63,21 +64,23 @@ ProcessMemoryPool::ProcessMemoryPool(PoolConfig c)
   rxWindowBytes_ = rxStride_ * q.rxSlots;
   controlWindowBytes_ = kControlBytes * (size_t(q.txSlots) + q.rxSlots);
   const uint64_t tx = uint64_t(txStride_) * config_.txSlots;
+  const uint64_t rxOffset = receiveAreaOffset(tx, q.transferMode);
   const uint64_t rx = uint64_t(rxWindowBytes_) * config_.receiveWindows;
   const uint64_t controls = uint64_t(controlWindowBytes_) * config_.receiveWindows;
-  if (tx > SIZE_MAX || rx > SIZE_MAX - tx || controls > SIZE_MAX - tx - rx ||
-      tx + rx + controls > config_.maxBytes)
+  if (rxOffset > SIZE_MAX || rx > SIZE_MAX - rxOffset ||
+      controls > SIZE_MAX - rxOffset - rx ||
+      rxOffset + rx + controls > config_.maxBytes)
     throw std::invalid_argument("process registered memory budget exceeded");
-  rxOffset_ = size_t(tx);
-  controlOffset_ = size_t(tx + rx);
-  bytes_ = size_t(tx + rx + controls);
+  rxOffset_ = size_t(rxOffset);
+  controlOffset_ = size_t(rxOffset + rx);
+  bytes_ = size_t(rxOffset + rx + controls);
   ssize_t result;
   do { result = getrandom(&epoch_, sizeof(epoch_), 0); }
   while (result < 0 && errno == EINTR);
   if (result != sizeof(epoch_) || !epoch_)
     throw std::runtime_error("process pool generation failed");
   void* memory = nullptr;
-  if (posix_memalign(&memory, 4096, bytes_)) throw std::bad_alloc();
+  if (posix_memalign(&memory, kRegistrationAlignment, bytes_)) throw std::bad_alloc();
   arena_ = static_cast<std::byte*>(memory);
   std::memset(arena_, 0, bytes_);
 }
@@ -88,7 +91,7 @@ ProcessMemoryPool::~ProcessMemoryPool() {
 MemoryRegion ProcessMemoryPool::region() const {
   return {arena_, bytes_,
       std::const_pointer_cast<ProcessMemoryPool>(shared_from_this()), epoch_,
-      0, rxOffset_, rxOffset_, controlOffset_ - rxOffset_, 0, 0};
+      0, txStride_ * config_.txSlots, rxOffset_, controlOffset_ - rxOffset_, 0, 0};
 }
 MemoryRegion ProcessMemoryPool::region(uint32_t window) const {
   if (window >= config_.receiveWindows) throw std::out_of_range("RX window");

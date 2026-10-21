@@ -19,11 +19,13 @@ uint32_t sendChunkBytes = 4072;
 
 ```text
 SEND:  [TX large slots][RX small frame slots][fixed control/header slots]
-WRITE: [TX serializer output][RX exported write windows][fixed control slots]
+WRITE: [TX serializer output][alignment gap][RX exported write windows][fixed control slots]
 READ:  [TX exported serializer output][RX read destinations][fixed control slots]
 ```
 
-Native 冷路径注册本地 arena；WRITE/READ 再注册需要暴露给远端的窗口，权限限制在相应区域。建链交换固定 160 字节 Endpoint，包含模式、容量、会话代次、Jetty 和 segment/token/window 描述；使用网络字节序，不传 C++ struct 布局。外部控制握手为 `URMARPC2`，旧版本不会被当作新 Endpoint 解析。[TransportFactory.cpp](../../thrift/transport/urma_rpc/TransportFactory.cpp)。
+Native 冷路径注册本地 arena；WRITE/READ 再注册需要暴露给远端的窗口，权限限制在相应区域。建链交换固定 160 字节 Endpoint，包含模式、容量、会话代次、Jetty 和 segment/token/window 描述；使用网络字节序，不传 C++ struct 布局。当前外部控制握手为 `URMARPC3`，旧版本不会被当作新 Endpoint 解析；本次对齐修复不改变协议版本。[TransportFactory.cpp](../../thrift/transport/urma_rpc/TransportFactory.cpp)。
+
+WRITE_IMM 的 RX 导出区起点必须满足本地审查到的默认 UDMA TABLE 模式 4 KiB 对齐要求。[MemoryLayout.h](../../thrift/transport/urmalab/MemoryLayout.h) 只在 TX 区之后补齐起点，不改变槽 stride 或 RX 长度；填充计入 arena 预算但不属于远端导出范围。READ 的 TX 导出区仍从已对齐的 arena 基址开始。2026-10-21 双机 64 KiB WRITE_IMM 用例停在 `register_exported_window`，旧 `262208×32` 偏移余 2048 字节；现场、SDK/kernel 参照 commit 及诊断边界见[故障说明](16-two-host-troubleshooting.md#64-kib-write_imm客户端退出-1服务端正常退出)。这些本地源码版本不等同于测试机安装版本。
 
 ```cpp
 // setup executor：可能阻塞，只在冷路径运行
@@ -43,6 +45,23 @@ post_prepared_work();
 ```
 
 `max_msg_size`、CTP SEND 完整帧上限、`max_read_size`、`max_write_size` 分别核对。MTU 不能当作 WRITE/READ 总长度上限。实现不修改全局 provider 参数或系统库。
+
+### 14.1.1 注册对齐、ARM 页大小与大页
+
+本次 **4 KiB 足以满足已核查 UDMA TABLE 路径的注册地址对齐约束**，不是“4 KiB 对齐即可保证任意设备注册成功”。设备能力、权限、pin 内存资源以及 SDK 版本仍需满足各自条件。当前 allocator 为 `posix_memalign`，没有显式 HugeTLB 模式；已完成的模拟测试不证明 ARM 不同页配置或大页硬件验收。
+
+| 层次 | 作用及约束 | 当前处理 |
+|---|---|---|
+| UMMU MAPT 权限表 | `MAPT_VPAGE_SHIFT=12`；TABLE grant 起始 VA 按 4096 对齐 | arena 基址对齐；WRITE_IMM 的 RX 导出起点再补齐 |
+| ARM Linux 基本页 | 内核配置可为 4/16/64 KiB；GUP 按系统页固定整个覆盖范围 | 不把基本页大小当作 MAPT 粒度；驱动自行按 `PAGE_MASK` 处理 pin 起点 |
+| 显式 HugeTLB / hugetlbfs | 整块分配、映射及释放遵守实际大页粒度 | 尚未实现；后续 allocator 单独管理映射长度和释放方式 |
+| 透明大页 THP | 内核可提升或拆分底层页，应用可不感知 | 不据此强制所有通信槽或子窗口按大页对齐 |
+
+源码依据为[故障说明中的固定版本](16-two-host-troubleshooting.md#64-kib-write_imm客户端退出-1服务端正常退出)：kernel `drivers/iommu/hisilicon/perm_table.c:37,506` 使用固定 4 KiB 权限粒度，`drivers/iommu/hisilicon/sva.c:225` 另外选择 4/16/64 KiB 地址翻译粒度。`drivers/ub/urma/hw/udma/udma_common.c:86` 从 `va & PAGE_MASK` 开始 pin，并未要求用户传入的 VA 必须等于这个页起点。因此，不能仅因 ARM 基本页为 64 KiB，就推导出 TABLE 注册必须按 64 KiB 对齐。
+
+显式大页应让内核返回适当对齐的映射，保存实际映射长度；`mmap` 文件 offset 和 `munmap` 地址/长度须遵守所选大页粒度。**整块映射的大页对齐，不等于每个注册子区域、每条 SGE 或每个消息都要大页对齐。** 当前路径的子区域仍遵守 TABLE 的注册要求；以后若切换 provider 或引入更严格的注册接口，应同时满足它们的约束，不能只把 4096 替换成 2 MiB。ARM 支持的大页尺寸还随基本页配置而异，不能固定假定 2 MiB。[Linux mmap 手册](https://man7.org/linux/man-pages/man2/mmap.2.html)、[ARM64 HugeTLB 文档](https://docs.kernel.org/arch/arm64/hugetlbpage.html)、[THP 文档](https://docs.kernel.org/admin-guide/mm/transhuge.html)。
+
+后续大页工程验收需记录 `getconf PAGESIZE`、`/sys/kernel/mm/hugepages/` 支持的尺寸及实际 arena 的 `/proc/<pid>/smaps` 映射证据；覆盖普通页、THP 开/关、所选显式大页，尤其检查“4 KiB 对齐但不在基本页/大页边界”的注册子区域、非整页长度、多个窗口、失败清理和原授权边界。增加填充只应计入容量，不能为获得对齐而扩大对端访问权限。注册/传输硬件通过后再评估大页对 pin 时间、建链延迟、RSS/锁页量和稳态性能的影响。
 
 ## 14.2 批量 post 与选择性完成
 
@@ -167,11 +186,13 @@ SEND 2 MiB 以 4072 字节分片，协议开销前需要 516 个接收片段。�
 Core FakeProvider:
   批量/选择性完成/部分提交、SEND分片/WRITE/READ
   credit和源寿命、交叉关闭、重复与错误CQE
+  WRITE窗口对齐、填充计入预算、私有/共享池实际槽映射
 Folly + generated Thrift:
   注册输出来源、超过16节点、64KiB/2MiB逐字节校验
   strict adapter、EVB公平性、callback和关闭寿命
 Native SDK shim:
   C ABI参数、WR链、操作/权限、moderation、import/cleanup
+  远端注册4KiB起点、导出范围不扩张、NULL/扩展拒绝诊断
   不证明真实设备行为与硬件性能
 UB server1 + agent1:
   实际native功能、压力、TCP对照和perf/BPF

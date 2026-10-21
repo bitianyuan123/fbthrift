@@ -104,8 +104,17 @@ urmalab/UrmaAsyncTransport.cpp   drive()
 
 **现场：** 后续 `functional-IcEy7V63/run` 的前六项完成：64 B 的 TCP、URMA SEND / WRITE_IMM / READ，以及 64 KiB 的 TCP、URMA SEND。`0006-221b4fa2bf`（64 KiB WRITE_IMM）客户端退出 1；服务端收到测试器 TERM 后正常退出 0，没有强杀。此前 SEND 的 SIGABRT 在这轮对应场景未重现，但不代表整个功能矩阵已通过。
 
-**判断边界：** 客户端 `main()` 捕获 `std::exception` 时返回 1，并在 stderr 写 `transport_lab_client: ...`。普通 RPC 错误、超时或关闭失败的汇总结果通常返回 2。仅凭退出 1 不能判定 DMA 故障或性能不足，应先读本次已回收的 `client/client.stderr`、`server/server.stderr` 与 JSONL 记录。成功的其他传输模式不能替代失败项证据；后续未执行项也不能记为通过。
+**已回收证据：** 客户端 stderr 为 `worker setup failed: std::runtime_error: URMA resource preparation failed`，阶段是 `register_exported_window`；设备为 `bonding_dev_0`，WRITE_IMM、CTP、`process_pool=0`。设备公布 `max_read_size=max_write_size=268435456`，已经通过能力检查，不能将本次失败归因于大块长度上限。客户端 JSONL 只有三条池快照、连接记录和捕获覆盖记录，没有 summary；服务端没有业务连接记录。失败发生在本地导出窗口注册、TCP 控制建链之前，缺 summary 是 setup 失败的结果。
 
-**取证与下一步：** 所有文件已回收到控制端的 `results/v2-functional/0006-221b4fa2bf/`。先打印两端 stderr 最后约 2 KiB，以及 summary 的 `first_error`、退出和传输字段，无需重跑、上传完整日志或调整超时。当前根因仍待该异常文本确认，功能矩阵通过前不进入性能对照。
+**布局缺陷：** arena 首地址按 4096 字节对齐，但旧布局直接将 RX 接在 TX 槽后。新用例 `slotBytes=262144, txSlots=32` 的 stride 为 `align64(262144+24)=262208`，RX 起点偏移 `8390656`，模 4096 余 **2048**。此前 64 B 用例采用 `slotBytes=8192, txSlots=64`，偏移为 `8256×64=528384`，恰好 4 KiB 对齐。因此此前小包通过并未覆盖这个布局条件。
 
-**诊断字段修复：** 资源准备提前失败时，旧 native provider 从尚未赋值的运行配置取 `transfer_mode`，可能显示默认的 SEND（0）。现单独保存本次请求配置，打印真实模式、`slot_bytes`、所需读写字节数及设备公布的能力；进程池能力不足异常也附相同数值。该修复不改变能力门槛和传输行为，旧失败日志中的 `transfer_mode=0` 不能单独证明实际改走 SEND 或 TCP。本轮是否由设备能力门槛触发，仍需 stderr 确认。
+**本地源码依据：** 参照 UMDK commit `adcf6e5c624a633aeff9df423c3458c822a55e28` 与 kernel commit `b4dd2fe430c3639bee54ae12d50b7db124211a04`；它们是本地审查版本，不代表测试机实际安装版本。
+
+- [urma_cp_api.c:3041](https://gitcode.com/openeuler/umdk/blob/adcf6e5c624a633aeff9df423c3458c822a55e28/src/urma/lib/urma/core/urma_cp_api.c#L3041) 为未指定 token 的注册自动分配 token；[udma_u_tid.c:90](https://gitcode.com/openeuler/umdk/blob/adcf6e5c624a633aeff9df423c3458c822a55e28/src/urma/hw/udma/udma_u_tid.c#L90) 的默认分配使用 `MAPT_MODE_TABLE`。[bondp_segment.c:96](https://gitcode.com/openeuler/umdk/blob/adcf6e5c624a633aeff9df423c3458c822a55e28/src/urma/lib/urma/bond/bondp_segment.c#L96) 对底层设备沿用该分配路径。
+- [perm_table.c:506](https://github.com/openeuler-mirror/kernel/blob/b4dd2fe430c3639bee54ae12d50b7db124211a04/drivers/iommu/hisilicon/perm_table.c#L506) 对 TABLE 模式检查起始地址是否按 `1<<12` 对齐，否则返回 `-EINVAL`；这处检查不要求长度为页的整数倍。这里的 4 KiB 来自 MAPT 注册要求，并非 ARM 的系统页大小；普通页、THP 与显式大页的边界见[注册对齐说明](14-v2-transport-and-validation.md#1411-注册对齐arm-页大小与大页)。
+
+该缺陷与现场失败阶段吻合；旧日志将 SDK 返回空指针和返回了不支持的扩展描述合并为一个失败阶段，尚不能单凭它还原现场 SDK 的返回值或 errno。
+
+**修复边界：** [MemoryLayout.h](../../thrift/transport/urmalab/MemoryLayout.h) 统一计算 WRITE_IMM 的 RX 起点，在 TX 与 RX 之间加入最多 4095 字节填充。本用例增加 2048 字节，RX 起点为 `8392704`，arena 总容量为 `16787456`。Core、NativeProvider、进程池和测试 provider 使用同一计算；填充计入内存预算与总容量，但不加入导出的 TX/RX 范围。READ 仍从 arena 基址导出实际 TX 长度；slot 容量、stride、窗口长度、Endpoint 字段语义和能力门槛不变。私有模式每连接计算填充，共享模式每池计算一次，见[容量公式](15-process-pool-and-short-connections.md#151-规模与容量)。
+
+**诊断与验证：** 注册失败现区分 SDK 空返回和扩展描述拒绝，保留本次 errno（未设置时明确标注）、注册地址/长度/权限及扩展字段；不沿用无关旧 errno。资源准备早失败也保留真实请求模式、slot 容量和所需读写字节数。本地回归覆盖两种现场布局、共享池不同 TX 容量、精确预算边界、导出范围不扩张及错误分支；模拟设备结果不代替目标机重测。历史失败项仍为失败，后续未执行项不能记为通过；恢复执行继续使用原操作指南。

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "FakeProvider.h"
+#include "MemoryLayout.h"
 #include <sys/eventfd.h>
 #include <unistd.h>
 #include <cassert>
@@ -118,7 +119,8 @@ PostResult FakeProvider::postBatch(const WorkRequest* requests, size_t n) noexce
           ? peer_->region_.receiveWindowBytes : peer_->region_.txBytes;
     if (w.remoteOffset > window || bytes > window - w.remoteOffset) return PostResult::Uncertain;
     auto* remote = peer_->arena_ + w.remoteOffset +
-        (w.kind == WorkKind::WriteImm ? peer_->stride_ * peer_->config_.txSlots : 0);
+        (w.kind == WorkKind::WriteImm
+            ? receiveAreaOffset(peer_->stride_ * peer_->config_.txSlots, peer_->config_.transferMode) : 0);
     if (peer_->region_.owner)
       remote = peer_->arena_ + w.remoteOffset + (w.kind == WorkKind::WriteImm
           ? peer_->region_.rxOffset + peer_->region_.receiveWindowOffset

@@ -65,12 +65,14 @@ def resource_config(size, inflight, transfer_mode):
     tx_stride = (slot_bytes + 24 + 63) & ~63
     rx_capacity = min(slot_bytes, 4072) if transfer_mode == "send" else slot_bytes
     rx_stride = (rx_capacity + 24 + 63) & ~63
+    # TABLE-mode remote registration requires a 4 KiB aligned RX base.
+    alignment_padding = (-tx_slots * tx_stride) % 4096 if transfer_mode == "write_imm" else 0
     return {
         "slot_bytes": slot_bytes, "tx_slots": tx_slots, "rx_slots": rx_slots,
         "max_parts": tx_slots, "max_writes": max(64, inflight * 2),
         # This excludes descriptor/control storage and provider/driver memory.
         "estimated_data_arena_bytes_per_connection":
-            tx_slots * tx_stride + rx_slots * rx_stride,
+            tx_slots * tx_stride + alignment_padding + rx_slots * rx_stride,
     }
 
 

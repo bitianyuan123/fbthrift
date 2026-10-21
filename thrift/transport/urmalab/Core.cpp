@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "Core.h"
+#include "MemoryLayout.h"
 #include "ProcessMemoryPool.h"
 
 #include <sys/eventfd.h>
@@ -34,7 +35,7 @@ Config checkedConfig(Config c, bool processPool = false) {
   const uint64_t rxCapacity = c.transferMode == TransferMode::Send
       ? std::min(c.slotBytes, c.sendChunkBytes) : c.slotBytes;
   const uint64_t rxStride = (rxCapacity + kWireHeader + 63) & ~uint64_t(63);
-  const uint64_t bytes = stride * c.txSlots + rxStride * c.rxSlots +
+  const uint64_t bytes = receiveAreaOffset(stride * c.txSlots, c.transferMode) + rxStride * c.rxSlots +
       kControlBytes * (uint64_t(c.txSlots) + c.rxSlots);
   if (!processPool && (bytes > c.maxArenaBytes || bytes > SIZE_MAX))
     throw std::invalid_argument("URMA arena exceeds configured memory budget");
@@ -83,7 +84,7 @@ struct Resources {
   Config config;
   std::unique_ptr<Provider> provider;
   std::byte* arena{nullptr};
-  size_t bytes{0}, stride{0}, rxStride{0}, rxCapacity{0};
+  size_t bytes{0}, stride{0}, rxStride{0}, rxCapacity{0}, rxOffset{0};
   std::vector<std::atomic<uint8_t>> tx, rx;
   std::shared_ptr<ProcessMemoryPool> pool;
   uint32_t window{ProcessMemoryPool::invalid};
@@ -108,7 +109,8 @@ struct Resources {
     stride = (size_t(c.slotBytes) + kWireHeader + 63) & ~size_t(63);
     rxCapacity = c.transferMode == TransferMode::Send ? std::min(c.slotBytes, c.sendChunkBytes) : c.slotBytes;
     rxStride = (rxCapacity + kWireHeader + 63) & ~size_t(63);
-    bytes = stride * c.txSlots + rxStride * c.rxSlots +
+    rxOffset = receiveAreaOffset(stride * c.txSlots, c.transferMode);
+    bytes = rxOffset + rxStride * c.rxSlots +
         kControlBytes * (size_t(c.txSlots) + c.rxSlots);
     if (pool) {
       if (!pool->compatible(config))
@@ -120,7 +122,7 @@ struct Resources {
       bytes = pool->windowReservedBytes(); // Not the global registration size.
     } else {
       void* memory = nullptr;
-      if (posix_memalign(&memory, 4096, bytes))
+      if (posix_memalign(&memory, kRegistrationAlignment, bytes))
         throw std::bad_alloc();
       arena = static_cast<std::byte*>(memory);
       // Touch every byte once, outside the EventBase steady-state path.
@@ -164,12 +166,12 @@ struct Resources {
   }
   std::byte* control(uint32_t id, bool receive) const noexcept {
     if (pool) return pool->control(window, id, receive);
-    return arena + stride * config.txSlots + rxStride * config.rxSlots +
+    return arena + rxOffset + rxStride * config.rxSlots +
         kControlBytes * (id + (receive ? config.txSlots : 0));
   }
   std::byte* slot(uint32_t id, bool receive) const noexcept {
     if (pool) return receive ? pool->rxSlot(window, id) : pool->txSlot(txMemory[id]);
-    return receive ? arena + stride * config.txSlots + rxStride * id : arena + stride * id;
+    return receive ? arena + rxOffset + rxStride * id : arena + stride * id;
   }
 };
 Lease::Lease(std::shared_ptr<Resources> r, uint32_t s, bool rx, size_t n)

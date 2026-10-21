@@ -583,6 +583,45 @@ void largeRegisteredSendUsesSmallRxSlots() {
   REQUIRE(p.left.counters().sendWrs == (bytes + 4071) / 4072);
   REQUIRE(p.right.reservedBytes() < 70 * 1024 * 1024);
 }
+void writeImmAlignedWindowAndBudget() {
+  struct Case {
+    Config config;
+    size_t payload, rxOffset, arenaBytes;
+  };
+  for (const auto& test : {
+      Case{Config{64, 128, 8192, 8}, 64, 528384, 1597440},
+      Case{Config{32, 32, 262144, 8}, 65536, 8392704, 16787456}}) {
+    auto c = test.config;
+    c.transferMode = TransferMode::WriteImm;
+    c.maxArenaBytes = test.arenaBytes - 1;
+    bool rejected = false;
+    try { Core tooSmall(c, std::make_unique<FakeProvider>()); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    REQUIRE(rejected);
+    c.maxArenaBytes = test.arenaBytes;
+    Pair p(c);
+    REQUIRE(p.right.reservedBytes() == test.arenaBytes);
+    auto tx = p.right.acquireTx();
+    const auto base = reinterpret_cast<uintptr_t>(tx.data()) - kWireHeader;
+    tx.reset();
+    struct Received { std::string bytes; uintptr_t start{0}; } received;
+    p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+      auto& out = *static_cast<Received*>(ptr);
+      out.start = reinterpret_cast<uintptr_t>(lease.data()) - kWireHeader;
+      out.bytes.append(reinterpret_cast<const char*>(lease.data()), lease.size());
+    }, noError, &received);
+    auto source = p.left.acquireTx();
+    REQUIRE(source.resize(test.payload));
+    std::memset(source.mutableData(), 'A', test.payload);
+    Result result;
+    REQUIRE(p.left.write(&source, 1, written, &result) == Status::Ok);
+    for (unsigned i = 0; i < 30; ++i) { p.right.progress(); p.left.progress(); }
+    REQUIRE(result.called == 1 && result.result.status == Status::Ok);
+    REQUIRE(received.bytes == std::string(test.payload, 'A'));
+    REQUIRE(received.start == base + test.rxOffset);
+    REQUIRE(received.start % 4096 == 0);
+  }
+}
 void bulkWriteReadAndGracefulRetirement() {
   for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
     Config c{8, 8, 4 * 1024 * 1024, 8}; c.transferMode = mode;
@@ -776,6 +815,7 @@ int main() {
   batchSelectiveCompletionAndTail();
   uncertainBatchRetainsAllSources();
   largeRegisteredSendUsesSmallRxSlots();
+  writeImmAlignedWindowAndBudget();
   bulkWriteReadAndGracefulRetirement();
   bulkCreditWaitsForApplicationLease();
   exposedWindowRequiresPeerQuiescence();
@@ -796,5 +836,5 @@ int main() {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "27 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "28 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

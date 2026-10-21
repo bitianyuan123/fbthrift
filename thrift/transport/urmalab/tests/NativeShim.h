@@ -79,6 +79,12 @@ void urmalab_shim_block_import(int32_t enabled);
 void urmalab_shim_unimport_wait_async(uint32_t jetty_id);
 void urmalab_shim_fail_unimport(int32_t count);
 void urmalab_shim_fail_register(uint32_t call_number);
+// A zero error leaves errno untouched, as SDK paths without errno may do.
+void urmalab_shim_fail_register_errno(uint32_t call_number, int32_t error_number);
+void urmalab_shim_register_extension(
+    uint32_t call_number, uint32_t flags, uint32_t length);
+// Successful destruction overwrites errno to expose late diagnostic reads.
+void urmalab_shim_cleanup_errno(int32_t error_number);
 void urmalab_shim_fail_async_get(int32_t enabled);
 #ifdef __cplusplus
 }

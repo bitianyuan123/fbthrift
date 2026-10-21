@@ -161,7 +161,7 @@
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-IcEy7V63/run",
-    "status": "first_64k_write_imm_client_exception_pending_stderr",
+    "status": "64k_write_imm_export_registration_layout_fixed_pending_hardware_retest",
     "source_identity": "Operator terminal excerpt; commit and binary hashes not independently collected.",
     "hardware_free_handshake_checks_passed": 6,
     "deployment_and_peer_checks_passed": true,
@@ -212,11 +212,17 @@
       "rx_slots": 32,
       "client_exit": 1,
       "server_exit": 0,
-      "server_forced_kill": false
+      "server_forced_kill": false,
+      "failure_stage": "register_exported_window",
+      "advertised_max_read_bytes": 268435456,
+      "advertised_max_write_bytes": 268435456,
+      "client_measure_summary": false,
+      "server_transport": "none"
     },
     "acceptance": "partial; six cases reported completed by runner, complete functional matrix and performance acceptance remain pending",
-    "root_cause": "not established; client top-level exception text needed, not the previous server SIGABRT",
-    "next_action": "Read existing client/server stderr and bounded summaries from failed case on server1; no rerun or full log upload required."
+    "root_cause": "Confirmed implementation defect: WRITE_IMM exported RX starts at TX bytes 8390656, offset 2048 modulo 4096, violating the checked UDMA/UMMU TABLE registration start-alignment contract. Local shim reproduces this invalid range. Target stderr identifies the same registration stage; its exact SDK errno was not recorded, so final hardware attribution awaits retest.",
+    "next_action": "Use operation guide step 2 with unchanged saved host arguments: incremental build, deploy, then full two-host functional test in a fresh result directory. Do not clear caches or start performance acceptance before functional completion.",
+    "fix": "Align the RX grant start to 4096 (new offset 8392704); include padding in private/pool budgets and keep exported lengths, access flags, slot stride and wire fields unchanged. Preserve immediate SDK errno and distinguish unsupported segment extension."
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -257,5 +263,6 @@
       "native_target_incremental_build": "passed"
     },
     "hardware_root_cause": "pending failed-case stderr; no capacity threshold or transport protocol change"
-  }
+  },
+  "registration_alignment_fix_validation": "validation/20261021-write-imm-registration.json"
 }

@@ -63,9 +63,12 @@ def capacity_model(config):
     tx_stride = align(slot + 24)
     rx_stride = align((min(slot, chunk) if mode == "send" else slot) + 24)
     tx_bytes = global_tx * tx_stride
+    # TABLE-mode remote grants start at 4 KiB, independently of host PAGE_SIZE.
+    rx_padding = (-tx_bytes) % 4096 if mode == "write_imm" else 0
+    private_rx_padding = (-tx_quota * tx_stride) % 4096 if mode == "write_imm" else 0
     rx_window = rx * rx_stride
     control_window = 64 * (tx_quota + rx)
-    arena = tx_bytes + windows * (rx_window + control_window)
+    arena = tx_bytes + rx_padding + windows * (rx_window + control_window)
     retiring = integer(config, "retiring_connections_per_process", 0)
     quarantined = integer(config, "quarantined_connections_per_process", 0)
     prepared = integer(config, "prepared_ready_connections_per_process", 0)
@@ -76,7 +79,7 @@ def capacity_model(config):
     maximum = integer(config, "max_bytes_per_process", 1 << 30, 1)
     retirement_capacity = integer(config, "retirement_slots", 128, 1)
     private_arena = endpoints * (
-        tx_quota * tx_stride + rx_window + control_window)
+        tx_quota * tx_stride + private_rx_padding + rx_window + control_window)
     distinct_peers = processes - 1 if topology != "explicit" else (
         1 if processes == 2 and endpoints else None)
     minimum_imports = 0 if mode == "send" else distinct_peers
@@ -90,6 +93,7 @@ def capacity_model(config):
         "pool_per_process": {
             "tx_stride_bytes": tx_stride, "rx_stride_bytes": rx_stride,
             "shared_tx_reserved_bytes": tx_bytes,
+            "rx_registration_alignment_padding_bytes": rx_padding,
             "rx_bytes_per_window": rx_window,
             "control_bytes_per_window": control_window,
             "receive_window_capacity": windows,
@@ -106,6 +110,7 @@ def capacity_model(config):
             "assumptions": "one successful import per contacted distinct peer pool in bulk mode; evictions/restarts can only add calls",
         },
         "private_per_connection_arena_reference_bytes_per_process": private_arena,
+        "private_rx_registration_padding_bytes_per_connection": private_rx_padding,
         "admission_checks": {
             "arena_within_budget": arena <= maximum,
             "receive_windows_cover_assumed_live_and_retiring_connections":
@@ -118,7 +123,8 @@ def capacity_model(config):
             "tx": "pool_tx_slots * align64(slot_bytes + 24)",
             "rx": "receive_windows * rx_slots_per_connection * rx_stride",
             "control": "receive_windows * 64 * (tx_quota_per_connection + rx_slots_per_connection)",
-            "reservation": "tx + rx + control; not connections * tx_quota * tx_stride",
+            "rx_padding": "(-tx) % 4096 for write_imm, otherwise 0; once per pool",
+            "reservation": "tx + rx_padding + rx + control; not connections * tx_quota * tx_stride",
         },
         "source": "fbthrift/thrift/transport/urmalab/ProcessMemoryPool.cpp",
         "excluded": [

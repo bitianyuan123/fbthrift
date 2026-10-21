@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "NativeProvider.h"
+#include "MemoryLayout.h"
 #include "ProcessMemoryPool.h"
 #include <urma_api.h>
 
@@ -100,6 +101,48 @@ std::shared_ptr<Api> sharedApi(const std::string& path) {
     loadedPath = path;
   }
   return api;
+}
+
+struct RegistrationFailure {
+  const char* result{nullptr};
+  uint64_t requestedVa{0}, requestedLength{0};
+  uint32_t requestedAccess{0};
+  int sdkErrno{0};
+  uint32_t extensionFlags{0}, extensionLength{0};
+
+  std::string diagnostic() const {
+    if (!result) return {};
+    std::string text = std::string(" registration_result=") + result +
+        " requested_va=" + std::to_string(requestedVa) +
+        " requested_len=" + std::to_string(requestedLength) +
+        " requested_access=" + std::to_string(requestedAccess);
+    if (extensionFlags || extensionLength)
+      return text + " returned_ext_flags=" + std::to_string(extensionFlags) +
+          " returned_ext_len=" + std::to_string(extensionLength);
+    return text + " sdk_errno=" + std::to_string(sdkErrno) +
+        " sdk_errno_status=" + (sdkErrno ? "set" : "not_set");
+  }
+};
+
+urma_target_seg_t* registerSegment(
+    Api& api, urma_context_t* context, urma_seg_cfg_t& config,
+    bool validateExtension, RegistrationFailure& failure) {
+  // Snapshot only the requested range/access, never token material. Some SDK
+  // failure paths do not set errno; zero it so an unrelated earlier errno is
+  // not attributed to registration. Capture immediately, before any cleanup.
+  failure = {};
+  const uint64_t va = config.va, length = config.len;
+  const uint32_t access = config.flag.bs.access;
+  errno = 0;
+  auto* segment = api.register_seg(context, &config);
+  const int savedErrno = errno;
+  if (!segment)
+    failure = {"nullptr", va, length, access, savedErrno};
+  else if (validateExtension &&
+           (segment->seg.ext.flag.value || segment->seg.ext.length))
+    failure = {"unsupported_extension", va, length, access, 0,
+               segment->seg.ext.flag.value, segment->seg.ext.length};
+  return segment;
 }
 
 // Reserve a bounded process-lifetime quarantine entry before creating driver
@@ -235,8 +278,10 @@ struct NativeProcessPool::Impl {
       segment.va = reinterpret_cast<uintptr_t>(region.base);
       segment.len = region.bytes;
       segment.flag.bs.access = URMA_ACCESS_LOCAL_ONLY;
-      local = api->register_seg(context, &segment);
-      if (!local) throw std::runtime_error("native process pool register local failed");
+      RegistrationFailure registrationFailure;
+      local = registerSegment(*api, context, segment, false, registrationFailure);
+      if (!local) throw std::runtime_error(
+          "native process pool register local failed:" + registrationFailure.diagnostic());
       { std::lock_guard guard(mutex);
         ++counters.registrations; counters.registeredBytes += segment.len; }
       if (c.transferMode != TransferMode::Send) {
@@ -249,12 +294,14 @@ struct NativeProcessPool::Impl {
         if (!randomBytes(&exportToken, sizeof(exportToken)))
           throw std::runtime_error("native process pool token generation failed");
         segment.token_value = exportToken;
-        exported = api->register_seg(context, &segment);
-        if (!exported) throw std::runtime_error("native process pool register export failed");
+        exported = registerSegment(*api, context, segment, true, registrationFailure);
+        if (!exported) throw std::runtime_error(
+            "native process pool register export failed:" + registrationFailure.diagnostic());
         { std::lock_guard guard(mutex);
           ++counters.registrations; counters.registeredBytes += segment.len; }
-        if (exported->seg.ext.flag.value || exported->seg.ext.length)
-          throw std::runtime_error("native process pool segment extension unsupported");
+        if (registrationFailure.result)
+          throw std::runtime_error(
+              "native process pool segment extension unsupported:" + registrationFailure.diagnostic());
       }
       { std::lock_guard guard(mutex);
         if (failed.load(std::memory_order_acquire))
@@ -528,7 +575,8 @@ class NativeProvider final : public Provider {
         " cq_moderation_count=" + std::to_string(config_.cqModerationCount) +
         " cq_moderation_period_us=" + std::to_string(config_.cqModerationPeriodUs) +
         " cq_moderation_applied=" + std::to_string(moderationApplied_) +
-        " process_pool=" + std::to_string(bool(shared_));
+        " process_pool=" + std::to_string(bool(shared_)) +
+        registrationFailure_.diagnostic();
   }
   bool preparePool(const MemoryRegion& region, const Config& config) override {
     requestedConfig_ = config;
@@ -729,7 +777,8 @@ class NativeProvider final : public Provider {
     segment.len = bytes;
     segment.flag.bs.access = URMA_ACCESS_LOCAL_ONLY;
     stage_ = "register_seg";
-    if (!shared_) segment_ = api_->register_seg(context_, &segment);
+    if (!shared_)
+      segment_ = registerSegment(*api_, context_, segment, false, registrationFailure_);
     if (!segment_)
       return false;
     arena_ = static_cast<std::byte*>(arena);
@@ -741,7 +790,8 @@ class NativeProvider final : public Provider {
       const uint64_t stride = (uint64_t(config.slotBytes) + kWireHeader + 63) & ~uint64_t(63);
       urma_seg_cfg_t exported{};
       exported.va = reinterpret_cast<uintptr_t>(arena) +
-          (config.transferMode == TransferMode::WriteImm ? config.txSlots * stride : 0);
+          (config.transferMode == TransferMode::WriteImm
+               ? receiveAreaOffset(config.txSlots * stride, config.transferMode) : 0);
       exported.len = stride * (config.transferMode == TransferMode::WriteImm ? config.rxSlots : config.txSlots);
       exported.flag.bs.access = config.transferMode == TransferMode::WriteImm
           ? URMA_ACCESS_READ | URMA_ACCESS_WRITE : URMA_ACCESS_READ;
@@ -750,8 +800,12 @@ class NativeProvider final : public Provider {
       if (n != sizeof(exportToken_)) return false;
       exported.token_value = exportToken_;
       stage_ = "register_exported_window";
-      exported_ = api_->register_seg(context_, &exported);
-      if (!exported_ || exported_->seg.ext.flag.value || exported_->seg.ext.length) return false;
+      exported_ = registerSegment(*api_, context_, exported, true, registrationFailure_);
+      if (!exported_) return false;
+      if (registrationFailure_.result) {
+        stage_ = "exported_window_extension_validation";
+        return false;
+      }
     }
     stage_ = "prepared";
     return true;
@@ -1137,6 +1191,7 @@ class NativeProvider final : public Provider {
   MemoryRegion view_;
   Config poolConfig_;
   Config requestedConfig_; // Diagnostic snapshot, including failed preparation.
+  RegistrationFailure registrationFailure_;
   urma_context_t* context_{nullptr};
   urma_jfce_t* jfce_{nullptr};
   urma_jfc_t* jfc_{nullptr};

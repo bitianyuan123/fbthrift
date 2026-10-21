@@ -84,6 +84,27 @@ class ModelTests(unittest.TestCase):
         self.assertEqual(result["pool_per_process"]["receive_window_demand_assumption"], 7)
         self.assertEqual(result["pool_per_process"]["retirement_slot_demand_assumption"], 7)
 
+    def test_write_imm_registration_gap_counts_once_per_pool(self):
+        config = {"processes": 4, "pool_tx_slots": 5,
+                  "tx_quota_per_connection": 4, "slot_bytes": 128,
+                  "transfer_mode": "write_imm"}
+        result = lab.capacity_model(config)
+        read = lab.capacity_model({**config, "transfer_mode": "read"})
+        pool = result["pool_per_process"]
+        self.assertEqual(pool["shared_tx_reserved_bytes"], 960)
+        self.assertEqual(pool["rx_registration_alignment_padding_bytes"], 3136)
+        self.assertEqual(pool["reserved_arena_bytes"] -
+                         read["pool_per_process"]["reserved_arena_bytes"], 3136)
+        self.assertEqual(result["private_rx_registration_padding_bytes_per_connection"], 3328)
+        self.assertEqual(result["private_per_connection_arena_reference_bytes_per_process"] -
+                         read["private_per_connection_arena_reference_bytes_per_process"], 3 * 3328)
+        for difference, allowed in ((-1, False), (0, True)):
+            bounded = lab.capacity_model({**config,
+                "max_bytes_per_process": pool["reserved_arena_bytes"] + difference})
+            self.assertEqual(bounded["admission_checks"]["arena_within_budget"], allowed)
+        aligned = lab.capacity_model({**config, "pool_tx_slots": 64})
+        self.assertEqual(aligned["pool_per_process"]["rx_registration_alignment_padding_bytes"], 0)
+
     def test_bad_and_impossible_config_rejected(self):
         for config in ({"pool_tx_slots": True}, {"transfer_mode": "bogus"},
                        {"processes": 3, "topology": "explicit", "connections_per_process": 1},

@@ -137,6 +137,17 @@ class PlanTests(unittest.TestCase):
                 else:
                     self.assertNotEqual(case["slot_bytes"], 4194304)
 
+    def test_write_imm_memory_estimate_includes_registration_padding(self):
+        bulk = v2_plans.resource_config(65536, 1, "write_imm")
+        read = v2_plans.resource_config(65536, 1, "read")
+        self.assertEqual(bulk["slot_bytes"], 262144)
+        self.assertEqual(bulk["estimated_data_arena_bytes_per_connection"],
+                         read["estimated_data_arena_bytes_per_connection"] + 2048)
+        small = v2_plans.resource_config(64, 1, "write_imm")
+        self.assertEqual(small["estimated_data_arena_bytes_per_connection"],
+                         v2_plans.resource_config(64, 1, "read")[
+                             "estimated_data_arena_bytes_per_connection"])
+
     def test_modes_and_diagnostic_windows(self):
         modes = {(c["poll_mode"], c["idle_fallback"])
                  for c in self.plans["polling"]["cases"] if c["transport"] == "urma"}

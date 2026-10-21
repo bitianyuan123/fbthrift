@@ -2,6 +2,7 @@
 #include "Core.h"
 #include "ProcessMemoryPool.h"
 #include "FakeProvider.h"
+#include <algorithm>
 #include <cassert>
 #include <cstring>
 #include <iostream>
@@ -199,6 +200,51 @@ void boundedWindowsAndBudget() {
   Pair shared(c, left, right);
   shared.stop();
 }
+void alignedBulkRegionsExcludePadding() {
+  for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+    auto c = config(mode);
+    // Five global TX slots differ from the four-slot connection quota.
+    // TX occupies 960 bytes; WRITE_IMM adds 3136 bytes before the RX region.
+    const size_t rxOffset = mode == TransferMode::WriteImm ? 4096 : 960;
+    const size_t bytes = rxOffset + 1536 + 1024;
+    bool rejected = false;
+    try { auto invalid = std::make_shared<ProcessMemoryPool>(PoolConfig{c, 5, 2, bytes - 1}); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    REQUIRE(rejected);
+    auto l = std::make_shared<ProcessMemoryPool>(PoolConfig{c, 5, 2, bytes});
+    auto r = std::make_shared<ProcessMemoryPool>(PoolConfig{c, 5, 2, bytes});
+    for (const auto& memory : {l, r}) {
+      const auto region = memory->region();
+      REQUIRE(reinterpret_cast<uintptr_t>(region.base) % 4096 == 0);
+      REQUIRE(region.txOffset == 0 && region.txBytes == 960);
+      REQUIRE(region.rxOffset == rxOffset && region.rxBytes == 1536);
+      REQUIRE(region.bytes == bytes && memory->snapshotStats().capacityBytes == bytes);
+      REQUIRE(memory->txSlot(4) + 192 == region.base + region.txBytes);
+      REQUIRE(memory->rxSlot(0, 0) == region.base + region.rxOffset);
+      REQUIRE(memory->rxSlot(1, 3) + 192 == region.base + region.rxOffset + region.rxBytes);
+      REQUIRE(memory->control(0, 0, false) == region.base + region.rxOffset + region.rxBytes);
+      REQUIRE(memory->region(1).receiveWindowOffset == 768);
+      REQUIRE(memory->region(1).receiveWindowBytes == 768);
+      REQUIRE(memory->windowReservedBytes() == 1280);
+      std::fill(region.base + region.txBytes, region.base + region.rxOffset, std::byte{0x5a});
+    }
+    Pair first(c, l, r), second(c, l, r);
+    std::string firstOutput, secondOutput;
+    first.right->setReadCallback(receive, error, &firstOutput);
+    second.right->setReadCallback(receive, error, &secondOutput);
+    unsigned done = 0;
+    send(*first.left, "first-window", done);
+    send(*second.left, "second-window", done);
+    for (int i = 0; i < 30; ++i) { first.step(); second.step(); }
+    REQUIRE(done == 2 && firstOutput == "first-window" && secondOutput == "second-window");
+    for (const auto& memory : {l, r}) {
+      const auto region = memory->region();
+      REQUIRE(std::all_of(region.base + region.txBytes, region.base + region.rxOffset,
+                          [](std::byte b) { return b == std::byte{0x5a}; }));
+    }
+    first.stop(); second.stop();
+  }
+}
 }
 int main() {
   dynamicSharing();
@@ -207,5 +253,6 @@ int main() {
   uncertainDmaCannotRecycle();
   concurrentSuballocation();
   boundedWindowsAndBudget();
-  std::cout << "6 process-pool scenarios passed (SEND/WRITE/READ, simulated DMA)\n";
+  alignedBulkRegionsExcludePadding();
+  std::cout << "7 process-pool scenarios passed (SEND/WRITE/READ, simulated DMA)\n";
 }

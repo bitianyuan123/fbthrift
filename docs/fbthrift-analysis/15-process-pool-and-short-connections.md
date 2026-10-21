@@ -8,15 +8,17 @@
 
 本地注册从“每连接一/两个段”降为“每进程池一/两个段”。远端 import 则从“每连接”降为“每个不同的远端池”；如果网状拓扑本来就是每 peer 仅一条连接，大块 READ/WRITE 仍需每进程 N-1 份远端导入，全局仍为 O(N²)。缓存主要消除同 peer 多连接、短连接反复 import；不能消除访问不同远端内存所必需的描述。SEND 模式本身不需要 remote data segment import。
 
-旧实现每连接预留全部 TX payload 容量，内存需求为：
+保留的私有连接模式每连接预留全部 TX payload 容量，含注册起点对齐后的内存需求为：
 
 ```text
 txStride = align64(slotBytes + 24)
 rxCapacity = SEND ? min(slotBytes, sendChunkBytes) : slotBytes
 rxStride = align64(rxCapacity + 24)
+gap(txBytes) = WRITE_IMM ? align4096(txBytes) - txBytes : 0
 
 privateBytes = connections *
-  (txQuota * txStride + rxSlots * rxStride + 64 * (txQuota + rxSlots))
+  (txQuota * txStride + gap(txQuota * txStride) +
+   rxSlots * rxStride + 64 * (txQuota + rxSlots))
 ```
 
 新实现将注册与申请粒度分开：
@@ -24,15 +26,18 @@ privateBytes = connections *
 ```text
 ProcessMemoryPool
   [global TX slots]               // 活跃请求借用，连接数不乘 TX quota
+  [WRITE_IMM alignment gap]        // 每池一次，不按连接窗口重复
   [RX windows for connections]    // 每窗口 rxSlots 个槽，保证已经承诺的接收额度
   [control windows]              // 小块 header/credit/offer/close 控制消息
 
 sharedBytes =
-  globalTxSlots * txStride +
+  globalTxSlots * txStride + gap(globalTxSlots * txStride) +
   receiveWindows * (rxSlots * rxStride + 64 * (txQuota + rxSlots))
 ```
 
 `receiveWindows` 是配置容量，整池在启动时申请、触页、注册，空窗口也属于常驻容量。活跃窗口、预备连接、仍被业务 IOBuf 持有的窗口及隔离窗口都占用该容量。预算必须另外计入 IOBuf 元数据、RPC 对象、队列描述符、设备/驱动资源；Native 的 `registeredBytes` 会包含有重叠地址的本地段与导出段注册长度，不能当作物理 RSS。
+
+对齐填充最多 4095 字节，私有模式每连接一份，共享模式每池一份；它计入 `maxArenaBytes`/`maxBytes` 与整池 `capacityBytes`。`region.txBytes` 仍是实际全局 TX 槽长度，不能因 RX 起点后移而包含填充；RX 导出长度、每连接窗口偏移/长度和 `windowReservedBytes` 均不扩大。SEND/READ 的 gap 为零，READ 导出 TX 起点仍为 arena 基址。规则由共享 [MemoryLayout.h](../../thrift/transport/urmalab/MemoryLayout.h) 实现；4 KiB 注册要求、参照源码版本及现场证据见[故障说明](16-two-host-troubleshooting.md#64-kib-write_imm客户端退出-1服务端正常退出)，不由目标机可能采用的页大小或大页策略推断。
 
 源码：[ProcessMemoryPool.h](../../thrift/transport/urmalab/ProcessMemoryPool.h)、[ProcessMemoryPool.cpp](../../thrift/transport/urmalab/ProcessMemoryPool.cpp)。
 
@@ -208,7 +213,7 @@ on_connection_retire():
 
 进程池 context 的异步事件必须统一消费、确认和传播，不能由多个连接各自读取同一 async fd 而丢失别人的错误。CQ/JFCE 仍属于各连接，批量完成和 owner EventBase 的既有规则不变。
 
-本地 SDK 的 `urma_cmd_delete_jfr()` 仍调用 `wait_async_event_ack()`，该路径没有像部分其他队列删除函数那样检查 non-blocking 标志。见 [urma_cmd.c](/root/redis_dev/umdk/src/urma/lib/urma/core/urma_cmd.c:1005)。因此本轮新增 `asyncConsumerDead`：已知唯一事件消费者不可恢复地退出时，provider 退休和进程池销毁直接保留资源，不进入可能永远等 ACK 的 SDK 删除调用。测试注入 `get_async_event=EIO` 和未确认事件，检查后续删除/注销次数保持零。
+本地 SDK 的 `urma_cmd_delete_jfr()` 仍调用 `wait_async_event_ack()`，该路径没有像部分其他队列删除函数那样检查 non-blocking 标志。见 [urma_cmd.c](https://gitcode.com/openeuler/umdk/blob/adcf6e5c624a633aeff9df423c3458c822a55e28/src/urma/lib/urma/core/urma_cmd.c#L1005)。因此本轮新增 `asyncConsumerDead`：已知唯一事件消费者不可恢复地退出时，provider 退休和进程池销毁直接保留资源，不进入可能永远等 ACK 的 SDK 删除调用。测试注入 `get_async_event=EIO` 和未确认事件，检查后续删除/注销次数保持零。
 
 这个保护不等于能取消已进入 SDK 的等待。如果删除已开始，随后设备或事件接口发生不可恢复错误，当前 SDK 的同步等待仍可能阻塞后台回收线程；本模块不能安全地取消该调用或释放仍被它引用的内存。该故障竞争需要目标 SDK/驱动的有界退出契约和设备故障测试，不用本地 shim 通过替代这个结论。业务 EventBase 不执行这些删除调用。
 
