@@ -89,7 +89,7 @@ def excluded(path):
             or parts[0].startswith(".build")
             or parts[0].startswith(".fbthrift-lab")
             or parts[0].startswith("build-urmalab")
-            or parts[0] in ("install", "results", "output", "outputs", "dist")
+            or parts[0] in ("install", "results", "output", "outputs", "dist", ".vscode")
             or parts[0] in ("bundle-manifest.json", ".fbthrift-lab-owned")
             or (len(parts) == 1 and (parts[0].endswith(".tar.gz")
                                     or parts[0].endswith(".tar.gz.sha256")))

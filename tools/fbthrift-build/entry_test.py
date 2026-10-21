@@ -247,6 +247,8 @@ max_jfr_sge : 1
         (root / "thrift/CMakeLists.txt").write_text("# fixture\n")
         (root / "thrift/lib/cpp2/server/ThriftServer.h").write_text("// fixture\n")
         (root / "build/deps/github_hashes").mkdir(parents=True)
+        # Exercise the project's actual ignore policy, not a test-only allowlist.
+        (root / ".gitignore").write_bytes((ENTRY.parents[2] / ".gitignore").read_bytes())
         subprocess.run(["git", "init", "-q", str(root)], check=True)
         subprocess.run(["git", "-C", str(root), "add", "."], check=True)
         subprocess.run(["git", "-C", str(root), "-c", "user.name=entry-test",
@@ -264,6 +266,57 @@ max_jfr_sge : 1
             NAMESPACE["ensure_owned_root"](False)
         self.assertFalse((self.root / ".fbthrift-lab-owned").exists())
 
+    def test_local_editor_settings_do_not_block_first_claim(self):
+        self.git_fixture(self.root)
+        settings = self.root / ".vscode/settings.json"
+        settings.parent.mkdir()
+        content = '{"editor.tabSize": 4}\n'
+        settings.write_text(content)
+        NAMESPACE["ensure_owned_root"](False)
+        self.assertTrue((self.root / ".fbthrift-lab-owned").is_file())
+        self.assertEqual(settings.read_text(), content)
+
+    def test_editor_settings_do_not_hide_source_changes_or_other_untracked_files(self):
+        for name, tracked in (("thrift/CMakeLists.txt", True),
+                              ("thrift/new.cpp", False),
+                              (".vscode-backup/settings.json", False)):
+            with self.subTest(name=name):
+                root = self.root / str(tracked) / name.replace("/", "_")
+                self.git_fixture(root)
+                settings = root / ".vscode/settings.json"
+                settings.parent.mkdir()
+                settings.write_text("{}")
+                changed = root / name
+                changed.parent.mkdir(parents=True, exist_ok=True)
+                changed.write_text("changed\n")
+                with mock.patch.dict(NAMESPACE, ROOT=root):
+                    with self.assertRaisesRegex(RuntimeError, "clean dedicated"):
+                        NAMESPACE["ensure_owned_root"](False)
+                self.assertFalse((root / ".fbthrift-lab-owned").exists())
+
+    def test_tracked_editor_settings_changes_still_block_first_claim(self):
+        self.git_fixture(self.root)
+        settings = self.root / ".vscode/settings.json"
+        settings.parent.mkdir()
+        settings.write_text("{}")
+        subprocess.run(["git", "-C", str(self.root), "add", "-f", ".vscode/settings.json"], check=True)
+        subprocess.run(["git", "-C", str(self.root), "-c", "user.name=entry-test",
+                        "-c", "user.email=entry-test@example.invalid", "commit", "-qm", "tracked editor config"], check=True)
+        settings.write_text('{"editor.tabSize": 8}')
+        self.assertFalse(NAMESPACE["clean_checkout"](self.root))
+
+    def test_peer_editor_settings_survive_private_binary_deployment(self):
+        destination = self.root / "peer-clone"
+        self.git_fixture(destination)
+        settings = destination / ".vscode/settings.json"
+        settings.parent.mkdir()
+        content = '{"editor.tabSize": 2}\n'
+        settings.write_text(content)
+        result = self.extract(destination)
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual((destination / "install/bin/payload").read_bytes(), b"test")
+        self.assertEqual(settings.read_text(), content)
+
     def test_clean_peer_clone_accepts_private_binary_deployment(self):
         destination = self.root / "peer-clone"
         self.git_fixture(destination)
@@ -278,7 +331,7 @@ max_jfr_sge : 1
         target = destination / "install/bin/payload"
         target.parent.mkdir(parents=True)
         target.write_bytes(b"keep")
-        subprocess.run(["git", "-C", str(destination), "add", "."], check=True)
+        subprocess.run(["git", "-C", str(destination), "add", "-f", "install/bin/payload"], check=True)
         subprocess.run(["git", "-C", str(destination), "-c", "user.name=entry-test",
                         "-c", "user.email=entry-test@example.invalid", "commit", "-qm", "tracked fixture"], check=True)
         result = self.extract(destination)

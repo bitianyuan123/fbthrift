@@ -85,7 +85,7 @@ class PortabilityTests(unittest.TestCase):
         before = source_identity(layout)
         for name in ("docs/report.md", ".build-other/file.cpp", "install/payload",
                      ".fbthrift-lab-results/build.log", ".fbthrift-lab-peer-check/result.json",
-                     ".fbthrift-lab-deployment.json"):
+                     ".fbthrift-lab-deployment.json", ".vscode/settings.json"):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("ignored output\n")
@@ -98,7 +98,8 @@ class PortabilityTests(unittest.TestCase):
         headers = self.root / "sdk"
         headers.mkdir()
         (headers / "urma_api.h").write_text("/* explicit SDK fixture */\n")
-        for name in (".build-other/executable", "install/bin/executable", ".fbthrift-lab-owned"):
+        for name in (".build-other/executable", "install/bin/executable", ".fbthrift-lab-owned",
+                     ".vscode/settings.json"):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("must not be bundled\n")
@@ -111,6 +112,7 @@ class PortabilityTests(unittest.TestCase):
             names = archive.getnames()
             self.assertNotIn(".fbthrift-lab-owned", names)
             self.assertFalse(any(name.startswith("install/") or name.startswith(".build-other/")
+                                 or name.startswith(".vscode/")
                                  for name in names))
             self.assertIn("third-party/urma/include/urma_api.h", names)
             archive.extractall(extracted, filter="data")

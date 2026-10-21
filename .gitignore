@@ -1,5 +1,8 @@
 *~
 
+# Per-user editor settings are not TransportLab source or deployment inputs.
+/.vscode/
+
 # autoreconf artifacts
 Makefile.in
 /thrift/aclocal.m4

@@ -51,6 +51,8 @@ git rev-parse HEAD
 
 不是该分支、不能 fast-forward 或有待处理改动时，先处理该原因，不继续构建。入口第一次接管目录要求干净的专用 checkout 或验证过的源码包。后续应用、生成代码和实验工具都来自这份源码。
 
+根目录中未跟踪的 `.vscode/` 是个人编辑器配置，工程会忽略并保留它，不纳入源码指纹或离线源码包。旧版本若仅因 `?? .vscode/` 报 `Unowned project directory`，更新代码后即可重试，无需删除配置、重编依赖或手工创建 `.fbthrift-lab-owned`。已跟踪文件的修改，以及其他未知的未跟踪文件，仍需要正常检查。
+
 agent1 不必预先编译。分发步骤会上传同架构的应用和运行工具；目标目录应为空、由本实验管理，或是工具文件与待分发版本一致的干净专用 clone。不能借用 Redis 等其他应用的目录。
 
 ## 16.2 直接使用已采集的 Redis 双机环境
@@ -408,6 +410,7 @@ PYTHON
 
 | 失败位置 | 首先读取 | 下一步 |
 | --- | --- | --- |
+| `Unowned project directory` | `status.json`、`git status --short` | 这是 URMA 检查之前的目录检查；若旧版仅有 `?? .vscode/`，更新本分支即可。其他源码修改需正常处理，不创建伪造接管标记 |
 | 环境/设备检查 | `status.json`、存在时的 `preflight.json`、`urma-devices.txt` | 核对权限、实际 CPU/NUMA、SDK/runtime、设备/EID/CTP 容量 |
 | 构建或身份核对 | `build.log`、默认工作目录 `toolchain-check/*.log`、`completed-build.json` | 修复首个编译/链接问题；源码或 SDK 变化后由入口重新构建 |
 | 分发或对端检查 | `peer-deploy.log`、`peer-preflight.log`、`peer-status.json`、`peer-report-retrieval.json` | 核对 SSH、专用目录所有权、动态库、两端 SDK 头和二进制哈希 |
@@ -415,6 +418,26 @@ PYTHON
 | 分析/诊断采集 | `analysis/<suite-plan>.log`、分析 JSON、原始 profiler stderr | 保留缺测/无效状态，不将零退出码视为完整覆盖 |
 
 如果 server1/agent1 inventory 或 SSH 没通过，就在该阶段停止；不要用 `--local-only` 当作双机验收替代。该模式会走 same-EID loopback，部分 CTP 设备不支持；它既不能证明双机通过，也不能凭其失败认定双机失败。修复后使用新的 `--output`，保留旧目录的状态和首个错误原件。
+
+针对上述旧版 `.vscode/` 阻塞，已完成 16.2 配置保存的用户在 server1 直接执行以下重试。外层括号使失败只结束这段命令，不会退出登录终端；`mktemp` 仅创建父目录，入口使用其中尚未存在的 `check` 子目录，避免再次遇到输出目录已存在：
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  git pull --ff-only
+  source .fbthrift-lab-results/host-args.sh
+  mkdir -p /home/bty/fbthrift_diag
+  LAB_RETRY=$(mktemp -d /home/bty/fbthrift_diag/preflight-retry-XXXXXXXX)
+  printf 'RESULTS_PATH=%s\n' "$LAB_RETRY/check"
+  bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+    --stages preflight --output "$LAB_RETRY/check"
+  python3 -m json.tool "$LAB_RETRY/check/status.json"
+)
+```
+
+看到 `preflight_passed` 后继续 16.3–16.5；如果已经按 16.5 完成构建部署且本次更新了构建工具代码，重新执行 16.5 刷新制品身份。此前 `tcp-intro` 的依赖归档仍可复用。
 
 在有本仓库工具的机器上，对原目录或搬迁后的目录执行：
 
