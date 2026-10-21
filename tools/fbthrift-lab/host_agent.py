@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""JSONL control channel for processes owned by one benchmark run."""
+from __future__ import annotations
+
+import base64
+import ast
+import hashlib
+import json
+import os
+import re
+import signal
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from collect import capabilities, dump_json, host_snapshot, metadata, process_snapshot, process_start, read
+
+
+class Agent:
+    def __init__(self):
+        self.children = {}
+        self.root = None
+
+    def path(self, name):
+        if self.root is None:
+            raise ValueError("initialize first")
+        path = (self.root / name).resolve()
+        if self.root != path and self.root not in path.parents:
+            raise ValueError("artifact path escapes run directory")
+        return path
+
+    def request(self, request):
+        op = request["op"]
+        if op == "initialize":
+            if self.root is not None:
+                raise ValueError("already initialized")
+            self.root = Path(request["artifact_dir"]).expanduser().resolve()
+            self.root.mkdir(parents=True, exist_ok=False)
+            return {"artifact_dir": str(self.root), "metadata": metadata(
+                request.get("repositories", []), request.get("binaries", []),
+                request.get("metadata_files", [])),
+                "capabilities": capabilities() if request.get("probe_tools") else {"status": "not_requested"}}
+        if op == "start":
+            role = request["role"]
+            if role in self.children or not re.fullmatch(r"[A-Za-z0-9_-]+", role):
+                raise ValueError("role must be a unique simple identifier")
+            argv = request["argv"]
+            if not isinstance(argv, list) or not argv or not all(isinstance(s, str) for s in argv):
+                raise ValueError("argv must be a nonempty string array")
+            stdout = self.path(role + ".stdout").open("wb")
+            stderr = self.path(role + ".stderr").open("wb")
+            try:
+                process = subprocess.Popen(argv, cwd=request.get("cwd"),
+                    env={**os.environ, **request.get("env", {})}, stdout=stdout, stderr=stderr,
+                    start_new_session=True)
+            finally:
+                stdout.close()
+                stderr.close()
+            info = {"process": process, "start_ticks": process_start(process.pid)}
+            self.children[role] = info
+            return {"pid": process.pid, "start_ticks": info["start_ticks"],
+                    "monotonic_ns": time.monotonic_ns()}
+        if op == "poll":
+            return {role: {"pid": item["process"].pid, "returncode": item["process"].poll(),
+                           "start_ticks": item["start_ticks"]} for role, item in self.children.items()}
+        if op == "snapshot":
+            selected = request.get("roles", list(self.children))
+            result = {}
+            for role in selected:
+                item = self.children[role]
+                pid = item["process"].pid
+                if item["process"].poll() is None and process_start(pid) == item["start_ticks"]:
+                    result[role] = process_snapshot(pid, request.get("with_smaps", False))
+                else:
+                    result[role] = {"status": "process_exited", "returncode": item["process"].poll()}
+            return {"processes": result, "host": host_snapshot()}
+        if op == "stop":
+            return self.stop(request["role"], request.get("grace_seconds", 3))
+        if op == "read":
+            path = self.path(request["name"])
+            if not path.is_file():
+                return {"status": "not_found"}
+            offset = int(request.get("offset", 0))
+            limit = min(int(request.get("limit", 262144)), 1048576)
+            if offset < 0 or limit < 0:
+                raise ValueError("invalid offset or limit")
+            with path.open("rb") as stream:
+                stream.seek(offset)
+                data = stream.read(limit)
+            return {"status": "valid", "data_b64": base64.b64encode(data).decode(),
+                    "offset": offset, "next_offset": offset + len(data), "size": path.stat().st_size}
+        if op == "list":
+            return [str(p.relative_to(self.root)) for p in self.root.rglob("*") if p.is_file()]
+        if op == "profile":
+            return self.profile(request)
+        if op == "decode_profile":
+            return self.decode_profile(request)
+        if op == "quit":
+            self.close()
+            return {"status": "closed"}
+        raise ValueError("unknown operation: " + op)
+
+    def stop(self, role, grace_seconds=3):
+        item = self.children[role]
+        process = item["process"]
+        if process.poll() is None:
+            # Retain the child handle and start time. Never accept an arbitrary PID.
+            if process_start(process.pid) != item["start_ticks"]:
+                raise RuntimeError("process identity mismatch; refusing signal")
+            os.killpg(process.pid, signal.SIGTERM)
+            try:
+                process.wait(timeout=grace_seconds)
+            except subprocess.TimeoutExpired:
+                os.killpg(process.pid, signal.SIGKILL)
+                process.wait(timeout=5)
+        return {"pid": process.pid, "returncode": process.returncode}
+
+    def profile(self, request):
+        role = request["role"]
+        item = self.children[role]
+        pid = item["process"].pid
+        if item["process"].poll() is not None or process_start(pid) != item["start_ticks"]:
+            return {"status": "process_exited"}
+        mode = request["mode"]
+        duration = float(request["duration_seconds"])
+        prefix = role + "." + mode
+        profile_role = role + "_profiler"
+        layout = None
+        if mode == "perf-stat":
+            argv = ["perf", "stat", "-x", ";", "-o", str(self.path(prefix + ".txt")),
+                    "-e", request.get("events", "task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults"),
+                    "-p", str(pid), "--", "sleep", str(duration)]
+        elif mode == "perf-record":
+            argv = ["perf", "record", "-o", str(self.path(prefix + ".data")),
+                    "-F", str(request.get("frequency", 99)), "--sample-cpu", "-T", "-P", "-g", "--call-graph",
+                    request.get("call_graph", "dwarf,8192"), "-p", str(pid), "--", "sleep", str(duration)]
+        elif mode in ("bpf-syscalls", "bpf-offcpu"):
+            tids = [int(p.name) for p in Path(f"/proc/{pid}/task").iterdir()]
+            if mode == "bpf-offcpu":
+                layout = sched_switch_layout_from_host()
+                dump_json(self.path(prefix + ".sched-switch-layout.json"), layout)
+            program = bpf_program(
+                mode, pid, duration, tids,
+                preempt_mask=layout.get("preempt_mask") if layout else None)
+            script = self.path(prefix + ".bt")
+            script.write_text(program)
+            argv = ["bpftrace", "-B", "line", "-o", str(self.path(prefix + ".txt")), str(script)]
+        else:
+            raise ValueError("unknown profiler")
+        try:
+            result = self.request({"op": "start", "role": profile_role, "argv": argv})
+        except FileNotFoundError as exc:
+            return {"status": "not_installed", "error": str(exc)}
+        return {"status": "started_not_yet_validated", "argv": argv, **result,
+                "window": "profiler_lifetime; not_exact_application_measure_window",
+                **({"sched_switch_layout": {key: layout.get(key) for key in (
+                    "status", "runqueue_attribution", "preempt_mask", "reason")}} if layout else {})}
+
+    def decode_profile(self, request):
+        role = request["role"]
+        path = self.path(role + ".perf-record.data")
+        if not path.exists():
+            return {"status": "not_collected"}
+        commands = {
+            "header": ["perf", "script", "-i", str(path), "--header-only"],
+            "buildids": ["perf", "buildid-list", "-i", str(path)],
+            "self": ["perf", "report", "-i", str(path), "--stdio", "--no-children",
+                     "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol"],
+            "children": ["perf", "report", "-i", str(path), "--stdio", "--children",
+                         "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol"],
+            "script": ["perf", "script", "-i", str(path), "--header",
+                       "-F", "comm,pid,tid,cpu,time,event,period,ip,sym,dso"],
+        }
+        results = {}
+        for name, argv in commands.items():
+            output = self.path(role + ".perf-record." + name + ".txt")
+            errors = self.path(role + ".perf-record." + name + ".stderr")
+            with output.open("wb") as stdout, errors.open("wb") as stderr:
+                try:
+                    process = subprocess.run(argv, stdout=stdout, stderr=stderr, timeout=45)
+                    results[name] = {"status": "valid" if process.returncode == 0 else "failed",
+                                     "returncode": process.returncode, "argv": argv}
+                except subprocess.TimeoutExpired:
+                    results[name] = {"status": "timeout", "argv": argv}
+        # Read TIDs from samples, not only final /proc: a worker may exit before decode.
+        tids = set()
+        script = self.path(role + ".perf-record.script.txt")
+        if script.exists():
+            for line in script.open(errors="replace"):
+                match = re.search(r"\s(\d+)/(\d+)\s+\[", line)
+                if match:
+                    tids.add(int(match.group(2)))
+        if request.get("per_thread", True):
+            for tid in sorted(tids)[:256]:
+                argv = ["perf", "report", "-i", str(path), "--stdio", "--no-children",
+                        "--tid", str(tid), "--show-nr-samples", "--percent-limit", "0"]
+                with self.path(f"{role}.perf-record.tid-{tid}.txt").open("wb") as stdout, \
+                        self.path(f"{role}.perf-record.tid-{tid}.stderr").open("wb") as stderr:
+                    try:
+                        process = subprocess.run(argv, stdout=stdout, stderr=stderr, timeout=15)
+                        results[f"tid-{tid}"] = {"status": "valid" if process.returncode == 0 else "failed",
+                                                "returncode": process.returncode}
+                    except subprocess.TimeoutExpired:
+                        results[f"tid-{tid}"] = {"status": "timeout"}
+        results["thread_coverage"] = {
+            "sampled_tids": sorted(tids), "reported_tids": sorted(tids)[:256],
+            "omitted_due_to_limit": max(0, len(tids) - 256),
+            "note": "no samples for a thread does not prove zero work"}
+        dump_json(self.path(role + ".perf-record.decode.json"), results)
+        return results
+
+    def close(self):
+        for role in reversed(list(self.children)):
+            try:
+                self.stop(role, 1)
+            except (OSError, RuntimeError):
+                pass
+
+
+def sched_switch_layout(text):
+    """Recognize the tracepoint's printed R/R+ encoding; never assume a mask."""
+    result = {"status": "unsupported", "runqueue_attribution": "disabled",
+              "format_sha256": hashlib.sha256(text.encode()).hexdigest()}
+    match = re.search(
+        r'REC->prev_state\s*&\s*([0-9a-fAxX()\s|+<>-]+)\s*\?\s*"\+"', text)
+    fields = all(re.search(r"field:[^;\n]*\b" + name + r";", text)
+                 for name in ("prev_state", "prev_pid", "next_pid"))
+    if not match or not fields or not re.search(r':\s*"R"\s*,\s*REC->prev_state', text):
+        return {**result, "reason": "unrecognized sched_switch print format"}
+    expression = match[1].strip()
+
+    def evaluate(node):
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            value = node.value
+        elif isinstance(node, ast.BinOp):
+            left, right = evaluate(node.left), evaluate(node.right)
+            if isinstance(node.op, ast.BitOr):
+                value = left | right
+            elif isinstance(node.op, ast.Add):
+                value = left + right
+            elif isinstance(node.op, ast.Sub):
+                value = left - right
+            elif isinstance(node.op, ast.LShift) and 0 <= right <= 32:
+                value = left << right
+            else:
+                raise ValueError("unsupported expression operator")
+        else:
+            raise ValueError("unsupported expression node")
+        if not 0 <= value <= 0xffffffff:
+            raise ValueError("mask expression out of range")
+        return value
+
+    try:
+        mask = evaluate(ast.parse(expression, mode="eval").body)
+        states = [int(value, 0) for value in re.findall(
+            r'\{\s*(0x[0-9a-fA-F]+|[0-9]+)\s*,\s*"[SDTtXZPI]"\s*\}', text)]
+        state_mask = 0
+        for value in states:
+            state_mask |= value
+        if not mask or mask & (mask - 1) or state_mask != mask - 1:
+            raise ValueError("preempt bit and printed state flags do not form a verified partition")
+    except (ValueError, SyntaxError) as exc:
+        return {**result, "reason": str(exc), "preempt_expression": expression}
+    return {**result, "status": "valid", "runqueue_attribution": "enabled",
+            "preempt_mask": mask, "preempt_expression": expression, "state_mask": state_mask,
+            "runnable_states": [0, mask],
+            "interpretation": "R and R+ are runnable; sleeping state values are not runqueue entry"}
+
+
+def sched_switch_layout_from_host():
+    attempts = {}
+    for path in ("/sys/kernel/tracing/events/sched/sched_switch/format",
+                 "/sys/kernel/debug/tracing/events/sched/sched_switch/format"):
+        record = attempts[path] = read(path)
+        if record["status"] == "valid":
+            return {**sched_switch_layout(record["text"]), "path": path,
+                    "format": record["text"], "read_attempts": attempts}
+    return {"status": "not_collected", "runqueue_attribution": "disabled",
+            "reason": "sched_switch format unavailable", "read_attempts": attempts}
+
+
+def bpf_program(mode, pid, duration, tids=(), preempt_mask=None):
+    # pid is bpftrace's TGID. Only explicitly owned process(es) are selected.
+    initialization = " ".join(f"@owned[{tid}] = 1;" for tid in tids)
+    state_note = (f"runqueue_attribution=enabled preempt_mask={preempt_mask}"
+                  if preempt_mask is not None else "runqueue_attribution=disabled unverified_sched_switch_format")
+    note = f'printf("{state_note}\\n");' if mode == "bpf-offcpu" else ""
+    prefix = f"BEGIN {{ printf(\"target_pid={pid}\\n\"); {note} {initialization} }}\n"
+    if mode == "bpf-syscalls":
+        body = f"""
+tracepoint:raw_syscalls:sys_enter /pid == {pid}/ {{
+  @enter[tid] = nsecs; @number[tid] = args->id;
+}}
+tracepoint:raw_syscalls:sys_exit /pid == {pid} && @enter[tid]/ {{
+  $us = (nsecs - @enter[tid]) / 1000;
+  @calls[tid, @number[tid]] = count();
+  @wall_us[tid, @number[tid]] = hist($us);
+  if (args->ret < 0) {{ @errors[tid, @number[tid]] = count(); }}
+  delete(@enter[tid]); delete(@number[tid]);
+}}
+"""
+    else:
+        # A thread is admitted to @owned while it executes. Its next switch-in may
+        # run in another task's context, so key the completion by next_pid.
+        runnable = (
+            f"if (args->prev_state == 0 || args->prev_state == {preempt_mask}) "
+            "{ @wake[args->prev_pid] = nsecs; }"
+            if preempt_mask is not None else "")
+        wakeup = """
+tracepoint:sched:sched_wakeup /@owned[args->pid] && !@wake[args->pid]/ {
+  @wake[args->pid] = nsecs;
+}
+tracepoint:sched:sched_switch /@wake[args->next_pid]/ {
+  @runqueue_us[args->next_pid] = hist((nsecs - @wake[args->next_pid]) / 1000);
+  delete(@wake[args->next_pid]);
+}
+""" if preempt_mask is not None else ""
+        wake_cleanup = "delete(@wake[tid]);" if preempt_mask is not None else ""
+        body = f"""
+tracepoint:sched:sched_switch /pid == {pid}/ {{
+  @owned[args->prev_pid] = 1;
+  @out[args->prev_pid] = nsecs;
+  @state[args->prev_pid] = args->prev_state;
+  {runnable}
+}}
+{wakeup}
+tracepoint:sched:sched_switch /@out[args->next_pid]/ {{
+  @offcpu_us[args->next_pid, @state[args->next_pid]] =
+    hist((nsecs - @out[args->next_pid]) / 1000);
+  delete(@out[args->next_pid]); delete(@state[args->next_pid]);
+}}
+tracepoint:sched:sched_process_exit /pid == {pid}/ {{
+  delete(@out[tid]); delete(@state[tid]); {wake_cleanup} delete(@owned[tid]);
+}}
+"""
+    # interval:s accepts integers; timeout extends by < 1 second and is recorded.
+    return prefix + body + f"\ninterval:ms:{max(1, round(duration * 1000))} {{ exit(); }}\n"
+
+
+def main():
+    agent = Agent()
+    try:
+        for line in sys.stdin:
+            request = {}
+            try:
+                request = json.loads(line)
+                result = {"ok": True, "result": agent.request(request)}
+            except Exception as exc:
+                result = {"ok": False, "error": type(exc).__name__ + ": " + str(exc)}
+            print(json.dumps(result, ensure_ascii=False), flush=True)
+            if request.get("op") == "quit":
+                break
+    finally:
+        agent.close()
+
+
+if __name__ == "__main__":
+    main()

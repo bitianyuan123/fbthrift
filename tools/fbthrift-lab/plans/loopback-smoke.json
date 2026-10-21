@@ -1,0 +1,94 @@
+{
+  "schema_version": 1,
+  "expected_transport": "tcp",
+  "purpose": "local functional and measurement-method validation; not a hardware performance claim",
+  "hosts": {
+    "local": {
+      "repositories": [
+        "/root/redis_dev/fbthrift",
+        "/root/redis_dev/.build-fbthrift-lab/deps/folly"
+      ],
+      "metadata_files": [
+        "/root/redis_dev/.build-fbthrift-lab/build-manifest.json",
+        "/root/redis_dev/.build-fbthrift-lab/completed-build.json"
+      ]
+    }
+  },
+  "variables": {
+    "bin_dir": "/root/redis_dev/.build-fbthrift-lab/build/bin",
+    "address": "127.0.0.1",
+    "port": 19390
+  },
+  "cases": [
+    {
+      "method": "noop_evb",
+      "payload_bytes": 0
+    },
+    {
+      "method": "noop_cpu",
+      "payload_bytes": 0
+    },
+    {
+      "method": "echo_cpu",
+      "payload_bytes": 64
+    }
+  ],
+  "matrix": {
+    "inflight": [
+      1,
+      4,
+      16
+    ],
+    "connections": [
+      1
+    ]
+  },
+  "repeats": 2,
+  "warmup_ms": 500,
+  "duration_ms": 2000,
+  "drain_ms": 3000,
+  "timeout_seconds": 20,
+  "collector": {
+    "enabled": true,
+    "interval_ms": 500,
+    "smaps_interval_ms": 5000
+  },
+  "profile": {
+    "mode": "none"
+  },
+  "server": {
+    "host": "local",
+    "argv": [
+      "{bin_dir}/fbthrift_transport_lab_server",
+      "--host={address}",
+      "--port={port}",
+      "--io_threads=1",
+      "--cpu_threads=1",
+      "--sample_every=1000",
+      "--run_id={run_id}",
+      "--ready_file={artifact_dir}/server.ready",
+      "--output={artifact_dir}/server.jsonl"
+    ],
+    "ready_file": "server.ready"
+  },
+  "client": {
+    "host": "local",
+    "argv": [
+      "{bin_dir}/fbthrift_transport_lab_client",
+      "--host={address}",
+      "--port={port}",
+      "--io_threads=1",
+      "--connections={connections}",
+      "--inflight={inflight}",
+      "--method={method}",
+      "--request_bytes={payload_bytes}",
+      "--response_bytes={payload_bytes}",
+      "--warmup_ms={warmup_ms}",
+      "--duration_ms={duration_ms}",
+      "--timeout_ms=2000",
+      "--sample_every=1000",
+      "--run_id={run_id}",
+      "--output={artifact_dir}/client.jsonl"
+    ]
+  }
+}

@@ -1,0 +1,371 @@
+# fbthrift TCP / URMA 测量工具
+
+双机实验先读[执行指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)。从仓库根目录运行 `tools/fbthrift-build/run-server1.sh`，使用实际环境生成计划、分发制品、执行功能门禁后采集。本文说明 runner 与数据合同；历史静态模板不代替当前生成的计划。
+
+```bash
+bash tools/fbthrift-build/run-server1.sh --plan-only --scale quick \
+  --suites functional,baseline,pool --output /tmp/fbthrift-plan-review
+```
+
+`workflow-index.json` 是执行清单；`v2-plans/` 为传输/负载/诊断，`connection-plans/` 为私有池/共享池/短连接/prepared 对照。仅生成计划不代表真实硬件可用。
+
+依赖 Python 3.9+，不需要 Python 第三方库。RPC 驱动在
+[transport_lab](../../thrift/benchmark/transport_lab/README.md)；
+本目录负责启动进程、运行矩阵、保存原始数据、归并直方图和采集 OS 数据。
+
+```text
+run.py
+  ├─ host_agent.py @ server host → owned server process
+  ├─ host_agent.py @ client host → owned client process
+  ├─ collect.py → /proc + metadata + optional perf/BPF
+  └─ analyze.py → analysis.json
+```
+
+`host_agent.py` 只允许停止自身创建、PID 与 `/proc/<pid>/stat.starttime` 仍匹配的进程组。
+命令用 `argv[]` 启动，不经过本地 shell。SSH 远端命令由 `shlex.join()` 转义。
+服务端 readiness 文件出现后才启动客户端；客户端结束后向服务端发送 SIGTERM，
+等待服务端输出最终统计。默认最多等待 3 秒，之后终止仍未退出的自有进程组。
+不会修改系统 `perf_event_paranoid`、THP、IRQ、URMA 库或其他服务。
+
+## 本机方法验证
+
+```bash
+python3 tools/fbthrift-lab/run.py \
+  tools/fbthrift-lab/plans/loopback-smoke.json \
+  --output /tmp/fbthrift-loopback-001
+
+python3 tools/fbthrift-lab/analyze.py /tmp/fbthrift-loopback-001 \
+  --output /tmp/fbthrift-loopback-001/reanalysis.json
+
+python3 -m unittest discover -s tools/fbthrift-lab/tests -v
+```
+
+静态 loopback 模板可能保留历史构建目录；使用前把 `variables.bin_dir`
+设为本次构建实际的绝对 `build/bin` 路径。双机主流程由入口生成路径。`--output` 必须是不存在的目录，避免覆盖旧结果。
+本机 loopback 用于功能和统计口径检查；虚拟机的 4 个 CPU 不能代替鲲鹏双机结果。
+
+配置语法见 [plan.schema.json](plan.schema.json)，运行前可以只检查：
+
+```bash
+python3 tools/fbthrift-lab/run.py \
+  tools/fbthrift-lab/plans/loopback-smoke.json \
+  --output /tmp/unused --validate-only
+```
+
+`--validate-only` 使用标准库检查运行必需字段；完整 JSON Schema 可交给已有
+schema 校验器。自定义参数通过 `{name}` 展开，例：
+
+```json
+{
+  "matrix": {"inflight": [1, 4, 16, 64], "connections": [1, 4]},
+  "client": {
+    "cpu_set": "0-3",
+    "numa_node": 0,
+    "argv": [".../fbthrift_transport_lab_client",
+             "--inflight={inflight}", "--connections={connections}"]
+  }
+}
+```
+
+`cpu_set` 交给 `taskset`，`numa_node` 交给 `numactl --membind`；
+设置失败会使该轮失败，不自动忽略。provider 在进程内创建的 poller 线程包含在
+进程 CPU 和逐 TID 采集中；进程外 daemon 与内核线程需要另列归属，不能算成免费资源。
+
+## 双机部署与运行
+
+入口默认在 server1 `76.53.151.39` 的 CPU `48-51`/NUMA `1` 上运行服务端，通过 SSH 在 agent1 `76.53.151.40` 的 CPU `0-3`/NUMA `0` 上启动客户端。专用工程目录 `/home/bty/dev_fbthrift`，TCP/URMA 控制端口 `19390/19391`；设备为各自的 `bonding_dev_0`、EID index `0`、CTP。参数来自历史环境，仍须通过本轮 preflight。
+
+```bash
+cd /home/bty/dev_fbthrift
+RUN=/home/bty/fbthrift_diag/quick-$(date +%Y%m%d-%H%M%S)
+bash tools/fbthrift-build/run-server1.sh \
+  --stages preflight,build,deploy,run,analyze \
+  --suites functional,baseline,pool --scale quick --output "$RUN"
+```
+
+每套运行先验证实际 TCP/URMA 及双向业务字节。正式基线关闭字节扫描和 observer；app/perf/BPF 另轮执行。`host_agent.py` 保留远端原件，controller 取回到每轮 `server/`、`client/`；SSH 错误不会改成本机运行。
+
+需要单独跑已核对的扩展计划时：
+
+```bash
+python3 tools/fbthrift-lab/run.py "$RUN/v2-plans/concurrency-small.json" \
+  --output "$RUN/concurrency-small-extra"
+```
+
+在同一制品功能已通过、两端资源和设备能力满足之后执行。该命令不会再次构建或部署。修改 JSON 应另存新文件，保留实际输入、身份记录和新输出目录。
+
+## 数据与分母
+
+每轮目录：
+
+```text
+0000-<id>/
+  run.json                 # 参数、实际命令、时间、退出码、profiler 状态
+  server-host.json         # git HEAD/dirty/diff hash、二进制 SHA256、机器与工具
+  client-host.json
+  proc.jsonl               # 原始进程/线程/宿主快照
+  server/server.jsonl      # server lifetime 的 observer 直方图
+  client/client.jsonl      # measure summary、原始抽样请求
+  server/*.stdout|stderr   # 程序与 profiler 输出
+  client/*.stdout|stderr
+analysis.json              # 整个矩阵归并结果
+```
+
+`run.json.status=completed` 只表示进程按协议结束。性能结论还要检查错误、
+丢弃、采样质量、实际 transport 和延迟。源码变更 hash 不包含未跟踪文件，
+因此还保存 `git status`；正式结果应另归档完整源码/补丁。
+
+驱动使用两种请求集合：
+
+```cpp
+// closed loop
+cohort = requests whose actual start is in [measure_begin, measure_end);
+// open loop
+cohort = accepted requests whose scheduled arrival is in that interval;
+
+window.success = requests whose successful completion is in that interval;
+qps = window.success * 1e9 / (window.end_ns - window.begin_ns);
+
+// cohort 完成可能晚于 measure_end；等待全部结束以后再输出 latency_ns。
+// 不把 drain 期间成功数除以 measure 时长。
+```
+
+`latency_ns` 是成功 cohort 的 RTT 直方图；error、timeout 分开。
+桶内值不能还原，P99 输出是对应桶上界。分析器先合并同布局桶计数，再求分位数；
+**不平均各轮 P99**。驱动的 `log2_64_subbuckets_ns` 仅输出非零桶，
+分析器校验已知完整桶布局后按上界并集合并，缺失桶视为 0。
+未知布局要求逐桶一致，不同 scheme 返回 `incompatible_histograms`。
+每轮原始分位仍保留，合并请求分布不能证明轮间稳定性。
+
+可以把同一配置的后补矩阵一起分析，每轮保留 `source_directory`：
+
+```bash
+python3 tools/fbthrift-lab/analyze.py /results/tcp-main /results/tcp-c256 \
+  --output /results/tcp-combined.json
+```
+
+归并键是 `parameters`。调用者须检查二进制版本、CPU/NUMA、server/client
+命令、采样、窗口与环境一致，不能把相同 parameters 的 profiler 诊断轮
+混进无 profiler 的基线，也不能把不同 transport 混为一个配置。
+本次实际结果与完整适用范围见
+[历史本机 TCP 结果](../../docs/fbthrift-analysis/11-local-tcp-results.md)。
+
+可选 `plot_results.py` 读取归并结果并输出闭环 QPS/P99 的 SVG、PDF、PNG
+及逐轮 CSV。它需要独立安装 matplotlib；runner/collector/analyzer 不依赖
+该包。绘图和安装应在性能采集结束后进行，避免占用被测 CPU。
+
+server 的 `read_end_to_process_begin`、`process`、`write` 等计时来自
+[TServerObserver](../../thrift/lib/cpp/server/TServerObserver.h#L73)。
+它们是服务端墙钟范围，不是客户端 RTT、线程 CPU 或设备 DMA 时间。
+`readEnd→writeEnd` 包含若干子范围，分析器禁止把这些分位数相加。
+observer 最终报告覆盖 server lifetime，包含预热；需要精确 measure-only
+服务端分布时，应增加服务端显式窗口切换协议，再量化控制开销。
+
+客户端 `resource_window` 来自同进程 `getrusage(RUSAGE_SELF)`，
+包含所有线程。分析器给出 CPU/成功 RPC，同时保存开始/结束读取时刻相对
+应用窗口的偏差。这个归一值含错误工作的 CPU；边界有偏差，不能称严格同窗值。
+`/proc` 全程 CPU 包含预热和 drain，默认不除以 measure 成功数。
+本机同一 boot ID、相同 time namespace offsets 时，另外输出 measure CPU 的
+上下界：内侧样本差为下界，外侧样本差为上界，并扩展两个 tick 的量化误差。
+双机单调时钟不同，不用客户端时间戳截取服务端 `/proc`。
+
+缺文件、权限不足、进程已退出、空直方图与真实零分别记录。
+`/proc/<tid>/schedstat` 运行队列等待为零也可能是内核 schedstats 未启用；
+读取 `server-host.json` 的 `sched_schedstats` 后解释。
+
+## 并发与到达率
+
+闭环按三条独立轴扫：
+
+```cpp
+connections = {1, 4, 16};   // Rocket channel 数
+inflight    = {1, 4, 16, 64, 256}; // 全客户端在途上限
+io_threads  = {1, 2, 4};    // EventBase 数；先保持另外两项不变
+```
+
+先 `noop_evb` / `noop_cpu` 对比线程交接，再 `echo_cpu` 扫请求/响应大小，
+最后增加 `work_iterations`。`payload_bytes` 同时改变两个方向；
+单方向归因应拆成 request_bytes 与 response_bytes 两个独立参数。
+闭环延迟升高会降低产生新请求的速度，不能用它推断过载时固定业务到达率的行为。
+
+开环参数：
+
+```json
+{
+  "matrix": {"rate_rps": [10000, 30000, 60000]},
+  "client": {
+    "argv": [".../fbthrift_transport_lab_client",
+             "--load_model=open_loop", "--rate_rps={rate_rps}",
+             "--inflight=256", "--connections=4"]
+  }
+}
+```
+
+```cpp
+generator_lag = actual_start - scheduled_arrival;
+rtt          = completion - actual_start;
+scheduled_latency = completion - scheduled_arrival;
+
+scheduled == attempt + dropped_inflight + dropped_generator_late;
+```
+
+不为闭环伪造 `scheduled_arrival`。开环同时看 planned/accepted/drop、
+调度迟到和两种延迟，不能只取成功样本。抽样记录的分位只代表发出的样本，
+完整汇总优先使用驱动直方图。到达率应先围绕闭环容量附近逐步增加，
+不要直接把发生器饱和误判为服务端饱和。
+
+## 单点采集
+
+正式成绩、应用 observer、OS 采样分别运行相同参数，不同时打开所有工具。
+下面从双机配置裁出一个目标点，写入新文件：
+
+```bash
+python3 - <<'PY'
+import json
+from pathlib import Path
+p = json.loads(Path("tools/fbthrift-lab/plans/two-host-tcp.json").read_text())
+p.pop("cases", None)
+p["matrix"] = {"method": ["echo_cpu"], "inflight": [64],
+               "connections": [4], "payload_bytes": [1024]}
+p["repeats"] = 3
+p["collector"]["enabled"] = True
+p["profile"] = {"mode": "perf-stat", "roles": ["server", "client"],
+                "duration_seconds": 10,
+                "events": "task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults"}
+Path("/home/bty/fbthrift_diag/tcp-profile-plan.json").write_text(json.dumps(p, indent=2))
+PY
+
+python3 tools/fbthrift-lab/run.py \
+  /home/bty/fbthrift_diag/tcp-profile-plan.json \
+  --output /home/bty/fbthrift_diag/tcp-profile-001
+```
+
+一次只选以下一个 mode：
+
+| mode | 输出 | 解释 |
+|---|---|---|
+| `none` | 应用结果和可选 `/proc` | 正式成绩或单独应用 PROF |
+| `perf-stat` | 事件值、单位、running 比例 | `not supported` / `not counted` 保留；不要当零 |
+| `perf-record` | `perf.data`、self/children、script、build IDs、按 TID 报告 | 默认 99 Hz、DWARF；保留未知符号和展开失败 |
+| `bpf-syscalls` | 按 TID/syscall 的次数、错误、墙钟直方图 | 阻塞系统调用时间含等待，不是纯内核 CPU |
+| `bpf-offcpu` | 按 TID 的 offcpu、可运行后等待直方图 | runqueue 是 offcpu 的部分，不相加 |
+
+`perf-record` 参数例：
+
+```json
+{"profile": {"mode": "perf-record", "frequency": 99,
+             "call_graph": "dwarf,8192", "duration_seconds": 10,
+             "decode": true, "per_thread": true}}
+```
+
+采样在 runner 观察到 warmup 时间结束后启动，附着和工具初始化有延迟，
+采样窗口不等于应用 measure 窗口。不能把 perf 的 CPU 值直接除以应用成功数。
+perf record 在原机解码，最多分解 256 个有样本 TID，超过会明确记录遗漏。
+没有某线程的样本不等于它没有成本。`self` 与 `children` 是两种归属方式，
+不可相加；PMU sample count 不是函数调用次数。
+
+权限用实际 `perf stat -e task-clock -- sleep 0.02` 探测；
+`perf_event_paranoid=3` 不直接判定不可用。BPF 的实际附着结果在每轮 stderr、
+退出码和生成的 `.bt` 中，不把版本查询成功当作附着成功。
+BPF runqueue 只覆盖已识别的目标 TID；启动时列举现有线程，新线程首次运行后
+加入。首次运行前的等待、采样首尾未配对事件保留为覆盖缺口。
+工具异常、采样提前结束与丢失事件需要看原件，不能用一条成功退出码证明完整。
+运行前读取 `sched/sched_switch/format`，保存原文和 SHA256，并从该内核的
+print format 解析 `R+` 抢占位。当前 Linux 6.12 的位值是 `0x100`；
+`prev_state == 0` 和 `prev_state == 0x100` 都是可运行线程切出，应开始计
+runqueue 等待。脚本不把这个值套用到所有内核：格式不可读、表达式不识别或
+状态位划分不一致时，只保留按原始 state 的 offcpu，关闭 runqueue 归因，
+并在 stdout、run 的 profile_start 和 `.sched-switch-layout.json` 明示。
+
+## OS 压力到源码的核对
+
+| 观察 | 接着核对 | 不直接推出 |
+|---|---|---|
+| 每成功 RPC CPU 上升，IO 线程占满 | Rocket 编解码、IOBuf、write batch、EventBase callback self 栈 | 必然是网络设备慢 |
+| CPU worker 等待上升 | RequestPile、executor task、OS runqueue 的包含关系 | 三种等待可直接相加 |
+| futex 墙钟高 | CPU 队列为空还是有积压、唤醒到运行、信号量策略 | 所有 futex 都是锁竞争 |
+| eventfd/epoll 多 | 通知批量、跨线程回复、实际等待长度 | 一次 RPC 等于一次 eventfd |
+| RSS/注册池占用上升 | 唯一 backing allocation、在途及 CQ 持有引用、池高水位 | 每个 IOBuf slice 都占一份物理内存 |
+| TCP 重传/softirq 上升 | 设备/namespace 共享范围、同窗链路、端点 CPU | 全部流量属于本服务 |
+| URMA post→CQE 观察变慢 | 空 poll、poller 调度、CQ backlog、信用与批量 | 裸 DMA 时延变大 |
+
+源码入口：
+锁定 Folly 的 `folly/executors/ThreadPoolExecutor.cpp`、`ExecutionObserver.cpp`（构建后的依赖目录）、
+
+[RequestPile 实际取出](../../thrift/lib/cpp2/server/ParallelConcurrencyController.cpp#L142)、
+[Rocket write observer](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnectionObserver.h#L34)。
+应用 PROF 还应补 task/request/write batch/WR 的关联；
+本工具能保留 `record_type=span`，但不会仅凭同 TID 或相似时间伪造因果链。
+完整 CPU/内存/调度模型继续采用
+[测量数据合同](../../docs/fbthrift-analysis/measurement-plan.json)。
+
+## TCP / URMA 对比的输入约束
+
+runner 不硬编码传输，可以为 server/client 传入另一对实现相同 JSONL 合同的
+URMA 可执行文件。**仅修改结果标签不代表启用 URMA**。URMA 驱动需要输出实际
+provider/device/EID、post/WR/CQE/copy/register/pool-miss 等计数，并通过
+功能与寿命测试后，才并入同一组参数。
+
+```cpp
+assert(tcp.request_schema == urma.request_schema);
+assert(tcp.success_definition == urma.success_definition);
+assert(tcp.payload_lifetime_contract == urma.payload_lifetime_contract);
+assert(tcp.tls_and_compression == urma.tls_and_compression);
+assert(tcp.server_cpu_budget == urma.server_cpu_budget); // 含所有 poller
+assert(tcp.client_cpu_budget == urma.client_cpu_budget);
+```
+
+`process_pool_snapshot.metrics.registrations` 是实际 SDK 注册成功数；
+旧 `transport_summary.registration_calls` 是 prepare 标记，不能用其零值证明
+稳态没有 SDK 注册调用。池耗尽、建链、关闭后的 DMA 退役仍需单独覆盖。零拷贝必须由实际 copy bytes、注册缓冲所有权
+与业务有效载荷核对，不能从 `IOBuf` 或 URMA 名称推导。
+
+`expected_transport` 要求 client 的 measure summary 与 server 的实际
+`transport` 一致，并要求 `observed_transports[expected] > 0`、其他计数为 0。
+它不接受 `configured_transport` 作为证据。不一致导致该轮失败；历史数据
+缺少观测字段时，分析标为 `unverified`，不并入聚合吞吐或分位数。
+
+`processor_summary`、`executor_summary`、`eventbase_summary` 分别保留分布、
+采样频率、丢失记录、覆盖信息与输入分辨率。`transport_summary` 保留每连接
+计数，不使用连接整个寿命的字节数除以仅 measure 窗口的成功 RPC 数。
+三个 observer 的区间和样本不自动配成同一请求，也不相加。
+
+当前主功能输入是入口生成的 `v2-plans/functional.json` 与
+`connection-plans/functional.json`。`plans/two-host-urma-noop.json` 保留为历史
+小消息回归，不能证明业务 payload 正确、大块传输或进程池收益。
+
+当前 `maxParts` 随配置预分配，已解除旧版固定 16 个 IOBuf 节点限制；仍须为
+Rocket SETUP、metadata、批量请求和控制帧留足容量。CTP SEND 的 4072 字节
+payload 分片与 24 字节头组成 4096 字节帧；分配槽可大于 SEND 分片。
+WRITE/READ 大块路径及严格输出合同见
+[传输设计](../../docs/fbthrift-analysis/14-v2-transport-and-validation.md)与
+[注册序列化](../../docs/fbthrift-analysis/13-serialization-and-registered-memory.md)。
+stream/sink、压缩、异常路径未纳入本轮性能比较。
+
+## 进程池和建链分析
+
+```bash
+python3 tools/fbthrift-lab/connection_pool_lab.py prepare \
+  --base "$RUN/two-host-plan.json" --output "$RUN/custom-connection-plans" \
+  --connections 1,4,16,64 --rounds 20 --repeats 2
+python3 tools/fbthrift-lab/connection_pool_lab.py model \
+  --config tools/fbthrift-lab/plans/connection-pool-model.example.json \
+  --output "$RUN/capacity-model.json"
+python3 tools/fbthrift-lab/connection_pool_lab.py analyze \
+  "$RUN/results/v3-churn" --output "$RUN/churn-connections.json"
+```
+
+`prepare/model` 不发 RPC。生成器从展开后的两端 argv 检查 arena、RX windows
+和 retirement 配额，包含 active、prepared 和一轮异步回收预算；模型不是实测。
+全局 TX 槽不乘连接 quota，RX/control 按配置窗口预留。distinct peer pool
+首次 import 仍存在，完整网状 bulk 场景全局仍为 `O(N²)`。
+
+`--connection_rounds` 在同一进程里执行 connect/load/drain/close；每个矩阵 case
+和 repeat 仍重启双端。每轮 measure summary 保留 `round_index`、
+`process_instance`；连接记录保留 setup/close 独立状态与时间。ready 不含首次
+Rocket SETUP/RPC，TCP 本地 close 和 URMA 协议关闭回调也不是同一退役边界。
+
+分析保留原始建链样本、SDK 注册/import 与缓存计数、prepared hit/miss、
+各进程 RSS/PSS/VmHWM、池容量和高水位。缺测不代填零，不平均各轮 P99，
+不把独立进程/主机的单调时间戳相减，也不将两端不同时间的内存峰值相加。
+具体流程和判读见[双机指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)。

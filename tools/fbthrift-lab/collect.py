@@ -1,0 +1,217 @@
+#!/usr/bin/env python3
+"""Linux /proc readers. Missing data is explicit; clocks never cross hosts."""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import shutil
+import subprocess
+import time
+from pathlib import Path
+
+
+def read(path):
+    try:
+        return {"status": "valid", "text": Path(path).read_text(errors="replace")}
+    except PermissionError as exc:
+        return {"status": "permission_denied", "error": str(exc)}
+    except FileNotFoundError:
+        return {"status": "not_found"}
+    except OSError as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+def parse_stat(text):
+    # comm may contain spaces and ')' characters. The last ')' terminates it.
+    left, right = text.index("("), text.rindex(")")
+    fields = text[right + 2 :].split()
+    return {
+        "pid": int(text[:left].strip()),
+        "comm": text[left + 1 : right],
+        "state": fields[0],
+        "ppid": int(fields[1]),
+        "minor_faults": int(fields[7]),
+        "major_faults": int(fields[9]),
+        "user_ticks": int(fields[11]),
+        "system_ticks": int(fields[12]),
+        "thread_count": int(fields[17]),
+        "start_ticks": int(fields[19]),
+        "virtual_bytes": int(fields[20]),
+        "resident_pages": int(fields[21]),
+        "last_cpu": int(fields[36]) if len(fields) > 36 else None,
+    }
+
+
+def parsed_stat(path):
+    result = read(path)
+    if result["status"] == "valid":
+        try:
+            result["values"] = parse_stat(result["text"])
+        except (ValueError, IndexError) as exc:
+            result["status"] = "parse_error"
+            result["error"] = str(exc)
+    return result
+
+
+def key_values(text):
+    result = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition(":")
+        if sep:
+            value = value.strip()
+            parts = value.split()
+            if parts and parts[0].isdigit():
+                result[key] = int(parts[0]) * (1024 if len(parts) > 1 and parts[1] == "kB" else 1)
+            else:
+                result[key] = value
+    return result
+
+
+def process_start(pid):
+    data = parsed_stat(f"/proc/{pid}/stat")
+    return data.get("values", {}).get("start_ticks")
+
+
+def process_snapshot(pid, with_smaps=False):
+    begin = time.monotonic_ns()
+    base = Path(f"/proc/{pid}")
+    files = {name: read(base / name) for name in ("status", "io", "sched", "schedstat", "cgroup")}
+    files["stat"] = parsed_stat(base / "stat")
+    if with_smaps:
+        files["smaps_rollup"] = read(base / "smaps_rollup")
+        files["numa_maps"] = read(base / "numa_maps")
+        files["maps"] = read(base / "maps")
+    threads = {}
+    try:
+        tids = sorted(base.joinpath("task").iterdir(), key=lambda p: int(p.name))
+    except OSError:
+        tids = []
+    for tid in tids:
+        threads[tid.name] = {
+            "stat": parsed_stat(tid / "stat"),
+            "schedstat": read(tid / "schedstat"),
+            "status": read(tid / "status"),
+        }
+    return {
+        "record_type": "proc_snapshot",
+        "monotonic_begin_ns": begin,
+        "monotonic_end_ns": time.monotonic_ns(),
+        "realtime_ns": time.time_ns(),
+        "pid": pid,
+        "clock_ticks_per_second": os.sysconf("SC_CLK_TCK"),
+        "page_size": os.sysconf("SC_PAGE_SIZE"),
+        "files": files,
+        "threads": threads,
+        "thread_coverage": "enumerated_during_snapshot; exited_threads_may_be_missing",
+    }
+
+
+def host_snapshot():
+    begin = time.monotonic_ns()
+    paths = (
+        "/proc/stat", "/proc/meminfo", "/proc/vmstat", "/proc/softirqs",
+        "/proc/net/dev", "/proc/net/snmp", "/proc/net/netstat",
+        "/proc/pressure/cpu", "/proc/pressure/memory", "/proc/pressure/io",
+    )
+    return {
+        "record_type": "host_snapshot",
+        "monotonic_begin_ns": begin,
+        "monotonic_end_ns": time.monotonic_ns(),
+        "files": {path: read(path) for path in paths},
+        "scope": "host_or_network_namespace_shared_with_other_workloads",
+    }
+
+
+def run_tool(argv, timeout=5):
+    try:
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=timeout)
+        return {"status": "valid" if result.returncode == 0 else "failed",
+                "returncode": result.returncode, "stdout": result.stdout, "stderr": result.stderr}
+    except FileNotFoundError:
+        return {"status": "not_installed"}
+    except subprocess.TimeoutExpired:
+        return {"status": "timeout"}
+    except OSError as exc:
+        return {"status": "error", "error": str(exc)}
+
+
+def sha256(path):
+    digest = hashlib.sha256()
+    try:
+        with open(path, "rb") as stream:
+            for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return {"status": "valid", "sha256": digest.hexdigest()}
+    except OSError as exc:
+        return {"status": "not_collected", "error": str(exc)}
+
+
+def metadata(repositories=(), binaries=(), metadata_files=()):
+    files = (
+        "/proc/sys/kernel/random/boot_id", "/proc/cpuinfo",
+        "/sys/devices/system/cpu/online",
+        "/sys/devices/system/cpu/smt/active",
+        "/sys/kernel/mm/transparent_hugepage/enabled",
+        "/proc/self/status", "/proc/self/cgroup",
+        "/proc/self/timens_offsets",
+        "/proc/sys/kernel/perf_event_paranoid",
+        "/proc/sys/kernel/kptr_restrict",
+        "/proc/sys/kernel/sched_schedstats",
+        "/etc/ld.so.preload",
+    )
+    return {
+        "hostname": platform.node(), "kernel": platform.release(), "machine": platform.machine(),
+        "python": platform.python_version(), "realtime_ns": time.time_ns(),
+        "monotonic_ns": time.monotonic_ns(), "files": {p: read(p) for p in files},
+        "tools": {name: shutil.which(name) for name in ("perf", "bpftrace", "numactl", "taskset", "g++")},
+        "repositories": {
+            path: {
+                "head": run_tool(["git", "-C", path, "rev-parse", "HEAD"]),
+                "status": run_tool(["git", "-C", path, "status", "--porcelain"]),
+                "diff_sha256": _diff_hash(path),
+            } for path in repositories
+        },
+        "binaries": {path: sha256(path) for path in binaries},
+        "binary_linked_libraries": {path: run_tool(["ldd", path]) for path in binaries},
+        "metadata_files": {path: {**read(path), **sha256(path)} for path in metadata_files},
+        "tool_versions": {
+            "perf": run_tool(["perf", "--version"]),
+            "bpftrace": run_tool(["bpftrace", "--version"]),
+            "compiler": run_tool(["g++", "--version"]),
+            "glibc": run_tool(["getconf", "GNU_LIBC_VERSION"]),
+            "ldd": run_tool(["ldd", "--version"]),
+        },
+        "lscpu": run_tool(["lscpu", "--json"]),
+        "ip_address": run_tool(["ip", "-json", "address"]),
+        "ip_route": run_tool(["ip", "-json", "route"]),
+    }
+
+
+def _diff_hash(path):
+    result = run_tool(["git", "-C", path, "diff", "--binary", "HEAD"], timeout=15)
+    if result["status"] == "valid":
+        return {"status": "valid", "sha256": hashlib.sha256(result["stdout"].encode()).hexdigest(),
+                "includes_untracked_files": False}
+    return result
+
+
+def capabilities():
+    # Probe only a child that this function starts. Do not change sysctls.
+    perf = run_tool(["perf", "stat", "-e", "task-clock", "--", "sleep", "0.02"])
+    if perf["status"] == "failed":
+        message = (perf.get("stdout", "") + perf.get("stderr", "")).lower()
+        if any(word in message for word in ("permission", "not permitted", "access denied", "paranoid")):
+            perf["status"] = "permission_denied"
+    return {
+        "perf_task_clock_probe": perf,
+        "bpftrace": run_tool(["bpftrace", "--version"]),
+        "btf": read("/sys/kernel/btf/vmlinux")["status"] if not Path("/sys/kernel/btf/vmlinux").exists() else "present",
+        "bpf_attach_permission": "not_tested_until_requested",
+        "perf_event_paranoid": read("/proc/sys/kernel/perf_event_paranoid"),
+    }
+
+
+def dump_json(path, value):
+    Path(path).write_text(json.dumps(value, ensure_ascii=False, indent=2) + "\n")

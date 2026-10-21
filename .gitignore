@@ -50,3 +50,16 @@ cmake_install.cmake
 /build/thrift
 /compile_commands.json
 /thrift/lib/java/**/target
+
+# Private RPC transport-lab builds, deployments and generated reports.
+/.build-fbthrift-lab/
+/build-urmalab*/
+/install/
+/.fbthrift-lab-owned
+/.fbthrift-lab-results/
+/.fbthrift-lab-peer-check/
+/bundle-manifest.json
+/docs/fbthrift-analysis/fbthrift-analysis.html
+/docs/fbthrift-analysis/validation.json
+/docs/fbthrift-analysis/*preview.png
+__pycache__/

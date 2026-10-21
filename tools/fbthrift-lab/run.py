@@ -1,0 +1,356 @@
+#!/usr/bin/env python3
+"""Run one owned server/client pair at a time and retain all raw artifacts."""
+from __future__ import annotations
+
+import argparse
+import base64
+import concurrent.futures
+import itertools
+import json
+import os
+import random
+import re
+import select
+import shlex
+import subprocess
+import sys
+import time
+import uuid
+from pathlib import Path
+
+from analyze import analyze_matrix
+from collect import dump_json
+
+HERE = Path(__file__).resolve().parent
+
+
+class Host:
+    def __init__(self, config):
+        self.config = config
+        argv = [config.get("python", "python3"), "-u", str(HERE / "host_agent.py")]
+        if config.get("ssh"):
+            destination = config["ssh"]
+            if destination.startswith("-") or any(c.isspace() for c in destination):
+                raise ValueError("ssh must be one host alias, optionally user@host")
+            remote = [config.get("python", "python3"), "-u",
+                      str(Path(config["agent_dir"]) / "host_agent.py")]
+            argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", destination, shlex.join(remote)]
+        self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                        stderr=subprocess.PIPE, text=True, bufsize=1)
+        self.root = None
+
+    def rpc(self, op, **kwargs):
+        self.process.stdin.write(json.dumps({"op": op, **kwargs}) + "\n")
+        self.process.stdin.flush()
+        if not select.select([self.process.stdout], [], [], 120)[0]:
+            raise TimeoutError("host agent response timed out for " + op)
+        line = self.process.stdout.readline()
+        if not line:
+            error = self.process.stderr.read() if self.process.poll() is not None else ""
+            raise RuntimeError("host agent ended: " + error)
+        response = json.loads(line)
+        if not response["ok"]:
+            raise RuntimeError(response["error"])
+        return response["result"]
+
+    def initialize(self, directory, repositories, binaries, probe_tools, metadata_files=()):
+        data = self.rpc("initialize", artifact_dir=str(directory), repositories=repositories,
+                        binaries=binaries, probe_tools=probe_tools, metadata_files=metadata_files)
+        self.root = data["artifact_dir"]
+        return data
+
+    def read(self, name, limit=262144):
+        result = self.rpc("read", name=name, limit=limit)
+        return base64.b64decode(result["data_b64"]) if result["status"] == "valid" else None
+
+    def retrieve(self, destination):
+        destination.mkdir(parents=True, exist_ok=True)
+        for name in self.rpc("list"):
+            path = destination / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            offset = 0
+            with path.open("wb") as stream:
+                while True:
+                    result = self.rpc("read", name=name, offset=offset, limit=1048576)
+                    if result["status"] != "valid":
+                        raise RuntimeError("artifact disappeared: " + name)
+                    stream.write(base64.b64decode(result["data_b64"]))
+                    offset = result["next_offset"]
+                    if offset >= result["size"]:
+                        break
+
+    def close(self):
+        try:
+            self.rpc("quit")
+        except (BrokenPipeError, RuntimeError, OSError):
+            pass
+        try:
+            self.process.communicate(timeout=10)
+        except subprocess.TimeoutExpired:
+            self.process.terminate()
+            self.process.communicate(timeout=5)
+
+
+def expand(value, variables):
+    if isinstance(value, str):
+        return value.format_map(variables)
+    if isinstance(value, list):
+        return [expand(item, variables) for item in value]
+    if isinstance(value, dict):
+        return {key: expand(item, variables) for key, item in value.items()}
+    return value
+
+
+def validate_plan(plan):
+    if plan.get("schema_version") != 1:
+        raise ValueError("schema_version must be 1")
+    for role in ("server", "client"):
+        endpoint = plan.get(role, {})
+        if not isinstance(endpoint.get("argv"), list) or not endpoint["argv"]:
+            raise ValueError(role + ".argv must be a nonempty array")
+        if not all(isinstance(arg, str) for arg in endpoint["argv"]):
+            raise ValueError(role + ".argv elements must be strings")
+        host = endpoint.get("host", "local")
+        if host not in plan.get("hosts", {"local": {}}):
+            raise ValueError(role + ".host is not in hosts")
+    for name, values in plan.get("matrix", {}).items():
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or not isinstance(values, list) or not values:
+            raise ValueError("matrix axes must be nonempty arrays with simple names")
+    cases = plan.get("cases", [{}])
+    if not isinstance(cases, list) or not cases or not all(isinstance(case, dict) for case in cases):
+        raise ValueError("cases must be a nonempty array of objects")
+    if any(set(case) & set(plan.get("matrix", {})) for case in cases):
+        raise ValueError("case keys must not overlap matrix axes")
+    if not isinstance(plan.get("repeats", 1), int) or plan.get("repeats", 1) < 1:
+        raise ValueError("repeats must be positive integer")
+    for name in ("duration_ms", "timeout_seconds"):
+        if name in plan and plan[name] <= 0:
+            raise ValueError(name + " must be positive")
+    profile = plan.get("profile", {})
+    if profile.get("mode", "none") not in ("none", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
+        raise ValueError("unknown profile.mode")
+    if plan.get("collector", {}).get("interval_ms", 500) < 20:
+        raise ValueError("collector interval_ms below 20 ms is not supported")
+    return plan
+
+
+def matrix(plan):
+    axes = plan.get("matrix", {})
+    keys = list(axes)
+    points = [{**case, **dict(zip(keys, values))}
+              for case in plan.get("cases", [{}])
+              for values in itertools.product(*(axes[key] for key in keys))]
+    # Alternate comparable transports instead of running all TCP, then all URMA.
+    cases = [(repeat, point) for repeat in range(plan.get("repeats", 1)) for point in points]
+    if plan.get("randomize"):
+        random.Random(plan.get("random_seed", 1)).shuffle(cases)
+    return cases
+
+
+def start_spec(endpoint, variables, role):
+    spec = expand({key: endpoint[key] for key in ("argv", "cwd", "env") if key in endpoint}, variables)
+    if endpoint.get("cpu_set"):
+        spec["argv"] = ["taskset", "--cpu-list", expand(endpoint["cpu_set"], variables), *spec["argv"]]
+    if "numa_node" in endpoint:
+        spec["argv"] = ["numactl", "--membind", str(endpoint["numa_node"]), *spec["argv"]]
+    spec["role"] = role
+    return spec
+
+
+def wait_ready(host, endpoint, timeout):
+    ready = endpoint.get("ready_file", "server.ready")
+    started = time.monotonic()
+    while time.monotonic() - started < timeout:
+        state = host.rpc("poll")["server"]
+        if state["returncode"] is not None:
+            raise RuntimeError("server exited before ready: " + str(state["returncode"]))
+        content = host.read(ready, 65536)
+        if content:
+            try:
+                return json.loads(content)
+            except json.JSONDecodeError:
+                return {"status": "ready_file_present", "content": content.decode(errors="replace")}
+        time.sleep(0.05)
+    raise TimeoutError("server readiness file not observed: " + ready)
+
+
+def profile_results(host, role, mode):
+    if mode == "none":
+        return {"status": "not_requested"}
+    state = host.rpc("poll").get(role + "_profiler")
+    if not state:
+        return {"status": "not_started"}
+    stderr = host.read(role + "_profiler.stderr", 65536)
+    text = stderr.decode(errors="replace") if stderr else ""
+    status = "running" if state["returncode"] is None else ("valid_tool_exit" if state["returncode"] == 0 else "failed")
+    if any(needle in text.lower() for needle in ("permission", "not permitted", "access denied")):
+        status = "permission_denied"
+    result = {"status": status, "returncode": state["returncode"], "stderr": text}
+    if mode == "perf-stat":
+        content = host.read(role + ".perf-stat.txt", 1048576)
+        result["event_validity"] = "inspect individual events and time_running; zero exit is not all events supported"
+        if content:
+            decoded = content.decode(errors="replace")
+            result["not_supported"] = decoded.count("<not supported>")
+            result["not_counted"] = decoded.count("<not counted>")
+            if result["not_supported"] or result["not_counted"]:
+                result["status"] = "partial_events"
+    if mode.startswith("bpf"):
+        result["loss_status"] = "inspect raw stderr; absence of a printed loss line is not proof of zero loss"
+    return result
+
+
+def execute(plan, output, repeat, parameters, index):
+    run_id = f"{index:04d}-{uuid.uuid4().hex[:10]}"
+    directory = output / run_id
+    directory.mkdir()
+    run = {"schema_version": 1, "run_id": run_id, "repeat_index": repeat, "parameters": parameters,
+           "status": "starting", "start_realtime_ns": time.time_ns(), "effective_plan": plan}
+    dump_json(directory / "run.json", run)
+    hosts = {}
+    variables = {**plan.get("variables", {}), **parameters, "run_id": run_id,
+                 "repeat_index": repeat, "warmup_ms": plan.get("warmup_ms", 2000),
+                 "duration_ms": plan.get("duration_ms", 10000),
+                 "drain_ms": plan.get("drain_ms", 5000)}
+    deadline_seconds = plan.get("timeout_seconds", (variables["warmup_ms"] + variables["duration_ms"] + variables["drain_ms"]) / 1000 + 30)
+    interval = plan.get("collector", {}).get("interval_ms", 500) / 1000
+    collect_enabled = plan.get("collector", {}).get("enabled", True)
+    smaps_interval = plan.get("collector", {}).get("smaps_interval_ms", 5000) / 1000
+    profile = plan.get("profile", {})
+    mode = profile.get("mode", "none")
+    pool = concurrent.futures.ThreadPoolExecutor(max_workers=2)
+    snapshots = (directory / "proc.jsonl").open("w")
+    try:
+        role_vars = {}
+        for role in ("server", "client"):
+            endpoint = plan[role]
+            config = plan.get("hosts", {"local": {}})[endpoint.get("host", "local")]
+            host = hosts[role] = Host(config)
+            artifact_base = expand(config.get("artifact_root", str(output / ".agent")), variables)
+            artifact_dir = str(Path(artifact_base) / (run_id + "-" + role))
+            v = role_vars[role] = {**variables, "artifact_dir": artifact_dir}
+            binaries = expand(endpoint.get("binaries", [endpoint["argv"][0]]), v)
+            data = host.initialize(artifact_dir, config.get("repositories", []), binaries, mode != "none",
+                                   expand(config.get("metadata_files", []), v))
+            dump_json(directory / (role + "-host.json"), data)
+        server_started = hosts["server"].rpc("start", **start_spec(plan["server"], role_vars["server"], "server"))
+        run["server_process"] = server_started
+        run["server_ready"] = wait_ready(hosts["server"], plan["server"], plan.get("ready_timeout_seconds", 30))
+        client_started = hosts["client"].rpc("start", **start_spec(plan["client"], role_vars["client"], "client"))
+        run["client_process"] = client_started
+        started = time.monotonic()
+        next_sample, next_smaps = started, started
+        profile_started = False
+        run["status"] = "running"
+        dump_json(directory / "run.json", run)
+        while True:
+            now = time.monotonic()
+            if now - started > deadline_seconds:
+                raise TimeoutError("client did not finish within run timeout")
+            states = {role: host.rpc("poll") for role, host in hosts.items()}
+            if states["server"]["server"]["returncode"] is not None:
+                raise RuntimeError("server exited during client run")
+            if states["client"]["client"]["returncode"] is not None:
+                run["client_returncode"] = states["client"]["client"]["returncode"]
+                if run["client_returncode"]:
+                    raise RuntimeError("client returned " + str(run["client_returncode"]))
+                break
+            if not profile_started and mode != "none" and now - started >= variables["warmup_ms"] / 1000:
+                run["profile_start"] = {}
+                for role in profile.get("roles", ["server", "client"]):
+                    run["profile_start"][role] = hosts[role].rpc(
+                        "profile", role=role, mode=mode,
+                        duration_seconds=profile.get("duration_seconds", max(0.1, variables["duration_ms"] / 1000 - 0.1)),
+                        **{k: profile[k] for k in ("events", "frequency", "call_graph") if k in profile})
+                profile_started = True
+            if collect_enabled and now >= next_sample:
+                with_smaps = now >= next_smaps
+                futures = {role: pool.submit(host.rpc, "snapshot", roles=[role], with_smaps=with_smaps)
+                           for role, host in hosts.items()}
+                for role, future in futures.items():
+                    result = future.result()
+                    snapshots.write(json.dumps({"role": role, "host_id": plan[role].get("host", "local"), **result}) + "\n")
+                snapshots.flush()
+                next_sample = time.monotonic() + interval
+                if with_smaps:
+                    next_smaps = time.monotonic() + smaps_interval
+            time.sleep(min(0.05, interval))
+        if collect_enabled:
+            for role, host in hosts.items():
+                result = host.rpc("snapshot", roles=[role], with_smaps=True)
+                snapshots.write(json.dumps({"role": role, "host_id": plan[role].get("host", "local"), **result}) + "\n")
+            snapshots.flush()
+        run["status"] = "completed"
+    except Exception as exc:
+        run["status"] = "failed"
+        run["error"] = type(exc).__name__ + ": " + str(exc)
+    finally:
+        snapshots.close()
+        pool.shutdown(wait=True)
+        run["profiles"] = {}
+        for role, host in hosts.items():
+            try:
+                states = host.rpc("poll")
+                profiler = role + "_profiler"
+                if profiler in states and states[profiler]["returncode"] is None:
+                    host.rpc("stop", role=profiler)
+                run["profiles"][role] = profile_results(host, role, mode)
+                if role in states:
+                    run[role + "_exit"] = host.rpc("stop", role=role)
+                if mode == "perf-record" and profile.get("decode", True):
+                    run["profiles"][role]["decode"] = host.rpc(
+                        "decode_profile", role=role, per_thread=profile.get("per_thread", True))
+                host.retrieve(directory / role)
+            except Exception as exc:
+                run.setdefault("cleanup_errors", []).append(role + ": " + str(exc))
+                run["status"] = "failed"
+            finally:
+                host.close()
+        if run["status"] == "completed" and plan.get("expected_transport") is not None:
+            from analyze import read_jsonl, validate_transports, validate_urma_features
+            client_records, _ = read_jsonl(directory / "client/client.jsonl")
+            server_records, _ = read_jsonl(directory / "server/server.jsonl")
+            run["transport_validation"] = validate_transports(
+                client_records, server_records, expand(plan["expected_transport"], variables))
+            if run["transport_validation"]["status"] != "valid":
+                run["status"] = "failed"
+                run["error"] = "actual transport validation failed; inspect transport_validation"
+            run["urma_feature_validation"] = validate_urma_features(
+                client_records, server_records, expand(plan["expected_transport"], variables),
+                expand(plan.get("urma_requirements", {}), variables))
+            if run["urma_feature_validation"]["status"] not in ("valid", "not_requested"):
+                run["status"] = "failed"
+                run["error"] = "URMA feature validation failed; inspect urma_feature_validation"
+        run["end_realtime_ns"] = time.time_ns()
+        dump_json(directory / "run.json", run)
+    print(json.dumps({"run_id": run_id, "parameters": parameters, "status": run["status"],
+                      "error": run.get("error")}, ensure_ascii=False), flush=True)
+    return run
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("plan", type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--validate-only", action="store_true")
+    parser.add_argument("--keep-going", action="store_true")
+    args = parser.parse_args()
+    plan = validate_plan(json.loads(args.plan.read_text()))
+    if args.validate_only:
+        print(json.dumps({"status": "valid", "cases": len(matrix(plan))}))
+        return 0
+    output = args.output.resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    dump_json(output / "plan.json", plan)
+    results = []
+    for index, (repeat, parameters) in enumerate(matrix(plan)):
+        result = execute(plan, output, repeat, parameters, index)
+        results.append(result)
+        if result["status"] != "completed" and not args.keep_going:
+            break
+    dump_json(output / "analysis.json", analyze_matrix(output))
+    return 0 if results and all(r["status"] == "completed" for r in results) else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

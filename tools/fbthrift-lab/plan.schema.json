@@ -1,0 +1,79 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "fbthrift-lab plan v1",
+  "type": "object",
+  "required": ["schema_version", "server", "client"],
+  "properties": {
+    "schema_version": {"const": 1},
+    "purpose": {"type": "string"},
+    "expected_transport": {"type": "string", "description": "tcp, urma, or a variable template; verify observed server and client transports"},
+    "variables": {"type": "object"},
+    "cases": {"type": "array", "minItems": 1, "items": {"type": "object"}},
+    "matrix": {
+      "type": "object",
+      "additionalProperties": {"type": "array", "minItems": 1}
+    },
+    "repeats": {"type": "integer", "minimum": 1},
+    "warmup_ms": {"type": "integer", "minimum": 0},
+    "duration_ms": {"type": "integer", "minimum": 1},
+    "drain_ms": {"type": "integer", "minimum": 0},
+    "timeout_seconds": {"type": "number", "exclusiveMinimum": 0},
+    "ready_timeout_seconds": {"type": "number", "exclusiveMinimum": 0},
+    "randomize": {"type": "boolean"},
+    "random_seed": {"type": "integer"},
+    "hosts": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "properties": {
+          "ssh": {"type": "string"},
+          "agent_dir": {"type": "string"},
+          "artifact_root": {"type": "string"},
+          "python": {"type": "string"},
+          "repositories": {"type": "array", "items": {"type": "string"}},
+          "metadata_files": {"type": "array", "items": {"type": "string"}}
+        },
+        "dependentRequired": {"ssh": ["agent_dir"]}
+      }
+    },
+    "collector": {
+      "type": "object",
+      "properties": {
+        "enabled": {"type": "boolean"},
+        "interval_ms": {"type": "integer", "minimum": 20},
+        "smaps_interval_ms": {"type": "integer", "minimum": 20}
+      }
+    },
+    "profile": {
+      "type": "object",
+      "properties": {
+        "mode": {"enum": ["none", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"]},
+        "roles": {"type": "array", "uniqueItems": true, "items": {"enum": ["server", "client"]}},
+        "duration_seconds": {"type": "number", "exclusiveMinimum": 0},
+        "events": {"type": "string"},
+        "frequency": {"type": "integer", "minimum": 1},
+        "call_graph": {"type": "string"},
+        "decode": {"type": "boolean"},
+        "per_thread": {"type": "boolean"}
+      }
+    },
+    "server": {"$ref": "#/$defs/endpoint"},
+    "client": {"$ref": "#/$defs/endpoint"}
+  },
+  "$defs": {
+    "endpoint": {
+      "type": "object",
+      "required": ["argv"],
+      "properties": {
+        "host": {"type": "string"},
+        "argv": {"type": "array", "minItems": 1, "items": {"type": "string"}},
+        "env": {"type": "object", "additionalProperties": {"type": "string"}},
+        "cwd": {"type": "string"},
+        "cpu_set": {"type": "string"},
+        "numa_node": {"type": "integer", "minimum": 0},
+        "ready_file": {"type": "string"},
+        "binaries": {"type": "array", "items": {"type": "string"}}
+      }
+    }
+  }
+}

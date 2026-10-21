@@ -1,0 +1,174 @@
+#!/usr/bin/env python3
+"""Validate generated execution contracts without a remote host or RPC."""
+from __future__ import annotations
+
+import copy
+from pathlib import Path
+import re
+import sys
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import run as runner
+import v2_plans
+
+
+def fixture():
+    return {
+        "schema_version": 1,
+        "variables": {"bin_dir": "/test/bin", "address": "192.0.2.1"},
+        "hosts": {
+            "server": {"artifact_root": "/test/server", "metadata_files": ["/test/build.json"]},
+            "client": {"ssh": "root@192.0.2.2", "agent_dir": "/test/lab",
+                       "artifact_root": "/test/client", "repositories": ["/test/source"]},
+        },
+        "cases": [{"transport": t, "port": p} for t, p in (("tcp", 19390), ("urma", 19391))],
+        **{
+            role: {
+                "host": role, "cpu_set": "48-51" if role == "server" else "0-3",
+                "numa_node": 1 if role == "server" else 0,
+                "env": {"LD_LIBRARY_PATH": "/test/lib"},
+                "argv": [
+                    "{bin_dir}/fbthrift_transport_lab_" + role,
+                    "--transport={transport}", "--port={port}", "--host={address}",
+                    "--urma_device=bonding_dev_0", "--urma_bonding=standalone-iodie",
+                    "--urma_library=/test/liburma.so", "--urma_tp_type=1",
+                    "--output={artifact_dir}/" + role + ".jsonl",
+                ],
+            } for role in ("server", "client")
+        },
+    }
+
+
+def argv_for(plan, role, case):
+    variables = {**plan.get("variables", {}), **case, "run_id": "test",
+                 "artifact_dir": "/test/artifact", "warmup_ms": plan["warmup_ms"],
+                 "duration_ms": plan["duration_ms"], "drain_ms": plan["drain_ms"]}
+    return runner.expand(plan[role]["argv"], variables)
+
+
+class PlanTests(unittest.TestCase):
+    def setUp(self):
+        self.base = fixture()
+        self.before = copy.deepcopy(self.base)
+        self.plans = v2_plans.generate(self.base, "unit")
+
+    def test_round_counts(self):
+        self.assertEqual(len(self.plans), 14)
+        self.assertEqual(len(runner.matrix(self.plans["functional"])), 22)
+        self.assertEqual(len(runner.matrix(self.plans["comparison"])), 38)
+        self.assertEqual(len(runner.matrix(self.plans["concurrency-small"])), 64)
+        self.assertEqual(len(runner.matrix(self.plans["functional-send-large"])), 2)
+
+    def test_host_and_library_identity_preserved_and_artifacts_isolated(self):
+        self.assertEqual(self.base, self.before)
+        roots = set()
+        for plan in self.plans.values():
+            for role in ("server", "client"):
+                expected = self.base[role]
+                for field in ("host", "cpu_set", "numa_node", "env"):
+                    self.assertEqual(plan[role][field], expected[field])
+                self.assertIn("--urma_library=/test/liburma.so", plan[role]["argv"])
+                root = plan["hosts"][role]["artifact_root"]
+                self.assertNotIn(root, roots)
+                roots.add(root)
+                for key, value in self.base["hosts"][role].items():
+                    if key != "artifact_root":
+                        self.assertEqual(plan["hosts"][role][key], value)
+
+    def test_functional_and_baseline_flags(self):
+        for name, plan in self.plans.items():
+            functional = name.startswith("functional")
+            for case in plan["cases"]:
+                self.assertIn("--verify_request=" + str(functional).lower(),
+                              argv_for(plan, "server", case))
+                self.assertIn("--verify_payload=" + str(functional).lower(),
+                              argv_for(plan, "client", case))
+                for role in ("server", "client"):
+                    argv = argv_for(plan, role, case)
+                    self.assertIn("--transport=" + case["transport"], argv)
+                    self.assertIn("--port=" + str(case["port"]), argv)
+                    self.assertEqual(len(argv), len(set(argv)))
+            self.assertIsInstance(plan["urma_requirements"]["strict_zero_copy"], bool)
+        self.assertFalse(self.plans["legacy-staging"]["urma_requirements"]["strict_zero_copy"])
+        for name in ("comparison", "polling", "batch-signal", "moderation"):
+            self.assertEqual(self.plans[name]["profile"]["mode"], "none")
+            self.assertIn("--sample_every=0", self.plans[name]["client"]["argv"])
+
+    def test_paired_baseline_workloads(self):
+        plan = self.plans["comparison"]
+        for case in plan["cases"]:
+            if case["transport"] != "urma":
+                continue
+            peers = [x for x in plan["cases"] if x["transport"] == "tcp"
+                     and x["payload_bytes"] == case["payload_bytes"]
+                     and x["inflight"] == case["inflight"]
+                     and x["connections"] == case["connections"]]
+            self.assertEqual(len(peers), 1)
+            self.assertEqual(peers[0]["method"], case["method"])
+            self.assertEqual(peers[0]["iobuf_mode"], case["iobuf_mode"])
+
+    def test_send_rx_capacity_and_big_arena_limits(self):
+        for plan in self.plans.values():
+            for case in plan["cases"]:
+                if case["transport"] != "urma":
+                    continue
+                if case["transfer_mode"] == "send":
+                    # Leave payload-independent framing room, in addition to
+                    # the payload lower bound. This is a sizing guard, not an
+                    # assertion of exact serialized bytes or native capability.
+                    minimum = ((case["payload_bytes"] + 4071) // 4072 + 2) * case["inflight"]
+                    self.assertGreaterEqual(case["rx_slots"], minimum)
+                self.assertLess(case["estimated_data_arena_bytes_per_connection"]
+                                * case["connections"], 256 * 1024 * 1024)
+                if case["payload_bytes"] == 2097152:
+                    self.assertEqual(case["slot_bytes"], 4194304)
+                    self.assertLessEqual(case["tx_slots"], 16)
+                    self.assertEqual(case["inflight"], 1)
+                else:
+                    self.assertNotEqual(case["slot_bytes"], 4194304)
+
+    def test_modes_and_diagnostic_windows(self):
+        modes = {(c["poll_mode"], c["idle_fallback"])
+                 for c in self.plans["polling"]["cases"] if c["transport"] == "urma"}
+        self.assertEqual(modes, {("busy", "timer"), ("adaptive", "timer"),
+                                 ("adaptive", "event"), ("event", "event")})
+        for name in ("app", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
+            plan = self.plans[name]
+            self.assertEqual((plan["warmup_ms"], plan["duration_ms"]), (2000, 15000))
+            if name != "app":
+                self.assertEqual(plan["profile"]["roles"], ["server", "client"])
+                self.assertEqual(plan["profile"]["duration_seconds"], 10)
+            self.assertEqual({c["transport"] for c in plan["cases"]}, {"tcp", "urma"})
+
+    def test_every_flag_exists_in_current_source(self):
+        repo = Path(__file__).resolve().parents[3]
+        if not (repo / "thrift").is_dir():
+            repo = repo / "fbthrift"
+        lab = repo / "thrift/benchmark/transport_lab"
+        common = (lab / "TransportConfig.h").read_text()
+        for role in ("server", "client"):
+            source = common + (lab / (role + ".cpp")).read_text()
+            flags = set(re.findall(r"DEFINE_\w+\(\s*(\w+)\s*,", source))
+            for plan in self.plans.values():
+                for arg in plan[role]["argv"][1:]:
+                    if arg.startswith("--"):
+                        self.assertIn(arg[2:].split("=", 1)[0], flags)
+
+    def test_bad_base_is_rejected(self):
+        bad = copy.deepcopy(self.base)
+        bad["cases"] = [{"transport": "tcp", "port": 19390}]
+        with self.assertRaises(ValueError):
+            v2_plans.generate(bad, "unit")
+        bad = copy.deepcopy(self.base)
+        bad["hosts"]["client"]["artifact_root"] = "relative"
+        with self.assertRaises(ValueError):
+            v2_plans.generate(bad, "unit")
+        bad = copy.deepcopy(self.base)
+        bad["cases"].append({"transport": "tcp", "port": 20000})
+        with self.assertRaises(ValueError):
+            v2_plans.generate(bad, "unit")
+
+
+if __name__ == "__main__":
+    unittest.main()

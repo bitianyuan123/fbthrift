@@ -1,0 +1,153 @@
+{
+  "schema_version": 1,
+  "expected_transport": "urma",
+  "purpose": "hardware-only strict unary noop bring-up with inflight 1/2/4 and one connection; bounded positive coverage for 16-node transport chains; not executed on this development host",
+  "hosts": {
+    "server1": {
+      "artifact_root": "/home/bty/fbthrift_diag/agent",
+      "repositories": [
+        "/home/bty/dev_fbthrift/fbthrift",
+        "/home/bty/dev_fbthrift/.build-fbthrift-lab/deps/folly"
+      ],
+      "metadata_files": [
+        "/home/bty/dev_fbthrift/.build-fbthrift-lab/build-manifest.json",
+        "/home/bty/dev_fbthrift/.build-fbthrift-lab/completed-build.json"
+      ]
+    },
+    "agent1": {
+      "ssh": "root@76.53.151.40",
+      "agent_dir": "/home/bty/dev_fbthrift/tools/fbthrift-lab",
+      "artifact_root": "/home/bty/fbthrift_diag/agent",
+      "repositories": [
+        "/home/bty/dev_fbthrift/fbthrift",
+        "/home/bty/dev_fbthrift/.build-fbthrift-lab/deps/folly"
+      ],
+      "metadata_files": [
+        "/home/bty/dev_fbthrift/.build-fbthrift-lab/build-manifest.json",
+        "/home/bty/dev_fbthrift/.build-fbthrift-lab/completed-build.json"
+      ]
+    }
+  },
+  "variables": {
+    "bin_dir": "/home/bty/dev_fbthrift/install/bin",
+    "address": "76.53.151.39",
+    "port": 19391
+  },
+  "environment_reference": {
+    "server": {
+      "cpus": "48-51",
+      "numa_node": 1,
+      "device": "bonding_dev_0",
+      "eid_index": 0
+    },
+    "client": {
+      "cpus": "0-3",
+      "numa_node": 0,
+      "device": "bonding_dev_0",
+      "eid_index": 0
+    },
+    "urma": {
+      "tp_type": "ctp",
+      "bonding": "standalone-iodie",
+      "reserved_port": 19391
+    },
+    "note": "Requires native provider and URMA device on both hosts. This plan has not been executed here."
+  },
+  "cases": [
+    {
+      "method": "noop_evb",
+      "payload_bytes": 0
+    },
+    {
+      "method": "noop_cpu",
+      "payload_bytes": 0
+    }
+  ],
+  "matrix": {
+    "inflight": [
+      1,
+      2,
+      4
+    ],
+    "connections": [
+      1
+    ]
+  },
+  "repeats": 2,
+  "randomize": true,
+  "random_seed": 20261020,
+  "warmup_ms": 500,
+  "duration_ms": 2000,
+  "drain_ms": 5000,
+  "timeout_seconds": 45,
+  "collector": {
+    "enabled": true,
+    "interval_ms": 1000,
+    "smaps_interval_ms": 5000
+  },
+  "profile": {
+    "mode": "none"
+  },
+  "server": {
+    "host": "server1",
+    "cpu_set": "48-51",
+    "numa_node": 1,
+    "argv": [
+      "{bin_dir}/fbthrift_transport_lab_server",
+      "--host={address}",
+      "--port={port}",
+      "--io_threads=1",
+      "--cpu_threads=3",
+      "--enable_observer=false",
+      "--sample_every=0",
+      "--run_id={run_id}",
+      "--ready_file={artifact_dir}/server.ready",
+      "--output={artifact_dir}/server.jsonl",
+      "--transport=urma",
+      "--urma_device=bonding_dev_0",
+      "--urma_eid_index=0",
+      "--urma_tp_type=1",
+      "--urma_strict_zero_copy=true",
+      "--urma_slot_bytes=4072",
+      "--urma_tx_slots=64",
+      "--urma_rx_slots=64",
+      "--urma_max_writes=64",
+      "--urma_max_connections=128",
+      "--urma_bonding=standalone-iodie"
+    ],
+    "ready_file": "server.ready"
+  },
+  "client": {
+    "host": "agent1",
+    "cpu_set": "0-3",
+    "numa_node": 0,
+    "argv": [
+      "{bin_dir}/fbthrift_transport_lab_client",
+      "--host={address}",
+      "--port={port}",
+      "--io_threads=1",
+      "--connections={connections}",
+      "--inflight={inflight}",
+      "--method={method}",
+      "--request_bytes={payload_bytes}",
+      "--response_bytes={payload_bytes}",
+      "--warmup_ms={warmup_ms}",
+      "--duration_ms={duration_ms}",
+      "--timeout_ms=3000",
+      "--sample_every=0",
+      "--run_id={run_id}",
+      "--output={artifact_dir}/client.jsonl",
+      "--transport=urma",
+      "--urma_device=bonding_dev_0",
+      "--urma_eid_index=0",
+      "--urma_tp_type=1",
+      "--urma_strict_zero_copy=true",
+      "--urma_slot_bytes=4072",
+      "--urma_tx_slots=64",
+      "--urma_rx_slots=64",
+      "--urma_max_writes=64",
+      "--urma_max_connections=128",
+      "--urma_bonding=standalone-iodie"
+    ]
+  }
+}
