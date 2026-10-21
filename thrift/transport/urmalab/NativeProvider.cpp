@@ -933,9 +933,11 @@ class NativeProvider final : public Provider {
     if (!bound_ || errorMode_ || !requests || !n || n > kPostBatch) return PostResult::Uncertain;
     if (shared_ && (route_->fault.load(std::memory_order_acquire) ||
                    shared_->failed.load(std::memory_order_acquire))) return PostResult::Uncertain;
-    urma_jfs_wr_t wr[kPostBatch]{};
-    urma_sge_t sge[kPostBatch][2]{};
-    urma_sge_t remoteSge[kPostBatch]{};
+    // Initialize only the submitted prefix. Small RPCs commonly post one WR;
+    // clearing the maximum batch (including unused union fields) is needless.
+    urma_jfs_wr_t wr[kPostBatch];
+    urma_sge_t sge[kPostBatch][2];
+    urma_sge_t remoteSge[kPostBatch];
     for (size_t i = 0; i < n; ++i) {
       const auto& r = requests[i];
       if (!r.count || r.count > 2)
@@ -943,16 +945,18 @@ class NativeProvider final : public Provider {
       if ((r.kind == WorkKind::Read && poolConfig_.transferMode != TransferMode::Read) ||
           (r.kind == WorkKind::WriteImm && poolConfig_.transferMode != TransferMode::WriteImm))
         return PostResult::Uncertain;
+      wr[i] = {};
+      size_t totalBytes = 0;
       for (size_t j = 0; j < r.count; ++j) {
+        sge[i][j] = {};
         const auto& span = r.spans[j];
         if (!contains(span.data, span.size) || span.size > UINT32_MAX)
           return PostResult::Uncertain;
         sge[i][j].addr = reinterpret_cast<uintptr_t>(span.data);
         sge[i][j].len = uint32_t(span.size);
         sge[i][j].tseg = segment_;
+        totalBytes += span.size;
       }
-      size_t totalBytes = 0;
-      for (size_t j = 0; j < r.count; ++j) totalBytes += r.spans[j].size;
       if (r.kind == WorkKind::Send &&
           (totalBytes > maxMessage_ || (config_.tpType == 1 && totalBytes > 4096)))
         return PostResult::Uncertain;
@@ -966,8 +970,8 @@ class NativeProvider final : public Provider {
       wr[i].send.src.sge = sge[i];
       wr[i].send.src.num_sge = uint32_t(r.count);
       if (r.kind != WorkKind::Send) {
-        size_t bytes = 0;
-        for (size_t j = 0; j < r.count; ++j) bytes += r.spans[j].size;
+        const auto bytes = totalBytes;
+        remoteSge[i] = {};
         if (!remoteSegment_ || r.remoteOffset > peerWindowBytes_ ||
             bytes > peerWindowBytes_ - r.remoteOffset ||
             bytes > (r.kind == WorkKind::Read ? maxRead_ : maxWrite_) ||
@@ -998,9 +1002,11 @@ class NativeProvider final : public Provider {
     if (!bound_ || errorMode_ || !requests || !n || n > kPostBatch) return PostResult::Uncertain;
     if (shared_ && (route_->fault.load(std::memory_order_acquire) ||
                    shared_->failed.load(std::memory_order_acquire))) return PostResult::Uncertain;
-    urma_jfr_wr_t wr[kPostBatch]{};
-    urma_sge_t sge[kPostBatch]{};
+    urma_jfr_wr_t wr[kPostBatch];
+    urma_sge_t sge[kPostBatch];
     for (size_t i = 0; i < n; ++i) {
+      wr[i] = {};
+      sge[i] = {};
       const auto& r = requests[i];
       if (!contains(r.data, r.bytes) || r.bytes > UINT32_MAX) return PostResult::Uncertain;
       sge[i].addr = reinterpret_cast<uintptr_t>(r.data);

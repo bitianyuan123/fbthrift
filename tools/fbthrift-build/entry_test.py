@@ -594,6 +594,74 @@ max_jfr_sge : 1
         self.assertEqual(entries[0]["status"], "failed")
         self.assertEqual(entries[1]["status"], "blocked")
 
+    def test_decode_failure_continues_bpf_only_with_validated_durable_workload(self):
+        for keep_going, secondary_failure in ((False, None), (True, None), (True, "cleanup"),
+                                              (True, "artifact_retrieval"), (True, "transport_validation")):
+            with self.subTest(keep_going=keep_going, secondary_failure=secondary_failure):
+                output = self.root / (str(keep_going) + str(secondary_failure))
+                output.mkdir()
+                entries = []
+                for suite in ("perf-record", "bpf-offcpu"):
+                    result_root = output / suite
+                    count = 4 if suite == "perf-record" and keep_going else 1
+                    for index in range(count):
+                        result = result_root / str(index)
+                        result.mkdir(parents=True)
+                        record = {"status": "completed", "run_id": str(index)}
+                        if suite == "perf-record":
+                            record.update(status="failed", workload_status="completed",
+                                effective_plan={"expected_transport": "tcp"},
+                                failures=[{"stage": "profile_decode", "error": "budget exhausted"}],
+                                artifact_retrieval={role: {"status": "recorded"} for role in ("server", "client")},
+                                transport_validation={"status": "valid"}, urma_feature_validation={"status": "not_requested"},
+                                server_exit={"returncode": 0}, client_exit={"returncode": 0})
+                            if secondary_failure:
+                                record["failures"].append({"stage": secondary_failure, "error": "actual workload/cleanup error"})
+                        (result / "run.json").write_text(json.dumps(record))
+                    entries.append({"id": suite, "suite": suite, "selected": True,
+                                    "result_dir": str(result_root), "process_pair_runs": 4 if suite == "perf-record" else 1,
+                                    "run_command": ["fixture", suite]})
+                workflow = {"plans": entries, "stage_status": {}, "continue_diagnostics": keep_going}
+                runner = mock.Mock(side_effect=[RuntimeError("runner exits nonzero"), None])
+                capture = mock.Mock(side_effect=[{"status": "incomplete"}, {"status": "recorded"}])
+                with mock.patch.dict(NAMESPACE, {"run": runner, "capture_quality": capture}):
+                    self.assertFalse(NAMESPACE["execute_workflow"](output, workflow, {}))
+                self.assertEqual(entries[0]["status"], "failed" if secondary_failure else "diagnostic_incomplete")
+                self.assertEqual(entries[1]["status"], "passed" if keep_going and not secondary_failure else "blocked")
+                self.assertEqual(workflow["stage_status"]["run"]["status"], "failed")
+                self.assertEqual("--continue-diagnostics" in runner.call_args_list[0].args[0], keep_going)
+                if not keep_going:
+                    self.assertEqual(entries[0]["unexecuted_process_pair_runs"], 3)
+
+    def test_perf_record_requires_all_requested_decode_and_thread_evidence(self):
+        results = self.root / "decode/run-1"
+        results.mkdir(parents=True)
+        execution = {"run_id": "run-1", "profiles": {}}
+        for role in ("server", "client"):
+            directory = results / role
+            directory.mkdir()
+            (directory / (role + ".perf-record.data")).write_bytes(b"raw")
+            decode = {"status": "valid", "thread_coverage": {
+                "status": "valid", "inventory_complete": True, "sampled_tids": [1, 2],
+                "reported_tids": [1, 2], "omitted_due_to_limit": 0}}
+            for name in ("header", "buildids", "self", "children", "script"):
+                decode[name] = {"status": "valid"}
+                (directory / f"{role}.perf-record.{name}.txt").write_text("sample evidence\n")
+            execution["profiles"][role] = {"status": "valid_tool_exit", "decode": decode}
+        entry = {"suite": "perf-record", "result_dir": str(results.parent)}
+        def capture():
+            (results / "run.json").write_text(json.dumps(execution))
+            return NAMESPACE["capture_quality"](entry)["status"]
+        self.assertEqual(capture(), "recorded")
+        execution["profiles"]["client"]["decode"]["children"]["status"] = "timeout"
+        self.assertEqual(capture(), "incomplete")
+        execution["profiles"]["client"]["decode"]["children"]["status"] = "valid"
+        execution["profiles"]["server"]["decode"]["thread_coverage"]["reported_tids"] = [1]
+        self.assertEqual(capture(), "incomplete")
+        execution["profiles"]["server"]["decode"]["thread_coverage"]["reported_tids"] = [1, 2]
+        (results / "server/server.perf-record.self.txt").unlink()
+        self.assertEqual(capture(), "incomplete")
+
     def test_profiler_zero_exit_without_two_endpoint_artifacts_is_incomplete(self):
         results = self.root / "profiles/run-1"
         results.mkdir(parents=True)

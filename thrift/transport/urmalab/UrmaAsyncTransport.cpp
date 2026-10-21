@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "UrmaAsyncTransport.h"
+#include "FreeSlotBitmap.h"
 
 #include <sys/timerfd.h>
 #include <unistd.h>
@@ -36,23 +37,16 @@ class UrmaAsyncTransport::MetadataPool final
       public std::enable_shared_from_this<MetadataPool> {
  public:
   struct Holder {
-    std::atomic<bool> busy{false};
     Lease lease;
     MetadataPool* owner{nullptr};
   };
-  explicit MetadataPool(size_t n) : holders_(n), blocks_(n * 2) {}
+  explicit MetadataPool(size_t n)
+      : holders_(n), blocks_(n * 2), freeHolders_(n), freeBlocks_(n * 2) {}
   std::unique_ptr<folly::IOBuf> wrap(Lease&& lease, bool empty = false) {
-    Holder* holder = nullptr;
-    for (auto& h : holders_) {
-      bool free = false;
-      if (h.busy.compare_exchange_strong(
-              free, true, std::memory_order_acquire)) {
-        holder = &h;
-        break;
-      }
-    }
-    if (!holder)
+    const auto index = freeHolders_.acquire();
+    if (index == FreeSlotBitmap::npos)
       throw std::bad_alloc();
+    auto* holder = &holders_[index];
     holder->owner = this;
     holder->lease = std::move(lease);
     try {
@@ -67,7 +61,7 @@ class UrmaAsyncTransport::MetadataPool final
           false);
     } catch (...) {
       holder->lease.reset();
-      holder->busy.store(false, std::memory_order_release);
+      freeHolders_.release(index);
       throw;
     }
   }
@@ -91,36 +85,39 @@ class UrmaAsyncTransport::MetadataPool final
 
  private:
   struct alignas(std::max_align_t) Block {
-    std::atomic<bool> busy{false};
     std::shared_ptr<MetadataPool> owner;
     alignas(std::max_align_t) std::array<std::byte, 512> data;
   };
   static void release(void*, void* context) {
     auto* holder = static_cast<Holder*>(context);
+    auto* pool = holder->owner;
+    const auto index = size_t(holder - pool->holders_.data());
     holder->lease.reset();
-    holder->busy.store(false, std::memory_order_release);
+    pool->freeHolders_.release(index);
   }
   void* do_allocate(size_t bytes, size_t align) override {
     if (bytes > 512 || align > alignof(std::max_align_t))
       throw std::bad_alloc();
-    for (auto& block : blocks_) {
-      bool free = false;
-      if (block.busy.compare_exchange_strong(
-              free, true, std::memory_order_acquire)) {
-        block.owner = shared_from_this();
-        return block.data.data();
-      }
-    }
-    throw std::bad_alloc();
+    const auto index = freeBlocks_.acquire();
+    if (index == FreeSlotBitmap::npos)
+      throw std::bad_alloc();
+    auto& block = blocks_[index];
+    block.owner = shared_from_this();
+    return block.data.data();
   }
   void do_deallocate(void* p, size_t, size_t) override {
-    for (auto& block : blocks_)
-      if (block.data.data() == p) {
-        auto keepAlive = std::move(block.owner);
-        block.busy.store(false, std::memory_order_release);
-        return;
-      }
-    std::terminate();
+    // Every PMR allocation is exactly the data member of one fixed-size block.
+    // Recover its index directly; destroying a long IOBuf chain must not scan
+    // the complete metadata arena once per node.
+    const auto address = reinterpret_cast<uintptr_t>(p);
+    const auto first = reinterpret_cast<uintptr_t>(blocks_.front().data.data());
+    const auto offset = address - first;
+    if (address < first || offset % sizeof(Block) ||
+        offset / sizeof(Block) >= blocks_.size())
+      std::terminate();
+    const size_t index = offset / sizeof(Block);
+    auto keepAlive = std::move(blocks_[index].owner);
+    freeBlocks_.release(index);
   }
   bool do_is_equal(
       const std::pmr::memory_resource& other) const noexcept override {
@@ -128,6 +125,7 @@ class UrmaAsyncTransport::MetadataPool final
   }
   std::vector<Holder> holders_;
   std::vector<Block> blocks_;
+  FreeSlotBitmap freeHolders_, freeBlocks_;
 };
 
 UrmaAsyncTransport::Watcher::Watcher(
@@ -180,6 +178,9 @@ UrmaAsyncTransport::UrmaAsyncTransport(
   for (auto& pending : pending_) {
     pending.leases.resize(core_->maxParts());
   }
+  freePending_.reserve(pending_.size());
+  for (size_t i = pending_.size(); i > 0; --i)
+    freePending_.push_back(i - 1);
   core_->bindOwner();
   if ((core_->eventFd() >= 0 &&
        !cqWatcher_.registerHandler(
@@ -254,37 +255,46 @@ bool UrmaAsyncTransport::validFlags(folly::WriteFlags flags) const noexcept {
   // must fail explicitly rather than silently alter caller semantics.
   return flags == folly::WriteFlags::NONE || flags == folly::WriteFlags::CORK;
 }
+UrmaAsyncTransport::PendingWrite* UrmaAsyncTransport::claimPending(WriteCallback* cb) {
+  if (!good() || freePending_.empty())
+    return nullptr;
+  auto* p = &pending_[freePending_.back()];
+  freePending_.pop_back();
+  assert(!p->active && !p->leaseCount);
+  p->active = true;
+  p->owner = this;
+  p->callback = cb;
+  return p;
+}
+void UrmaAsyncTransport::releasePending(PendingWrite* p) noexcept {
+  assert(p->active);
+  for (size_t i = 0; i < p->leaseCount; ++i)
+    p->leases[i].reset();
+  p->leaseCount = 0;
+  p->active = false;
+  p->callback = nullptr;
+  freePending_.push_back(size_t(p - pending_.data()));
+}
 UrmaAsyncTransport::PendingWrite* UrmaAsyncTransport::begin(WriteCallback* cb) {
+  auto* p = claimPending(cb);
+  if (!p) {
+    reject(cb, good() ? Status::Exhausted : Status::Closed);
+    return nullptr;
+  }
+  if (cb)
+    cb->writeStarting();
   if (!good()) {
+    releasePending(p);
     reject(cb, Status::Closed);
     return nullptr;
   }
-  for (auto& p : pending_)
-    if (!p.active) {
-      p.active = true;
-      p.owner = this;
-      p.callback = cb;
-      if (cb)
-        cb->writeStarting();
-      if (!good()) {
-        p.active = false;
-        reject(cb, Status::Closed);
-        return nullptr;
-      }
-      return &p;
-    }
-  reject(cb, Status::Exhausted);
-  return nullptr;
+  return p;
 }
 void UrmaAsyncTransport::writeDone(void* context, WriteResult result) noexcept {
   auto* p = static_cast<PendingWrite*>(context);
   auto* owner = p->owner;
   auto* cb = p->callback;
-  for (auto& lease : p->leases) {
-    lease.reset();
-  }
-  p->active = false;
-  p->callback = nullptr;
+  owner->releasePending(p);
   owner->updateBufferState();
   if (!owner->core_->bufferedBytes() && !owner->gracefulGuard_)
     owner->cancelTimeout();
@@ -386,18 +396,7 @@ void UrmaAsyncTransport::writeChain(
     rejectInput(Status::Exhausted);
     return;
   }
-  PendingWrite* pending = nullptr;
-  if (good()) {
-    for (auto& candidate : pending_) {
-      if (!candidate.active) {
-        pending = &candidate;
-        pending->active = true;
-        pending->owner = this;
-        pending->callback = cb;
-        break;
-      }
-    }
-  }
+  PendingWrite* pending = claimPending(cb);
   if (!pending) {
     rejectInput(good() ? Status::Exhausted : Status::Closed);
     return;
@@ -411,6 +410,7 @@ void UrmaAsyncTransport::writeChain(
         leases[used++] = metadata_->take(*node);
       node = node->next();
     } while (node != input.get());
+    pending->leaseCount = used;
   } else {
     for (size_t i = 0; i < required; ++i) {
       leases[i] = core_->acquireTx();
@@ -423,6 +423,7 @@ void UrmaAsyncTransport::writeChain(
         writeDone(pending, {Status::Exhausted, 0});
         return;
       }
+      ++pending->leaseCount;
     }
     used = required;
     size_t dst = 0, offset = 0;

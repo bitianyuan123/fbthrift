@@ -27,10 +27,14 @@ class FakeProvider final : public Provider {
   void pair(FakeProvider* peer) { peer_ = peer; }
   void push(Completion) noexcept;
   void inject(std::span<const std::byte>);
-  bool blockSend{false}, uncertainSend{false}, failPrepare{false},
+  bool blockSend{false}, blockReceive{false}, uncertainSend{false}, failPrepare{false},
       reverseCq{false}, zeroWriteNotification{false};
   std::atomic<bool> failRetire{false};
   uint64_t sendCalls{0}, receiveCalls{0}, batchCalls{0}, receiveBatchCalls{0};
+  mutable uint64_t endpointCalls{0};
+  uint64_t lastBatchFirstId{0};
+  void (*emptyPollHook)(void*) noexcept{nullptr};
+  void* emptyPollContext{nullptr};
   size_t uncertainAfter{SIZE_MAX};
   std::atomic<uint64_t> retireCalls{0};
 

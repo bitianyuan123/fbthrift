@@ -269,17 +269,21 @@ CPU/EVB 方法与轮询/唤醒策略，完整矩阵见[全景设计](../../docs/
 包含事件值/单位/运行时/运行比例，默认最多 8 个诊断轮次、24 KiB；原件留在原目录。
 该摘要不替代传输验收，不把连接生命周期 WR/CQE 总数除以应用测量窗口 RPC 数。
 
+`python3 -B tools/fbthrift-lab/system_report.py "$LAB_DIAG" --section all --offset 0 --limit 2`
+分页打印全局应用阶段、进程/线程资源、perf 事件和连接工作计数。按末行 `next_offset` 继续，
+支持 app/cpu/process/transport 分节，不运行任何采集、不跨窗口强算 per-RPC，也不省略超预算条件后偷偷前进。
+
 `perf-record` 参数例：
 
 ```json
 {"profile": {"mode": "perf-record", "frequency": 99,
              "call_graph": "dwarf,8192", "duration_seconds": 10,
-             "decode": true, "per_thread": true}}
+             "decode": true, "per_thread": true, "decode_timeout_seconds": 300}}
 ```
 
 采样在 runner 观察到 warmup 时间结束后启动，附着和工具初始化有延迟，
 采样窗口不等于应用 measure 窗口。不能把 perf 的 CPU 值直接除以应用成功数。
-perf record 在原机解码，最多分解 256 个有样本 TID，超过会明确记录遗漏。
+perf record 在原机执行固定五次解码，默认总预算 300 秒（`profile.decode_timeout_seconds` 可设大于 0、至多 3600 秒），self/children 按 pid,dso,symbol 一次保留全部有样本 TID，并用 script 样本清单核验覆盖；不再逐 TID 重读整个文件。先回收业务与原始采样，再解码；超时保留不完整状态与原始文件。
 没有某线程的样本不等于它没有成本。`self` 与 `children` 是两种归属方式，
 不可相加；PMU sample count 不是函数调用次数。
 

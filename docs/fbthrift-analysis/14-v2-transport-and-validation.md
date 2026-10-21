@@ -203,3 +203,19 @@ UB server1 + agent1:
 入口 [run-server1.sh](../../tools/fbthrift-build/run-server1.sh) 继承 Redis 双机环境，运行新功能计划后运行短 TCP/URMA 对比。[v2_plans.py](../../tools/fbthrift-lab/v2_plans.py) 另提供并发扫描、轮询/batch/signal/moderation 消融及应用/perf/BPF 计划。验收检查真实 transport、模式、两端复制计数、错误和完整捕获；缺证据记 unverified。
 
 `send_wrs` 是 Core 所有 TX 提交 WQE 总数，需结合 `write_wrs/read_wrs/control_wrs` 分解；`send_cqes` 同理。`raw_*_bytes` 是传输逻辑数据及控制字节，不能当作 NIC 线上字节或 UB 协议头开销。
+
+## 14.6 全景实验后的热路径改造
+
+[全景结果](22-panorama-results-and-optimization.md)同时显示大消息 SEND 和小消息多连接的扩展问题。本轮先改造能从源码确认的重复工作；不修改 wire 协议、不扩大硬件队列默认值，也不据本地测试宣称双机吞吐收益。
+
+- **RX 顺序和重叠检查**：只维护尚未交付的有序接收区间，按字节偏移查询；交付最早区间。索引在连接创建时预留，数据路径不扩容。它仍可能移动实际驻留的索引项，不宣称任意乱序下恒定成本。
+- **释放与重投**：最后一个 IOBuf 引用释放时，把确切槽号发布给 owner。owner 消费后才改变可复用状态、推进 WRITE credit 或重投 SEND；保持“应用已释放→owner 已接收释放→允许远端覆盖”的顺序。arm/disarm 使用 acq_rel 交换与释放线程同步；尾部消费释放后再次推进 bulk，避免 READ 目的地或 WRITE credit 已可用却进入等待。
+- **READ 与批量压力**：offer 按流偏移处理，缺少前缀时不让后续 READ 占满目的地；整批未提交时回滚偏移、索引和状态。需要对端接收槽的提交批限制为对端声明容量，纯 READ 提交保留本地批预算。
+- **TX 与元数据空位**：使用预分配的原子位图，每次检查一组 64 个槽；满池继续返回容量不足，不新增隐式分配。跨线程 release/acquire 保留内存发布关系。PMR 元数据释放通过地址计算块号，不再遍历整个元数据池；末次释放保留 pool 的局部强引用。
+- **完成和回调**：本地 WR 标识携带槽号与代际，先验证当前活跃记录，再遍历该 signaled 完成覆盖的同批成员。旧完成、错误完成、不确定提交不会因索引优化而获得提前释放权。owner 内的 pending callback 复用空闲索引，完成时只清理本次使用的 lease。
+- **READ 固定连接信息**：Native session 在 prepare 时生成，运行期间不变；Core 在 connect 时缓存一次用于 READ offer。公开 endpoint() 仍按原接口返回完整描述，不把新缓存暴露为额外协议字段。
+- **Native 提交**：只初始化本次提交的 WR/SGE 条目；每个实际使用条目仍完整清零，未使用数组尾部不会交给 SDK。字节统计复用已校验的合计。
+
+`rx_scan_steps` 现在统计检查/消费的索引项及二分比较，不统计 vector 移动、全部指令或设备工作。旧版全表扫描与新版索引的该计数可用于解释算法工作量，不能直接换算 CPU 时间。注册、IOBuf 引用、选择性 CQE、READ 源确认、正常关闭及错误隔离仍遵守本章原有合同。
+
+验证覆盖有序与乱序 RX、重叠拒绝、重投未提交重试、跨线程释放、槽/代际复用、过期 CQE、部分分配失败和回调重入；分层结果和待做的目标机对照见[优化台账](22-panorama-results-and-optimization.md)。

@@ -28,6 +28,9 @@ if(URMALAB_FOLLY)
 endif()
 if(URMALAB_TESTS)
   enable_testing()
+  add_executable(urmalab_free_slots_test tests/FreeSlotBitmapTest.cpp)
+  target_link_libraries(urmalab_free_slots_test PRIVATE fbthrift_urmalab_core)
+  add_test(NAME urmalab_free_slots_test COMMAND urmalab_free_slots_test)
   # Compile the allocator consumers here so syscall wrapping also works when
   # the production core target is configured as a shared library.
   add_executable(urmalab_arena_test tests/ArenaMemoryTest.cpp tests/FakeProvider.cpp

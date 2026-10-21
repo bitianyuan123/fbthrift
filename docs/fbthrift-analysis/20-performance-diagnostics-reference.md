@@ -234,7 +234,7 @@ SEND 三次 QPS（10386.4、10357.6、10349.0）均低于 TCP 三次中的最小
 | --- | --- | --- | --- |
 | SEND 分片与 TX 容量限制流水线 | chunk=4072，64KiB 仅业务负载就至少 17 个分片；4 笔至少 68 个，当前该点 TX slots=32，Core 的 flight 跟踪也按此容量；真实还含协议和 IOBuf 分段 | 保存实际 WR / post / CQE 与 held；固定 mode/slot/batch，仅将 TX 容量按可承受预算增大，重复测量；看是否吞吐升、排队降 | 调整容量没有可重复收益，held 不高，CPU 热点也不在相关路径 |
 | 批量/选择性 CQE 未达到预期 | 配置 batch16 / signal16 只是上限/策略；批次末尾仍需 signaled | 对比 `(16,16)、(1,16)、(16,1)`，核对实际 batch / post / signal 比例与 CPU；三种 URMA 各做自身对照 | 比例确实显著改变，但 QPS/CPU/尾延迟不随之改善 |
-| 单 EventBase 在 post/poll/扫描耗尽预算 | Core 线性 RX 查找；Async 每 turn 限制 poll 次数和时间 | perf 按 TID 看 Core/Native/MetadataPool 热点；同时看 scan steps、empty polls、time/count budget yields；只改一项 poll budget | 热点在业务 handler/codec 或线程大量 offcpu；scan/poll 占比很低 |
+| 单 EventBase 在 post/poll/状态管理耗尽预算 | 改前 Core 线性扫描 RX；本轮已改 resident 索引、精确释放及直接 CQE 查找。Async 仍按 turn 限制 poll 次数和时间 | 先复测本轮优化，再按 TID 看 Core/Native/MetadataPool 热点；同时看索引访问、empty polls、time/count budget yields；后续只改一项 poll budget | 热点在业务 handler/codec 或线程大量 offcpu；scan/poll 占比很低 |
 | adaptive timer/事件或线程抢占延迟 | timer wake late、policy yields/transitions 已输出 | 同样负载比较 busy / adaptive timer / adaptive event；看 CPU、tail、timer late、runqueue，而不是只看 QPS | busy 只加 CPU 不改善时延；迟到和调度等待很低 |
 | 编解码/分配掩盖网络优势 | serialize_cpu 是普通 binary 路径；client callback 有分配，服务端响应需要构造/编码 | app profile + perf hotspots；同业务字节对照 serialize/echo 与 CPU/EVB 调度；保证不是同时改变负载 | 三种 URMA/TCP 相同编解码占比且不构成主要时间，transport 改动有独立收益 |
 | NUMA/内存带宽或 TLB | 实际 huge、绑核/内存位置可核验，但 huge 本身不是瓶颈证据 | 固定 CPU/NUMA，system/strict huge 独立对照；必要时目标 PMU 事件 | 定位相同且相关计数无变化，改变页策略无重复收益 |
@@ -292,3 +292,15 @@ TX 容量推理不是要求一次容纳所有请求全部分片；实现可以�
 6. 结论边界：已证明、支持但未证明、仍缺的证据；未采集字段不是零。
 
 第一轮先按[操作指南](19-performance-diagnostics-workflow.md)完成全景采集，交付[全景设计](21-performance-panorama.md#4-分析顺序与需要交付的结果)中的覆盖、性能/资源、工作组成和扰动对比，再安排机制实验及观测工程增补。参考中的未实现能力不得标成已采集，也不应因已有单点解释而省略其他传输和负载。
+
+## 11. perf-record 解码与故障恢复
+
+`diag2.log` 的停止点来自解码工程：旧控制端 RPC 等待上限 120 秒，而 worker 会串行执行多个 perf 报告，再为每个线程重新扫描整个采样文件，累计允许时间远大于 120 秒。旧流程又在解码后才回收业务文件，导致两端已经正常退出，控制端却没有业务汇总可验收。该轮保留 unverified，不补判通过。
+
+当前流程在两端停止后，先回收原始文件并把端点退出状态、验收与 `artifact_retrieval` 写入 `run.json`，再解码。读取文件先落 `.part`，完整后替换，失败不会覆盖已有完整证据。每端 `profile.decode_timeout_seconds` 默认 300 秒、上限 3600 秒；RPC 等待另留 60 秒余量。超时的解码进程组会被停止，后续指令不能消费此前迟到的 RPC 回应。
+
+解析固定生成 header、build IDs、self、children、script。self/children 按 `pid,dso,symbol` 分组，保留所有采样线程及符号，不再生成最多 256 份单线程重复报告。`*.decode.json` 记录采样 TID 清单、报告位置、实际用时、预算和完整性；没有样本的线程不等于没有工作。原始 `.data` 始终保留，便于在目标机进一步查询。
+
+`workload_status=completed` 表示业务证据独立完成；整体 `status=failed` 仍可能来自 `profile_decode` / `profile_retrieval`。只有两端退出成功、原始证据已回收、传输/特性验收通过且没有业务/清理错误时，显式 `--continue-diagnostics` 才能继续其他组；最终工作流仍报告诊断不完整。正式性能分析不会把这些失败的采样运行自动补成有效基线。
+
+这次改造缩短解码工作量并保全证据，不改变 profiled RPC 的工作负载，也不能用“解码更快”作为 URMA 数据路径性能提升。

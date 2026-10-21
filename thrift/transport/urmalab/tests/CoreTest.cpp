@@ -695,7 +695,7 @@ void unsignaledErrorDoesNotReleasePrefix() {
   for (auto& part : parts) { part = p.left.acquireTx(); part.resize(1); }
   Result r;
   p.left.write(parts.data(), parts.size(), written, &r);
-  p.leftProvider->push({1, 0, false, false}); // Error for unsignaled first WR.
+  p.leftProvider->push({p.leftProvider->lastBatchFirstId, 0, false, false}); // Error for unsignaled first WR.
   p.leftProvider->reverseCq = true;
   p.left.progress(1);
   REQUIRE(r.called == 1 && r.result.status == Status::ProviderError && r.result.bytes == 0);
@@ -805,8 +805,350 @@ void bulkOverlappingOffsetsAreProtocolErrors() {
   }
 }
 
+
+uint64_t sparseRxCost(TransferMode mode, uint32_t capacity) {
+  Config c{8, capacity, 64, 8}; c.transferMode = mode;
+  Pair p(c);
+  std::string output;
+  p.right.setReadCallback(readString, noError, &output);
+  Result result;
+  for (unsigned round = 0; round < 64; ++round) {
+    copy(p.left, "abcd", result);
+    for (unsigned turn = 0; turn < 8; ++turn) {
+      p.left.progress(); p.right.progress();
+    }
+    REQUIRE(result.called == int(round + 1));
+    REQUIRE(output.size() == (round + 1) * 4);
+  }
+  REQUIRE(p.left.counters().copiedTxBytes == 256);
+  REQUIRE(p.right.counters().copiedRxBytes == 0);
+  return p.right.counters().rxScanSteps;
+}
+void sparseRxWorkTracksTrafficNotCapacity() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    const auto small = sparseRxCost(mode, 64);
+    const auto large = sparseRxCost(mode, 4096);
+    REQUIRE(small == large);
+    REQUIRE(large < 64 * 20);
+    std::cout << "RX index visits mode=" << unsigned(mode)
+              << " slots=64/4096: " << small << "/" << large << " for 64 writes\n";
+  }
+}
+void unpostedReceiveBatchRetainsReleasedSlots() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config c{8, 8, 64, 8}; c.transferMode = mode;
+    Pair p(c);
+    Result result;
+    std::string output;
+    p.right.setReadCallback(readString, noError, &output);
+    p.rightProvider->blockReceive = true;
+    copy(p.left, "retry", result);
+    for (unsigned turn = 0; turn < 8; ++turn) {
+      p.left.progress(); p.right.progress();
+    }
+    REQUIRE(output == "retry");
+    REQUIRE(p.right.counters().receivePosts == 8);
+    REQUIRE(p.right.state() == State::Ready);
+    p.rightProvider->blockReceive = false;
+    for (unsigned turn = 0; turn < 8; ++turn) {
+      p.left.progress(); p.right.progress();
+    }
+    REQUIRE(p.right.counters().receivePosts > 8);
+    for (unsigned round = 0; round < 24; ++round) {
+      copy(p.left, "x", result);
+      for (unsigned turn = 0; turn < 8; ++turn) {
+        p.left.progress(); p.right.progress();
+      }
+    }
+    REQUIRE(output == "retry" + std::string(24, 'x'));
+    REQUIRE(result.called == 25);
+  }
+}
+void concurrentReceiveReleaseRecyclesOnce() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config c{65, 65, 64, 65}; c.transferMode = mode;
+    Pair p(c);
+    struct Holding { std::array<Lease, 65> leases; size_t count{0}; } holding;
+    p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+      auto& h = *static_cast<Holding*>(ptr);
+      REQUIRE(h.count < h.leases.size());
+      h.leases[h.count++] = std::move(lease);
+    }, noError, &holding);
+    Result result;
+    for (unsigned round = 0; round < 8; ++round) {
+      holding.count = 0;
+      for (unsigned item = 0; item < 65; ++item) {
+        copy(p.left, "x", result);
+        for (unsigned turn = 0; turn < 4; ++turn) {
+          p.left.progress(); p.right.progress();
+        }
+      }
+      REQUIRE(holding.count == 65);
+      std::atomic<unsigned> done{0};
+      std::array<std::thread, 4> workers;
+      for (unsigned worker = 0; worker < workers.size(); ++worker) {
+        workers[worker] = std::thread([&, worker] {
+          for (size_t item = worker; item < holding.leases.size(); item += workers.size()) {
+            holding.leases[item].reset();
+            std::this_thread::yield();
+          }
+          done.fetch_add(1, std::memory_order_release);
+        });
+      }
+      while (done.load(std::memory_order_acquire) != workers.size()) {
+        p.right.progress(); p.left.progress();
+      }
+      for (auto& worker : workers) worker.join();
+      for (unsigned turn = 0; turn < 8; ++turn) {
+        p.left.progress(); p.right.progress();
+      }
+      REQUIRE(result.called == int((round + 1) * 65));
+      REQUIRE(p.right.snapshotCounters().rxHeldSlots == 0);
+      REQUIRE(p.right.state() == State::Ready);
+    }
+  }
+}
+void staleSendCompletionCannotCompleteReusedFlight() {
+  Pair p;
+  Result first, second;
+  copy(p.left, "a", first);
+  Completion stale;
+  REQUIRE(p.leftProvider->poll(&stale, 1) == 1);
+  p.leftProvider->push(stale);
+  p.left.progress();
+  REQUIRE(first.called == 1 && first.result.status == Status::Ok);
+  p.right.progress();
+  copy(p.left, "b", second);
+  REQUIRE(p.leftProvider->lastBatchFirstId != stale.id);
+  REQUIRE((p.leftProvider->lastBatchFirstId & 65535) == (stale.id & 65535));
+  p.leftProvider->push(stale);
+  p.leftProvider->reverseCq = true;
+  p.left.progress(1);
+  REQUIRE(second.called == 1 && second.result.status == Status::ProtocolError);
+  REQUIRE(p.left.retainedWriteBytes() != 0);
+}
+void oversizedPostBatchMakesBoundedReceiveProgress() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config c{16, 4, 256, 16}; c.transferMode = mode;
+    c.batchSize = 16;
+    c.sendChunkBytes = 32;
+    Pair p(c);
+    std::string output;
+    p.right.setReadCallback(readString, noError, &output);
+    Result result;
+    if (mode == TransferMode::Send) {
+      copy(p.left, std::string(256, 's'), result);
+    } else {
+      for (unsigned i = 0; i < 16; ++i) copy(p.left, std::string(16, 'b'), result);
+    }
+    for (unsigned turn = 0; turn < 256 && output.size() < 256; ++turn) {
+      p.left.progress(); p.right.progress();
+    }
+    p.left.progress();
+    REQUIRE(output.size() == 256);
+    REQUIRE(result.called == (mode == TransferMode::Send ? 1 : 16));
+  }
+}
+
+void reversedReadOffersCannotExhaustDestinationsBehindGap() {
+  Config c{16, 4, 64, 16}; c.transferMode = TransferMode::Read;
+  Pair p(c);
+  p.rightProvider->reverseCq = true;
+  std::string output;
+  p.right.setReadCallback(readString, noError, &output);
+  Result result;
+  for (unsigned i = 0; i < 4; ++i) copy(p.left, "abcd", result);
+  unsigned issued = 4;
+  // Interleave a single reverse-order CQE with new sender offers: the oldest
+  // stream offset remains at the bottom while later offers arrive.
+  for (unsigned turn = 0; turn < 512 && result.called != 16; ++turn) {
+    p.left.progress(1); p.right.progress(1);
+    if (issued < 16) { copy(p.left, "abcd", result); ++issued; }
+  }
+  REQUIRE(result.called == 16 && output.size() == 64);
+  REQUIRE(p.left.state() == State::Ready && p.right.state() == State::Ready);
+}
+
+void unpostedReadBatchRestoresOrderedReservations() {
+  Config c{8, 8, 64, 8}; c.transferMode = TransferMode::Read;
+  c.batchSize = 3;
+  Pair p(c);
+  p.rightProvider->blockSend = true;
+  p.rightProvider->reverseCq = true;
+  std::string output;
+  p.right.setReadCallback(readString, noError, &output);
+  Result result;
+  copy(p.left, "a", result); copy(p.left, "bc", result); copy(p.left, "def", result);
+  for (unsigned turn = 0; turn < 8; ++turn) {
+    p.left.progress(); p.right.progress();
+  }
+  REQUIRE(output.empty() && result.called == 0);
+  REQUIRE(p.right.counters().readWrs == 0 && p.right.state() == State::Ready);
+  p.rightProvider->blockSend = false;
+  for (unsigned turn = 0; turn < 16; ++turn) {
+    p.left.progress(); p.right.progress();
+  }
+  REQUIRE(output == "abcdef" && result.called == 3);
+  REQUIRE(p.right.counters().readWrs == 3);
+}
+void releasesAfterFinalPollDriveBulkProgress() {
+  for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+    Config c{8, 4, 64, 8}; c.transferMode = mode;
+    Pair p(c);
+    struct Holding { std::array<Lease, 5> leases; size_t count{0}; } holding;
+    p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+      auto& h = *static_cast<Holding*>(ptr);
+      REQUIRE(h.count < h.leases.size());
+      h.leases[h.count++] = std::move(lease);
+    }, noError, &holding);
+    Result result;
+    for (unsigned item = 0; item < 4; ++item) {
+      copy(p.left, "x", result);
+      for (unsigned turn = 0; turn < 8; ++turn) {
+        p.left.progress(); p.right.progress();
+      }
+    }
+    REQUIRE(holding.count == 4);
+    copy(p.left, "y", result);
+    p.left.progress();
+    const auto credit = p.right.counters().creditFrames;
+    const auto reads = p.right.counters().readWrs;
+    // This hook publishes precisely after progress's last pump, before the
+    // final release arm. It observes releaseArmed=false and sends no wake.
+    p.rightProvider->emptyPollContext = &holding.leases[0];
+    p.rightProvider->emptyPollHook = [](void* lease) noexcept {
+      static_cast<Lease*>(lease)->reset();
+    };
+    p.right.progress();
+    REQUIRE(!p.rightProvider->emptyPollHook);
+    REQUIRE(mode == TransferMode::WriteImm
+        ? p.right.counters().creditFrames == credit + 1
+        : p.right.counters().readWrs == reads + 1);
+    for (unsigned turn = 0; turn < 16; ++turn) {
+      p.left.progress(); p.right.progress();
+    }
+    REQUIRE(holding.count == 5 && result.called == 5);
+    for (auto& lease : holding.leases) lease.reset();
+    p.right.progress(); p.left.progress();
+  }
+}
+
+void receiveReleaseRacingFinalArmIsNeverLost() {
+  Pair p;
+  Lease held;
+  p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+    *static_cast<Lease*>(ptr) = std::move(lease);
+  }, noError, &held);
+  std::atomic<unsigned> phase{0};
+  std::thread releaser([&] {
+    for (;;) {
+      const auto value = phase.load(std::memory_order_acquire);
+      if (value == 3) return;
+      if (value != 1) { std::this_thread::yield(); continue; }
+      held.reset();
+      phase.store(2, std::memory_order_release);
+    }
+  });
+  Result result;
+  for (unsigned round = 0; round < 512; ++round) {
+    copy(p.left, "x", result);
+    p.left.progress(); p.right.progress();
+    REQUIRE(held);
+    p.right.consumeReleaseEvents();
+    const auto posted = p.right.counters().receivePosts;
+    phase.store(1, std::memory_order_release);
+    p.right.progress(0); // Race the producer against entry and the final arm.
+    while (phase.load(std::memory_order_acquire) != 2) std::this_thread::yield();
+    pollfd wake{p.right.releaseFd(), POLLIN, 0};
+    REQUIRE(p.right.counters().receivePosts == posted + 1 ||
+            (::poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN)));
+    p.right.progress(0);
+    REQUIRE(p.right.counters().receivePosts == posted + 1);
+  }
+  phase.store(3, std::memory_order_release);
+  releaser.join();
+}
+
+void readOffersReusePreparedSession() {
+  auto c = Pair::config();
+  c.transferMode = TransferMode::Read;
+  Pair p(c);
+  const auto publicCalls = p.leftProvider->endpointCalls;
+  const auto endpoint = p.left.endpoint();
+  REQUIRE(p.left.endpoint() == endpoint);
+  REQUIRE(p.leftProvider->endpointCalls == publicCalls + 2);
+  const auto leftCalls = p.leftProvider->endpointCalls;
+  const auto rightCalls = p.rightProvider->endpointCalls;
+  std::string leftOutput, rightOutput;
+  p.left.setReadCallback(readString, noError, &leftOutput);
+  p.right.setReadCallback(readString, noError, &rightOutput);
+  Result leftResult, rightResult;
+  for (unsigned round = 0; round < 32; ++round) {
+    copy(p.left, "L", leftResult);
+    copy(p.right, "R", rightResult);
+    for (unsigned turn = 0; turn < 8; ++turn) {
+      p.left.progress(); p.right.progress();
+    }
+    REQUIRE(leftResult.called == int(round + 1) &&
+            leftResult.result.status == Status::Ok);
+    REQUIRE(rightResult.called == int(round + 1) &&
+            rightResult.result.status == Status::Ok);
+  }
+  REQUIRE(leftOutput == std::string(32, 'R'));
+  REQUIRE(rightOutput == std::string(32, 'L'));
+  REQUIRE(p.leftProvider->endpointCalls == leftCalls);
+  REQUIRE(p.rightProvider->endpointCalls == rightCalls);
+}
+
+void concurrentFactoryTxLeaseClaimsStayExclusive() {
+  Config c{65, 4, 64, 8};
+  Pair p(c);
+  auto probe = p.left.acquireTx();
+  const auto* base = probe.data();
+  probe.reset();
+  const size_t stride = (c.slotBytes + kWireHeader + 63) & ~size_t(63);
+  std::array<std::atomic<bool>, 65> owned{};
+  std::array<std::thread, 8> workers;
+  auto resources = p.left.resources();
+  for (auto& worker : workers) worker = std::thread([&] {
+    for (unsigned iteration = 0; iteration < 1000; ++iteration) {
+      auto lease = Core::acquireTx(resources);
+      REQUIRE(lease);
+      const auto index = size_t(lease.data() - base) / stride;
+      REQUIRE(index < owned.size() && !owned[index].exchange(true));
+      lease.mutableData()[0] = std::byte{42};
+      owned[index].store(false);
+      lease.reset();
+    }
+  });
+  for (auto& worker : workers) worker.join();
+  REQUIRE(p.left.snapshotCounters().txHeldSlots == 0);
+  std::array<Lease, 65> all;
+  for (auto& lease : all) { lease = p.left.acquireTx(); REQUIRE(lease); }
+  REQUIRE(!p.left.acquireTx());
+}
+
 } // namespace
-int main() {
+int main(int argc, char** argv) {
+  if (argc == 2 && std::string_view(argv[1]) == "--rx-scan-cost") {
+    for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+      std::cout << "mode=" << unsigned(mode) << " writes=64 rx_slots=64 steps="
+                << sparseRxCost(mode, 64) << " rx_slots=4096 steps="
+                << sparseRxCost(mode, 4096) << "\n";
+    }
+    return 0;
+  }
+  unpostedReadBatchRestoresOrderedReservations();
+  readOffersReusePreparedSession();
+  releasesAfterFinalPollDriveBulkProgress();
+  receiveReleaseRacingFinalArmIsNeverLost();
+  oversizedPostBatchMakesBoundedReceiveProgress();
+  reversedReadOffersCannotExhaustDestinationsBehindGap();
+  sparseRxWorkTracksTrafficNotCapacity();
+  unpostedReceiveBatchRetainsReleasedSlots();
+  concurrentReceiveReleaseRecyclesOnce();
+  staleSendCompletionCannotCompleteReusedFlight();
+  concurrentFactoryTxLeaseClaimsStayExclusive();
   bulkOverlappingOffsetsAreProtocolErrors();
   unsignaledErrorDoesNotReleasePrefix();
   duplicateReceiveGenerationRejected();
@@ -836,5 +1178,5 @@ int main() {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "28 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "39 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

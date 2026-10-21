@@ -194,6 +194,11 @@ class Agent:
 
     def decode_profile(self, request):
         role = request["role"]
+        budget = float(request.get("timeout_seconds", 300))
+        if not math.isfinite(budget) or not 0 < budget <= 3600:
+            raise ValueError("decode timeout_seconds must be finite and in (0, 3600]")
+        started = time.monotonic()
+        deadline = started + budget
         path = self.path(role + ".perf-record.data")
         if not path.exists():
             return {"status": "not_collected"}
@@ -201,48 +206,105 @@ class Agent:
             "header": ["perf", "script", "-i", str(path), "--header-only"],
             "buildids": ["perf", "buildid-list", "-i", str(path)],
             "self": ["perf", "report", "-i", str(path), "--stdio", "--no-children",
-                     "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol"],
+                     "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol",
+                     "--call-graph", "graph,0,0,callee", "--field-separator", "\t"],
             "children": ["perf", "report", "-i", str(path), "--stdio", "--children",
-                         "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol"],
+                         "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol",
+                         "--call-graph", "graph,0,0,caller", "--field-separator", "\t"],
             "script": ["perf", "script", "-i", str(path), "--header",
                        "-F", "comm,pid,tid,cpu,time,event,period,ip,sym,dso"],
         }
-        results = {}
+        results = {"status": "decoding", "timeout_seconds": budget}
+        manifest = self.path(role + ".perf-record.decode.json")
         for name, argv in commands.items():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                results[name] = {"status": "budget_exhausted", "argv": argv}
+                dump_json(manifest, results)
+                continue
             output = self.path(role + ".perf-record." + name + ".txt")
             errors = self.path(role + ".perf-record." + name + ".stderr")
             with output.open("wb") as stdout, errors.open("wb") as stderr:
+                process = None
                 try:
-                    process = subprocess.run(argv, stdout=stdout, stderr=stderr, timeout=45)
+                    process = subprocess.Popen(argv, stdout=stdout, stderr=stderr,
+                                               start_new_session=True, env={**os.environ, "LC_ALL": "C"})
+                    process.wait(timeout=remaining)
                     results[name] = {"status": "valid" if process.returncode == 0 else "failed",
                                      "returncode": process.returncode, "argv": argv}
                 except subprocess.TimeoutExpired:
                     results[name] = {"status": "timeout", "argv": argv}
+                except OSError as exc:
+                    results[name] = {"status": "failed", "argv": argv,
+                                     "error": type(exc).__name__ + ": " + str(exc)}
+                finally:
+                    if process is not None and process.poll() is None:
+                        # perf may own symbolizer subprocesses. Keep a timed-out
+                        # decode from leaving them running after the RPC returns.
+                        try:
+                            os.killpg(process.pid, signal.SIGKILL)
+                        except ProcessLookupError:
+                            pass
+                        process.wait(timeout=5)
+            dump_json(manifest, results)
         # Read TIDs from samples, not only final /proc: a worker may exit before decode.
         tids = set()
         script = self.path(role + ".perf-record.script.txt")
+        inventory_complete = results["script"]["status"] == "valid"
         if script.exists():
-            for line in script.open(errors="replace"):
-                match = re.search(r"\s(\d+)/(\d+)\s+\[", line)
-                if match:
-                    tids.add(int(match.group(2)))
-        if request.get("per_thread", True):
-            for tid in sorted(tids)[:256]:
-                argv = ["perf", "report", "-i", str(path), "--stdio", "--no-children",
-                        "--tid", str(tid), "--show-nr-samples", "--percent-limit", "0"]
-                with self.path(f"{role}.perf-record.tid-{tid}.txt").open("wb") as stdout, \
-                        self.path(f"{role}.perf-record.tid-{tid}.stderr").open("wb") as stderr:
-                    try:
-                        process = subprocess.run(argv, stdout=stdout, stderr=stderr, timeout=15)
-                        results[f"tid-{tid}"] = {"status": "valid" if process.returncode == 0 else "failed",
-                                                "returncode": process.returncode}
-                    except subprocess.TimeoutExpired:
-                        results[f"tid-{tid}"] = {"status": "timeout"}
+            with script.open(errors="replace") as stream:
+                for line in stream:
+                    if time.monotonic() >= deadline:
+                        inventory_complete = False
+                        break
+                    match = re.search(r"\s(\d+)/(\d+)\s+\[", line)
+                    if match:
+                        tids.add(int(match.group(2)))
+        # perf's `pid` sort key is command + task TID, not process aggregation.
+        # The two reports above already retain every thread and every symbol
+        # (zero symbol/callgraph thresholds, unlimited callgraph rows).
+        # Re-decoding the same data once per TID was both
+        # redundant and unbounded in thread count (and silently capped at 256).
+        reports_valid = all(results[name]["status"] == "valid" for name in ("self", "children"))
+        reported = {}
+        for name in ("self", "children"):
+            report_tids = set()
+            column, pid_first, complete = None, True, results[name]["status"] == "valid"
+            report = self.path(f"{role}.perf-record.{name}.txt")
+            if report.is_file():
+                with report.open(errors="replace") as stream:
+                    for line in stream:
+                        if time.monotonic() >= deadline:
+                            complete = False
+                            break
+                        fields = [field.strip() for field in line.split("\t")]
+                        if line.startswith("#"):
+                            for index, field in enumerate(fields):
+                                key = field.lstrip("# ").lower()
+                                if key in ("pid:command", "command:pid"):
+                                    column, pid_first = index, key == "pid:command"
+                        elif column is not None and len(fields) > column:
+                            match = re.search(r"^(\d+):" if pid_first else r":(\d+)$", fields[column])
+                            if match:
+                                report_tids.add(int(match.group(1)))
+            reported[name] = {"tids": sorted(report_tids), "complete": complete and column is not None,
+                              "missing_sampled_tids": sorted(tids - report_tids)}
+        present_in_both = set(reported["self"]["tids"]) & set(reported["children"]["tids"])
+        coverage_valid = inventory_complete and reports_valid and bool(tids) and all(
+            item["complete"] and not item["missing_sampled_tids"] for item in reported.values())
         results["thread_coverage"] = {
-            "sampled_tids": sorted(tids), "reported_tids": sorted(tids)[:256],
-            "omitted_due_to_limit": max(0, len(tids) - 256),
-            "note": "no samples for a thread does not prove zero work"}
-        dump_json(self.path(role + ".perf-record.decode.json"), results)
+            "status": "valid" if coverage_valid else "incomplete",
+            "requested": request.get("per_thread", True),
+            "sampled_tids": sorted(tids), "inventory_complete": inventory_complete,
+            "reported_tids": sorted(tids & present_in_both), "report_inventory": reported,
+            "omitted_due_to_limit": 0,
+            "representation": "self/children reports grouped by command and task TID (perf sort pid)",
+            "reports": {name: f"{role}.perf-record.{name}.txt" for name in ("self", "children")},
+            "note": "sampled TIDs come from perf script; no samples for a thread does not prove zero work"}
+        results["status"] = "valid" if coverage_valid and all(
+            results[name]["status"] == "valid" for name in commands) else "incomplete"
+        results["elapsed_seconds"] = time.monotonic() - started
+        dump_json(manifest, results)
         return results
 
     def close(self):
@@ -435,6 +497,9 @@ tracepoint:sched:sched_process_exit /pid == {pid}/ {{
 
 def main():
     agent = Agent()
+    def terminate(*_):
+        raise SystemExit(143)
+    signal.signal(signal.SIGTERM, terminate)
     try:
         for line in sys.stdin:
             request = {}
@@ -443,8 +508,9 @@ def main():
                 result = {"ok": True, "result": agent.request(request)}
             except Exception as exc:
                 result = {"ok": False, "error": type(exc).__name__ + ": " + str(exc)}
+            result["request_id"] = request.get("request_id") if isinstance(request, dict) else None
             print(json.dumps(result, ensure_ascii=False), flush=True)
-            if request.get("op") == "quit":
+            if isinstance(request, dict) and request.get("op") == "quit":
                 break
     finally:
         agent.close()

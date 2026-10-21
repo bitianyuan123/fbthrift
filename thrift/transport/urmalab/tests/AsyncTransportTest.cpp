@@ -144,6 +144,76 @@ void registeredFactoryAndCrossThreadRelease() {
     std::this_thread::yield();
   REQUIRE(pair.retirement->quarantined() == 0);
 }
+void concurrentMetadataReuse() {
+  Pair pair(Config{256, 256, 1024, 256});
+  auto factory = pair.left->makeIOBufFactory();
+  // Fill beyond several bitmap words, then free from unrelated CPU threads.
+  // Later cycles must reuse all slots, including high-index metadata blocks.
+  for (unsigned round = 0; round < 8; ++round) {
+    std::vector<std::unique_ptr<folly::IOBuf>> buffers;
+    for (unsigned n = 0; n < 256; ++n) {
+      auto buffer = (*factory)(16);
+      std::memset(buffer->writableData(), int(n), 16);
+      buffer->append(16);
+      buffers.push_back(std::move(buffer));
+    }
+    bool exhausted = false;
+    try { auto extra = (*factory)(16); }
+    catch (const std::bad_alloc&) { exhausted = true; }
+    REQUIRE(exhausted);
+    std::vector<std::thread> workers;
+    for (unsigned worker = 0; worker < 8; ++worker) {
+      workers.emplace_back([&, worker] {
+        for (unsigned n = worker; n < 256; n += 8) {
+          REQUIRE(buffers[n]->data()[0] == n);
+          buffers[n].reset();
+        }
+        for (unsigned n = 0; n < 1000; ++n) {
+          auto buffer = (*factory)(16);
+          std::memset(buffer->writableData(), int(worker), 16);
+          buffer->append(16);
+        }
+      });
+    }
+    for (auto& worker : workers)
+      worker.join();
+  }
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+void pendingSlotsRecoverFromPartialAllocationAndExhaustion() {
+  Pair pair(Config{8, 8, 1024, 4});
+  auto factory = pair.left->makeIOBufFactory();
+  std::vector<std::unique_ptr<folly::IOBuf>> held;
+  for (unsigned n = 0; n < 7; ++n)
+    held.push_back((*factory)(16));
+  Writer rejected;
+  // Each failed two-slot staging allocation must return its first slot and
+  // pending callback entry. Otherwise retries eventually exhaust the pool.
+  for (unsigned n = 0; n < 10; ++n) {
+    auto buffer = folly::IOBuf::create(1300);
+    std::memset(buffer->writableData(), 1, 1300);
+    buffer->append(1300);
+    pair.left->writeChain(&rejected, std::move(buffer));
+  }
+  REQUIRE(rejected.errors == 10 && rejected.success == 0);
+  held.clear();
+  Reader reader;
+  pair.right->setReadCB(&reader);
+  pair.leftProvider->blockSend = true;
+  Writer writer;
+  for (unsigned n = 0; n < 5; ++n)
+    pair.left->write(&writer, "x", 1);
+  REQUIRE(writer.errors == 1 && writer.success == 0);
+  pair.leftProvider->blockSend = false;
+  pair.tick();
+  REQUIRE(writer.errors == 1 && writer.success == 4 && reader.bytes == "xxxx");
+  pair.left->write(&writer, "y", 1);
+  pair.tick();
+  REQUIRE(writer.success == 5 && reader.bytes == "xxxxy");
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
 void borrowedAndSharedHaveExplicitCopies() {
   Pair pair;
   Writer writer;
@@ -416,6 +486,8 @@ void abortedConnectionIsNotSuccessfulGracefulShutdown() {
 int main(int argc, char** argv) {
   folly::Init init(&argc, &argv);
   registeredFactoryAndCrossThreadRelease();
+  concurrentMetadataReuse();
+  pendingSlotsRecoverFromPartialAllocationAndExhaustion();
   borrowedAndSharedHaveExplicitCopies();
   nonmovablePauseResume();
   closeCallbacksBuffersAndIdle();
@@ -425,5 +497,5 @@ int main(int argc, char** argv) {
   pollingModesYieldAndDoNotArmWhenPolling();
   gracefulBulkShutdownCanDestroyFromCallback();
   abortedConnectionIsNotSuccessfulGracefulShutdown();
-  std::cout << "10 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "12 AsyncTransport scenarios passed (fake provider)\n";
 }

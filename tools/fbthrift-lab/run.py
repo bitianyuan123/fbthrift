@@ -24,6 +24,7 @@ from analyze import analyze_matrix
 from collect import dump_json
 
 HERE = Path(__file__).resolve().parent
+MAX_AGENT_RESPONSE_BYTES = 16 * 1024 * 1024
 
 
 class Host:
@@ -40,17 +41,38 @@ class Host:
         self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE, text=True, bufsize=1)
         self.root = None
+        self.request_id = 0
+        self.protocol_error = None
 
-    def rpc(self, op, **kwargs):
-        self.process.stdin.write(json.dumps({"op": op, **kwargs}) + "\n")
-        self.process.stdin.flush()
-        if not select.select([self.process.stdout], [], [], 120)[0]:
-            raise TimeoutError("host agent response timed out for " + op)
-        line = self.process.stdout.readline()
-        if not line:
-            error = self.process.stderr.read() if self.process.poll() is not None else ""
-            raise RuntimeError("host agent ended: " + error)
-        response = json.loads(line)
+    def rpc(self, op, *, rpc_timeout=120, **kwargs):
+        if self.protocol_error:
+            raise RuntimeError("host agent channel unavailable: " + self.protocol_error)
+        self.request_id += 1
+        try:
+            self.process.stdin.write(json.dumps({"op": op, "request_id": self.request_id, **kwargs}) + "\n")
+            self.process.stdin.flush()
+            deadline = time.monotonic() + rpc_timeout
+            line = bytearray()
+            while b"\n" not in line:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
+                    raise TimeoutError("host agent response timed out for " + op)
+                part = os.read(self.process.stdout.fileno(), 65536)
+                if not part:
+                    error = self.process.stderr.read() if self.process.poll() is not None else ""
+                    raise RuntimeError("host agent ended: " + error)
+                line.extend(part)
+                if len(line) > MAX_AGENT_RESPONSE_BYTES:
+                    raise RuntimeError("host agent response exceeds size limit for " + op)
+            response = json.loads(line)
+            if response.get("request_id") != self.request_id:
+                raise RuntimeError("host agent response ID mismatch for " + op + "; deploy matching runner/agent")
+            if type(response.get("ok")) is not bool or ("result" if response["ok"] else "error") not in response:
+                raise RuntimeError("invalid host agent response for " + op)
+        except Exception as exc:
+            # A late response must never be mistaken for the next operation.
+            self.protocol_error = str(exc)
+            raise
         if not response["ok"]:
             raise RuntimeError(response["error"])
         return response["result"]
@@ -65,13 +87,17 @@ class Host:
         result = self.rpc("read", name=name, limit=limit)
         return base64.b64decode(result["data_b64"]) if result["status"] == "valid" else None
 
-    def retrieve(self, destination):
+    def retrieve(self, destination, *, exclude=()):
         destination.mkdir(parents=True, exist_ok=True)
-        for name in self.rpc("list"):
+        names = [name for name in self.rpc("list") if name not in exclude]
+        # Preserve endpoint records before potentially large profiler data.
+        names.sort(key=lambda name: (name.endswith(".data"), name))
+        for name in names:
             path = destination / name
             path.parent.mkdir(parents=True, exist_ok=True)
             offset = 0
-            with path.open("wb") as stream:
+            partial = path.with_name(path.name + ".part")
+            with partial.open("wb") as stream:
                 while True:
                     result = self.rpc("read", name=name, offset=offset, limit=1048576)
                     if result["status"] != "valid":
@@ -80,10 +106,13 @@ class Host:
                     offset = result["next_offset"]
                     if offset >= result["size"]:
                         break
+            partial.replace(path)
+        return names
 
     def close(self):
         try:
-            self.rpc("quit")
+            if not self.protocol_error:
+                self.rpc("quit", rpc_timeout=10)
         except (BrokenPipeError, RuntimeError, OSError):
             pass
         try:
@@ -139,6 +168,9 @@ def validate_plan(plan):
     profile = plan.get("profile", {})
     if profile.get("mode", "none") not in ("none", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
         raise ValueError("unknown profile.mode")
+    budget = profile.get("decode_timeout_seconds", 300)
+    if type(budget) not in (int, float) or not math.isfinite(budget) or not 0 < budget <= 3600:
+        raise ValueError("profile.decode_timeout_seconds must be finite and in (0, 3600]")
     if plan.get("collector", {}).get("interval_ms", 500) < 20:
         raise ValueError("collector interval_ms below 20 ms is not supported")
     return plan
@@ -216,6 +248,26 @@ def fail_run(run, stage, error):
     run.setdefault("error", error)
     run.setdefault("failure_stage", stage)
     run.setdefault("failures", []).append({"stage": stage, "error": error})
+
+
+def diagnostic_failure_only(run):
+    """Only independent diagnostic work may continue after these failures."""
+    failures = run.get("failures", [])
+    if run.get("status") != "failed" or not failures or run.get("workload_status") != "completed":
+        return False
+    if any(item.get("stage") not in ("profile_decode", "profile_retrieval") for item in failures):
+        return False
+    for role in ("server", "client"):
+        endpoint = run.get(role + "_exit", {})
+        if endpoint.get("returncode") != 0 or endpoint.get("termination", {}).get("forced_kill"):
+            return False
+        if run.get("artifact_retrieval", {}).get(role, {}).get("status") != "recorded":
+            return False
+    if run.get("effective_plan", {}).get("expected_transport") is not None:
+        if any(run.get(key, {}).get("status") not in ("valid", "not_requested") for key in (
+                "transport_validation", "urma_feature_validation")):
+            return False
+    return True
 
 
 def check_endpoint_exit(run, role, result):
@@ -454,31 +506,40 @@ def execute(plan, output, repeat, parameters, index):
         snapshots.close()
         pool.shutdown(wait=True)
         run["profiles"] = {}
+        run["artifact_retrieval"] = {}
+        retrieved = {}
+        # Stop and harvest BOTH endpoints before spending time on any decoder.
+        # Endpoint exit status, stderr and JSONL survive a broken decoder/RPC.
         for role, host in hosts.items():
             try:
                 states = host.rpc("poll")
                 profiler = role + "_profiler"
                 if profiler in states and states[profiler]["returncode"] is None:
                     host.rpc("stop", role=profiler)
-                run["profiles"][role] = profile_results(host, role, mode)
+            except Exception as exc:
+                run.setdefault("cleanup_errors", []).append(role + " profiler: " + str(exc))
+                fail_run(run, "cleanup", role + " profiler: " + str(exc))
+            try:
+                states = host.rpc("poll")
                 if role in states:
                     run[role + "_exit"] = host.rpc(
                         "stop", role=role,
                         grace_seconds=plan[role].get("shutdown_grace_seconds", 3))
                     check_endpoint_exit(run, role, run[role + "_exit"])
-                if mode == "perf-record" and profile.get("decode", True):
-                    run["profiles"][role]["decode"] = host.rpc(
-                        "decode_profile", role=role, per_thread=profile.get("per_thread", True))
-                host.retrieve(directory / role)
             except Exception as exc:
                 run.setdefault("cleanup_errors", []).append(role + ": " + str(exc))
                 fail_run(run, "cleanup", role + ": " + str(exc))
-            finally:
-                try:
-                    host.close()
-                except Exception as exc:
-                    run.setdefault("cleanup_errors", []).append(role + " agent: " + str(exc))
-                    fail_run(run, "cleanup", role + " agent: " + str(exc))
+            try:
+                run["profiles"][role] = profile_results(host, role, mode)
+            except Exception as exc:
+                run["profiles"][role] = {"status": "collection_error", "error": str(exc)}
+                fail_run(run, "cleanup", role + " profiler metadata: " + str(exc))
+            try:
+                retrieved[role] = host.retrieve(directory / role)
+                run["artifact_retrieval"][role] = {"status": "recorded", "phase": "before_decode"}
+            except Exception as exc:
+                run["artifact_retrieval"][role] = {"status": "failed", "error": str(exc)}
+                fail_run(run, "artifact_retrieval", role + ": " + str(exc))
         try:
             check_run_evidence(run, directory, expand(plan.get("expected_transport"), variables),
                                expand(plan.get("urma_requirements", {}), variables))
@@ -488,6 +549,36 @@ def execute(plan, output, repeat, parameters, index):
                 "error": type(exc).__name__})
             if plan.get("expected_transport") is not None:
                 fail_run(run, "evidence_validation", type(exc).__name__ + ": " + str(exc))
+        run["workload_status"] = "completed" if run["status"] == "completed" else "failed"
+        dump_json(directory / "run.json", run)
+        for role, host in hosts.items():
+            if (mode == "perf-record" and profile.get("decode", True)
+                    and role in profile.get("roles", ["server", "client"]) and role in retrieved):
+                try:
+                    budget = profile.get("decode_timeout_seconds", 300)
+                    decoded = host.rpc("decode_profile", role=role,
+                                       per_thread=profile.get("per_thread", True),
+                                       timeout_seconds=budget, rpc_timeout=budget + 60)
+                    run["profiles"][role]["decode"] = decoded
+                    if decoded.get("status") != "valid":
+                        raise RuntimeError("perf-record decode is " + str(decoded.get("status")))
+                except Exception as exc:
+                    run["profiles"][role].setdefault("decode", {"status": "error", "error": str(exc)})
+                    run.setdefault("diagnostic_errors", []).append(role + " decode: " + str(exc))
+                    fail_run(run, "profile_decode", role + ": " + str(exc))
+                # Even a partial decode can provide useful output. A poisoned
+                # RPC channel fails immediately; durable raw artifacts remain.
+                try:
+                    host.retrieve(directory / role, exclude=retrieved[role])
+                except Exception as exc:
+                    run.setdefault("diagnostic_errors", []).append(role + " decoded artifacts: " + str(exc))
+                    fail_run(run, "profile_retrieval", role + ": " + str(exc))
+                dump_json(directory / "run.json", run)
+            try:
+                host.close()
+            except Exception as exc:
+                run.setdefault("cleanup_errors", []).append(role + " agent: " + str(exc))
+                fail_run(run, "cleanup", role + " agent: " + str(exc))
         run["end_realtime_ns"] = time.time_ns()
         dump_json(directory / "run.json", run)
     print(json.dumps(console_result(run, directory), ensure_ascii=False), flush=True)
@@ -500,6 +591,8 @@ def main():
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--validate-only", action="store_true")
     parser.add_argument("--keep-going", action="store_true")
+    parser.add_argument("--continue-diagnostics", action="store_true",
+                        help="continue only isolated diagnostic failures after a validated workload")
     args = parser.parse_args()
     plan = validate_plan(json.loads(args.plan.read_text()))
     if args.validate_only:
@@ -512,7 +605,8 @@ def main():
     for index, (repeat, parameters) in enumerate(matrix(plan)):
         result = execute(plan, output, repeat, parameters, index)
         results.append(result)
-        if result["status"] != "completed" and not args.keep_going:
+        if (result["status"] != "completed" and not args.keep_going
+                and not (args.continue_diagnostics and diagnostic_failure_only(result))):
             break
     dump_json(output / "analysis.json", analyze_matrix(output))
     return 0 if results and all(r["status"] == "completed" for r in results) else 1

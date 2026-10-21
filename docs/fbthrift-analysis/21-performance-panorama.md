@@ -2,6 +2,8 @@
 
 目标是建立整个系统的性能模型：哪些成本是所有传输共有的，哪些来自传输方式；这些成本如何随消息大小、请求并发、连接数、执行方式和资源配置变化。**已经发现的 SEND 慢点是模型中的一个现象，不能代替整体研究。** 操作命令见[全景采集指南](19-performance-diagnostics-workflow.md)，指标语义及源码见[分析参考](20-performance-diagnostics-reference.md)。
 
+最新执行情况：`diag2.log` 的 control/app/perf-stat 各 78 条件完成，perf-record 首项解码失败，BPF尚未执行。改前比较、源码优化台账和明确缺口见[结果分析](22-panorama-results-and-optimization.md)；后续执行仍使用[操作指南](19-performance-diagnostics-workflow.md)。
+
 ## 1. 形成什么认识
 
 需要同时建立三份账：

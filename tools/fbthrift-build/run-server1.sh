@@ -23,6 +23,7 @@ ROOT = SCRIPT.parents[2]
 sys.path.insert(0, str(ROOT / "tools/fbthrift-lab"))
 from host_agent import bpf_capture_evidence
 from profile_report import perf_stat
+from run import diagnostic_failure_only
 PYTHON = sys.executable
 ACTIVE_OUTPUT = None
 ACTIVE_WORKFLOW = None
@@ -399,7 +400,7 @@ def check_binaries(directory, output):
     names = [
         "fbthrift_transport_lab_server", "fbthrift_transport_lab_client",
         "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
-        "urmalab_core_test", "urmalab_transport_test",
+        "urmalab_core_test", "urmalab_free_slots_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
         "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",
         "fbthrift_urma_rocket_shutdown_test",
@@ -744,7 +745,18 @@ def capture_quality(entry):
             if mode == "perf-record":
                 decoded = path.parent / role / (role + ".perf-record.script.txt")
                 sampled = decoded.is_file() and any(line.strip() and not line.startswith("#") for line in decoded.read_text(errors="replace").splitlines())
-                sampled = sampled and metadata.get("decode", {}).get("script", {}).get("status") == "valid"
+                decode = metadata.get("decode", {})
+                coverage = decode.get("thread_coverage", {})
+                complete_decode = decode.get("status") == "valid" and all(
+                    decode.get(name, {}).get("status") == "valid"
+                    and (path.parent / role / f"{role}.perf-record.{name}.txt").is_file()
+                    for name in ("header", "buildids", "self", "children", "script"))
+                complete_threads = (coverage.get("status") == "valid"
+                    and coverage.get("inventory_complete") is True
+                    and bool(coverage.get("sampled_tids"))
+                    and coverage.get("reported_tids") == coverage.get("sampled_tids")
+                    and coverage.get("omitted_due_to_limit") == 0)
+                sampled = sampled and complete_decode and complete_threads
             ok = metadata.get("status") == "valid_tool_exit" and nonempty and sampled
             row["roles"][role] = {"status": "recorded" if ok else "incomplete", "profiler": metadata,
                                    "artifact": str(raw), "nonempty": nonempty, "sample_evidence": sampled,
@@ -819,12 +831,31 @@ def execute_workflow(output, workflow, report):
         entry["status"] = "running"
         persist_workflow(output, workflow)
         try:
-            run(entry["run_command"], log=output / (entry["id"] + ".log"), stream=True)
+            command = list(entry["run_command"])
+            if entry["suite"] in DIAGNOSTIC_SUITES and workflow.get("continue_diagnostics", False):
+                command.append("--continue-diagnostics")
+            runner_error = None
+            try:
+                run(command, log=output / (entry["id"] + ".log"), stream=True)
+            except Exception as error:
+                runner_error = error
             records = [json.loads(path.read_text()) for path in pathlib.Path(entry["result_dir"]).glob("*/run.json")]
-            if len(records) != entry["process_pair_runs"] or any(record.get("status") != "completed" for record in records):
+            diagnostic_failed = [record for record in records if diagnostic_failure_only(record)]
+            if any(record.get("status") != "completed" and not diagnostic_failure_only(record) for record in records):
+                raise RuntimeError("Runner workload/cleanup failed; inspect run.json")
+            expected_count = entry["process_pair_runs"]
+            stopped_on_diagnostic = (diagnostic_failed and not workflow.get("continue_diagnostics", False)
+                                     and 0 < len(records) < expected_count)
+            if len(records) != expected_count and not stopped_on_diagnostic:
                 raise RuntimeError("Runner case count/status does not match the planned matrix")
+            if runner_error is not None and not diagnostic_failed:
+                raise runner_error
+            if diagnostic_failed and entry["suite"] not in DIAGNOSTIC_SUITES:
+                raise RuntimeError("Diagnostic failure outside a diagnostic suite")
+            if stopped_on_diagnostic:
+                entry["unexecuted_process_pair_runs"] = expected_count - len(records)
             entry["capture"] = capture_quality(entry)
-            if entry["capture"]["status"] == "incomplete":
+            if diagnostic_failed or entry["capture"]["status"] == "incomplete":
                 entry.update(status="diagnostic_incomplete", reason="Profiler evidence is incomplete on one or both endpoints")
                 failed = True
                 halt = not workflow.get("continue_diagnostics", False)
@@ -1238,7 +1269,7 @@ def main():
     targets = [
         "fbthrift_transport_lab_server", "fbthrift_transport_lab_client",
         "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
-        "urmalab_core_test", "urmalab_transport_test",
+        "urmalab_core_test", "urmalab_free_slots_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
         "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",
         "fbthrift_urma_rocket_shutdown_test",

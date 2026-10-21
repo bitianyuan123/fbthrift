@@ -2,6 +2,7 @@
 #include "Core.h"
 #include "ArenaMemory.h"
 #include "MemoryLayout.h"
+#include "FreeSlotBitmap.h"
 #include "ProcessMemoryPool.h"
 
 #include <sys/eventfd.h>
@@ -90,6 +91,12 @@ struct Resources {
   std::byte* arena{nullptr};
   size_t bytes{0}, stride{0}, rxStride{0}, rxCapacity{0}, rxOffset{0};
   std::vector<std::atomic<uint8_t>> tx, rx;
+  FreeSlotBitmap freeTx;
+  // Each RX slot can be published once before the owner consumes and reposts
+  // it. Producers never dereference the head, so recycling detached nodes does
+  // not create an ABA hazard for this push-only MPSC list.
+  std::vector<uint32_t> releaseNext;
+  std::atomic<uint32_t> releaseHead{UINT32_MAX};
   std::shared_ptr<ProcessMemoryPool> pool;
   uint32_t window{ProcessMemoryPool::invalid};
   std::vector<uint32_t> txMemory;
@@ -98,7 +105,7 @@ struct Resources {
   std::atomic<bool> retired{true}; // No DMA can exist before prepare starts.
   std::atomic<bool> acceptTx{false};
   std::atomic<uint64_t> poolMisses{0};
-  std::atomic<uint64_t> releaseWakeups{0}, releaseEpoch{0};
+  std::atomic<uint64_t> releaseWakeups{0};
   std::atomic<bool> releaseArmed{false};
   int releaseFd{-1};
   Resources(Config c, std::unique_ptr<Provider> p,
@@ -107,6 +114,8 @@ struct Resources {
         provider(std::move(p)),
         tx(config.txSlots),
         rx(config.rxSlots),
+        freeTx(config.txSlots),
+        releaseNext(config.rxSlots, UINT32_MAX),
         pool(std::move(sharedPool)),
         txMemory(config.txSlots, ProcessMemoryPool::invalid),
         txSafe(config.txSlots) {
@@ -206,11 +215,21 @@ void Lease::reset() noexcept {
       resources_->pool->quarantineTx(resources_->txMemory[slot_]);
       resources_->tx[slot_].store(kRetained, std::memory_order_release);
     }
-  } else {
-    (receive_ ? resources_->rx[slot_] : resources_->tx[slot_])
-        .store(receive_ ? kReleased : kFree, std::memory_order_release);
+  } else if (!receive_) {
+    resources_->tx[slot_].store(kFree, std::memory_order_release);
   }
-  if (receive_) resources_->releaseEpoch.fetch_add(1, std::memory_order_release);
+  if (receive_) {
+    // The owner publishes kReleased only after consuming this node. Exposing
+    // it earlier lets WRITE_IMM return credit while this publication is still
+    // in flight, allowing the old node to arrive after the slot was reused.
+    auto head = resources_->releaseHead.load(std::memory_order_relaxed);
+    do {
+      resources_->releaseNext[slot_] = head;
+    } while (!resources_->releaseHead.compare_exchange_weak(
+        head, slot_, std::memory_order_release, std::memory_order_relaxed));
+  } else if (resources_->tx[slot_].load(std::memory_order_relaxed) == kFree) {
+    resources_->freeTx.release(slot_);
+  }
   if (receive_ &&
       resources_->releaseArmed.exchange(false, std::memory_order_acq_rel)) {
     eventfd_t wake = 1;
@@ -261,12 +280,22 @@ Core::Core(Config c, std::unique_ptr<Provider> p,
       rxOffsets_(c.rxSlots),
       rxLengths_(c.rxSlots),
       rxFlags_(c.rxSlots),
+      repostQueued_(c.rxSlots, false),
       controlState_(c.rxSlots, kFree),
       rxSequences_(c.rxSlots, UINT64_MAX),
       rxGenerations_(c.rxSlots, 0),
       readOffers_(c.rxSlots),
       owner_(std::this_thread::get_id()) {
   config_ = resources_->config;
+  residentRx_.reserve(config_.rxSlots);
+  pendingReposts_.reserve(config_.rxSlots);
+  freeFlights_.reserve(config_.txSlots);
+  for (uint32_t i = config_.txSlots; i; --i) freeFlights_.push_back(i - 1);
+  if (config_.transferMode == TransferMode::Read) {
+    freeReadRx_.reserve(config_.rxSlots);
+    pendingReadOffers_.reserve(config_.rxSlots);
+    for (uint32_t i = config_.rxSlots; i; --i) freeReadRx_.push_back(i - 1);
+  }
   for (auto& op : operations_) op.parts.resize(config_.maxParts);
   resources_->retired.store(false, std::memory_order_release);
   try {
@@ -304,6 +333,7 @@ bool Core::connect(const Endpoint& peer) {
   if (state_ != State::Prepared || !resources_->provider->connect(peer))
     return false;
   peerRxSlots_ = get32(peer.data() + 40);
+  if (!peerRxSlots_ || peerRxSlots_ > 65536) return false;
   peerStride_ = get64(peer.data() + 120);
   peerSession_ = get64(peer.data() + 64);
   if (config_.transferMode != TransferMode::Send) {
@@ -314,7 +344,12 @@ bool Core::connect(const Endpoint& peer) {
     peerReadBytes_ = get32(peer.data() + 4) >= 3
         ? get64(peer.data() + 104) : peerStride_ * peerTxSlots;
     readAckReady_.resize(peerTxSlots + 1, 0);
+    readSources_.resize(peerTxSlots + 1, 0);
   }
+  // The provider fixes its session during prepare. READ offers only need this
+  // identity, so avoid rebuilding the full public endpoint for every offer.
+  if (config_.transferMode == TransferMode::Read)
+    localSession_ = get64(resources_->provider->endpoint().data() + 64);
   for (uint32_t begin = 0; begin < config_.rxSlots;) {
     ReceiveRequest requests[kPostBatch];
     size_t n = std::min<size_t>(config_.batchSize, config_.rxSlots - begin);
@@ -349,22 +384,22 @@ Lease Core::acquireTx() noexcept {
 Lease Core::acquireTx(const std::shared_ptr<Resources>& resources, bool draining) noexcept {
   if (!draining && !resources->acceptTx.load(std::memory_order_acquire))
     return {};
-  for (uint32_t i = 0; i < resources->config.txSlots; ++i) {
-    uint8_t expected = kFree;
-    if (resources->tx[i].compare_exchange_strong(
-            expected, kHeld, std::memory_order_acquire)) {
-      if (resources->pool) {
-        const auto memory = resources->pool->acquireTx();
-        if (memory == ProcessMemoryPool::invalid) {
-          resources->tx[i].store(kFree, std::memory_order_release);
-          resources->poolMisses.fetch_add(1, std::memory_order_relaxed);
-          return {};
-        }
-        resources->txMemory[i] = memory;
-        resources->txSafe[i].store(true, std::memory_order_release);
+  const auto slot = resources->freeTx.acquire();
+  if (slot != FreeSlotBitmap::npos) {
+    const auto i = uint32_t(slot);
+    resources->tx[i].store(kHeld, std::memory_order_relaxed);
+    if (resources->pool) {
+      const auto memory = resources->pool->acquireTx();
+      if (memory == ProcessMemoryPool::invalid) {
+        resources->tx[i].store(kFree, std::memory_order_release);
+        resources->freeTx.release(i);
+        resources->poolMisses.fetch_add(1, std::memory_order_relaxed);
+        return {};
       }
-      return Lease(resources, i, false, 0);
+      resources->txMemory[i] = memory;
+      resources->txSafe[i].store(true, std::memory_order_release);
     }
+    return Lease(resources, i, false, 0);
   }
   resources->poolMisses.fetch_add(1, std::memory_order_relaxed);
   return {};
@@ -512,6 +547,9 @@ void Core::pump() noexcept {
     finishPeerFin();
     return;
   }
+  // A provider may reject an entire list when peer receive capacity is
+  // insufficient. Never repeatedly submit a list larger than that capacity.
+  const auto batchLimit = std::min(config_.batchSize, peerRxSlots_);
   WorkRequest requests[kPostBatch];
   Flight* selected[kPostBatch];
   size_t n = 0;
@@ -524,6 +562,7 @@ void Core::pump() noexcept {
       requests[i].signaled = signal;
       selected[i]->signaled = signal;
       selected[i]->groupFirst = first;
+      selected[i]->groupNext = signal ? UINT32_MAX : uint32_t(selected[i + 1] - flights_.data());
       if (signal && i + 1 < n) first = requests[i + 1].id;
     }
     ++counters_.postCalls;
@@ -533,6 +572,7 @@ void Core::pump() noexcept {
       for (size_t i = 0; i < n; ++i) {
         selected[i]->part->postedBytes -= selected[i]->bytes;
         selected[i]->active = false;
+        freeFlights_.push_back(uint32_t(selected[i] - flights_.data()));
       }
       return false;
     }
@@ -553,9 +593,10 @@ void Core::pump() noexcept {
     for (size_t p = 0; p < op.count; ++p) {
       auto& part = op.parts[p];
       while (part.postedBytes < part.lease.size()) {
-        size_t index = 0;
-        while (index < flights_.size() && flights_[index].active) ++index;
-        if (index == flights_.size()) { (void)post(); return; }
+        if (freeFlights_.empty()) { (void)post(); return; }
+        if (nextWrId_ > (UINT64_MAX >> 16)) { fail(Status::Exhausted); return; }
+        const auto index = freeFlights_.back();
+        freeFlights_.pop_back();
         auto& f = flights_[index];
         size_t bytes = std::min<size_t>(config_.sendChunkBytes,
                                       part.lease.size() - part.postedBytes);
@@ -568,7 +609,7 @@ void Core::pump() noexcept {
         f.active = true;
         f.part = &part;
         f.bytes = bytes;
-        f.id = nextWrId_++;
+        f.id = (nextWrId_++ << 16) | index;
         requests[n] = {};
         requests[n].id = f.id;
         requests[n].spans = {{{header, kWireHeader},
@@ -576,7 +617,7 @@ void Core::pump() noexcept {
         requests[n].count = 2;
         part.postedBytes += bytes;
         selected[n++] = &f;
-        if (n == config_.batchSize && !post()) return;
+        if (n == batchLimit && !post()) return;
       }
     }
   }
@@ -587,7 +628,8 @@ void Core::pump() noexcept {
       if (!finLease_)
         return;
       resources_->txSafe[finLease_.slot_].store(false, std::memory_order_release);
-      finId_ = nextWrId_++;
+      if (nextWrId_ > (UINT64_MAX >> 16)) { fail(Status::Exhausted); return; }
+      finId_ = (nextWrId_++ << 16) | 65535;
       auto* header = resources_->slot(finLease_.slot_, false);
       put32(header, kDataMagic);
       put32(header + 4, 0);
@@ -643,8 +685,7 @@ void Core::finishBulkClose() noexcept {
   if (callback) callback(readContext_, Status::Closed);
 }
 void Core::finishPeerFin() noexcept {
-  for (const auto& flight : flights_)
-    if (flight.active) return;
+  if (freeFlights_.size() != flights_.size()) return;
   if (finLease_) {
     // A crossing locally posted FIN has its own CQE and lease, outside
     // flights_. Remote FIN is not proof that this local DMA has completed.
@@ -669,6 +710,7 @@ void Core::finishPeerFin() noexcept {
 void Core::pumpBulk() noexcept {
   if (state_ != State::Ready && state_ != State::Draining) return;
   if (finPosted_) return; // QUIESCED promises no subsequent DMA submissions.
+  collectReleased();
   if (config_.transferMode == TransferMode::WriteImm) {
     // Return only a contiguous consumed prefix. Out-of-order application
     // releases cannot authorize overwrite of a still-owned remote slot.
@@ -679,23 +721,18 @@ void Core::pumpBulk() noexcept {
       resources_->rx[slot].store(kFree);
       ++releasedCredit_;
     }
-  } else {
-    const auto epoch = resources_->releaseEpoch.load(std::memory_order_acquire);
-    if (epoch != lastBulkReleaseEpoch_) {
-      for (auto& state : resources_->rx) {
-        ++counters_.rxScanSteps;
-        if (state.load(std::memory_order_acquire) == kReleased) state.store(kFree);
-      }
-      lastBulkReleaseEpoch_ = epoch;
-    }
   }
+  if (nextWrId_ > (UINT64_MAX >> 16) - config_.txSlots) {
+    fail(Status::Exhausted); return;
+  }
+  // A provider may reject an entire list when peer receive capacity is
+  // insufficient. Never repeatedly submit a list larger than that capacity.
+  const auto batchLimit = std::min(config_.batchSize, peerRxSlots_);
   WorkRequest requests[kPostBatch];
   Flight* selected[kPostBatch];
   size_t n = 0;
-  auto vacant = [&]() {
-    size_t i = 0;
-    while (i < flights_.size() && flights_[i].active) ++i;
-    return i;
+  auto vacant = [&]() -> size_t {
+    return freeFlights_.empty() ? flights_.size() : freeFlights_.back();
   };
   auto post = [&]() {
     if (!n) return true;
@@ -705,6 +742,8 @@ void Core::pumpBulk() noexcept {
           (i + 1) % config_.signalEvery == 0 || i + 1 == n;
       selected[i]->signaled = requests[i].signaled;
       selected[i]->groupFirst = first;
+      selected[i]->groupNext = requests[i].signaled ? UINT32_MAX
+          : uint32_t(selected[i + 1] - flights_.data());
       if (requests[i].signaled && i + 1 < n) first = requests[i + 1].id;
     }
     ++counters_.postCalls;
@@ -717,12 +756,17 @@ void Core::pumpBulk() noexcept {
         if (f.kind == WorkKind::WriteImm) --bulkSequence_;
         if (f.kind == WorkKind::Read) {
           resources_->rx[f.targetSlot].store(kFree);
+          nextReadOffset_ -= f.bytes;
+          removeRx(f.targetSlot);
+          freeReadRx_.push_back(f.targetSlot);
+          queueReadOffer(f.controlType);
           readOffers_[f.controlType].pending = true;
           controlState_[f.controlType] = kReady;
         }
         if (f.controlType == 1 && f.kind == WorkKind::Send) finPosted_ = false;
         if (f.controlType == 5 && f.kind == WorkKind::Send) stopPosted_ = false;
         f.active = false;
+        freeFlights_.push_back(uint32_t(&f - flights_.data()));
       }
       return false;
     }
@@ -755,7 +799,9 @@ void Core::pumpBulk() noexcept {
     auto& f = flights_[index];
     f = {};
     f.active = true;
-    f.id = nextWrId_++;
+    assert(!freeFlights_.empty() && freeFlights_.back() == index);
+    freeFlights_.pop_back();
+    f.id = (nextWrId_++ << 16) | index;
     requests[n] = {};
     requests[n].id = f.id;
     selected[n] = &f;
@@ -772,18 +818,26 @@ void Core::pumpBulk() noexcept {
   // READ offers already contain offset, generation, and length. No descriptor
   // lookup or registration is allowed here. READ targets are ordinary RX leases.
   if (config_.transferMode == TransferMode::Read) {
-    for (size_t offerSlot = 0; offerSlot < readOffers_.size(); ++offerSlot) {
+    while (!pendingReadOffers_.empty()) {
+      const auto offerSlot = pendingReadOffers_.front();
       auto& offer = readOffers_[offerSlot];
-      if (!offer.pending) continue;
-      size_t index = vacant(), target = 0;
-      while (target < config_.rxSlots && resources_->rx[target].load() != kFree) ++target;
-      if (index == flights_.size() || target == config_.rxSlots) break;
+      assert(offer.pending);
+      // Do not exhaust destinations on later ranges while an earlier offer
+      // is still in the CQ. CQ order is not stream order, and holding all RX
+      // leases behind that gap would otherwise prevent the prefix READ.
+      if (offer.streamOffset != nextReadOffset_) break;
+      size_t index = vacant();
+      if (index == flights_.size() || freeReadRx_.empty()) break;
+      const auto target = freeReadRx_.back();
+      freeReadRx_.pop_back();
+      pendingReadOffers_.erase(pendingReadOffers_.begin());
       auto& f = init(index);
       f.kind = WorkKind::Read;
       f.controlType = uint32_t(offerSlot);
       f.targetSlot = uint32_t(target);
       f.sourceId = offer.sourceId;
       f.bytes = offer.bytes;
+      nextReadOffset_ += offer.bytes;
       requests[n].kind = WorkKind::Read;
       requests[n].remoteOffset = offer.remoteOffset;
       requests[n].count = 1;
@@ -792,9 +846,10 @@ void Core::pumpBulk() noexcept {
       rxOffsets_[target] = offer.streamOffset;
       rxLengths_[target] = offer.bytes;
       rxFlags_[target] = 0;
+      insertRx(uint32_t(target));
       offer.pending = false;
       controlState_[offerSlot] = kReleased;
-      needsRepost_ = true;
+      queueRepost(uint32_t(offerSlot));
       ++n;
       if (n == config_.batchSize && !post()) return;
     }
@@ -833,12 +888,12 @@ void Core::pumpBulk() noexcept {
         auto* h = header(index, uint32_t(f.bytes), part.streamOffset, 3);
         put64(h + 24, size_t(part.lease.data() - resources_->arena));
         put64(h + 32, part.id);
-        put64(h + 40, get64(endpoint().data() + 64));
+        put64(h + 40, localSession_);
         requests[n].spans[0] = {h, 48};
         requests[n].count = 1;
       }
       ++n;
-      if (n == config_.batchSize && !post()) return;
+      if (n == batchLimit && !post()) return;
     }
   }
   if (!post()) return;
@@ -856,9 +911,8 @@ void Core::pumpBulk() noexcept {
       if (!post()) return;
     }
   }
-  bool flights = false, offers = false;
-  for (const auto& f : flights_) flights |= f.active;
-  for (const auto& o : readOffers_) offers |= o.pending;
+  const bool flights = freeFlights_.size() != flights_.size();
+  const bool offers = !pendingReadOffers_.empty();
   if (state_ == State::Draining && !count_ && !flights && !offers) {
     const bool quiesce = stopPosted_ && peerStop_ && receiveOffset_ == peerStopOffset_;
     if (stopPosted_ && !quiesce) return;
@@ -878,12 +932,16 @@ void Core::completeBulk(const Completion& c) noexcept {
   if (!c.success) { fail(Status::ProviderError); return; }
   if (!c.receive) {
     ++counters_.sendCqes;
-    Flight* completed = nullptr;
-    for (auto& f : flights_) if (f.active && f.id == c.id) { completed = &f; break; }
-    if (!completed || !completed->signaled) { fail(Status::ProtocolError); return; }
-    const auto first = completed->groupFirst;
-    for (auto& f : flights_) {
-      if (!f.active || f.id < first || f.id > c.id) continue;
+    const auto completedSlot = c.id & 65535;
+    if (completedSlot >= flights_.size()) { fail(Status::ProtocolError); return; }
+    auto& completed = flights_[completedSlot];
+    if (!completed.active || completed.id != c.id || !completed.signaled) {
+      fail(Status::ProtocolError); return;
+    }
+    for (auto index = uint32_t(completed.groupFirst & 65535); index != UINT32_MAX;) {
+      auto& f = flights_[index];
+      assert(f.active);
+      const auto next = f.groupNext;
       if (f.kind == WorkKind::Read) {
         if (resources_->rx[f.targetSlot].load() != kPosted ||
             f.sourceId <= readAckWatermark_ ||
@@ -904,6 +962,8 @@ void Core::completeBulk(const Completion& c) noexcept {
           f.part->completed = f.part->successful = true;
       } else if (f.controlType == 1) localFinCompleted_ = true;
       f.active = false;
+      freeFlights_.push_back(index);
+      index = next;
     }
     finishBulkClose();
     return;
@@ -913,7 +973,7 @@ void Core::completeBulk(const Completion& c) noexcept {
     fail(Status::ProtocolError); return;
   }
   controlState_[c.id] = kReleased;
-  needsRepost_ = true;
+  queueRepost(uint32_t(c.id));
   auto* h = resources_->control(uint32_t(c.id), true);
   size_t target = 0;
   uint64_t sequence = 0;
@@ -939,18 +999,14 @@ void Core::completeBulk(const Completion& c) noexcept {
   if (state_ != State::Ready && state_ != State::Draining) return;
   if (c.kind != WorkKind::WriteImm) counters_.wireRxBytes += c.bytes;
   if ((c.kind == WorkKind::WriteImm || type == 3) && bytes) {
-    for (size_t i = 0; i < config_.rxSlots; ++i) {
+    if (overlapsRx(offset, bytes)) { fail(Status::ProtocolError); return; }
+    for (const auto slot : pendingReadOffers_) {
+      const auto& offer = readOffers_[slot];
       ++counters_.rxScanSteps;
-      auto state = resources_->rx[i].load();
-      if ((state == kReady || (config_.transferMode == TransferMode::Read && state == kPosted)) &&
-          offset < rxOffsets_[i] + rxLengths_[i] && rxOffsets_[i] < offset + bytes) {
+      if (offset < offer.streamOffset + offer.bytes && offer.streamOffset < offset + bytes) {
         fail(Status::ProtocolError); return;
       }
     }
-    for (const auto& offer : readOffers_)
-      if (offer.pending && offset < offer.streamOffset + offer.bytes && offer.streamOffset < offset + bytes) {
-        fail(Status::ProtocolError); return;
-      }
   }
   if (c.kind == WorkKind::WriteImm) {
     if (type || !bytes || c.bytes > kWireHeader + config_.slotBytes || offset < receiveOffset_ ||
@@ -963,6 +1019,7 @@ void Core::completeBulk(const Completion& c) noexcept {
     rxOffsets_[target] = offset;
     rxLengths_[target] = bytes;
     rxFlags_[target] = 0;
+    insertRx(uint32_t(target));
     resources_->rx[target].store(kReady);
     ++readyCount_;
   } else if (type == 3 && config_.transferMode == TransferMode::Read) {
@@ -973,12 +1030,14 @@ void Core::completeBulk(const Completion& c) noexcept {
         source - readAckWatermark_ >= readAckReady_.size() ||
         get64(h + 40) != peerSession_ || remote > peerReadBytes_ ||
         bytes > peerReadBytes_ - remote) { fail(Status::ProtocolError); return; }
-    for (const auto& offer : readOffers_)
-      if (offer.pending && offer.sourceId == source) { fail(Status::ProtocolError); return; }
-    for (const auto& f : flights_)
-      if (f.active && f.kind == WorkKind::Read && f.sourceId == source) { fail(Status::ProtocolError); return; }
-    if (readAckReady_[source % readAckReady_.size()] == source) { fail(Status::ProtocolError); return; }
+    // The bounded outstanding source-ID window makes this generation table
+    // injective until acknowledgement. It covers queued, in-flight and
+    // completed READs without rescanning every offer or TX flight.
+    auto& seen = readSources_[source % readSources_.size()];
+    if (seen == source) { fail(Status::ProtocolError); return; }
+    seen = source;
     readOffers_[c.id] = {source, remote, offset, bytes, true};
+    queueReadOffer(uint32_t(c.id));
     controlState_[c.id] = kReady;
   } else if ((type == 2 && config_.transferMode == TransferMode::WriteImm) ||
              (type == 4 && config_.transferMode == TransferMode::Read)) {
@@ -1009,53 +1068,130 @@ void Core::setReadCallback(
   readContext_ = ctx;
   deliver();
 }
+void Core::queueReadOffer(uint32_t slot) noexcept {
+  // Oldest stream range first: consuming the entire RX pool with later ranges
+  // would prevent the missing prefix from acquiring a READ destination.
+  auto position = std::lower_bound(pendingReadOffers_.begin(), pendingReadOffers_.end(),
+      readOffers_[slot].streamOffset, [&](uint32_t existing, uint64_t offset) {
+        return readOffers_[existing].streamOffset < offset;
+      });
+  assert(pendingReadOffers_.size() < config_.rxSlots);
+  pendingReadOffers_.insert(position, slot);
+}
+void Core::queueRepost(uint32_t slot) noexcept {
+  if (!repostQueued_[slot]) {
+    assert(pendingReposts_.size() < config_.rxSlots);
+    pendingReposts_.push_back(slot);
+    repostQueued_[slot] = true;
+  }
+}
+void Core::collectReleased() noexcept {
+  if (resources_->releaseHead.load(std::memory_order_relaxed) == UINT32_MAX) return;
+  auto slot = resources_->releaseHead.exchange(UINT32_MAX, std::memory_order_acquire);
+  while (slot != UINT32_MAX) {
+    const auto next = resources_->releaseNext[slot];
+    ++counters_.rxScanSteps;
+    assert(resources_->rx[slot].load(std::memory_order_acquire) == kHeld);
+    resources_->rx[slot].store(kReleased, std::memory_order_release);
+    if (config_.transferMode == TransferMode::Send) queueRepost(slot);
+    else if (config_.transferMode == TransferMode::Read) {
+      resources_->rx[slot].store(kFree, std::memory_order_release);
+      freeReadRx_.push_back(slot);
+    }
+    // WRITE_IMM releases still advance only the contiguous consumed prefix.
+    slot = next;
+  }
+}
+bool Core::overlapsRx(uint64_t offset, uint32_t bytes) noexcept {
+  auto position = std::lower_bound(residentRx_.begin(), residentRx_.end(), offset,
+      [&](uint32_t slot, uint64_t value) {
+        ++counters_.rxScanSteps;
+        return rxOffsets_[slot] < value;
+      });
+  for (auto next = position; next != residentRx_.end(); ++next) {
+    ++counters_.rxScanSteps;
+    const auto slot = *next;
+    if (offset < rxOffsets_[slot] + rxLengths_[slot] &&
+        rxOffsets_[slot] < offset + bytes) return true;
+    if (rxOffsets_[slot] != offset || rxLengths_[slot]) break;
+  }
+  if (position != residentRx_.begin()) {
+    ++counters_.rxScanSteps;
+    const auto slot = *std::prev(position);
+    if (offset < rxOffsets_[slot] + rxLengths_[slot] &&
+        rxOffsets_[slot] < offset + bytes) return true;
+  }
+  return false;
+}
+void Core::insertRx(uint32_t slot) noexcept {
+  assert(residentRx_.size() < config_.rxSlots);
+  auto position = std::lower_bound(residentRx_.begin(), residentRx_.end(), rxOffsets_[slot],
+      [&](uint32_t existing, uint64_t value) {
+        ++counters_.rxScanSteps;
+        return rxOffsets_[existing] < value;
+      });
+  residentRx_.insert(position, slot);
+}
+void Core::removeRx(uint32_t slot) noexcept {
+  auto position = std::lower_bound(residentRx_.begin(), residentRx_.end(), rxOffsets_[slot],
+      [&](uint32_t existing, uint64_t value) { return rxOffsets_[existing] < value; });
+  while (position != residentRx_.end() && rxOffsets_[*position] == rxOffsets_[slot]) {
+    if (*position == slot) { residentRx_.erase(position); return; }
+    ++position;
+  }
+  assert(false && "resident RX slot missing");
+}
 void Core::repostReleased() noexcept {
-  const auto epoch = resources_->releaseEpoch.load(std::memory_order_acquire);
-  if (!needsRepost_ && (config_.transferMode != TransferMode::Send || epoch == lastReleaseEpoch_)) return;
-  lastReleaseEpoch_ = epoch;
-  needsRepost_ = false;
+  collectReleased();
   ReceiveRequest requests[kPostBatch];
-  size_t n = 0;
-  auto post = [&]() {
-    if (!n) return true;
+  while (!pendingReposts_.empty()) {
+    size_t n = 0;
+    // Build from the tail. Entirely unposted lists remain queued for retry.
+    while (n < config_.batchSize && n < pendingReposts_.size()) {
+      const auto i = pendingReposts_[pendingReposts_.size() - 1 - n];
+      ++counters_.rxScanSteps;
+      const auto state = config_.transferMode == TransferMode::Send
+          ? resources_->rx[i].load(std::memory_order_acquire) : controlState_[i];
+      if (state != kReleased) {
+        pendingReposts_.erase(pendingReposts_.end() - 1 - n);
+        repostQueued_[i] = false;
+        continue;
+      }
+      if (rxGenerations_[i] == (UINT64_MAX >> 16)) { fail(Status::ProtocolError); return; }
+      const uint64_t receiveId = ((rxGenerations_[i] + 1) << 16) | i;
+      requests[n++] = {receiveId,
+          config_.transferMode == TransferMode::Send ? resources_->slot(i, true) : resources_->control(i, true),
+          config_.transferMode == TransferMode::Send
+              ? std::min(config_.slotBytes, config_.sendChunkBytes) + kWireHeader : kControlBytes};
+    }
+    if (!n) continue;
     ++counters_.receiveBatchPosts;
     auto result = resources_->provider->receiveBatch(requests, n);
-    if (result == PostResult::Unposted) { needsRepost_ = true; return false; }
+    if (result == PostResult::Unposted) return;
     if (result == PostResult::Uncertain) {
       ++counters_.uncertainPosts;
       fail(Status::ProviderError);
-      return false;
+      return;
     }
     for (size_t j = 0; j < n; ++j) {
       const size_t slot = requests[j].id & 65535;
       rxGenerations_[slot] = requests[j].id >> 16;
       if (config_.transferMode == TransferMode::Send) resources_->rx[slot].store(kPosted);
       else controlState_[slot] = kPosted;
+      repostQueued_[slot] = false;
     }
+    pendingReposts_.resize(pendingReposts_.size() - n);
     counters_.receivePosts += n;
-    n = 0;
-    return true;
-  };
-  for (uint32_t i = 0; i < config_.rxSlots; ++i) {
-    ++counters_.rxScanSteps;
-    if (rxGenerations_[i] == (UINT64_MAX >> 16)) { fail(Status::ProtocolError); return; }
-    const uint64_t receiveId = ((rxGenerations_[i] + 1) << 16) | i;
-    if (config_.transferMode == TransferMode::Send) {
-      if (resources_->rx[i].load(std::memory_order_acquire) != kReleased) continue;
-      requests[n++] = {receiveId, resources_->slot(i, true), std::min(config_.slotBytes, config_.sendChunkBytes) + kWireHeader};
-    } else {
-      if (controlState_[i] != kReleased) continue;
-      requests[n++] = {receiveId, resources_->control(i, true), kControlBytes};
-    }
-    if (n == config_.batchSize && !post()) return;
   }
-  (void)post();
 }
 size_t Core::progress(size_t budget) noexcept {
   assertOwner();
   if (state_ != State::Ready && state_ != State::Draining)
     return 0;
-  resources_->releaseArmed.store(false, std::memory_order_release);
+  // Acquire publications made before entering progress as well as while it
+  // runs. Stores would overwrite a producer's false RMW without acquiring its
+  // queued release, permitting both the queue check and event wake to miss it.
+  resources_->releaseArmed.exchange(false, std::memory_order_acq_rel);
   if (resources_->releaseWakeups.load(std::memory_order_acquire) != releaseDrained_)
     consumeReleaseEvents();
   repostReleased();
@@ -1086,9 +1222,15 @@ size_t Core::progress(size_t budget) noexcept {
     repostReleased();
     pump();
   }
-  resources_->releaseArmed.store(true, std::memory_order_release);
-  if (state_ == State::Ready || state_ == State::Draining)
+  // Producer before this RMW: acquire its queue publication. Producer after:
+  // it observes true and writes eventfd. The final drain closes the race.
+  resources_->releaseArmed.exchange(true, std::memory_order_acq_rel);
+  if (state_ == State::Ready || state_ == State::Draining) {
     repostReleased();
+    // A release consumed after the last CQ poll may unblock a READ or return
+    // WRITE_IMM credit. Drive it before sleeping; no later CQE need exist yet.
+    if (config_.transferMode != TransferMode::Send) pumpBulk();
+  }
   return done;
 }
 void Core::complete(const Completion& raw) noexcept {
@@ -1119,21 +1261,12 @@ void Core::complete(const Completion& raw) noexcept {
       fail(Status::ProtocolError);
       return;
     }
-    // Completion order may differ from stream order; bounded resident slots
-    // hold out-of-order data until the byte offset matches receiveOffset_.
-    for (uint32_t i = 0; i < config_.rxSlots; ++i) {
-      ++counters_.rxScanSteps;
-      if (resources_->rx[i].load() == kReady) {
-        uint64_t end = rxOffsets_[i] + rxLengths_[i];
-        if (offset < end && rxOffsets_[i] < offset + size) {
-          fail(Status::ProtocolError);
-          return;
-        }
-      }
-    }
+    // Resident ranges are ordered by byte offset, independently of CQ order.
+    if (overlapsRx(offset, size)) { fail(Status::ProtocolError); return; }
     rxOffsets_[c.id] = offset;
     rxLengths_[c.id] = size;
     rxFlags_[c.id] = uint8_t(flags);
+    insertRx(uint32_t(c.id));
     resources_->rx[c.id].store(kReady);
     ++readyCount_;
     counters_.wireRxBytes += c.bytes;
@@ -1150,22 +1283,24 @@ void Core::complete(const Completion& raw) noexcept {
       else state_ = State::Closed;
       return;
     }
-    Flight* completed = nullptr;
-    for (auto& flight : flights_)
-      if (flight.active && flight.id == c.id) { completed = &flight; break; }
-    if (!completed) { fail(Status::ProtocolError); return; }
-    // Error CQEs can be generated for unsignaled WRs. They never prove a
-    // successful prefix and never release any potentially DMA-owned lease.
+    const auto completedSlot = c.id & 65535;
+    if (completedSlot >= flights_.size()) { fail(Status::ProtocolError); return; }
+    auto& completed = flights_[completedSlot];
+    if (!completed.active || completed.id != c.id) { fail(Status::ProtocolError); return; }
+    // Error CQEs for unsignaled WRs never authorize releasing their prefix.
     if (!c.success) { fail(Status::ProviderError); return; }
-    if (!completed->signaled) { fail(Status::ProtocolError); return; }
-    const auto first = completed->groupFirst;
-    for (auto& flight : flights_) {
-      if (!flight.active || flight.id < first || flight.id > c.id) continue;
+    if (!completed.signaled) { fail(Status::ProtocolError); return; }
+    for (auto index = uint32_t(completed.groupFirst & 65535); index != UINT32_MAX;) {
+      auto& flight = flights_[index];
+      assert(flight.active);
+      const auto next = flight.groupNext;
       auto& part = *flight.part;
       part.completedBytes += flight.bytes;
       part.completed = part.completedBytes == part.lease.size();
       part.successful = part.completed;
       flight.active = false;
+      freeFlights_.push_back(index);
+      index = next;
     }
     return;
   }
@@ -1175,16 +1310,12 @@ void Core::deliver() noexcept {
     return;
   dispatching_ = true;
   while (read_ && readyCount_ && (state_ == State::Ready || state_ == State::Draining)) {
-    uint32_t slot = config_.rxSlots;
-    for (uint32_t i = 0; i < config_.rxSlots; ++i) {
-      ++counters_.rxScanSteps;
-      if (resources_->rx[i].load() == kReady && rxOffsets_[i] == receiveOffset_) {
-        slot = i;
-        break;
-      }
-    }
-    if (slot == config_.rxSlots)
+    assert(!residentRx_.empty());
+    ++counters_.rxScanSteps;
+    const auto slot = residentRx_.front();
+    if (rxOffsets_[slot] != receiveOffset_ || resources_->rx[slot].load() != kReady)
       break;
+    residentRx_.erase(residentRx_.begin());
     --readyCount_;
     if (rxFlags_[slot] == 1) {
       resources_->rx[slot].store(kReleased);

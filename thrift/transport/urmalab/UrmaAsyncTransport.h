@@ -151,7 +151,10 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
     WriteCallback* callback{nullptr};
     bool active{false};
     std::vector<Lease> leases;
+    size_t leaseCount{0};
   };
+  PendingWrite* claimPending(WriteCallback*);
+  void releasePending(PendingWrite*) noexcept;
   PendingWrite* begin(WriteCallback*);
   static void writeDone(void*, WriteResult) noexcept;
   static void readDone(void*, Lease&&) noexcept;
@@ -189,6 +192,7 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   folly::EventBase* eventBase_;
   folly::SocketAddress local_, peer_;
   std::vector<PendingWrite> pending_;
+  std::vector<size_t> freePending_;
   Watcher cqWatcher_, releaseWatcher_, asyncWatcher_;
   struct TimerFd {
     TimerFd();

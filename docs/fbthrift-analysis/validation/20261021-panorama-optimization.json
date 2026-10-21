@@ -1,0 +1,328 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-21",
+  "base_commit": "5e52df4fa1",
+  "machine": "x86_64",
+  "scope": "Local software/instrumentation validation only; ARM/UB functional and performance retest pending.",
+  "hardware_speedup_claimed": false,
+  "changes": [
+    "Atomic free-slot bitmap for TX and IOBuf metadata",
+    "Owner-only pending callback free indices and used-lease cleanup",
+    "Resident RX indexes, exact MPSC release and repost queues",
+    "Acquire-release arm synchronization and tail bulk progress",
+    "Ordered READ offers, gap backpressure and unposted rollback",
+    "Generation-tagged direct TX CQE lookup with bounded group traversal",
+    "Initialize only submitted Native WR/SGE prefix",
+    "Cache immutable READ session at connect; preserve public endpoint behavior",
+    "Durable raw endpoint capture before bounded perf decode; strict diagnostic-only continuation",
+    "Paginated whole-workload numeric evidence report"
+  ],
+  "completed_checks": [
+    {
+      "command": "python3 -m unittest discover -s tools/fbthrift-lab/tests -p test_*.py",
+      "tests": 159,
+      "status": "passed"
+    },
+    {
+      "command": "python3 tools/fbthrift-build/entry_test.py",
+      "tests": 61,
+      "status": "passed"
+    },
+    {
+      "command": "ctest --test-dir /root/redis_dev/.build-urmalab-v2 --output-on-failure",
+      "test_programs": 7,
+      "core_scenarios": 39,
+      "status": "passed"
+    },
+    {
+      "command": "env LD_PRELOAD=/usr/lib/gcc/x86_64-linux-gnu/14/libasan.so ctest --test-dir /root/redis_dev/.build-urmalab-v2-sanitize --output-on-failure",
+      "test_programs": 7,
+      "instrumentation": [
+        "AddressSanitizer",
+        "UndefinedBehaviorSanitizer"
+      ],
+      "status": "passed",
+      "environment_note": "Global libonion preload otherwise preceded ASan; ASan was ordered first for this invocation only. No global system setting changed."
+    }
+  ],
+  "integration_checks": {
+    "status": "passed",
+    "build_directory": "/root/redis_dev/.build-fbthrift-lab/build",
+    "compiler": "clang++-19",
+    "build_type": "RelWithDebInfo",
+    "cxx_flags": "-O2 -g1 -DNDEBUG -fno-omit-frame-pointer",
+    "build_exit": 0,
+    "final_incremental_build_exit": 0,
+    "ctest": {
+      "directory": "thrift/transport/urmalab",
+      "passed": 8,
+      "failed": 0,
+      "core_scenarios": 39,
+      "adapter_scenarios": 12
+    },
+    "additional_binaries": [
+      {
+        "name": "fbthrift_urma_prepared_pool_test",
+        "exit": 0
+      },
+      {
+        "name": "fbthrift_urma_rocket_shutdown_test",
+        "exit": 0
+      },
+      {
+        "name": "fbthrift_response_factory_test",
+        "exit": 0
+      },
+      {
+        "name": "fbthrift_transport_lab_histogram_test",
+        "exit": 0
+      }
+    ],
+    "tcp_functional": [
+      {
+        "case": 0,
+        "method": "noop_evb",
+        "status": "passed"
+      },
+      {
+        "case": 1,
+        "method": "noop_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 2,
+        "method": "echo_evb",
+        "status": "passed"
+      },
+      {
+        "case": 3,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 4,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 5,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 6,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 7,
+        "method": "serialize_evb",
+        "status": "passed"
+      },
+      {
+        "case": 8,
+        "method": "serialize_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 9,
+        "method": "serialize_cpu",
+        "status": "passed"
+      },
+      {
+        "case": "same_process_connection_rounds",
+        "status": "passed"
+      },
+      {
+        "case": "overload",
+        "status": "passed"
+      },
+      {
+        "case": "timeout_and_drain",
+        "status": "passed"
+      },
+      {
+        "case": "connection_refused",
+        "status": "passed"
+      },
+      {
+        "case": "bounded_server_transport_records",
+        "status": "passed"
+      }
+    ],
+    "hardware_free_handshake": {
+      "hardware_used": false,
+      "cases": [
+        {
+          "case": "native_unavailable_no_fallback",
+          "passed": true
+        },
+        {
+          "case": "tcp_rpc_rejected_on_urma_listener",
+          "passed": true
+        },
+        {
+          "case": "hello_version_mismatch",
+          "passed": true
+        },
+        {
+          "case": "partial_hello_timeout",
+          "passed": true,
+          "seconds": 5.003272100817412
+        },
+        {
+          "case": "repeated_native_library_failure",
+          "passed": true,
+          "attempts": 12
+        },
+        {
+          "case": "shutdown_partial_hello",
+          "passed": true,
+          "seconds": 0.06351294182240963
+        }
+      ]
+    },
+    "artifacts": "/tmp/fbthrift-panorama-integration-ul08j857",
+    "hardware_used": false,
+    "log_sha256": {
+      "fbthrift-panorama-opt-build.log": "94f3522495160ce3a1e87aa5edcbd75f96169eee7416874c528f854542ac9ba3",
+      "fbthrift-panorama-final-build.log": "78568e68016c2e713f00059be376c68a0528a77575842f318a1cc0bee7be9ee9",
+      "tcp.console.log": "836bf8510b530009d1dcb9ff25acd54112468341f0554da943863fbcf8b9ba98",
+      "handshake.console.log": "d208e1718738924c8708ca6b7ff3be701d763f47485f4201b5f034755c8442c4"
+    }
+  },
+  "rx_index_work": {
+    "reproduce": "python3 thrift/transport/urmalab/tests/compare_core_scan_cost.py --baseline 5e52df4fa1",
+    "same_workload_writes": 64,
+    "rx_capacities": [
+      64,
+      4096
+    ],
+    "baseline": {
+      "send": [
+        10272,
+        526368
+      ],
+      "write_imm": [
+        10272,
+        526368
+      ],
+      "read": [
+        16448,
+        1048640
+      ]
+    },
+    "working": {
+      "send": [
+        192,
+        192
+      ],
+      "write_imm": [
+        192,
+        192
+      ],
+      "read": [
+        256,
+        256
+      ]
+    },
+    "scope": "rxScanSteps is visited/comparison work; excludes vector shifts, not cycles or a hardware speedup."
+  },
+  "real_local_perf_decode": {
+    "scope": "local software cpu-clock event; not target URMA validation",
+    "machine": "x86_64",
+    "perf_version": "perf version 6.12.107",
+    "command": [
+      "perf",
+      "record",
+      "-o",
+      "/root/redis_dev/fbthrift/.fbthrift-lab-results/local-profile-decode-1792589134741088121/server.perf-record.data",
+      "-e",
+      "cpu-clock",
+      "-F",
+      "99",
+      "--sample-cpu",
+      "-T",
+      "-P",
+      "-g",
+      "--call-graph",
+      "dwarf,8192",
+      "--",
+      "/usr/bin/python3",
+      "-c",
+      "import threading,time\ndef work():\n end=time.monotonic()+.3\n while time.monotonic()<end: sum(i*i for i in range(1000))\nts=[threading.Thread(target=work) for _ in range(3)]\nfor t in ts:t.start()\nfor t in ts:t.join()"
+    ],
+    "record_returncode": 0,
+    "decode_status": "valid",
+    "elapsed_seconds": 0.35764802107587457,
+    "sampled_tids": [
+      3601057,
+      3601063,
+      3601064,
+      3601067
+    ],
+    "reported_tids": [
+      3601057,
+      3601063,
+      3601064,
+      3601067
+    ],
+    "report_inventory": {
+      "self": {
+        "tids": [
+          3601057,
+          3601063,
+          3601064,
+          3601067
+        ],
+        "complete": true,
+        "missing_sampled_tids": []
+      },
+      "children": {
+        "tids": [
+          3601057,
+          3601063,
+          3601064,
+          3601067
+        ],
+        "complete": true,
+        "missing_sampled_tids": []
+      }
+    },
+    "omitted_due_to_limit": 0,
+    "commands": {
+      "header": "valid",
+      "buildids": "valid",
+      "self": "valid",
+      "children": "valid",
+      "script": "valid"
+    }
+  },
+  "target_retest": {
+    "status": "not_run",
+    "guide": "../19-performance-diagnostics-workflow.md",
+    "control_conditions": 78,
+    "not_proven": [
+      "ARM SDK/hardware behavior after hotpath changes",
+      "Performance improvement or no regression on target",
+      "Complete BPF/PMU availability",
+      "Cold SDK stage timing or exact same-window CPU/WR per RPC"
+    ]
+  },
+  "source_sha256": {
+    "thrift/transport/urmalab/Core.cpp": "9ff4b459e41bba6125410af0cd48afc96f304e3f06e72d2b93a5f2c3be8ac085",
+    "thrift/transport/urmalab/Core.h": "5939ea7993f19a07511fd30f8037b5a744d0c9198b641f56c77de8d04d6bc92e",
+    "thrift/transport/urmalab/NativeProvider.cpp": "bde8e9554c72ef88685efc3987ff83bf4e022b0c2da0d3d32bf8881f6e1ff7bd",
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "2d0b1915c9a5bd04a07c1babeef376a86a169d9bb642db86df553e4255ddd444",
+    "thrift/transport/urmalab/UrmaAsyncTransport.h": "d202623557ad70affee91f4501f6ab2ab5f0064ecdc33130cdbf0a88461250c8",
+    "thrift/transport/urmalab/FreeSlotBitmap.h": "c738604d8f72b433eda2160e2ce822f12e1f1f8df1bfb30cd2a5c51fab69b696"
+  },
+  "documentation_checks": {
+    "local_links": "passed",
+    "bash_blocks": "syntax_passed",
+    "python_syntax": "passed",
+    "json": "passed",
+    "diff_whitespace": "passed",
+    "html_regenerated": false
+  }
+}

@@ -28,6 +28,7 @@ bool FakeProvider::preparePool(const MemoryRegion& region, const Config& c) {
   return prepare(region.base, region.bytes, c);
 }
 Endpoint FakeProvider::endpoint() const {
+  ++endpointCalls;
   Endpoint e{};
   put32(e.data(), 0x46414b45);
   put32(e.data() + 4, region_.owner ? 3 : 2);
@@ -91,6 +92,7 @@ PostResult FakeProvider::send(
 }
 PostResult FakeProvider::postBatch(const WorkRequest* requests, size_t n) noexcept {
   ++batchCalls;
+  if (n) lastBatchFirstId = requests[0].id;
   if (blockSend) return PostResult::Unposted;
   if (!peer_) return PostResult::Uncertain;
   size_t needed = 0, available = 0;
@@ -147,6 +149,7 @@ PostResult FakeProvider::postBatch(const WorkRequest* requests, size_t n) noexce
 }
 PostResult FakeProvider::receiveBatch(const ReceiveRequest* requests, size_t n) noexcept {
   ++receiveBatchCalls;
+  if (blockReceive) return PostResult::Unposted;
   return Provider::receiveBatch(requests, n);
 }
 PostResult FakeProvider::receive(uint64_t id, void* p, size_t n) noexcept {
@@ -159,6 +162,11 @@ PostResult FakeProvider::receive(uint64_t id, void* p, size_t n) noexcept {
 }
 int FakeProvider::poll(Completion* out, size_t n) noexcept {
   size_t count = std::min(n, cqCount_);
+  if (!count && emptyPollHook) {
+    auto callback = emptyPollHook;
+    emptyPollHook = nullptr;
+    callback(emptyPollContext);
+  }
   for (size_t i = 0; i < count; ++i) {
     if (reverseCq) {
       out[i] = cq_[(cqHead_ + cqCount_ - 1) % cq_.size()];

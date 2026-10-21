@@ -12,9 +12,10 @@
 - [全景性能采集操作](19-performance-diagnostics-workflow.md)：在不同传输、负载、执行和轮询方式下统一采集应用、perf/BPF与系统数据，查看覆盖和有限结果。
 - [性能诊断参考](20-performance-diagnostics-reference.md)：阶段与系统指标覆盖、证据边界、待补能力和优化实验。
 - [全景性能实验设计](21-performance-panorama.md)：78条件、六层采集、池生命周期、全局分析交付及下一阶段扩展。
+- [全景结果与优化台账](22-panorama-results-and-optimization.md)：319 次完成、78 条件比较、性能机制、已实施优化及待验证项。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-2026-10-21 已取得原 Redis 双机环境的原生 URMA 结果：功能矩阵 31 项及原 2 MiB SEND 失败场景通过；首轮性能 16 项、后续 16 点各 3 次共 48 项重复基线完成。随后单点诊断的 31 项功能＋4 项对照＋4 项应用 PROF＋4 项 perf-stat 共 43 项完成，已取得四传输 QPS/时延、应用阶段及部分 perf 明细。详细数据与边界见[本轮双机结果](18-two-host-results-20261021.md#6-单点应用与-perf-stat-诊断回传)和[重复基线](20-performance-diagnostics-reference.md)。当前真实诊断范围仍是单连接 64 KiB/C4，全景、多连接压力、池性能及长期稳定性待验证。
+2026-10-21 最新全景回显 `diag2.log`：31 项功能、54 项池生命周期及 control/app/perf-stat 各 78 项，共 **319 次执行完成**；首个 perf-record 在解码时超时，后续 perf-record 和 BPF 未完成。已取得 78 条件的 QPS/avg/P99，覆盖消息大小、并发、连接数、方法与轮询。具体应用阶段、CPU/内存及热点原件尚需按指南分页读取，不能据此宣称完整瓶颈归因。本轮增加热路径索引/位图优化和采集恢复，修改后的真实双机收益仍待复测。见[全景结果与优化台账](22-panorama-results-and-optimization.md)；较早的单点及重复基线保留在[历史结果](18-two-host-results-20261021.md)。
 
 其余文档按问题查阅，不是额外的前置操作。已有 TCP 本机成果的用户可直接执行操作指南，不必重复 `native-intro` 教学构建。地址、CPU/NUMA、设备/EID 和 SDK 路径已按 Redis 双机记录填入，入口自动核验；TCP/URMA 对照使用同一份 Native 二进制。目标环境是否通过、性能有无收益，须以相应版本的真实双机结果为准。
 
@@ -29,6 +30,7 @@
 | [双机故障说明](16-two-host-troubleshooting.md) | 已遇问题的现象、定位、修复和恢复 |
 | [全景性能采集操作](19-performance-diagnostics-workflow.md) | 新终端运行全景采集、查看覆盖、补采和池实验 |
 | [性能诊断参考](20-performance-diagnostics-reference.md) | 阶段/系统指标、源码、分母/窗口、观测缺口和优化验证 |
+| [全景结果与优化](22-panorama-results-and-optimization.md) | 当前全局性能、已实施优化、未实施原因及复测判断 |
 | [全景实验设计](21-performance-panorama.md) | 为什么这些负载足以启动系统画像、还缺哪些扩展、怎样形成全局结论 |
 | [架构与场景](01-architecture-and-scenarios.md) | 4+1 视图；连接、Rocket unary、Header、stream／sink、超时与过载；时序、IPO、源码入口 |
 | [组件内性能](02-internal-performance.md) | 线程交接、排队、同步／异步、内存与复制、锁与原子、回压、测量边界、基准入口及补丁审计 |

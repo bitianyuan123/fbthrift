@@ -4,11 +4,13 @@
 
 本页只给操作。完整矩阵、分析产物和扩展实验见[全景实验设计](21-performance-panorama.md)，字段、时延边界和工具局限见[分析参考](20-performance-diagnostics-reference.md)。环境恢复及功能验收沿用[双机操作指南](16-two-host-workflow.md)。
 
+**收到 `diag2.log` 后的下一步：更新代码，执行下方第 1 步完整块，再执行第 2 步查看结果。** 本轮修复 perf 解码超时并修改传输热路径，所以需要重新构建部署和功能门禁；命令已包含这些阶段。旧目录 `panorama-NKshIoFd/run` 保留作为改前证据，不能向其中续写新版本结果。改前的 319 项完成情况、78 条件性能和未采到的部分见[结果分析](22-panorama-results-and-optimization.md)。
+
 ## 1. 更新后运行全景采集
 
 前提：两机 UB 环境恢复；仓库内 `.fbthrift-lab-results/host-args.sh` 已按[环境配置步骤](16-two-host-workflow.md#1-保存环境配置只做一次)保存。以下完整块可在新终端执行。首次使用新版本包含增量构建和部署，不需清空缓存。
 
-这一轮包括 **78 种条件 × 6 层 = 468 组诊断实验**，另有 31 组功能检查和 54 组池生命周期实验，共计划 553 组端点进程对。六层为无采样对照、应用采样、perf stat、perf record、BPF syscall、BPF off-CPU。它们顺序独立运行，不在一个进程中同时叠加全部工具。每组诊断实验预热 2 秒、业务测量 15 秒，外部工具请求采集 10 秒；overview 应用/调度抽样每 100 次一次，需检查低吞吐条件的实际样本数和采样扰动。仅诊断预热加测量的计划时长合计约 **2 小时 13 分钟**，实际还包括建链、关闭、采集准备、解码、池套件、功能检查和构建。池套件额外观察冷/暖连接、复用和资源回收，尚未在其每个冷路径叠加五层 profiler。首轮 `--repeats 1` 建立覆盖及采集质量，不能据此宣称统计稳定。
+这轮依次执行 31 项功能、54 项池实验，以及 78 条件 × 6 个采集层，共计划 553 组。每组诊断预热 2 秒、测量 15 秒；只计诊断业务时间约 2 小时 13 分钟，另需构建、建链、关闭和解码时间。首次 `--repeats 1` 用于建立覆盖，关键性能结论随后至少重复 3 次。具体负载、采样率及工具窗口见[全景设计](21-performance-panorama.md)。
 
 ```bash
 (
@@ -47,6 +49,8 @@
 
 `--continue-diagnostics` 只允许在业务和清理正常、诊断采集不完整时继续其他诊断层，保留失败状态，最终不会报告全部通过。业务错误、传输验收失败或清理失败仍停止。这样某个 PMU/BPF 不可用时不会丢掉其他层的全局画像；空结果仍是缺口，不是“零开销”。
 
+新的 perf-record 流程先停止并回收两端业务结果及原始采样，再解析报告。每端解码默认总预算 300 秒；self/children 报告一次保留所有有样本的线程，不再为每个线程重复解码整个文件。解码失败记录为诊断不完整，满足业务、传输和清理条件时按上述参数继续后续项；无需手动增加应用超时。详细字段见[诊断参考](20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)。
+
 `{cycles,instructions}` 必须整体加引号。事件支持性由两端实际 PMU 决定；不要把 `not supported`、`not counted` 当成零，也不要先套用其他架构的原始事件码。入口原样保留事件表达式，未支持项不会被悄悄删除。[perf 事件与分组说明](https://man7.org/linux/man-pages/man1/perf-list.1.html)
 
 同版已构建部署、只补采或重复时，使用同一完整块，跳过两处 `git pull`，把阶段改成 `preflight,run,analyze`。每次保留 `mktemp`。实际内存按两端 `memory_mode` 判读；`prefer_hugetlb` 的回退结果单独归类。程序不修改系统权限、IRQ、大页或其他服务配置。
@@ -64,6 +68,17 @@ python3 -B tools/fbthrift-lab/profile_report.py "$LAB_RESULT" --limit 8
 
 `overview_report.py` 用于查看全局无采样对照和各层完成/缺口，默认以紧凑列式 JSONL 输出，列名在 `overview_scope` 中说明；加 `--detail` 可展开。它不生成完整的 RPC 阶段分解或硬件瓶颈结论。`profile_report.py` 打印有限诊断样例和每端采集有效性，默认最多 24 KiB，显示遗漏量。**样例有限不等于只采了这些场景；完整轮次保留在结果目录。** 要看某个条件，将第二条命令的目录替换成对应的 `results/<suite>/<run_id>`。
 
+要查看应用阶段、两端 CPU/内存、perf 事件和 URMA 工作计数，分页读取全部条件。每页最多 2 条件，默认输出上限 64 KiB；按末行 `next_offset` 继续，直到为 `null`：
+
+```bash
+cd /home/bty/dev_fbthrift
+LAB_RESULT=$(cat .fbthrift-lab-results/latest-profile-run-path.txt)
+python3 -B tools/fbthrift-lab/system_report.py "$LAB_RESULT" \
+  --section all --offset 0 --limit 2
+```
+
+下一页只修改 `--offset` 为上一页返回的值。也可将 `--section` 改为 `app`、`cpu`、`process` 或 `transport`，缩短单页输出；超预算时会停在当前条件，不会跳过它。复核旧轮次时，直接把目录参数替换成 `/home/bty/fbthrift_diag/panorama-NKshIoFd/run`，不需重跑。这个报告仅提取已有数值，不传文件、不写原结果；缺失字段不填零，未实现的冷路径分项、设备计数和栈/BPF仍按下表读取或后续补齐。
+
 | 要看什么 | `RESULTS_PATH` 下的位置 | 判读要点 |
 |---|---|---|
 | 全部计划、业务结果和采集完整性 | `workflow-index.json`、`status.json` | 分清计划数、完成数、业务失败与采集缺口 |
@@ -78,6 +93,8 @@ python3 -B tools/fbthrift-lab/profile_report.py "$LAB_RESULT" --limit 8
 | 环境和采集能力 | 每组 `server-host.json`、`client-host.json` | 制品/库、CPU/NUMA；外部 profiler 轮有 PMU 清单，清单不代表事件已可用 |
 
 外部工具尚未与应用稳态起止精确同步；不能拿 10 秒 perf 计数除以 15 秒 RPC 数，也不能将两机 monotonic 时间直接相减求单向时延。perf 的运行比例不足可能涉及 PMU 复用，保留其已输出缩放值，不再重复缩放。[perf stat 字段说明](https://man7.org/linux/man-pages/man1/perf-stat.1.html)
+
+复测先对比 78 条件各自的 QPS、avg/P99 和采集完整性，重点保留小包/高并发多连接、大包 SEND、WRITE/READ、CPU/EVB 两种执行位置。发现提升后，再按第 3 步重复至少 3 次并检查离散程度、CPU 和内存代价；不能只挑改善的条件，也不能将一次相差几个百分点写成稳定收益。
 
 ## 3. 补采、重复与连接池实验
 

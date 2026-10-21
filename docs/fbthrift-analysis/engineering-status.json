@@ -2,11 +2,11 @@
   "schema_version": 4,
   "updated_date": "2026-10-21",
   "timezone": "Asia/Shanghai",
-  "status": "native_hardware_quick_functional_pass_short_performance_baseline_observed",
+  "status": "panorama_319_completed_78_conditions_hotpath_optimization_pending_hardware_retest",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "16-two-host-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261021-workflow.json",
+  "validation": "validation/20261021-panorama-optimization.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -75,9 +75,9 @@
     "memory_default": "system",
     "workflow_recommended_memory_mode": "prefer_hugetlb",
     "hugetlb_hardware_validated": true,
-    "real_device_validated_scope": "Complete capability matrix remains unaccepted; quick functional matrix now passes twice (23 URMA cases each), and 12 URMA short baseline cases pass. Notifications, broader polling, scaling, pool efficiency and long stability are separate tests.",
+    "real_device_validated_scope": "Earlier functional and performance groups and latest319 completions observed; full post-optimization capability/hardware matrix and long stability remain unaccepted.",
     "quick_functional_matrix_hardware_validated": true,
-    "hugetlb_hardware_validated_scope": "Observed actual 2 MiB HugeTLB on both endpoints in all 12 displayed URMA comparison cases; does not prove all functional/pool allocations used HugeTLB or isolate its performance benefit."
+    "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit."
   },
   "workflow": {
     "default_stages": [
@@ -106,26 +106,30 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "python_tooling": 51,
-    "deployment_entry": 26,
-    "checkout_bundle_portability": 6,
-    "final_binary_invocations": 9,
+    "python_tooling": 159,
+    "deployment_entry": 61,
+    "cpp_transport_test_programs": 8,
+    "additional_cpp_test_programs": 4,
+    "core_scenarios": 39,
+    "adapter_scenarios": 12,
+    "standalone_asan_ubsan_test_programs": 7,
     "tcp_functional": 15,
-    "hardware_free_handshake": 6
+    "hardware_free_handshake": 6,
+    "scope": "Local x86_64 software and collector validation; no post-change ARM/UB performance claim."
   },
   "hardware_execution": {
     "performed": true,
     "executor": "operator on server1 / agent1",
-    "evidence": "validation/20261021-functional-baseline-1600.json",
-    "acceptance": "Two quick functional matrices (31/31 each) and short baseline (16/16) completed; prior 2 MiB SEND failure passed twice. Repeated/scaled performance acceptance remains pending.",
+    "evidence": "validation/20261021-panorama-diag2.json",
+    "acceptance": "Latest319 case executions completed; collection campaign incomplete after decode timeout. New hotpath optimization is local-software-validated only until target retest.",
     "development_host_execution": false,
     "development_host_access_note": "Previous direct SSH attempts timed out; this review uses operator console evidence."
   },
   "next_steps": [
-    "Reuse current verified artifacts; operation guide step 3 with --warmup-ms 2000 --duration-ms 5000 --repeats 3. No extra build for this evidence/documentation update.",
-    "If 64 KiB C=4 SEND slowdown is repeatable, use matching batch-signal workload and WR/CQE/post/poll/CPU evidence before changing transport parameters.",
-    "Then execute pool active/churn/churn-pause/prepared tests and review actual reuse/resource snapshots before scaling.",
-    "Keep actual memory profile, request-debug policy, CPU/NUMA, payload, connections and inflight fixed when comparing variants."
+    "Update both checkouts; use guide 19 section 1 for incremental build, deploy, functional gates and full overview collection in a fresh directory.",
+    "Keep panorama-NKshIoFd/run as pre-change evidence; read all conditions with system_report.py pagination without uploading archives.",
+    "Compare every matched control condition; repeat important gains/regressions at least three times, include CPU/memory/tail and actual arena memory.",
+    "Do not infer post-change hardware performance or full feature acceptance from local software tests."
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -175,36 +179,18 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "evidence": "validation/20261021-functional-baseline-1600.json",
-    "log": "../../tmp_log/20261021/1600-002/log",
-    "status": "two_quick_functional_matrices_and_one_short_baseline_completed",
-    "runs": [
-      {
-        "output": "/home/bty/fbthrift_diag/functional-IptyPitg/run",
-        "functional_completed": 31,
-        "functional_failed": 0,
-        "large_send_case": "0001-7dd8361fd3"
-      },
-      {
-        "output": "/home/bty/fbthrift_diag/baseline-SaNKG009/run",
-        "functional_completed": 31,
-        "functional_failed": 0,
-        "large_send_case": "0001-b628293caf",
-        "performance_completed": 16,
-        "performance_transport_valid": 16
-      }
-    ],
-    "case_executions": {
-      "completed": 78,
-      "failed": 0,
-      "urma": 58,
-      "tcp": 20
-    },
-    "count_scope": "31 functional cases executed twice, plus 16 comparison cases; not 78 distinct cases.",
-    "large_send_retest": "Prior 2 MiB SEND failure completed twice, with unchanged rx_slots=1024, tx_slots=16; no after-fix per-RPC held-slot snapshots printed.",
-    "pool_scope": "Configured pool cases pass for SEND/WRITE_IMM/READ, one connection and three same-process rounds; pool snapshots and reuse counts not printed or independently audited.",
-    "identity_scope": "Uploaded log commit 0f3ee23936 is not target binary identity. Console does not print target Git revision or binary hashes; do not infer these from current HEAD.",
-    "next_action": "Repeat baseline with warmup 2000 ms, measurement 5000 ms, three repeats using verified existing artifacts."
+    "output": "/home/bty/fbthrift_diag/panorama-NKshIoFd/run",
+    "evidence": "validation/20261021-panorama-diag2.json",
+    "log": "../../tmp_log/20261021/1600-002/diag2.log",
+    "status": "319_completed_first_perf_record_decode_timeout",
+    "completed": 319,
+    "distinct_successful_diagnostic_conditions": 78,
+    "planned": 553,
+    "attempted": 320,
+    "failed": 1,
+    "remaining_not_run": 233,
+    "identity_scope": "Target commit and binary hashes not printed; local upload commit is not binary identity.",
+    "collection_scope": "31 functional +54 pool +78 control +78 app +78 perf-stat; first perf-record cleanup failed, raw endpoints not retrieved, cannot retroactively mark business PASS."
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -353,8 +339,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "18-two-host-results-20261021.md",
-  "latest_hardware_validation": "validation/20261021-functional-baseline-1600.json",
+  "latest_results_report": "22-panorama-results-and-optimization.md",
+  "latest_hardware_validation": "validation/20261021-panorama-diag2.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -396,6 +382,102 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
+    "output": "/home/bty/fbthrift_diag/panorama-NKshIoFd/run",
+    "evidence": "validation/20261021-panorama-diag2.json",
+    "status": "78_control_conditions_completed_single_repeat",
+    "connections": [
+      1,
+      4
+    ],
+    "inflight": [
+      1,
+      4,
+      16,
+      64
+    ],
+    "payload_bytes": [
+      0,
+      64,
+      4096,
+      65536,
+      2097152
+    ],
+    "full_cartesian": false,
+    "guide": "19-performance-diagnostics-workflow.md",
+    "analysis": "22-panorama-results-and-optimization.md",
+    "warmup_ms": 2000,
+    "duration_ms": 15000,
+    "repeats": 1,
+    "scope": "Before hotpath optimization. Macro differences observed; no current raw app stages/perf/proc values in console and no post-optimization target execution."
+  },
+  "performance_diagnostics": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "reference": "20-performance-diagnostics-reference.md",
+    "validation": "validation/20261021-performance-panorama-tooling.json",
+    "status": "panorama_control_app_stat_completed_perf_decode_failed",
+    "recommended_first_point": "overview",
+    "recommended_first_suites": [
+      "pool",
+      "app",
+      "perf-stat",
+      "perf-record",
+      "bpf-syscalls",
+      "bpf-offcpu"
+    ],
+    "automatic_uninstrumented_control": true,
+    "hardware_profile_evidence_observed": true,
+    "unimplemented": [
+      "SDK cold-path operation latency breakdown",
+      "exact profiler and application-window synchronization",
+      "per-WR software post-to-CQE latency",
+      "same-window URMA transport-counter deltas",
+      "target UB NIC/TP/uncore counters and cold-path profiler campaign"
+    ],
+    "design": "21-performance-panorama.md",
+    "conditions_per_diagnostic_layer": 78,
+    "diagnostic_layers": 6,
+    "diagnostic_process_pairs_at_repeats_1": 468,
+    "total_process_pairs_for_guide": 553,
+    "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
+    "continue_after_incomplete_capture": true,
+    "hardware_profile_evidence_scope": "78 paired successful conditions, control/app/stat complete in console; actual app/perf/proc values not printed. First perf-record endpoint exits0 but raw business evidence not retrieved; stacks/BPF unavailable.",
+    "target_evidence": "validation/20261021-panorama-diag2.json",
+    "decode": "Fixed five passes; total default300s; preserve raw endpoints first; TID coverage checked; diagnostic continuation requires valid business, transport, clean exits and original evidence.",
+    "latest_local_validation": "validation/20261021-panorama-optimization.json"
+  },
+  "historical_operator_run_1600": {
+    "evidence": "validation/20261021-functional-baseline-1600.json",
+    "log": "../../tmp_log/20261021/1600-002/log",
+    "status": "two_quick_functional_matrices_and_one_short_baseline_completed",
+    "runs": [
+      {
+        "output": "/home/bty/fbthrift_diag/functional-IptyPitg/run",
+        "functional_completed": 31,
+        "functional_failed": 0,
+        "large_send_case": "0001-7dd8361fd3"
+      },
+      {
+        "output": "/home/bty/fbthrift_diag/baseline-SaNKG009/run",
+        "functional_completed": 31,
+        "functional_failed": 0,
+        "large_send_case": "0001-b628293caf",
+        "performance_completed": 16,
+        "performance_transport_valid": 16
+      }
+    ],
+    "case_executions": {
+      "completed": 78,
+      "failed": 0,
+      "urma": 58,
+      "tcp": 20
+    },
+    "count_scope": "31 functional cases executed twice, plus 16 comparison cases; not 78 distinct cases.",
+    "large_send_retest": "Prior 2 MiB SEND failure completed twice, with unchanged rx_slots=1024, tx_slots=16; no after-fix per-RPC held-slot snapshots printed.",
+    "pool_scope": "Configured pool cases pass for SEND/WRITE_IMM/READ, one connection and three same-process rounds; pool snapshots and reuse counts not printed or independently audited.",
+    "identity_scope": "Uploaded log commit 0f3ee23936 is not target binary identity. Console does not print target Git revision or binary hashes; do not infer these from current HEAD.",
+    "next_action": "Repeat baseline with warmup 2000 ms, measurement 5000 ms, three repeats using verified existing artifacts."
+  },
+  "historical_performance_run_1600": {
     "output": "/home/bty/fbthrift_diag/baseline-SaNKG009/run",
     "evidence": "validation/20261021-functional-baseline-1600.json",
     "status": "16_completed_transport_valid_short_baseline",
@@ -427,37 +509,22 @@
       "HugeTLB benefit isolated from transport choice"
     ]
   },
-  "performance_diagnostics": {
-    "guide": "19-performance-diagnostics-workflow.md",
-    "reference": "20-performance-diagnostics-reference.md",
-    "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "single_point_app_and_perf_stat_completed_panorama_target_pending",
-    "recommended_first_point": "overview",
-    "recommended_first_suites": [
-      "pool",
-      "app",
-      "perf-stat",
-      "perf-record",
-      "bpf-syscalls",
-      "bpf-offcpu"
-    ],
-    "automatic_uninstrumented_control": true,
-    "hardware_profile_evidence_observed": true,
-    "unimplemented": [
-      "SDK cold-path operation latency breakdown",
-      "exact profiler and application-window synchronization",
-      "per-WR software post-to-CQE latency",
-      "same-window URMA transport-counter deltas",
-      "target UB NIC/TP/uncore counters and cold-path profiler campaign"
-    ],
-    "design": "21-performance-panorama.md",
-    "conditions_per_diagnostic_layer": 78,
-    "diagnostic_layers": 6,
-    "diagnostic_process_pairs_at_repeats_1": 468,
-    "total_process_pairs_for_guide": 553,
-    "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
-    "continue_after_incomplete_capture": true,
-    "hardware_profile_evidence_scope": "Operator console plus bounded follow-up: 64KiB/global inflight4/1 connection; four control/app/perf-stat conditions completed; all 12 QPS/RTT and four app stage summaries provided; six perf roles for TCP/SEND/WRITE_IMM, READ counters omitted; all nine URMA groups actual 2MiB hugetlb on both endpoints; no panorama/stack/BPF execution yet",
-    "target_evidence": "validation/20261021-diagnostic-1600.json"
+  "local_hotpath_optimization": {
+    "status": "implementation_and_local_validation_passed",
+    "validation": "validation/20261021-panorama-optimization.json",
+    "target_retest": "pending",
+    "base_commit": "5e52df4fa1",
+    "wire_protocol_changed": false,
+    "default_polling_changed": false,
+    "hardware_speedup_claimed": false
+  },
+  "historical_workflow_validation": "validation/20261021-workflow.json",
+  "historical_workflow_test_counts": {
+    "python_tooling": 51,
+    "deployment_entry": 26,
+    "checkout_bundle_portability": 6,
+    "final_binary_invocations": 9,
+    "tcp_functional": 15,
+    "hardware_free_handshake": 6
   }
 }

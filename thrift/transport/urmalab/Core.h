@@ -147,6 +147,8 @@ struct Counters {
   uint64_t cqArmCalls{0}, cqEventCalls{0}, asyncEventCalls{0},
       rxReleaseWakeups{0}, releaseDrainCalls{0};
   uint64_t rxHeldSlots{0}, rxReadySlots{0}, txHeldSlots{0};
+  // Number of RX index entries compared/consumed, including binary-search
+  // comparisons. Excludes contiguous shifts of the bounded resident index.
   uint64_t rxScanSteps{0};
 };
 struct Resources;
@@ -259,6 +261,7 @@ class Core {
   struct Flight {
     Part* part{nullptr};
     uint64_t id{0}, groupFirst{0};
+    uint32_t groupNext{UINT32_MAX};
     size_t bytes{0};
     bool active{false}, signaled{true};
     WorkKind kind{WorkKind::Send};
@@ -286,23 +289,35 @@ class Core {
   void finish() noexcept;
   void fail(Status) noexcept;
   void repostReleased() noexcept;
+  void collectReleased() noexcept;
+  void queueRepost(uint32_t) noexcept;
+  void queueReadOffer(uint32_t) noexcept;
+  bool overlapsRx(uint64_t offset, uint32_t bytes) noexcept;
+  void insertRx(uint32_t slot) noexcept;
+  void removeRx(uint32_t slot) noexcept;
   Config config_;
   std::shared_ptr<Resources> resources_;
   std::vector<Operation> operations_;
   std::vector<Lease> copyScratch_;
   std::vector<Flight> flights_;
+  std::vector<uint32_t> freeFlights_, freeReadRx_, pendingReadOffers_;
   std::vector<uint64_t> rxOffsets_;
   std::vector<uint32_t> rxLengths_;
   std::vector<uint8_t> rxFlags_;
+  // Sorted resident data slots, including READs in flight. Storage is reserved
+  // cold; overlap checks and delivery inspect live ranges, never RX capacity.
+  std::vector<uint32_t> residentRx_;
+  std::vector<uint32_t> pendingReposts_;
+  std::vector<uint8_t> repostQueued_;
   struct ReadOffer {
     uint64_t sourceId{0}, remoteOffset{0}, streamOffset{0};
     uint32_t bytes{0};
     bool pending{false};
   };
   std::vector<uint8_t> controlState_;
-  std::vector<uint64_t> rxSequences_, rxGenerations_, readAckReady_;
+  std::vector<uint64_t> rxSequences_, rxGenerations_, readAckReady_, readSources_;
   std::vector<ReadOffer> readOffers_;
-  uint64_t peerSession_{0}, peerStride_{0}, peerReadBytes_{0};
+  uint64_t localSession_{0}, peerSession_{0}, peerStride_{0}, peerReadBytes_{0};
   uint64_t bulkSequence_{0}, releasedCredit_{0}, peerWatermark_{0};
   uint64_t readAckWatermark_{0}, advertisedWatermark_{0};
   uint32_t peerRxSlots_{0};
@@ -313,10 +328,9 @@ class Core {
   State state_{State::Prepared};
   mutable Counters counters_;
   size_t head_{0}, tail_{0}, count_{0}, buffered_{0};
-  uint64_t nextId_{1}, nextWrId_{1}, sendOffset_{0}, receiveOffset_{0};
-  uint64_t releaseDrained_{0}, lastReleaseEpoch_{0}, lastBulkReleaseEpoch_{0};
+  uint64_t nextId_{1}, nextWrId_{1}, sendOffset_{0}, receiveOffset_{0}, nextReadOffset_{0};
+  uint64_t releaseDrained_{0};
   size_t readyCount_{0};
-  bool needsRepost_{false};
   uint64_t finId_{0};
   Lease finLease_;
   bool finPosted_{false};
