@@ -46,7 +46,7 @@ python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab \
 
 没有这些归档时，联网机器用 `python3 tools/fbthrift-build/build.py --prepare-only`；离线准备、系统开发包和工具链说明见[构建文档](../../tools/fbthrift-build/README.md)。准备四份归档不代表所有系统依赖已就绪。已有完整 Native 构建时不必再执行 `--prepare-only`，直接让组合入口增量构建。
 
-编译器使用本环境已有的 Clang 17，由脚本检查 C/C++20 编译链接能力。不要在已有 CMake 缓存中强行换编译器。完整构建会生成十个应用/测试目标、`build-manifest.json` 和 `completed-build.json`；手工编译两个应用不等价于完成组合入口验收。代码或 SDK 变化后，需要 build 阶段刷新制品身份，但不必删除未变化的依赖缓存。
+编译器使用本环境已有的 Clang 17，由脚本检查 C/C++20 编译链接能力。不要在已有 CMake 缓存中强行换编译器。完整构建会生成十二个应用/测试目标、`build-manifest.json` 和 `completed-build.json`；手工编译两个应用不等价于完成组合入口验收。代码或 SDK 变化后，需要 build 阶段刷新制品身份，但不必删除未变化的依赖缓存。
 
 ### 目录与注入变量
 
@@ -85,7 +85,7 @@ quick 基线使用 `serialize_cpu`：请求与响应各 64 B / 64 KiB，连接 K
 
 先检查错误、超时、校验、实际传输和时延数据是否有效，再比较同方法、请求/响应大小、K/C、线程、CPU/NUMA、窗口与采样设置的组。两端二进制哈希及 Native build 必须匹配。URMA poller 消耗计入同一进程 CPU 预算，不能只算应用工作线程。
 
-QPS 的分母是客户端测量窗口，分子是窗口内成功完成数，不用整个进程存活时间重算。成功时延包含测量队列中在排空期间完成的请求。聚合 P99 来自兼容直方图合并，不是各轮 P99 的平均值；当前 P99 是桶上界。保留每轮 QPS 和原件观察波动，不能仅凭单个最好成绩宣称收益。
+QPS 的分母是客户端测量窗口，分子是窗口内成功完成数，不用整个进程存活时间重算。成功时延包含测量队列中在排空期间完成的请求。闭环完成后通过下一轮 EventBase 重新提交，完成到重新提交的间隙不属于任一笔 RPC 时延；inflight 是上限，不能用 inflight / avg 替代实测 QPS。聚合 P99 来自兼容直方图合并，不是各轮 P99 的平均值；当前 P99 是桶上界。保留每轮 QPS 和原件观察波动，不能仅凭单个最好成绩宣称收益。
 
 客户端窗口 CPU 的归一化需要检查采集起止偏差。服务端 lifetime CPU/分布不能直接当作与客户端严格同窗的数据。两机单调时钟不能直接相减，各阶段 P99 也不能相加成 RPC P99。
 
@@ -107,6 +107,7 @@ QPS 的分母是客户端测量窗口，分子是窗口内成功完成数，不�
   printf 'RESULTS_PATH=%s\n' "$LAB_PARENT/run"
   bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
     --stages preflight,run,analyze --suites pool --scale quick \
+    --urma-memory-mode prefer_hugetlb \
     --output "$LAB_PARENT/run" 2>&1 | tee "$LAB_PARENT/console.log"
 )
 ```

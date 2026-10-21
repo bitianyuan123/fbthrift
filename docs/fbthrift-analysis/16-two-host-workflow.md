@@ -40,7 +40,7 @@ declare -p LAB_PEER LAB_HOST_ARGS > .fbthrift-lab-results/host-args.sh
 
 ## 2. 更新代码，构建、部署并做功能测试
 
-**当前继续测试就执行这一段。** 它会检查两端环境、增量编译、运行本机回归、部署 agent1，再执行双机功能测试；不需要另外运行一次 preflight，也不要删除已有编译缓存。
+**首次运行、代码更新或需重建时执行本段。** 它会检查两端环境、增量编译、运行本机回归、部署 agent1，再执行双机功能测试；不需要另外运行一次 preflight，也不要删除已有编译缓存。
 
 ```bash
 (
@@ -75,6 +75,8 @@ declare -p LAB_PEER LAB_HOST_ARGS > .fbthrift-lab-results/host-args.sh
 若环境重启后复测、代码及 SDK 都没变化，可把本块的阶段改为 `--stages preflight,run,analyze`，并跳过两端 `git pull`；其余步骤不变。若首次缺少依赖，按[构建准备参考](16-two-host-reference.md#构建与环境)处理后重试。
 
 ## 3. 运行 TCP / URMA 性能对照
+
+已完成 `1600-002` 首轮基线的用户，直接执行本节，把下方参数改为 `--warmup-ms 2000 --duration-ms 5000 --repeats 3`；无需重复构建。已有结果及差异见[本轮分析](18-two-host-results-20261021.md)。
 
 功能通过后执行。它复用第 2 步的制品，先再核验功能，然后测试 **16 组短基线**：请求/响应各 64 B 或 64 KiB、1 条连接、1 或 4 个在途请求，比较 TCP 与 URMA 三种传输方式。
 

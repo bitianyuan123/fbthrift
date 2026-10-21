@@ -445,7 +445,7 @@ python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
 编译、FakeProvider 和 ABI shim 测试不要求设备，但真实 URMA RPC 需要匹配的两端
 SDK/runtime/provider、内核驱动、设备/EID 和网络配置。
 
-一次构建以下完整 **10 个目标**，与一键入口的目标集一致：
+一次构建以下完整 **12 个目标**，与一键入口的目标集一致：
 
 ```bash
 python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
@@ -454,19 +454,20 @@ python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
   --target fbthrift_transport_lab_server fbthrift_transport_lab_client \
     fbthrift_transport_lab_histogram_test fbthrift_response_factory_test \
     urmalab_core_test urmalab_transport_test urmalab_polling_test \
-    urmalab_native_load_test urmalab_process_pool_test fbthrift_urma_prepared_pool_test \
+    urmalab_native_load_test urmalab_process_pool_test urmalab_arena_test \
+    fbthrift_urma_prepared_pool_test \
     fbthrift_urma_rocket_shutdown_test
 ```
 
-应用之外的 9 个程序分别检查直方图、响应分配器、传输状态机、Folly 适配、轮询策略、
-Native 加载、进程内存池、预备连接池，以及真实 Rocket 的注册内存 EOF/耗尽和 TCP 半关闭。
+应用之外的 10 个程序分别检查直方图、响应分配器、传输状态机、Folly 适配、轮询策略、
+Native 加载、进程内存池、大页分配与回退、预备连接池，以及真实 Rocket 的注册内存 EOF/耗尽、请求调试留存和 TCP 半关闭。
 直接运行它们，不依赖顶层 CTest 的测试发现：
 
 ```bash
 for test in fbthrift_transport_lab_histogram_test fbthrift_response_factory_test \
   urmalab_core_test urmalab_transport_test urmalab_polling_test \
-  urmalab_native_load_test urmalab_process_pool_test fbthrift_urma_prepared_pool_test \
-  fbthrift_urma_rocket_shutdown_test; do
+  urmalab_native_load_test urmalab_process_pool_test urmalab_arena_test \
+  fbthrift_urma_prepared_pool_test fbthrift_urma_rocket_shutdown_test; do
   ".build-fbthrift-lab/native-intro/build/bin/$test" || exit 1
 done
 ```
@@ -495,7 +496,7 @@ shim 不执行设备 DMA。当前顶层 `ctest -N` 可能发现零测试，不�
 | `build/CMakeCache.txt` | 查找出的依赖路径与配置 |
 
 **单目标 build.py 调用会覆盖清单中的目标列表，不会追加。** 正式交给一键入口前，
-应由其 build 阶段构建默认目录中的完整 10 目标；不要在该目录最后只构建 `ProtocolBench`。
+应由其 build 阶段构建默认目录中的完整 12 目标；不要在该目录最后只构建 `ProtocolBench`。
 手工 `cmake --build` 不刷新身份记录，因此上面的分步教学使用独立目录。
 
 脚本不执行系统安装。一键入口核验源码、SDK、目标和二进制哈希后复制到私有
