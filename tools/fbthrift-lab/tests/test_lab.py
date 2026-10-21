@@ -8,6 +8,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(HERE))
@@ -16,7 +17,7 @@ from analyze import (application_profiles, bounded_cpu_cost, completion_window, 
                      validate_transports, validate_urma_features)
 from collect import parse_stat, process_snapshot  # noqa: E402
 from host_agent import Agent, bpf_program, sched_switch_layout  # noqa: E402
-from run import matrix, start_spec, validate_plan  # noqa: E402
+from run import Host, matrix, start_spec, validate_plan  # noqa: E402
 
 
 def histogram(counts):
@@ -166,6 +167,15 @@ class AnalysisTests(unittest.TestCase):
 
 
 class ProcessTests(unittest.TestCase):
+    def test_ssh_agent_disables_tty_and_separates_protocol_from_diagnostics(self):
+        with mock.patch("run.subprocess.Popen") as popen:
+            Host({"ssh": "user@test-host", "agent_dir": "/private/lab tools"})
+        argv = popen.call_args.args[0]
+        self.assertEqual(argv[:2], ["ssh", "-T"])
+        self.assertEqual(argv[-2], "user@test-host")
+        self.assertEqual(popen.call_args.kwargs["stdout"], subprocess.PIPE)
+        self.assertEqual(popen.call_args.kwargs["stderr"], subprocess.PIPE)
+
     def test_stat_handles_spaces_and_parentheses(self):
         fields = ["R"] + [str(i) for i in range(1, 50)]
         result = parse_stat("123 (comm ) with spaces) " + " ".join(fields))

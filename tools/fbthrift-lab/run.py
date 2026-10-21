@@ -34,7 +34,7 @@ class Host:
                 raise ValueError("ssh must be one host alias, optionally user@host")
             remote = [config.get("python", "python3"), "-u",
                       str(Path(config["agent_dir"]) / "host_agent.py")]
-            argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", destination, shlex.join(remote)]
+            argv = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10", destination, shlex.join(remote)]
         self.process = subprocess.Popen(argv, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                                         stderr=subprocess.PIPE, text=True, bufsize=1)
         self.root = None

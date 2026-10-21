@@ -3,8 +3,11 @@
 本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
 [构建指南](../../../tools/fbthrift-build/README.md)和
 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
-截至本轮测试，已确认测试机 Clang 17 构建后的**本机 TCP smoke 15 项通过**。
-这证明对应制品的本机功能和统计检查通过；尚无本轮双机 TCP/URMA 公平对照成绩，
+截至 2026-10-21 的用户回传，ARM64/Clang 17 的 Native 十目标构建、八个软件测试
+程序、**本机 TCP smoke 15 项**和六项不使用硬件的握手检查均已通过。
+双机入口随后被 SSH 提示混入 JSON 的报告读取错误阻塞，尚未开始业务 RPC。
+修复后的继续操作见[双机指南 16.11](../../../docs/fbthrift-analysis/16-two-host-workflow.md#16112-ssh-提示混入-json导致部署后报解析错误)。
+这些软件检查不证明真实 URMA 数据面已通过；尚无本轮双机 TCP/URMA 公平对照成绩，
 下文的瓶颈与优化方向都是待验证假设。
 
 ## 一个负载如何运行

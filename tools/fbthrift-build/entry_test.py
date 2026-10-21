@@ -456,5 +456,192 @@ max_jfr_sge : 1
         self.assertEqual(index["stage_status"]["deploy"]["status"], "skipped")
 
 
+class RemoteReportTests(unittest.TestCase):
+    """Exercise real child-process streams, without contacting a test host."""
+
+    BANNER = ("Warning: Permanently added 'test-host' (ED25519) to known hosts.\n"
+              "Authorized users only. All activities may be monitored and reported.\n")
+
+    def setUp(self):
+        self.temporary = tempfile.TemporaryDirectory(prefix="fbthrift-ssh-test-")
+        self.addCleanup(self.temporary.cleanup)
+        self.root = Path(self.temporary.name)
+        self.args = types.SimpleNamespace(
+            peer="test-host", peer_root="/private/fbthrift", peer_python=sys.executable,
+            peer_cpus="0-3", peer_numa=0, peer_urma_device="bonding_dev_0",
+            peer_urma_eid_index=0, peer_urma_bonding="standalone-iodie",
+            peer_expected_eid="4245:4944::200:0", peer_urma_library="/private/liburma.so",
+            peer_urma_include="/private/include")
+        # A local child emulates SSH's separate streams and executes only the
+        # benign command supplied by these tests. No network access is made.
+        executable = self.root / "ssh"
+        executable.write_text(
+            "#!" + sys.executable + "\n"
+            "import subprocess,sys\n"
+            "if '-T' not in sys.argv[1:-2]: raise SystemExit(92)\n"
+            "sys.stderr.write(" + repr(self.BANNER) + ")\n"
+            "sys.stderr.flush()\n"
+            "raise SystemExit(subprocess.run(sys.argv[-1],shell=True).returncode)\n")
+        executable.chmod(0o755)
+        patcher = mock.patch.dict(os.environ, {"PATH": str(self.root) + os.pathsep + os.environ.get("PATH", "")})
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_remote_keeps_login_banner_out_of_json_and_records_stderr(self):
+        diagnostic = self.root / "ssh-stderr.log"
+        combined = self.root / "command.log"
+        content = NAMESPACE["remote"](
+            self.args, [sys.executable, "-c", "print('{\"ok\": true}')"],
+            log=combined, stderr_log=diagnostic)
+        self.assertEqual(json.loads(content), {"ok": True})
+        self.assertEqual(diagnostic.read_text(), self.BANNER)
+        self.assertIn(self.BANNER, combined.read_text())
+        self.assertIn(content, combined.read_text())
+
+    def test_remote_empty_stdout_is_not_replaced_by_login_banner(self):
+        diagnostic = self.root / "ssh-stderr.log"
+        content = NAMESPACE["remote"](
+            self.args, [sys.executable, "-c", "pass"], stderr_log=diagnostic)
+        self.assertEqual(content, "")
+        self.assertEqual(diagnostic.read_text(), self.BANNER)
+
+    def test_remote_failure_retains_exit_and_error_even_with_valid_json_stdout(self):
+        diagnostic = self.root / "ssh-stderr.log"
+        with self.assertRaises(RuntimeError) as caught:
+            NAMESPACE["remote"](
+                self.args, [sys.executable, "-c",
+                            "import sys; print('{}'); print('peer unavailable',file=sys.stderr); sys.exit(7)"],
+                stderr_log=diagnostic)
+        self.assertIn("7", str(caught.exception))
+        self.assertIn("peer unavailable", str(caught.exception))
+        self.assertIn(self.BANNER, diagnostic.read_text())
+
+    def test_remote_preserves_binary_upload_bytes_with_stderr_banner(self):
+        payload = self.root / "input.tar"
+        data = bytes(range(256)) * 8
+        payload.write_bytes(data)
+        diagnostic = self.root / "ssh-stderr.log"
+        content = NAMESPACE["remote"](
+            self.args, [sys.executable, "-c",
+                        "import sys,json,hashlib; data=sys.stdin.buffer.read(); "
+                        "print(json.dumps({'bytes':len(data),'sha256':hashlib.sha256(data).hexdigest()}))"],
+            input_path=payload, stderr_log=diagnostic)
+        self.assertEqual(json.loads(content), {"bytes": len(data), "sha256": NAMESPACE["digest"](payload)})
+        self.assertEqual(diagnostic.read_text(), self.BANNER)
+
+    def peer_fixture(self):
+        output = self.root / "run"
+        output.mkdir()
+        binary = {"test-target": {"sha256": "a" * 64}}
+        (output / "binaries.json").write_text(json.dumps(binary))
+        reports = {
+            "preflight.json": json.dumps({"schema_version": 1}),
+            "binaries.json": json.dumps(binary),
+            "status.json": json.dumps({"status": "peer_preflight_and_unit_tests_passed"}),
+        }
+        return output, reports
+
+    def peer_remote(self, reports, primary_error=None):
+        def retrieve(args, command, **kwargs):
+            if command[0] == "env":
+                if primary_error is not None:
+                    raise primary_error
+                return ""
+            Path(kwargs["stderr_log"]).write_text(self.BANNER)
+            return reports[Path(command[-1]).name]
+        return retrieve
+
+    def check_peer(self, output, reports, primary_error=None):
+        with mock.patch.dict(NAMESPACE, remote=self.peer_remote(reports, primary_error)):
+            NAMESPACE["check_peer"](self.args, output, {"urma": {"header_digest": "sdk-digest"}})
+
+    def test_check_peer_accepts_three_json_reports_and_matching_binaries(self):
+        output, reports = self.peer_fixture()
+        self.check_peer(output, reports)
+        retrieval = json.loads((output / "peer-report-retrieval.json").read_text())
+        self.assertEqual(retrieval, {name: "retrieved" for name in reports})
+        for name, content in reports.items():
+            self.assertEqual(json.loads((output / ("peer-" + name)).read_text()), json.loads(content))
+            self.assertEqual((output / ("peer-" + name + ".ssh-stderr.log")).read_text(), self.BANNER)
+
+    def test_check_peer_missing_report_does_not_accept_banner_as_evidence(self):
+        output, reports = self.peer_fixture()
+        reports["binaries.json"] = " \n\t"
+        with self.assertRaises(RuntimeError) as caught:
+            self.check_peer(output, reports)
+        self.assertIn("binaries.json", str(caught.exception))
+        self.assertIn("peer-report-retrieval.json", str(caught.exception))
+        retrieval = json.loads((output / "peer-report-retrieval.json").read_text())
+        self.assertEqual(retrieval["binaries.json"], "not_created")
+        self.assertFalse((output / "peer-binaries.json").exists())
+
+    def test_check_peer_rejects_corrupt_stdout_and_preserves_raw_report(self):
+        output, reports = self.peer_fixture()
+        reports["binaries.json"] = self.BANNER + reports["binaries.json"]
+        with self.assertRaises(RuntimeError) as caught:
+            self.check_peer(output, reports)
+        self.assertIn("binaries.json", str(caught.exception))
+        self.assertIn("peer-report-retrieval.json", str(caught.exception))
+        retrieval = json.loads((output / "peer-report-retrieval.json").read_text())
+        self.assertTrue(retrieval["binaries.json"].startswith("invalid_json:"))
+        self.assertEqual((output / "peer-binaries.json.invalid.txt").read_text(), reports["binaries.json"])
+        self.assertFalse((output / "peer-binaries.json").exists())
+
+    def test_check_peer_requires_json_object_not_array_or_scalar(self):
+        output, reports = self.peer_fixture()
+        for value in ("[]", "null", '"passed"'):
+            with self.subTest(value=value):
+                reports["preflight.json"] = value
+                with self.assertRaises(RuntimeError):
+                    self.check_peer(output, reports)
+                retrieval = json.loads((output / "peer-report-retrieval.json").read_text())
+                self.assertTrue(retrieval["preflight.json"].startswith("invalid_json:"))
+                self.assertEqual((output / "peer-preflight.json.invalid.txt").read_text(), value)
+
+    def test_check_peer_requires_successful_peer_status(self):
+        output, reports = self.peer_fixture()
+        reports["status.json"] = json.dumps({"status": "failed", "error": "missing runtime"})
+        with self.assertRaisesRegex(RuntimeError, "[Ss]tatus"):
+            self.check_peer(output, reports)
+
+    def test_check_peer_still_rejects_different_binary(self):
+        output, reports = self.peer_fixture()
+        reports["binaries.json"] = json.dumps({"test-target": {"sha256": "b" * 64}})
+        with self.assertRaisesRegex(RuntimeError, "Peer binary differs.*test-target"):
+            self.check_peer(output, reports)
+
+    def test_check_peer_preserves_primary_failure_and_retrieves_available_reports(self):
+        output, reports = self.peer_fixture()
+        original = RuntimeError("peer command exited 23: missing liburma")
+        reports["binaries.json"] = ""
+        reports["status.json"] = json.dumps({"status": "failed"})
+        with self.assertRaises(RuntimeError) as caught:
+            self.check_peer(output, reports, original)
+        self.assertIs(caught.exception, original)
+        retrieval = json.loads((output / "peer-report-retrieval.json").read_text())
+        self.assertEqual(retrieval["preflight.json"], "retrieved")
+        self.assertEqual(retrieval["binaries.json"], "not_created")
+        self.assertEqual(retrieval["status.json"], "retrieved")
+
+    def test_check_peer_report_fetch_failure_still_collects_other_reports(self):
+        output, reports = self.peer_fixture()
+        retrieve = self.peer_remote(reports)
+
+        def failed_fetch(args, command, **kwargs):
+            if command[0] != "env" and Path(command[-1]).name == "binaries.json":
+                raise RuntimeError("SSH command exited 255: connection lost")
+            return retrieve(args, command, **kwargs)
+
+        with mock.patch.dict(NAMESPACE, remote=failed_fetch):
+            with self.assertRaises(RuntimeError) as caught:
+                NAMESPACE["check_peer"](self.args, output, {"urma": {"header_digest": "sdk-digest"}})
+        self.assertIn("binaries.json", str(caught.exception))
+        self.assertIn("connection lost", str(caught.exception))
+        retrieval = json.loads((output / "peer-report-retrieval.json").read_text())
+        self.assertTrue(retrieval["binaries.json"].startswith("retrieval_failed:"))
+        self.assertEqual(retrieval["preflight.json"], "retrieved")
+        self.assertEqual(retrieval["status.json"], "retrieved")
+
+
 if __name__ == "__main__":
     unittest.main()

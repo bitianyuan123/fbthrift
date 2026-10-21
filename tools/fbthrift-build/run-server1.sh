@@ -768,18 +768,29 @@ def analyze_workflow(output, workflow):
     return not failed
 
 
-def remote(args, command, *, input_path=None, log=None):
-    argv = ["ssh", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
+def remote(args, command, *, input_path=None, log=None, stderr_log=None):
+    # SSH banners and diagnostics belong to stderr. In particular, do not use
+    # run(), which merges streams for human-readable build logs: stdout here
+    # also carries reports that must remain parseable JSON. Disable a tty even
+    # when the user's SSH configuration requests one.
+    argv = ["ssh", "-T", "-o", "BatchMode=yes", "-o", "ConnectTimeout=10",
             args.peer, shlex.join(list(map(str, command)))]
-    if input_path is None:
-        return run(argv, log=log)
     print("+", shlex.join(argv), flush=True)
-    with pathlib.Path(input_path).open("rb") as stream:
-        result = subprocess.run(argv, stdin=stream, capture_output=True, text=False)
+    if input_path is None:
+        result = subprocess.run(argv, stdin=subprocess.DEVNULL, capture_output=True)
+    else:
+        with pathlib.Path(input_path).open("rb") as stream:
+            result = subprocess.run(argv, stdin=stream, capture_output=True)
     if log:
         pathlib.Path(log).write_bytes(result.stdout + result.stderr)
+    if stderr_log:
+        pathlib.Path(stderr_log).write_bytes(result.stderr)
+    if result.stderr and not (log or stderr_log):
+        print(result.stderr.decode(errors="replace"), end="", file=sys.stderr)
     if result.returncode:
-        raise RuntimeError("Private peer deployment failed: " + result.stderr.decode(errors="replace"))
+        detail = (result.stderr or result.stdout).decode(errors="replace")[-2000:].strip()
+        location = f"; see {log or stderr_log}" if log or stderr_log else ""
+        raise RuntimeError(f"SSH command failed ({result.returncode}) on {args.peer}{location}: {detail}")
     return result.stdout.decode()
 
 
@@ -875,30 +886,52 @@ def check_peer(args, output, report):
         "--expected-arch", platform.machine(),
         "--expected-header-digest", report["urma"]["header_digest"],
     ]
+    peer_error = None
     try:
         remote(args, command, log=output / "peer-preflight.log")
-    finally:
-        # A missing runtime can fail the peer check after its environment
-        # report was written. Retrieve that evidence without masking the
-        # original failure or assuming every report was produced.
-        retrieval = {}
-        for name in ("preflight.json", "binaries.json", "status.json"):
+    except Exception as error:
+        peer_error = error
+    # A failed preflight may still produce useful reports. Retrieve them before
+    # raising the original error; a missing/corrupt report must not mask it.
+    retrieval = {}
+    reports = {}
+    for name in ("preflight.json", "binaries.json", "status.json"):
+        destination = output / ("peer-" + name)
+        try:
+            content = remote(args, [args.peer_python, "-c",
+                "import pathlib,sys; p=pathlib.Path(sys.argv[1]); print(p.read_text() if p.is_file() else '',end='')",
+                peer_output / name], stderr_log=destination.with_name(destination.name + ".ssh-stderr.log"))
+            if not content.strip():
+                retrieval[name] = "not_created"
+                continue
             try:
-                content = remote(args, [args.peer_python, "-c",
-                    "import pathlib,sys; p=pathlib.Path(sys.argv[1]); print(p.read_text() if p.is_file() else '',end='')",
-                    peer_output / name])
-                if content:
-                    (output / ("peer-" + name)).write_text(content)
-                    retrieval[name] = "retrieved"
-                else:
-                    retrieval[name] = "not_created"
-            except Exception as error:
-                retrieval[name] = "retrieval_failed: " + str(error)
-        save(output / "peer-report-retrieval.json", retrieval)
+                value = json.loads(content)
+                if not isinstance(value, dict):
+                    raise ValueError("expected a JSON object")
+            except ValueError as error:
+                invalid = destination.with_name(destination.name + ".invalid.txt")
+                invalid.write_text(content)
+                retrieval[name] = f"invalid_json: {error}; raw stdout: {invalid.name}"
+                continue
+            destination.write_text(content)
+            reports[name] = value
+            retrieval[name] = "retrieved"
+        except Exception as error:
+            retrieval[name] = "retrieval_failed: " + str(error)
+    save(output / "peer-report-retrieval.json", retrieval)
+    if peer_error is not None:
+        raise peer_error
+    failed = [f"{name}: {status}" for name, status in retrieval.items() if status != "retrieved"]
+    if failed:
+        raise RuntimeError("Peer report retrieval failed: " + "; ".join(failed) +
+                           f"; see {output / 'peer-report-retrieval.json'}")
+    if reports["status.json"].get("status") != "peer_preflight_and_unit_tests_passed":
+        raise RuntimeError(f"Peer preflight did not report success; see {output / 'peer-status.json'}")
     local = json.loads((output / "binaries.json").read_text())
-    peer = json.loads((output / "peer-binaries.json").read_text())
+    peer = reports["binaries.json"]
     for name, identity in local.items():
-        if peer.get(name, {}).get("sha256") != identity["sha256"]:
+        peer_identity = peer.get(name)
+        if not isinstance(peer_identity, dict) or peer_identity.get("sha256") != identity["sha256"]:
             raise RuntimeError("Peer binary differs from verified local build: " + name)
 
 

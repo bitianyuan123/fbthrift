@@ -135,5 +135,24 @@
       "native URMA hardware",
       "TCP versus URMA performance"
     ]
+  },
+  "ssh_report_fix_validation": "validation/20261021-ssh-reports.json",
+  "operator_reported_native_build_validation": {
+    "host": "server1",
+    "machine": "aarch64",
+    "compiler": "Clang 17",
+    "build_run": "/home/bty/fbthrift_diag/build-20261021-125133",
+    "functional_run": "/home/bty/fbthrift_diag/functional-20261021-125437",
+    "native_targets_built": 10,
+    "software_test_programs_passed": 8,
+    "tcp_smoke_checks_passed": 15,
+    "hardware_free_handshake_checks_passed": 6,
+    "evidence_source": "Operator terminal output and first 160 characters of all three peer reports",
+    "commit_and_binary_hashes": "not_supplied",
+    "deployment_acceptance": "blocked_by_ssh_stderr_mixed_into_json",
+    "two_host_business_rpc_started": false,
+    "root_cause": "remote() used a helper that merged SSH stderr (host-key notice and login banner) into stdout; report retrieval accepted any nonempty text as JSON evidence.",
+    "next_action": "Update matching tool sources on both Git checkouts; preserve caches and run incremental build, deploy, functional and analysis with a fresh output directory.",
+    "scope": "Previous operator execution, not hardware validation of the SSH report fix."
   }
 }

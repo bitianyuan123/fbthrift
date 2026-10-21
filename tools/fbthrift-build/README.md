@@ -16,11 +16,12 @@
 组合入口固定使用 `.build-fbthrift-lab/build`，会在同一份 Native 应用中分别选择
 TCP/URMA；它不会自动消费 `tcp-intro` 或 `native-intro` 的二进制。
 
-本轮用户在 server1（ARM64/Clang 17）回传：server/client 两目标构建完成，
-`tcp-smoke-f5JzxBUJ` 的 15 项检查全部通过，终端出现 `TCP_SMOKE_OK`。
-这是旧脚本缓存加 4.3/4.4 临时处理后的本机 TCP 功能证据；没有回传该次制品哈希，
-不能把它记成下一次提交的正式构建验收，也不代表真实 URMA 或双机性能已通过。
-后续按双机指南在组合入口默认目录生成正式构建身份，保留原 `tcp-intro` 作对照。
+截至 2026-10-21 的用户回传，server1（ARM64/Clang 17）已完成组合入口的 Native
+十目标构建、八个软件测试程序、15 项本机 TCP 检查，以及六项不使用硬件的握手检查。
+随后读取 agent1 报告时，旧脚本将 SSH 提示混入 JSON，导致部署验收失败；
+双机业务 RPC 和性能测量尚未开始。该错误不否定已完成的构建和软件测试，
+也不能据此认定真实 URMA 已通过。修复后的继续步骤见
+[双机指南 16.11 的 SSH 报告问题](../../docs/fbthrift-analysis/16-two-host-workflow.md#16112-ssh-提示混入-json导致部署后报解析错误)。
 
 ## 1. 先准备哪些依赖
 
@@ -153,8 +154,8 @@ mkdir -p .build-fbthrift-lab/tcp-intro
 声明 `cxx_std_20`，固定 Folly 的 `folly/Portability.h` 保留了 Clang 19 以前的协程兼容
 处理。[LLVM 17 发布说明](https://releases.llvm.org/17.0.1/tools/clang/docs/ReleaseNotes.html#c-20-feature-support)
 说明其非 Windows 目标支持 C++20 协程。**这些依据支持尝试 Clang 17，但不证明本工程
-全部目标已在 ARM64 + Clang 17 上通过。** 本轮已补充 TCP server/client 和本机 15 项
-验证通过的用户回传；Native URMA 完整目标与硬件验证仍待执行。
+全部目标已在 ARM64 + Clang 17 上通过。** 当前已有该环境的 Native 十目标构建、
+软件测试及本机 TCP 检查通过的回传；真实 URMA 双机验证仍待执行。
 还需要本机配套的 C++ 标准库；本工程历史 Clang 19 结果仅代表当时那套工具链。
 
 更新后的脚本会在配置前实际编译、链接 C 程序及使用 coroutine、concepts、span、ranges
@@ -501,6 +502,7 @@ shim 不执行设备 DMA。当前顶层 `ctest -N` 可能发现零测试，不�
 
 | 现象 | 处理 |
 | --- | --- |
+| 部署后或功能测试前报 `Expecting value: line 1 column 1 (char 0)`，`peer-*.json` 以 SSH 提示开头 | 旧版远端执行函数合并了 stdout/stderr。更新代码后 SSH 提示另存 `peer-*.json.ssh-stderr.log`，只严格解析 stdout；详见双机指南 16.11。保留构建缓存，由入口增量构建、分发并刷新身份后继续，不删除依赖、不跳过报告验收 |
 | `Unowned project directory`，`git status` 仅有 `?? .vscode/` | 旧版目录检查将编辑器配置视作源码变化。更新本分支后根 `.vscode/` 会被忽略、保留，并排除在源码指纹及离线包之外；无需删除它或重编依赖。使用新输出目录重试，命令见双机指南 16.11；其他真实源码改动仍需检查 |
 | `required tool not found: clang++-19` | 旧版默认编译器在目标机不存在；只有 Clang 17 时按 4.1 显式选成对编译器。已有源码归档可复用 |
 | 缺 C++20 头、能力检查编译/链接失败 | 检查 `toolchain-check/` 的首个错误；Clang 和它选择的 libstdc++/libc++ 是两部分。补配套开发包和运行库，不靠修改文件名、强制关闭协程解决 |

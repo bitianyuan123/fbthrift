@@ -2,7 +2,7 @@
 
 本章从已完成的 TCP 入门构建，过渡到 server1 控制 agent1 的双机 TCP/URMA 对照。先完成同一份 Native 构建的功能检查和短基线，再按问题选择正式重复测量、连接池或诊断采集。除特别注明外，命令都在 **server1 的 `/home/bty/dev_fbthrift` 仓库根目录、同一个 Bash 会话**执行；不要在开发机生成包含开发机绝对路径的计划后直接拿到 server1 运行。
 
-当前用户回传的结果是 ARM64 / Clang 17 下 `tcp-intro` 的 server/client 两个目标链接成功，TCP smoke 的 15 项检查通过。这证明该次本机 TCP 功能；尚未证明 Native URMA 构建、agent1 部署、双机 URMA 功能或性能。本章没有新增真实 URMA 硬件验收结果。
+截至 2026-10-21 的用户回传，ARM64 / Clang 17 下组合入口的 Native 十目标构建、八个软件测试程序、15 项本机 TCP smoke 和六项不使用硬件的握手检查均已通过。随后读取 agent1 检查报告时，旧脚本把 SSH 提示混入 JSON，阻塞部署验收；双机业务 RPC 尚未开始。恢复操作见 16.11.2。当前仍没有新增真实 URMA 功能或双机性能验收结果。
 
 需要理解参数或手动定位问题时，查下面两份说明；本章不重复依赖清单和负载模型：
 
@@ -398,7 +398,9 @@ PYTHON
   build.log, tcp-functional.log, handshake-functional.log
   peer-deploy.log, peer-preflight.log, <suite-plan>.log
   preflight.json, peer-preflight.json, verified-build.json
-  binaries.json, peer-binaries.json
+  binaries.json, peer-binaries.json, peer-status.json
+  peer-report-retrieval.json, peer-*.json.ssh-stderr.log
+  peer-*.json.invalid.txt（仅报告格式错误时生成）
   v2-plans/, connection-plans/, analysis/
   results/<suite-plan>/<run-id>/
     run.json, server-host.json, client-host.json, proc.jsonl
@@ -414,10 +416,13 @@ PYTHON
 | 环境/设备检查 | `status.json`、存在时的 `preflight.json`、`urma-devices.txt` | 核对权限、实际 CPU/NUMA、SDK/runtime、设备/EID/CTP 容量 |
 | 构建或身份核对 | `build.log`、默认工作目录 `toolchain-check/*.log`、`completed-build.json` | 修复首个编译/链接问题；源码或 SDK 变化后由入口重新构建 |
 | 分发或对端检查 | `peer-deploy.log`、`peer-preflight.log`、`peer-status.json`、`peer-report-retrieval.json` | 核对 SSH、专用目录所有权、动态库、两端 SDK 头和二进制哈希 |
+| 对端报告 JSON 解析失败 | `peer-report-retrieval.json`、对应的 `peer-*.json.ssh-stderr.log` 和存在时的 `peer-*.json.invalid.txt` | 区分 SSH 命令失败、报告未生成和 stdout 内容无效；旧版本提示污染问题见 16.11.2 |
 | 功能/基线运行 | `<suite-plan>.log`、`results/<suite-plan>/<run-id>/run.json`、两端 `*.stderr` 与 JSONL | 核对实际 transport、首个业务/校验错误、关闭结果及设备记录 |
 | 分析/诊断采集 | `analysis/<suite-plan>.log`、分析 JSON、原始 profiler stderr | 保留缺测/无效状态，不将零退出码视为完整覆盖 |
 
 如果 server1/agent1 inventory 或 SSH 没通过，就在该阶段停止；不要用 `--local-only` 当作双机验收替代。该模式会走 same-EID loopback，部分 CTP 设备不支持；它既不能证明双机通过，也不能凭其失败认定双机失败。修复后使用新的 `--output`，保留旧目录的状态和首个错误原件。
+
+### 16.11.1 编辑器目录导致入口拒绝
 
 针对上述旧版 `.vscode/` 阻塞，已完成 16.2 配置保存的用户在 server1 直接执行以下重试。外层括号使失败只结束这段命令，不会退出登录终端；`mktemp` 仅创建父目录，入口使用其中尚未存在的 `check` 子目录，避免再次遇到输出目录已存在：
 
@@ -438,6 +443,60 @@ PYTHON
 ```
 
 看到 `preflight_passed` 后继续 16.3–16.5；如果已经按 16.5 完成构建部署且本次更新了构建工具代码，重新执行 16.5 刷新制品身份。此前 `tcp-intro` 的依赖归档仍可复用。
+
+### 16.11.2 SSH 提示混入 JSON，导致部署后报解析错误
+
+**已确认的现场。** `build-20261021-125133` 完成本机 Native 构建和软件检查后，在读取对端报告时失败；随后 `functional-20261021-125437` 同样在对端检查阶段失败。用户回传的 `peer-preflight.json`、`peer-binaries.json`、`peer-status.json` 均以下列提示开头，JSON 对象在其后：
+
+```text
+Warning: Permanently added '76.53.151.40' (ED25519) to the list of known hosts.
+Authorized users only. All activities may be monitored and reported.
+{
+```
+
+旧入口的远端执行函数把 SSH 的 stderr 合入 stdout，随后把合并结果写成报告，再按 JSON 解析，于是报 `Expecting value: line 1 column 1 (char 0)`。当时 `peer-report-retrieval.json` 的 `retrieved` 只表示收到了非空文本，并未验证 JSON，因此不能作为部署验收通过的依据。这次失败发生在双机 RPC 之前，不是应用请求失败，也不是 URMA 数据传输失败。
+
+修复后远端调用禁用伪终端、分开读取 stdout/stderr，报告只接受完整、有效的 JSON 对象；SSH 提示单独保存在 `peer-<报告名>.json.ssh-stderr.log`。stdout 若仍含非 JSON 内容，原文保存在 `peer-<报告名>.json.invalid.txt` 并明确报错，不通过截去提示或寻找第一个 `{` 来掩盖问题。报告缺失、命令非零退出、对端状态异常和二进制哈希不一致仍会阻止测试。不要手改旧 `peer-*.json` 把旧运行变成通过，也无需关闭 SSH 登录提示或修改系统 SSH 配置。
+
+**如何继续。** server1 更新本分支；如果 agent1 的 `/home/bty/dev_fbthrift` 也是 Git checkout，也先在 agent1 更新到相同分支/提交。两台 Git checkout 分别执行：
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  test "$(git branch --show-current)" = dev/urma-two-host-perf-20261021
+  git status --short
+  git pull --ff-only
+  git rev-parse HEAD
+)
+```
+
+若有未处理源码改动或拉取失败，先保留并处理改动，不强行重置。agent1 若是由部署步骤创建的无 `.git` 目录，不执行此 Git 块，由下面的 deploy 更新工具和制品。两端既有的 SDK、设备和 CPU/NUMA 配置保持使用 16.2 的已保存参数。
+
+在 **server1** 执行下面一段，重新核验、增量构建、分发，然后直接运行双机功能；不需要先重跑单独的 `preflight`，也不需要删除 `.build-fbthrift-lab` 或重新下载四份依赖：
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  source .fbthrift-lab-results/host-args.sh
+  mkdir -p /home/bty/fbthrift_diag
+  LAB_RETRY=$(mktemp -d /home/bty/fbthrift_diag/ssh-report-retry-XXXXXXXX)
+  printf 'RESULTS_PATH=%s\n' "$LAB_RETRY/run"
+  bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+    --stages preflight,build,deploy,run,analyze \
+    --compiler clang++-17 --c-compiler clang-17 --linker default \
+    --suites functional --scale quick --jobs 2 --output "$LAB_RETRY/run"
+  python3 -m json.tool "$LAB_RETRY/run/status.json"
+)
+```
+
+`mktemp` 创建父目录，入口使用尚未存在的 `run` 子目录。组合入口继续使用默认 `.build-fbthrift-lab/build`：构建工具源码已变化，必须由 build 阶段刷新源码/制品身份；不要使用 `--skip-build`，也不要只用 `cmake --build` 代替这一步。未变化的依赖和目标由构建系统增量复用。若 `host-args.sh` 不存在，先执行 16.2 的配置块，无需推测上个终端的变量。
+
+成功时读取 `status.json` 和 `workflow-index.json`：两端检查和分发通过，选中的必需功能计划通过，`two_host_executed=true`；设备容量不足造成的条件场景跳过仍单独记录。随后再按 16.7 跑性能短基线。失败时先回传这次目录及 `status.json` 的 `error`；若仍是报告读取问题，再附 `peer-report-retrieval.json` 和错误指向文件的开头数行即可，无需上传构建目录或日志包。
+
+### 16.11.3 从已有原件重新分析
 
 在有本仓库工具的机器上，对原目录或搬迁后的目录执行：
 
@@ -464,4 +523,4 @@ bash tools/fbthrift-build/run-server1.sh \
 
 它串联同一 Native 构建、分发、双机功能和最小短基线，设置与 16.7 的首轮一致。需要池测试时另加 `pool`，不要在尚未完成最小检查时直接选择 `--suites all`。正式重复测量采用 16.7 后半的参数另开目录。每次 `--output` 都必须是新目录。失败后保留原件，修复原因，再创建下一轮；未执行、跳过与通过分别记录。
 
-历史工程验证记录见 [engineering-status.json](engineering-status.json)。其中开发机 SSH 超时、FakeProvider 和 native shim 记录不代替本轮目标环境检查；本次用户回传的 Clang 17 TCP 15 项通过也只证明该次本机 TCP。本章提供后续可执行步骤，双机 URMA 的功能与性能仍待 server1/agent1 实际执行并回传原件，不能标记为已经验收。
+历史工程验证记录见 [engineering-status.json](engineering-status.json)。开发机 SSH 超时、FakeProvider 和 native shim 记录不代替目标环境检查；本次用户回传的 ARM64 Native 构建、软件测试及本机 TCP 检查通过，也不代替真实 URMA 数据面验收。本章提供后续可执行步骤，双机 URMA 的功能与性能仍待 server1/agent1 实际执行并回传结果。
