@@ -19,6 +19,8 @@
 
 后续 `blocked` 是前项失败导致未执行，不是独立的负载错误。`--local-only` 走 same-EID loopback，不能替代双机验收；部分 CTP 设备不支持它，其失败也不能直接证明双机不通。
 
+双机用例现在直接打印失败阶段、两端退出状态、传输/特性验收的前几条原因。完整原因仍在 `run.json`；先看进程退出，再看缺失汇总，不能用客户端成功覆盖服务端崩溃。
+
 ## 编辑器目录被误当成工程改动
 
 **现象：** 仓库只存在未跟踪的 `.vscode/`，入口仍报 `Unowned project directory`，尚未运行 URMA 检查。
@@ -57,4 +59,42 @@ Authorized users only. All activities may be monitored and reported.
 
 **诊断与影响：** 每个客户端执行都会保存 `<case>-process.json`（命令、实际/期望退出码、进程超时状态）、`.stdout`、`.stderr`；超时场景另存 `timeout-peer.json` 和 `timeout.jsonl`。空 stderr 不再导致无信息的断言。修改仅涉及 smoke 测试脚本，未修改 TCP/URMA 数据面或性能负载。
 
-**验证与操作：** 开发机使用已有真实 TCP 客户端连续执行新超时场景 5 次通过，完整 TCP smoke 15 项通过，9 项新增 Python 回归通过。目标 ARM 环境的本次修复仍待复测。更新后按操作指南第 2 步继续即可；保留编译缓存。若再次失败，先回传命令行指出的 `<case>-process.json` 和该用例 summary，不需要上传整个日志包。
+**验证与操作：** 开发机使用已有真实 TCP 客户端连续执行新超时场景 5 次通过，完整 TCP smoke 15 项通过，9 项新增 Python 回归通过。后续 ARM 运行 `functional-lO595AS2/run` 已越过本机回归并进入双机测试，该次首个失败见下节。恢复执行使用操作指南第 2 步，保留编译缓存。若超时场景再次失败，先回传命令行指出的 `<case>-process.json` 和该用例 summary，不需要上传整个日志包。
+
+## URMA 首项完成收发后，服务端 bad_alloc / SIGABRT
+
+**现场：** `functional-lO595AS2/run` 已完成部署和对端检查，双机 TCP 首项完成。URMA SEND 首项 `0001-f17fc6b67d` 的客户端退出码为 0，有一条 URMA 连接记录，`send_wrs=20759`、`send_cqes=20758`。服务端退出码为 **−6（SIGABRT）**，`server.jsonl` 是空文件。旧控制台只报 `URMA feature validation failed`；其内部实际是 `unverified`、缺服务端总结，并非某个模式计数已证实不合格。
+
+服务端 stderr：
+
+```text
+terminate called after throwing an instance of 'std::bad_alloc'
+  what(): std::bad_alloc
+```
+
+用户回传的 core 调用栈包含：
+
+```text
+Parser.h:187                    readEOF()
+urmalab/Core.cpp:1162            deliver()
+urmalab/Core.cpp:1053            progress()
+urmalab/UrmaAsyncTransport.cpp   drive()
+```
+
+**源码定位：** SEND FIN 是该适配器的传输终止通知。Core 关闭后禁止新 TX lease；`UrmaAsyncTransport` 向 Rocket 上报正常 EOF，`error()` 仍为 false。Rocket 的 `close()` 原先只检查 `!socket_->error()`，因此仍尝试序列化一个可选的连接关闭 ErrorFrame。当前响应分配器直接使用注册内存，关闭后无法取得 lease，明确抛出 `std::bad_alloc`；异常越过 `Parser::readEOF() noexcept` 后终止进程。这一调用链与 core 一致，也可用 FakeProvider 和真实 Rocket 对象在无 UB 设备机器复现；不能把它解释成机器物理内存不足。
+
+**修复边界：** 使用注册响应分配器的传输已停止接受新发送时，Rocket 不再构造无法发送的可选关闭帧；该关闭通知的分配失败也必须收敛到连接关闭。普通业务响应的分配失败仍是错误。保留 TCP 的正常半关闭和发送路径，不把正常 EOF 伪装成设备故障，不切换到普通内存或 TCP。
+
+**退出验收修复：** runner 检查两端退出码及是否强杀，并保留第一个失败原因。传输/特性证据仍单独核对，不能覆盖崩溃原因；即使存在完整汇总，退出异常也不允许通过。host agent 记录 TERM、宽限到期、KILL 和停止耗时，帮助区分崩溃与测试超时。本次是 SIGABRT，不是宽限到期的 SIGKILL，根因由上述关闭路径修复。另一个独立问题是旧 runner 的 3 秒退出宽限短于 ThriftServer 默认 20 秒 worker join；v2/v3 测试计划现为服务端配置 30 秒退出宽限，未配置字段的其他计划仍为 3 秒。该时间只用于工作负载结束后的进程清理，不改变 RPC 超时、传输 drain、性能测量窗口；崩溃和强杀仍判失败。
+
+**同次审查发现的关联问题：** FakeProvider 调换完成记录的可见顺序，可使对端收到完整响应并发 FIN，而本地尚未取到响应 TX CQE。旧 Core 收 FIN 直接关闭，会把该发送计入 `write_errors`。现在停止新提交，保留在途 lease，等本地 CQE 后才回调成功和 EOF；失败或缺失 CQE 不能当成功。双边同时关闭时仍等待自己的 FIN CQE，不反发新的 FIN；默认 5 秒或配置的发送超时负责终止迟迟不完成的等待。这是独立复现的关闭竞态，不用它替代本次 `bad_alloc` 的已确认根因。
+
+**无硬件回归：** 新增 `fbthrift_urma_rocket_shutdown_test` 使用真实 Rocket、URMA adapter 和 FakeProvider 验证正常 peer EOF、注册池耗尽；另外使用真实 loopback TCP 验证半关闭及写缓冲区已满时仍保持原有关闭通知行为。Core 测试覆盖 FIN/CQE 不同次序、失败与缺失 CQE、未发布尾部和重复安装读回调；AsyncTransport 测试覆盖默认超时的实际触发。新目标已加入两端构建、制品哈希和执行名单。本次本地验证通过 Core 27 项、AsyncTransport 10 项、Rocket 关闭 4 项、TCP smoke 15 项、无硬件握手 6 项，以及构建工具 84 项、测试工具 74 项。详见[验证记录](validation/20261021-rocket-shutdown.json)；不能用模拟设备测试替代真实 UB 验收。
+
+**操作与判定：** 更新后执行操作指南第 2 步，先通过双机功能，再测性能。当前旧轮次不能改为通过：客户端 URMA 计数成立，但服务端崩溃，双端完整验收未完成。若新轮次失败，先回传控制台失败记录即可；已有 core 只需按需打印调用栈，无需传输 core 文件。
+
+## 新结果父目录不同，但对端检查仍撞目录
+
+**原因：** 操作指南为每轮创建唯一父目录，末级统一叫 `run`。旧 `check_peer()` 仅用末级名称生成远端 `.fbthrift-lab-peer-check/run`，第二轮可能碰到旧检查目录；这与业务 URMA 通信无关。
+
+**修复与操作：** 每次对端检查使用独立 UUID 目录，并在本地 `peer-check.json` 保存该次对应关系。下载报告只读取本次目录，原始结果保留。用户继续原有操作指南，不需要手工删除旧目录。

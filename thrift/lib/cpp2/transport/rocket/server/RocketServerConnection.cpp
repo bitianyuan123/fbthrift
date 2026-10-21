@@ -18,6 +18,7 @@
 #include <thrift/lib/cpp2/transport/core/BufferedTransport.h>
 
 #include <memory>
+#include <new>
 #include <utility>
 
 #include <fmt/core.h>
@@ -643,13 +644,38 @@ void RocketServerConnection::close(folly::exception_wrapper ew) {
   socketDrainer_.activate();
 
   if (!socket_->error()) {
-    if (!ew.with_exception<RocketException>([this](RocketException rex) {
-          sendError(StreamId{0}, std::move(rex));
-        })) {
-      auto rex = ew
-          ? RocketException(ErrorCode::CONNECTION_ERROR, ew.what())
-          : RocketException(ErrorCode::CONNECTION_CLOSE, "Closing connection");
-      sendError(StreamId{0}, std::move(rex));
+    auto serializeCloseFrame = [&] {
+      std::unique_ptr<folly::IOBuf> frame;
+      if (!ew.with_exception<RocketException>([&](RocketException rex) {
+            frame = ErrorFrame(StreamId{0}, std::move(rex))
+                        .serialize(responseIOBufFactory_.get());
+          })) {
+        auto rex = ew
+            ? RocketException(ErrorCode::CONNECTION_ERROR, ew.what())
+            : RocketException(ErrorCode::CONNECTION_CLOSE, "Closing connection");
+        frame = ErrorFrame(StreamId{0}, std::move(rex))
+                    .serialize(responseIOBufFactory_.get());
+      }
+      return frame;
+    };
+    if (!responseIOBufFactory_) {
+      // Preserve TCP half-close and backpressure behavior. In particular,
+      // neither good() nor an immediate POLLOUT check gates this path.
+      send(serializeCloseFrame(), nullptr, StreamId{0});
+    } else if (socket_->good()) {
+      // A registered allocator can stop accepting TX before readEOF(), even
+      // for a normal peer close (error() remains false). It can also be out of
+      // slots. Only this optional close notification is best effort: ordinary
+      // response/control serialization and send errors retain their semantics.
+      std::unique_ptr<folly::IOBuf> frame;
+      try {
+        frame = serializeCloseFrame();
+      } catch (const std::bad_alloc&) {
+        socketDrainer_.drainComplete();
+      }
+      if (frame) {
+        send(std::move(frame), nullptr, StreamId{0});
+      }
     }
   }
 

@@ -506,6 +506,12 @@ void Core::pump() noexcept {
   if (config_.transferMode != TransferMode::Send) { pumpBulk(); return; }
   if (state_ != State::Ready && state_ != State::Draining)
     return;
+  if (peerFin_) {
+    // A SEND peer may retire after its FIN completion. Do not reply with FIN
+    // or post more data to that peer; only drain WRs already accepted locally.
+    finishPeerFin();
+    return;
+  }
   WorkRequest requests[kPostBatch];
   Flight* selected[kPostBatch];
   size_t n = 0;
@@ -631,6 +637,30 @@ void Core::applyWatermark(uint64_t value) noexcept {
 }
 void Core::finishBulkClose() noexcept {
   if (!peerFin_ || !localFinCompleted_) return;
+  auto callback = error_;
+  error_ = nullptr;
+  close(Status::Closed);
+  if (callback) callback(readContext_, Status::Closed);
+}
+void Core::finishPeerFin() noexcept {
+  for (const auto& flight : flights_)
+    if (flight.active) return;
+  if (finLease_) {
+    // A crossing locally posted FIN has its own CQE and lease, outside
+    // flights_. Remote FIN is not proof that this local DMA has completed.
+    if (finPosted_) return;
+    // A FIN rejected as entirely unposted must not be retried to a peer
+    // that has already closed. No provider ownership was established.
+    resources_->txSafe[finLease_.slot_].store(true, std::memory_order_release);
+    finLease_.reset();
+  }
+  // finish() releases successful writes only after their local CQEs. Any
+  // operation still present now includes data that was never fully posted;
+  // a peer FIN cannot turn those unsent bytes into a successful write.
+  if (count_) {
+    fail(Status::Cancelled);
+    return;
+  }
   auto callback = error_;
   error_ = nullptr;
   close(Status::Closed);
@@ -972,7 +1002,9 @@ void Core::completeBulk(const Completion& c) noexcept {
 void Core::setReadCallback(
     ReadCallback cb, ErrorCallback error, void* ctx) noexcept {
   assertOwner();
-  read_ = cb;
+  // Adapters may reinstall their read callback while a write completion is
+  // dispatched. Peer FIN has already ended delivery, even while TX drains.
+  read_ = config_.transferMode == TransferMode::Send && peerFin_ ? nullptr : cb;
   error_ = error;
   readContext_ = ctx;
   deliver();
@@ -1114,7 +1146,8 @@ void Core::complete(const Completion& raw) noexcept {
       }
       resources_->txSafe[finLease_.slot_].store(true, std::memory_order_release);
       finLease_.reset();
-      state_ = State::Closed;
+      if (peerFin_) finishPeerFin();
+      else state_ = State::Closed;
       return;
     }
     Flight* completed = nullptr;
@@ -1155,11 +1188,13 @@ void Core::deliver() noexcept {
     --readyCount_;
     if (rxFlags_[slot] == 1) {
       resources_->rx[slot].store(kReleased);
-      auto callback = error_;
-      error_ = nullptr;
-      close(Status::Closed);
-      if (callback)
-        callback(readContext_, Status::Closed);
+      // Remote stream completion says nothing about the order in which our
+      // provider exposes local TX CQEs. Keep the leases and write callbacks
+      // alive until those CQEs arrive (or the owner's drain timeout expires).
+      peerFin_ = true;
+      resources_->acceptTx.store(false, std::memory_order_release);
+      state_ = State::Draining;
+      read_ = nullptr;
       break;
     }
     auto n = rxLengths_[slot];

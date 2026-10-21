@@ -160,11 +160,28 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "output": "/home/bty/fbthrift_diag/ssh-report-retry-2srSd8QL/run",
-    "status": "local_tcp_timeout_case_failed",
-    "incremental_build_passed": true,
-    "software_test_programs_passed": 8,
-    "two_host_rpc_started": false,
-    "next_action": "Update code and execute operation guide step 2; retains caches and rebuilds incrementally."
-  }
+    "output": "/home/bty/fbthrift_diag/functional-lO595AS2/run",
+    "status": "native_send_server_sigabrt_after_client_success",
+    "hardware_free_handshake_checks_passed": 6,
+    "deployment_and_peer_checks_passed": true,
+    "two_host_rpc_started": true,
+    "first_tcp_case": "completed",
+    "first_urma_case": "0001-f17fc6b67d",
+    "client_exit": 0,
+    "server_exit": -6,
+    "client_urma_send_wrs": 20759,
+    "client_urma_send_cqes": 20758,
+    "server_records": 0,
+    "core_stack": [
+      "Parser::readEOF",
+      "Core::deliver",
+      "Core::progress",
+      "UrmaAsyncTransport::drive"
+    ],
+    "root_cause": "Registered allocator rejects new TX after peer FIN; Rocket tried serializing optional connection-close frame through that allocator from a noexcept EOF callback.",
+    "acceptance": "not_passed; client counters do not replace server evidence and clean exit",
+    "source_identity": "operator terminal and core paths supplied; commit/build hashes not independently read",
+    "next_action": "Update both source checkouts and execute operation guide step 2 with a fresh output; do not run performance until functionality passes."
+  },
+  "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json"
 }

@@ -253,8 +253,10 @@ def validate_transports(client_records, server_records, expected):
         return {"status": "unverified", "reason": "no identifiable expected transport"}
     errors = []
     missing = []
-    if not clients or not servers:
-        missing.append("client measure summary or server summary missing")
+    if not clients:
+        missing.append("client measure summary missing")
+    if not servers:
+        missing.append("server summary missing")
     for record in clients:
         if "transport" not in record:
             missing.append("client transport missing")

@@ -668,6 +668,12 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
   bool yield = false;
   while (core_->state() == State::Ready || core_->state() == State::Draining) {
     const auto done = core_->progress(64);
+    // A SEND peer FIN can arrive before our response TX CQE. The Core stops
+    // new sends and retains DMA leases while waiting for that completion.
+    // Bound this wait even when no application send timeout was configured.
+    if (core_->peerFinDraining() && !isScheduled()) {
+      scheduleTimeout(sendTimeout_ ? sendTimeout_ : 5000, {});
+    }
     if (core_->state() != State::Ready && core_->state() != State::Draining) {
       break;
     }
@@ -693,7 +699,7 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
     break;
   }
   if (core_->counters().sendCqes != before && core_->bufferedBytes() &&
-      sendTimeout_)
+      sendTimeout_ && !core_->peerFinDraining())
     scheduleTimeout(sendTimeout_, {});
   updateBufferState();
   driving_ = false;
@@ -742,7 +748,7 @@ void UrmaAsyncTransport::setSendTimeout(uint32_t ms) {
   assertOwner();
   sendTimeout_ = ms;
   cancelTimeout();
-  if (gracefulGuard_)
+  if (gracefulGuard_ || core_->peerFinDraining())
     scheduleTimeout(ms ? ms : 5000, {});
   else if (ms && core_->bufferedBytes())
     scheduleTimeout(ms, {});

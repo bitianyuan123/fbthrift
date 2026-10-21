@@ -7,6 +7,7 @@ import base64
 import concurrent.futures
 import itertools
 import json
+import math
 import os
 import random
 import re
@@ -113,6 +114,14 @@ def validate_plan(plan):
         host = endpoint.get("host", "local")
         if host not in plan.get("hosts", {"local": {}}):
             raise ValueError(role + ".host is not in hosts")
+        if "shutdown_grace_seconds" in endpoint:
+            grace = endpoint["shutdown_grace_seconds"]
+            try:
+                valid_grace = type(grace) in (int, float) and math.isfinite(grace) and grace > 0
+            except OverflowError:
+                valid_grace = False
+            if not valid_grace:
+                raise ValueError(role + ".shutdown_grace_seconds must be a finite positive number")
     for name, values in plan.get("matrix", {}).items():
         if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_]*", name) or not isinstance(values, list) or not values:
             raise ValueError("matrix axes must be nonempty arrays with simple names")
@@ -200,6 +209,67 @@ def profile_results(host, role, mode):
     return result
 
 
+def fail_run(run, stage, error):
+    """Keep the first cause; later missing evidence must not hide a crash."""
+    run["status"] = "failed"
+    run.setdefault("error", error)
+    run.setdefault("failure_stage", stage)
+    run.setdefault("failures", []).append({"stage": stage, "error": error})
+
+
+def check_endpoint_exit(run, role, result):
+    code = result.get("returncode")
+    forced = result.get("termination", {}).get("forced_kill", False)
+    if code != 0 or forced:
+        detail = f"{role} exited with returncode={code}"
+        if forced:
+            detail += " after shutdown grace expired (SIGKILL)"
+        elif isinstance(code, int) and code < 0:
+            import signal
+            try:
+                detail += " (" + signal.Signals(-code).name + ")"
+            except ValueError:
+                pass
+        fail_run(run, "endpoint_exit", detail + f"; inspect {role}/{role}.stderr")
+
+
+def check_run_evidence(run, directory, expected, requirements):
+    from analyze import read_jsonl, validate_transports, validate_urma_features
+    client, client_errors = read_jsonl(directory / "client/client.jsonl")
+    server, server_errors = read_jsonl(directory / "server/server.jsonl")
+    run["record_errors"] = {"client": client_errors, "server": server_errors}
+    if client_errors or server_errors:
+        fail_run(run, "result_records", "missing or invalid endpoint JSONL; inspect record_errors")
+    run["transport_validation"] = validate_transports(client, server, expected)
+    run["urma_feature_validation"] = validate_urma_features(client, server, expected, requirements)
+    for key in ("transport_validation", "urma_feature_validation"):
+        if run[key]["status"] not in ("valid", "not_requested"):
+            fail_run(run, key, key + " failed; inspect errors and missing_evidence")
+
+
+def console_result(run, directory):
+    """Bound console diagnostics; full raw evidence remains in the run tree."""
+    result = {key: run.get(key) for key in ("run_id", "parameters", "status", "error")}
+    if run["status"] == "completed":
+        return result
+    result["result_file"] = str(directory / "run.json")
+    result["failure_stage"] = run.get("failure_stage")
+    for role in ("server", "client"):
+        if role + "_exit" in run:
+            result[role + "_exit"] = run[role + "_exit"]
+    for key in ("transport_validation", "urma_feature_validation"):
+        if key not in run:
+            continue
+        source = run[key]
+        summary = {"status": source["status"]}
+        for field in ("errors", "missing_evidence"):
+            rows = source.get(field, [])
+            summary[field] = [str(row)[:300] for row in rows[:4]]
+            summary[field + "_omitted"] = max(0, len(rows) - 4)
+        result[key] = summary
+    return result
+
+
 def execute(plan, output, repeat, parameters, index):
     run_id = f"{index:04d}-{uuid.uuid4().hex[:10]}"
     directory = output / run_id
@@ -282,8 +352,7 @@ def execute(plan, output, repeat, parameters, index):
             snapshots.flush()
         run["status"] = "completed"
     except Exception as exc:
-        run["status"] = "failed"
-        run["error"] = type(exc).__name__ + ": " + str(exc)
+        fail_run(run, "execution", type(exc).__name__ + ": " + str(exc))
     finally:
         snapshots.close()
         pool.shutdown(wait=True)
@@ -296,35 +365,32 @@ def execute(plan, output, repeat, parameters, index):
                     host.rpc("stop", role=profiler)
                 run["profiles"][role] = profile_results(host, role, mode)
                 if role in states:
-                    run[role + "_exit"] = host.rpc("stop", role=role)
+                    run[role + "_exit"] = host.rpc(
+                        "stop", role=role,
+                        grace_seconds=plan[role].get("shutdown_grace_seconds", 3))
+                    check_endpoint_exit(run, role, run[role + "_exit"])
                 if mode == "perf-record" and profile.get("decode", True):
                     run["profiles"][role]["decode"] = host.rpc(
                         "decode_profile", role=role, per_thread=profile.get("per_thread", True))
                 host.retrieve(directory / role)
             except Exception as exc:
                 run.setdefault("cleanup_errors", []).append(role + ": " + str(exc))
-                run["status"] = "failed"
+                fail_run(run, "cleanup", role + ": " + str(exc))
             finally:
-                host.close()
-        if run["status"] == "completed" and plan.get("expected_transport") is not None:
-            from analyze import read_jsonl, validate_transports, validate_urma_features
-            client_records, _ = read_jsonl(directory / "client/client.jsonl")
-            server_records, _ = read_jsonl(directory / "server/server.jsonl")
-            run["transport_validation"] = validate_transports(
-                client_records, server_records, expand(plan["expected_transport"], variables))
-            if run["transport_validation"]["status"] != "valid":
-                run["status"] = "failed"
-                run["error"] = "actual transport validation failed; inspect transport_validation"
-            run["urma_feature_validation"] = validate_urma_features(
-                client_records, server_records, expand(plan["expected_transport"], variables),
-                expand(plan.get("urma_requirements", {}), variables))
-            if run["urma_feature_validation"]["status"] not in ("valid", "not_requested"):
-                run["status"] = "failed"
-                run["error"] = "URMA feature validation failed; inspect urma_feature_validation"
+                try:
+                    host.close()
+                except Exception as exc:
+                    run.setdefault("cleanup_errors", []).append(role + " agent: " + str(exc))
+                    fail_run(run, "cleanup", role + " agent: " + str(exc))
+        if run.get("client_returncode") == 0 and plan.get("expected_transport") is not None:
+            try:
+                check_run_evidence(run, directory, expand(plan["expected_transport"], variables),
+                                   expand(plan.get("urma_requirements", {}), variables))
+            except Exception as exc:
+                fail_run(run, "evidence_validation", type(exc).__name__ + ": " + str(exc))
         run["end_realtime_ns"] = time.time_ns()
         dump_json(directory / "run.json", run)
-    print(json.dumps({"run_id": run_id, "parameters": parameters, "status": run["status"],
-                      "error": run.get("error")}, ensure_ascii=False), flush=True)
+    print(json.dumps(console_result(run, directory), ensure_ascii=False), flush=True)
     return run
 
 

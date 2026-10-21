@@ -50,12 +50,14 @@ struct Pair {
       std::make_shared<RetirementService>(2);
   UrmaAsyncTransport::UniquePtr left, right;
   FakeProvider* leftProvider{nullptr};
+  FakeProvider* rightProvider{nullptr};
   explicit Pair(
       Config config = Config{8, 8, 1024, 8},
       PollingConfig polling = PollingConfig{.mode = PollingMode::Event}) {
     auto a = std::make_unique<FakeProvider>(),
          b = std::make_unique<FakeProvider>();
     leftProvider = a.get();
+    rightProvider = b.get();
     a->pair(b.get());
     b->pair(a.get());
     auto l = std::make_unique<Core>(config, std::move(a));
@@ -240,6 +242,38 @@ void gracefulCloseSendsFinAfterData() {
   pair.right->closeNow();
 }
 
+void peerFinMissingTxCompletionHasBoundedWait() {
+  Pair pair;
+  Writer response;
+  Reader client, server;
+  pair.left->setReadCB(&client);
+  pair.right->setReadCB(&server);
+  pair.right->write(&response, "response", 8);
+  // Lose only the local response TX CQE: the peer still receives its bytes.
+  Completion completion;
+  REQUIRE(pair.rightProvider->poll(&completion, 1) == 1);
+  REQUIRE(!completion.receive && completion.success);
+  pair.tick();
+  REQUIRE(client.bytes == "response" && response.success == 0);
+  pair.left->closeGracefully();
+  pair.tick();
+  REQUIRE(!pair.right->good() && !pair.right->shutdownComplete());
+  REQUIRE(server.eof == 0 && server.errors == 0 && response.errors == 0);
+  // No application send timeout is set. Peer FIN must nevertheless arm the
+  // default five-second drain bound, then fail without claiming TX success.
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(7);
+  while (!pair.right->shutdownComplete() &&
+         std::chrono::steady_clock::now() < deadline) {
+    pair.tick();
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  REQUIRE(pair.right->shutdownComplete() && pair.right->error());
+  REQUIRE(response.success == 0 && response.errors == 1);
+  REQUIRE(server.eof == 0 && server.errors == 1);
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+
 void registeredBatchBeyondSixteenNodes() {
   Config config{64, 64, 128, 8};
   config.maxParts = 64;
@@ -386,9 +420,10 @@ int main(int argc, char** argv) {
   nonmovablePauseResume();
   closeCallbacksBuffersAndIdle();
   gracefulCloseSendsFinAfterData();
+  peerFinMissingTxCompletionHasBoundedWait();
   registeredBatchBeyondSixteenNodes();
   pollingModesYieldAndDoNotArmWhenPolling();
   gracefulBulkShutdownCanDestroyFromCallback();
   abortedConnectionIsNotSuccessfulGracefulShutdown();
-  std::cout << "9 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "10 AsyncTransport scenarios passed (fake provider)\n";
 }

@@ -220,6 +220,12 @@ class Core {
   size_t reservedBytes() const noexcept;
   size_t retainedWriteBytes() const noexcept;
   State state() const noexcept { return state_; }
+  // SEND peer FIN ends new submissions, but outstanding local TX completions
+  // must still be observed before EOF. The owner arms its drain timeout here.
+  bool peerFinDraining() const noexcept {
+    return config_.transferMode == TransferMode::Send && peerFin_ &&
+        state_ == State::Draining;
+  }
   const Config& config() const noexcept { return config_; }
   size_t maxParts() const noexcept { return config_.maxParts; }
   const Counters& counters() const noexcept { return counters_; }
@@ -262,6 +268,7 @@ class Core {
   void applyWatermark(uint64_t) noexcept;
   uint64_t watermark() const noexcept;
   void finishBulkClose() noexcept;
+  void finishPeerFin() noexcept;
   void complete(const Completion&) noexcept;
   void deliver() noexcept;
   void finish() noexcept;

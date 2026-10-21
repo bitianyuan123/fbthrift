@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import uuid
 
 SCRIPT = pathlib.Path(sys.argv[1]).resolve()
 ROOT = SCRIPT.parents[2]
@@ -350,6 +351,7 @@ def check_binaries(directory, output):
         "urmalab_core_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
         "urmalab_process_pool_test", "fbthrift_urma_prepared_pool_test",
+        "fbthrift_urma_rocket_shutdown_test",
     ]
     result = {}
     for name in names:
@@ -872,7 +874,16 @@ print(json.dumps({'destination_realpath':str(p),'ownership_verified':True}))
 
 
 def check_peer(args, output, report):
-    peer_output = pathlib.Path(args.peer_root) / ".fbthrift-lab-peer-check" / output.name
+    # Output basenames are not run identities: the guide deliberately uses a
+    # fresh parent directory with the same child name, "run". Give every peer
+    # check its own directory, including a second check of one local output.
+    check_id = uuid.uuid4().hex
+    peer_output = pathlib.PurePosixPath(args.peer_root) / ".fbthrift-lab-peer-check" / ("check-" + check_id)
+    save(output / "peer-check.json", {
+        "schema_version": 1, "check_id": check_id,
+        "local_output": str(output.resolve()), "peer_host": args.peer,
+        "peer_output": str(peer_output), "started_unix_ns": time.time_ns(),
+    })
     command = [
         "env", f"FBL_PYTHON={args.peer_python}", "bash",
         pathlib.Path(args.peer_root) / "tools/fbthrift-build/run-server1.sh",
@@ -1074,6 +1085,7 @@ def main():
         "urmalab_core_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
         "urmalab_process_pool_test", "fbthrift_urma_prepared_pool_test",
+        "fbthrift_urma_rocket_shutdown_test",
     ]
     if "build" in args.stages:
         workflow["stage_status"]["build"] = {"status": "running"}

@@ -6,6 +6,7 @@ import base64
 import ast
 import hashlib
 import json
+import math
 import os
 import re
 import signal
@@ -102,19 +103,50 @@ class Agent:
         raise ValueError("unknown operation: " + op)
 
     def stop(self, role, grace_seconds=3):
+        grace_seconds = float(grace_seconds)
+        if not math.isfinite(grace_seconds) or grace_seconds < 0:
+            raise ValueError("grace_seconds must be finite and nonnegative")
+        started = time.monotonic()
         item = self.children[role]
         process = item["process"]
-        if process.poll() is None:
-            # Retain the child handle and start time. Never accept an arbitrary PID.
-            if process_start(process.pid) != item["start_ticks"]:
+        termination = {"was_running": process.poll() is None,
+                       "term_sent": False, "forced_kill": False,
+                       "grace_expired": False, "grace_seconds": grace_seconds,
+                       "start_ticks": item["start_ticks"]}
+
+        def owned_running():
+            # Only retained children may be signalled, and recheck identity for
+            # escalation too. A child exiting during the check needs no signal.
+            if process.poll() is not None:
+                return False
+            if (item["start_ticks"] is None or
+                    process_start(process.pid) != item["start_ticks"]):
+                if process.poll() is not None:
+                    return False
                 raise RuntimeError("process identity mismatch; refusing signal")
-            os.killpg(process.pid, signal.SIGTERM)
+            return True
+
+        if termination["was_running"]:
+            if owned_running():
+                try:
+                    os.killpg(process.pid, signal.SIGTERM)
+                    termination["term_sent"] = True
+                except ProcessLookupError:
+                    pass  # It exited between identity checking and signalling.
             try:
                 process.wait(timeout=grace_seconds)
             except subprocess.TimeoutExpired:
-                os.killpg(process.pid, signal.SIGKILL)
+                termination["grace_expired"] = True
+                if owned_running():
+                    try:
+                        os.killpg(process.pid, signal.SIGKILL)
+                        termination["forced_kill"] = True
+                    except ProcessLookupError:
+                        pass
                 process.wait(timeout=5)
-        return {"pid": process.pid, "returncode": process.returncode}
+        termination["elapsed_seconds"] = time.monotonic() - started
+        return {"pid": process.pid, "returncode": process.returncode,
+                "termination": termination}
 
     def profile(self, request):
         role = request["role"]

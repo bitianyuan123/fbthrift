@@ -564,6 +564,58 @@ class RemoteReportTests(unittest.TestCase):
             self.assertEqual(json.loads((output / ("peer-" + name)).read_text()), json.loads(content))
             self.assertEqual((output / ("peer-" + name + ".ssh-stderr.log")).read_text(), self.BANNER)
 
+    def run_distinct_peer_checks(self, outputs):
+        """Emulate the peer's exclusive output creation and exact-path reads."""
+        self.args.peer_root = str(self.root / "private-peer")
+        binary = {"test-target": {"sha256": "a" * 64}}
+        created = []
+        fetched = []
+
+        def peer(args, command, **kwargs):
+            if command[0] == "env":
+                destination = Path(command[command.index("--output") + 1])
+                destination.mkdir(parents=True, exist_ok=False)
+                created.append(destination)
+                reports = {
+                    "preflight.json": {"schema_version": 1, "generation": destination.name},
+                    "binaries.json": binary,
+                    "status.json": {"status": "peer_preflight_and_unit_tests_passed"},
+                }
+                for name, value in reports.items():
+                    (destination / name).write_text(json.dumps(value))
+                return ""
+            source = Path(command[-1])
+            fetched.append(source)
+            self.assertEqual(source.parent, created[-1])
+            Path(kwargs["stderr_log"]).write_text(self.BANNER)
+            return source.read_text()
+
+        with mock.patch.dict(NAMESPACE, remote=peer):
+            for output in outputs:
+                output.mkdir(parents=True, exist_ok=True)
+                (output / "binaries.json").write_text(json.dumps(binary))
+                NAMESPACE["check_peer"](self.args, output, {"urma": {"header_digest": "sdk-digest"}})
+                identity = json.loads((output / "peer-check.json").read_text())
+                self.assertEqual(identity["local_output"], str(output.resolve()))
+                self.assertEqual(identity["peer_host"], self.args.peer)
+                self.assertEqual(identity["peer_output"], str(created[-1]))
+                self.assertEqual(created[-1].name, "check-" + identity["check_id"])
+                downloaded = json.loads((output / "peer-preflight.json").read_text())
+                self.assertEqual(downloaded["generation"], created[-1].name)
+        self.assertEqual(len(set(created)), len(outputs))
+        self.assertEqual(len(fetched), 3 * len(outputs))
+        # Prior peer reports remain available for later diagnosis.
+        for destination in created:
+            saved = json.loads((destination / "preflight.json").read_text())
+            self.assertEqual(saved["generation"], destination.name)
+
+    def test_peer_checks_use_distinct_directories_for_same_basename(self):
+        self.run_distinct_peer_checks([self.root / "first" / "run", self.root / "second" / "run"])
+
+    def test_repeated_peer_check_of_same_local_output_uses_new_generation(self):
+        output = self.root / "run"
+        self.run_distinct_peer_checks([output, output])
+
     def test_check_peer_missing_report_does_not_accept_banner_as_evidence(self):
         output, reports = self.peer_fixture()
         reports["binaries.json"] = " \n\t"

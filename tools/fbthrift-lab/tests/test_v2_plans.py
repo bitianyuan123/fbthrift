@@ -95,6 +95,15 @@ class PlanTests(unittest.TestCase):
             self.assertEqual(self.plans[name]["profile"]["mode"], "none")
             self.assertIn("--sample_every=0", self.plans[name]["client"]["argv"])
 
+    def test_server_shutdown_grace_is_separate_from_workload_limits(self):
+        for name, plan in self.plans.items():
+            with self.subTest(plan=name):
+                self.assertEqual(plan["server"]["shutdown_grace_seconds"], 30)
+                self.assertNotIn("shutdown_grace_seconds", plan["client"])
+                self.assertEqual(plan["timeout_seconds"], 90)
+                self.assertEqual(plan["drain_ms"], 5000)
+                runner.validate_plan(plan)
+
     def test_paired_baseline_workloads(self):
         plan = self.plans["comparison"]
         for case in plan["cases"]:

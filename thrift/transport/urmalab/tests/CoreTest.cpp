@@ -115,6 +115,201 @@ void sourceCopySurvivesCallerMutation() {
       output == "original" && result.called == 1 &&
       result.result.status == Status::Ok);
 }
+struct SendCloseResult {
+  Result write;
+  unsigned errors{0}, reads{0};
+  Status error{Status::Invalid};
+  std::string order;
+};
+void responseBeforePeerFin(Pair& p, SendCloseResult& result) {
+  p.right.setReadCallback(
+      [](void*, Lease&&) noexcept {},
+      [](void* ptr, Status status) noexcept {
+        auto& out = *static_cast<SendCloseResult*>(ptr);
+        ++out.errors;
+        out.error = status;
+        out.order += 'e';
+      }, &result);
+  Span span{reinterpret_cast<const std::byte*>("reply"), 5};
+  REQUIRE(p.right.writeCopy(&span, 1,
+      [](void* ptr, WriteResult status) noexcept {
+        auto& out = *static_cast<SendCloseResult*>(ptr);
+        written(&out.write, status);
+        out.order += 'w';
+      }, &result) == Status::Ok);
+}
+void receivePeerFinFirst(Pair& p) {
+  p.left.drain();
+  p.left.progress();
+  REQUIRE(p.left.state() == State::Closed);
+  // SEND initiators are allowed to retire after their own FIN completion.
+  // The receiver must not require a FIN reply to that retired queue.
+  REQUIRE(p.left.retire());
+  p.rightProvider->reverseCq = true;
+  p.right.progress(1);
+  REQUIRE(p.right.peerFinDraining());
+  REQUIRE(!p.right.acquireTx());
+}
+void sendPeerFinWaitsForLocalCompletionBeforeEof() {
+  Pair p;
+  SendCloseResult result;
+  std::string response;
+  p.left.setReadCallback(readString, noError, &response);
+  responseBeforePeerFin(p, result);
+  p.left.progress();
+  REQUIRE(response == "reply" && result.write.called == 0);
+  receivePeerFinFirst(p);
+  REQUIRE(result.write.called == 0 && result.errors == 0);
+  REQUIRE(p.right.retainedWriteBytes() != 0);
+  REQUIRE(p.right.counters().writeErrors == 0);
+  const auto sends = p.rightProvider->sendCalls;
+  p.right.progress(1);
+  REQUIRE(result.write.called == 1 && result.write.result.status == Status::Ok);
+  REQUIRE(result.errors == 1 && result.error == Status::Closed);
+  REQUIRE(result.order == "we");
+  REQUIRE(p.right.state() == State::Closed && !p.right.peerFinDraining());
+  REQUIRE(!p.right.acquireTx() && p.right.retainedWriteBytes() == 0);
+  REQUIRE(p.right.counters().writeErrors == 0 && p.right.counters().sendCqes == 1);
+  REQUIRE(p.rightProvider->sendCalls == sends); // No symmetric FIN submission.
+}
+void sendPeerFinDoesNotHideFailedLocalCompletion() {
+  Pair p;
+  SendCloseResult result;
+  responseBeforePeerFin(p, result);
+  Completion completion;
+  REQUIRE(p.rightProvider->poll(&completion, 1) == 1);
+  REQUIRE(!completion.receive && completion.success);
+  receivePeerFinFirst(p);
+  REQUIRE(result.write.called == 0 && result.errors == 0);
+  completion.success = false;
+  p.rightProvider->push(completion);
+  p.right.progress();
+  REQUIRE(p.right.state() == State::Failed);
+  REQUIRE(result.write.called == 1 && result.write.result.status == Status::ProviderError);
+  REQUIRE(result.errors == 1 && result.error == Status::ProviderError);
+  REQUIRE(p.right.counters().writeErrors == 1 && p.right.retainedWriteBytes() != 0);
+}
+void sendPeerFinCancelsUnpostedTailAfterPublishedCqe() {
+  auto config = Pair::config();
+  config.txSlots = 1;
+  config.sendChunkBytes = 2;
+  Pair p(config);
+  SendCloseResult result;
+  responseBeforePeerFin(p, result); // One 2-byte WR posted; 3 bytes still queued.
+  REQUIRE(p.rightProvider->sendCalls == 1);
+  receivePeerFinFirst(p);
+  REQUIRE(result.write.called == 0 && result.errors == 0);
+  p.right.progress();
+  REQUIRE(p.right.state() == State::Failed);
+  REQUIRE(result.write.called == 1 && result.write.result.status == Status::Cancelled);
+  REQUIRE(result.errors == 1 && result.error == Status::Cancelled);
+  REQUIRE(p.right.counters().writeErrors == 1 && p.right.counters().sendCqes == 1);
+  REQUIRE(p.rightProvider->sendCalls == 1); // Never posts the tail after peer FIN.
+}
+void sendPeerFinWithoutCqeRetainsLeaseUntilTimeoutRetirement() {
+  Pair p;
+  SendCloseResult result;
+  responseBeforePeerFin(p, result);
+  Completion withheld;
+  REQUIRE(p.rightProvider->poll(&withheld, 1) == 1);
+  receivePeerFinFirst(p);
+  for (unsigned i = 0; i < 4; ++i) p.right.progress();
+  REQUIRE(p.right.peerFinDraining() && !p.right.retire());
+  REQUIRE(result.write.called == 0 && result.errors == 0);
+  REQUIRE(p.right.retainedWriteBytes() != 0);
+  // The AsyncTransport owner supplies the bounded timer; lack of a CQE is
+  // never interpreted by Core as successful DMA completion or normal EOF.
+  p.rightProvider->failRetire = true;
+  p.right.close(Status::TimedOut);
+  REQUIRE(result.write.called == 1 && result.write.result.status == Status::TimedOut);
+  REQUIRE(result.errors == 0 && p.right.counters().writeErrors == 1);
+  REQUIRE(!p.right.retire() && p.right.retainedWriteBytes() != 0);
+  p.rightProvider->failRetire = false;
+  REQUIRE(p.right.retire() && p.right.retainedWriteBytes() == 0);
+}
+void sendCrossingFinWaitsForOwnFinCqe() {
+  for (bool peerFirst : {true, false}) {
+    Pair p;
+    unsigned leftEof = 0, rightEof = 0;
+    auto noData = [](void*, Lease&&) noexcept { REQUIRE(false); };
+    auto eof = [](void* ptr, Status status) noexcept {
+      REQUIRE(status == Status::Closed);
+      ++*static_cast<unsigned*>(ptr);
+    };
+    p.left.drain();
+    p.right.drain();
+    // Exercise an adapter restoring callbacks after local drain began.
+    p.left.setReadCallback(noData, eof, &leftEof);
+    p.right.setReadCallback(noData, eof, &rightEof);
+    p.left.progress(0); // Posts FIN but does not consume its CQE.
+    p.right.progress(0);
+    p.leftProvider->reverseCq = peerFirst;
+    p.rightProvider->reverseCq = !peerFirst;
+    p.left.progress(1);
+    p.right.progress(1);
+    REQUIRE(leftEof == 0 && rightEof == 0);
+    if (peerFirst) {
+      REQUIRE(p.left.peerFinDraining() && p.right.peerFinDraining());
+      REQUIRE(p.left.retainedWriteBytes() != 0 && p.right.retainedWriteBytes() != 0);
+      p.left.progress(1);
+      p.right.progress(1);
+      REQUIRE(leftEof == 1 && rightEof == 1);
+    }
+    // If our FIN CQE came first, local drain itself completes. The adapter
+    // supplies its deferred local EOF; Core must not emit a second peer EOF.
+    REQUIRE(p.left.state() == State::Closed && p.right.state() == State::Closed);
+    REQUIRE(p.left.retainedWriteBytes() == 0 && p.right.retainedWriteBytes() == 0);
+    REQUIRE(p.leftProvider->sendCalls == 1 && p.rightProvider->sendCalls == 1);
+    REQUIRE(!p.left.acquireTx() && !p.right.acquireTx());
+    REQUIRE(p.left.counters().writeErrors == 0 && p.right.counters().writeErrors == 0);
+  }
+}
+void sendPeerFinReleasesOnlyUnpostedLocalFinLease() {
+  Pair p;
+  unsigned eof = 0;
+  p.right.drain();
+  p.rightProvider->blockSend = true;
+  p.right.progress(0);
+  REQUIRE(p.right.retainedWriteBytes() != 0 && p.right.counters().sendWrs == 0);
+  p.right.setReadCallback([](void*, Lease&&) noexcept {},
+      [](void* ptr, Status status) noexcept {
+        REQUIRE(status == Status::Closed);
+        ++*static_cast<unsigned*>(ptr);
+      }, &eof);
+  p.left.drain();
+  p.left.progress();
+  p.right.progress(1);
+  REQUIRE(p.right.state() == State::Closed && eof == 1);
+  REQUIRE(p.right.retainedWriteBytes() == 0 && p.right.counters().sendWrs == 0);
+  const auto attempts = p.rightProvider->sendCalls;
+  p.right.progress();
+  REQUIRE(p.rightProvider->sendCalls == attempts);
+}
+void sendPeerFinDoesNotResumeReinstalledReadCallback() {
+  Pair p;
+  SendCloseResult result;
+  responseBeforePeerFin(p, result);
+  Completion withheld;
+  REQUIRE(p.rightProvider->poll(&withheld, 1) == 1);
+  receivePeerFinFirst(p);
+  p.right.setReadCallback(
+      [](void* ptr, Lease&&) noexcept { ++static_cast<SendCloseResult*>(ptr)->reads; },
+      [](void* ptr, Status status) noexcept {
+        auto& out = *static_cast<SendCloseResult*>(ptr);
+        ++out.errors;
+        out.error = status;
+      }, &result);
+  std::array<std::byte, kWireHeader + 1> frame{};
+  put32(frame.data(), 0x55425231);
+  put32(frame.data() + 4, 1);
+  p.rightProvider->inject(frame);
+  p.right.progress(1);
+  REQUIRE(result.reads == 0 && result.errors == 0 && p.right.peerFinDraining());
+  p.rightProvider->push(withheld);
+  p.right.progress();
+  REQUIRE(result.write.called == 1 && result.write.result.status == Status::Ok);
+  REQUIRE(result.reads == 0 && result.errors == 1 && result.error == Status::Closed);
+}
 void closeUnknownDmaAndPrefix() {
   Pair p;
   Result result;
@@ -586,6 +781,13 @@ int main() {
   exposedWindowRequiresPeerQuiescence();
   registeredWriteAndOrderedRead();
   sourceCopySurvivesCallerMutation();
+  sendPeerFinWaitsForLocalCompletionBeforeEof();
+  sendPeerFinDoesNotHideFailedLocalCompletion();
+  sendPeerFinCancelsUnpostedTailAfterPublishedCqe();
+  sendPeerFinWithoutCqeRetainsLeaseUntilTimeoutRetirement();
+  sendCrossingFinWaitsForOwnFinCqe();
+  sendPeerFinReleasesOnlyUnpostedLocalFinLease();
+  sendPeerFinDoesNotResumeReinstalledReadCallback();
   closeUnknownDmaAndPrefix();
   poolExhaustionAndRxOwnership();
   rejectMalformedAndUncertain();
@@ -594,5 +796,5 @@ int main() {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "20 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "27 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

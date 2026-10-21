@@ -117,6 +117,10 @@ def build_plan(base, namespace, name, cases, purpose, *,
             "poll_mode": "{poll_mode}", "idle_fallback": "{idle_fallback}",
         },
     )
+    # ThriftServer allows its worker join up to 20s. Leave that framework
+    # shutdown time plus transport drain margin after the measured workload;
+    # this does not extend the workload timeout or accept a forced exit.
+    plan["server"]["shutdown_grace_seconds"] = 30
     for settings in plan["hosts"].values():
         settings["artifact_root"] = str(
             PurePosixPath(settings["artifact_root"]) / namespace / name)
