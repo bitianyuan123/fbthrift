@@ -6,6 +6,9 @@
 
 **已完成 TCP 入门、准备继续当前双机测试：直接执行[双机操作指南第 2 步](../../docs/fbthrift-analysis/16-two-host-workflow.md#2-更新代码构建部署并做功能测试)。**
 该步骤包括增量构建、部署和功能测试；无需按本文再做一轮独立教学构建。
+双机入口新增 `--urma-memory-mode system|hugetlb|prefer_hugetlb` 和
+`--urma-hugepage-bytes`（0 为主机默认尺寸）；操作指南选择大页优先且允许回退。
+分配规则与严格大页验收见[内存分配说明](../../docs/fbthrift-analysis/17-memory-allocation.md)。
 
 三份主指南的分工是：**本文负责构建参考**，
 [应用指南](../../thrift/benchmark/transport_lab/README.md)负责负载、指标和瓶颈分析，

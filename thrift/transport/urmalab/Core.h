@@ -20,6 +20,15 @@ constexpr size_t kControlBytes = 64;
 constexpr uint64_t kWatermarkLimit = (uint64_t{1} << 56) - 1;
 enum class TransferMode : uint8_t { Send, WriteImm, Read };
 enum class WorkKind : uint8_t { Send, WriteImm, Read };
+enum class MemoryMode : uint8_t { System, HugeTlb, PreferHugeTlb };
+struct MemoryAllocationInfo {
+  MemoryMode mode{MemoryMode::System};
+  uint64_t logicalBytes{0}, mappedBytes{0}, hugePageBytes{0};
+  MemoryMode requestedMode{MemoryMode::System};
+  uint64_t requestedHugePageBytes{0};
+  int fallbackErrno{0};
+  const char* fallbackReason{nullptr};
+};
 
 enum class Status : uint8_t {
   Ok,
@@ -51,6 +60,8 @@ struct Config {
   uint32_t signalEvery{16};
   uint32_t maxParts{0}; // zero selects txSlots; fixed descriptors allocated cold
   uint32_t sendChunkBytes{4072}; // SEND wire payload; independent of slot allocation
+  MemoryMode memoryMode{MemoryMode::System};
+  uint64_t hugePageBytes{0}; // zero selects /proc/meminfo Hugepagesize
 };
 struct Span {
   const std::byte* data;
@@ -218,6 +229,7 @@ class Core {
   bool idle() const noexcept;
   size_t bufferedBytes() const noexcept { return buffered_; }
   size_t reservedBytes() const noexcept;
+  MemoryAllocationInfo memoryInfo() const noexcept;
   size_t retainedWriteBytes() const noexcept;
   State state() const noexcept { return state_; }
   // SEND peer FIN ends new submissions, but outstanding local TX completions

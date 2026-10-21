@@ -47,6 +47,9 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   size_t registeredArenaBytes() const noexcept {
     return core_->reservedBytes();
   }
+  MemoryAllocationInfo memoryInfo() const noexcept {
+    return core_->memoryInfo();
+  }
   std::string diagnostic() const { return core_->diagnostic(); }
   const Config& coreConfig() const noexcept { return core_->config(); }
   const PollingCounters& pollingCounters() const noexcept {

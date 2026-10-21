@@ -43,6 +43,42 @@ class EntryTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_hugepage_inventory_separates_base_page_default_and_numa_pool(self):
+        proc = self.root / 'proc'
+        sysfs = self.root / 'sys'
+        proc.mkdir()
+        (proc / 'meminfo').write_text('Hugepagesize:    2048 kB\n')
+        for path in ('kernel/mm/hugepages/hugepages-2048kB',
+                     'devices/system/node/node1/hugepages/hugepages-2048kB'):
+            directory = sysfs / path
+            directory.mkdir(parents=True)
+            (directory / 'free_hugepages').write_text('2\n')
+        args = types.SimpleNamespace(urma_memory_mode='hugetlb', urma_hugepage_bytes=0, server_numa=1)
+        with mock.patch.object(os, 'sysconf', return_value=65536):
+            result = NAMESPACE['memory_inventory'](args, proc_root=proc, sys_root=sysfs)
+        self.assertEqual(result['base_page_bytes'], 65536)
+        self.assertEqual(result['selected_hugepage_bytes'], 2097152)
+        self.assertEqual(result['sizes'][0]['numa']['free_hugepages'], 2)
+        self.assertIsNone(result['strict_error'])
+        (sysfs / 'devices/system/node/node1/hugepages/hugepages-2048kB/free_hugepages').write_text('0\n')
+        empty = NAMESPACE['memory_inventory'](args, proc_root=proc, sys_root=sysfs)
+        self.assertIsNone(empty['strict_error'])
+        self.assertTrue(empty['no_free_pages_observed'])
+        args.urma_memory_mode = 'prefer_hugetlb'
+        self.assertIsNone(NAMESPACE['memory_inventory'](args, proc_root=proc, sys_root=sysfs)['strict_error'])
+
+    def test_unknown_hugepage_default_does_not_silently_assume_two_megabytes(self):
+        proc = self.root / 'proc'
+        proc.mkdir()
+        (proc / 'meminfo').write_text('MemTotal: 1000000 kB\n')
+        args = types.SimpleNamespace(urma_memory_mode='prefer_hugetlb', urma_hugepage_bytes=0, server_numa=0)
+        result = NAMESPACE['memory_inventory'](args, proc_root=proc, sys_root=self.root / 'sys')
+        self.assertEqual(result['selected_hugepage_bytes'], 0)
+        self.assertEqual(result['sizes'], [])
+        self.assertIsNone(result['strict_error'])
+        args.urma_memory_mode = 'hugetlb'
+        self.assertIn('unavailable', NAMESPACE['memory_inventory'](args, proc_root=proc, sys_root=self.root / 'sys')['strict_error'])
+
     def test_execution_environment_accepts_uninjected_asserting_python(self):
         with mock.patch.dict(os.environ, {"LD_PRELOAD": "", "LD_AUDIT": ""}), \
                 mock.patch.object(sys, "flags", types.SimpleNamespace(optimize=0)):
@@ -240,6 +276,25 @@ max_jfr_sge : 1
             count = (len(plan["cases"]) * len(plan["matrix"]["inflight"]) *
                      len(plan["matrix"]["connections"]) * plan["repeats"])
             self.assertEqual(count, expected)
+
+
+    def test_prefer_hugepage_mode_propagates_to_all_urma_plans(self):
+        output = self.root / "huge-plans"
+        result = subprocess.run(
+            ["bash", str(ENTRY), "--plan-only", "--urma-memory-mode=prefer_hugetlb",
+             "--urma-hugepage-bytes=2097152", "--output", str(output)],
+            capture_output=True, text=True, timeout=30,
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for name in ("two-host-plan.json", "local-urma-plan.json", "two-host-strict-noop-plan.json"):
+            plan = json.loads((output / name).read_text())
+            self.assertEqual(plan["urma_requirements"],
+                             {"memory_mode": "{memory_mode}", "hugepage_bytes": "{hugepage_bytes}"})
+            for role in ("server", "client"):
+                self.assertIn("--urma_memory_mode={memory_mode}", plan[role]["argv"])
+            for case in plan["cases"]:
+                expected = ("prefer_hugetlb", 2097152) if case["transport"] == "urma" else ("system", 0)
+                self.assertEqual((case["memory_mode"], case["hugepage_bytes"]), expected)
 
 
     def git_fixture(self, root):

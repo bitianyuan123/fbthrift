@@ -20,7 +20,9 @@ PoolConfig checked(PoolConfig c) {
       !q.txSlots || q.txSlots > 65536 || !q.rxSlots || q.rxSlots > 65536 ||
       q.slotBytes < 64 || q.slotBytes > 16 * 1024 * 1024 ||
       !q.sendChunkBytes || q.sendChunkBytes > 16 * 1024 * 1024 ||
-      unsigned(q.transferMode) > 2)
+      unsigned(q.transferMode) > 2 ||
+      unsigned(q.memoryMode) > unsigned(MemoryMode::PreferHugeTlb) ||
+      (q.memoryMode == MemoryMode::System && q.hugePageBytes))
     throw std::invalid_argument("invalid process memory pool bounds");
   return c;
 }
@@ -79,14 +81,12 @@ ProcessMemoryPool::ProcessMemoryPool(PoolConfig c)
   while (result < 0 && errno == EINTR);
   if (result != sizeof(epoch_) || !epoch_)
     throw std::runtime_error("process pool generation failed");
-  void* memory = nullptr;
-  if (posix_memalign(&memory, kRegistrationAlignment, bytes_)) throw std::bad_alloc();
-  arena_ = static_cast<std::byte*>(memory);
-  std::memset(arena_, 0, bytes_);
+  memory_ = ArenaMemory::allocate(bytes_, config_.maxBytes, q.memoryMode, q.hugePageBytes);
+  arena_ = memory_.data();
 }
 ProcessMemoryPool::~ProcessMemoryPool() {
   // A lost owner with DMA uncertainty is not permission to free its memory.
-  if (!txUsed_.load() && !windowsUsed_.load()) std::free(arena_);
+  if (txUsed_.load() || windowsUsed_.load()) memory_.abandon();
 }
 MemoryRegion ProcessMemoryPool::region() const {
   return {arena_, bytes_,
@@ -104,7 +104,8 @@ bool ProcessMemoryPool::compatible(const Config& q) const noexcept {
   const auto& c = config_.connection;
   return q.txSlots == c.txSlots && q.rxSlots == c.rxSlots &&
       q.slotBytes == c.slotBytes && q.transferMode == c.transferMode &&
-      q.sendChunkBytes == c.sendChunkBytes;
+      q.sendChunkBytes == c.sendChunkBytes && q.memoryMode == c.memoryMode &&
+      q.hugePageBytes == c.hugePageBytes;
 }
 void ProcessMemoryPool::updatePeak(std::atomic<uint64_t>& peak, uint64_t value) noexcept {
   auto old = peak.load(std::memory_order_relaxed);

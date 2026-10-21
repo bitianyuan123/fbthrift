@@ -64,7 +64,17 @@
     "shared_mode_default": false,
     "prepared_connections_default": 0,
     "whole_rpc_zero_allocation": false,
-    "shared_context_cq_note": "Context shared; CQ/JFC remain connection-owned. Historical combined field remains false."
+    "shared_context_cq_note": "Context shared; CQ/JFC remain connection-owned. Historical combined field remains false.",
+    "explicit_hugetlb_arena": true,
+    "recorded_hugetlb_fallback": true,
+    "memory_modes": [
+      "system",
+      "hugetlb",
+      "prefer_hugetlb"
+    ],
+    "memory_default": "system",
+    "workflow_recommended_memory_mode": "prefer_hugetlb",
+    "hugetlb_hardware_validated": false
   },
   "workflow": {
     "default_stages": [
@@ -264,5 +274,15 @@
     },
     "hardware_root_cause": "pending failed-case stderr; no capacity threshold or transport protocol change"
   },
-  "registration_alignment_fix_validation": "validation/20261021-write-imm-registration.json"
+  "registration_alignment_fix_validation": "validation/20261021-write-imm-registration.json",
+  "hugetlb_memory_implementation": {
+    "validation": "validation/20261021-hugetlb-memory.json",
+    "guide": "17-memory-allocation.md",
+    "scope": "Private registered arenas and process registered-memory pools; transport remains URMA after memory fallback.",
+    "allocation": "Explicit MAP_HUGETLB with full-range MADV_POPULATE_WRITE; actual rounded allocation budget and matching deallocation.",
+    "fallback": "prefer_hugetlb records mmap/prefault/default-size/budget fallback to System; invalid configuration, logical budget, cleanup, system allocation and provider failures remain errors.",
+    "ownership": "Existing application lease and DMA retirement/quarantine rules retained; rounded tail is not added to remote registration permissions.",
+    "evidence": "requested and actual memory mode/page/bytes plus fallback reason/errno in transport and pool summaries; analysis separates actual allocation profiles.",
+    "hardware_status": "pending ARM HugeTLB registration, transfer, lifecycle and performance acceptance; this development host has no reserved HugeTLB pages or UB device."
+  }
 }

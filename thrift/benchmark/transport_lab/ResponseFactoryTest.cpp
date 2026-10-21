@@ -15,6 +15,7 @@
 #include <folly/io/IOBuf.h>
 #include <folly/io/async/AsyncSocket.h>
 #include <folly/io/async/EventBase.h>
+#include <folly/json.h>
 #include <thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h>
 #include <thrift/lib/cpp2/protocol/CompactProtocol.h>
 #include <thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h>
@@ -24,6 +25,7 @@
 #include <thrift/transport/urmalab/UrmaAsyncTransport.h>
 #include <thrift/transport/urmalab/tests/FakeProvider.h>
 #include <thrift/transport/urmalab/ProcessMemoryPool.h>
+#include "UrmaMetrics.h"
 #endif
 
 using namespace apache::thrift;
@@ -278,6 +280,65 @@ void testFrameAndInitialMetadataPushFactory() {
 }
 
 #ifdef TRANSPORT_LAB_HAS_URMA
+void testMemoryAllocationTelemetry(bool sharedPool, bool preferHuge) {
+  namespace urma = apache::thrift::urmalab;
+  namespace lab = apache::thrift::transport_lab;
+  folly::EventBase evb;
+  auto retirement = std::make_shared<urma::RetirementService>(2);
+  auto firstProvider = std::make_unique<urma::test::FakeProvider>();
+  auto secondProvider = std::make_unique<urma::test::FakeProvider>();
+  firstProvider->pair(secondProvider.get());
+  secondProvider->pair(firstProvider.get());
+  urma::Config config{4, 4, 4096, 4};
+  config.maxArenaBytes = 128 * 1024;
+  if (preferHuge) {
+    config.memoryMode = urma::MemoryMode::PreferHugeTlb;
+    config.hugePageBytes = 2 * 1024 * 1024;
+    // Huge-page rounding exceeds the budget but the logical System arena
+    // fits. This fallback is deterministic without a reserved huge-page pool.
+  }
+  auto pool = sharedPool ? std::make_shared<urma::ProcessMemoryPool>(
+      urma::PoolConfig{config, 8, 2, config.maxArenaBytes}) : nullptr;
+  auto first = std::make_unique<urma::Core>(config, std::move(firstProvider), pool);
+  auto second = std::make_unique<urma::Core>(config, std::move(secondProvider), pool);
+  const auto allocation = first->memoryInfo();
+  assert(first->connect(second->endpoint()));
+  assert(second->connect(first->endpoint()));
+  urma::UrmaAsyncTransport::UniquePtr sender(new urma::UrmaAsyncTransport(
+      &evb, std::move(first), retirement, {}, {}, true));
+  urma::UrmaAsyncTransport::UniquePtr receiver(new urma::UrmaAsyncTransport(
+      &evb, std::move(second), retirement, {}, {}, true));
+  for (auto* transport : {sender.get(), receiver.get()}) {
+    // Server telemetry is captured while the closed transport still exists.
+    transport->closeNow();
+    lab::UrmaMetrics metrics;
+    metrics.capture(*transport);
+    std::ostringstream output;
+    output << "{\"record_type\":\"transport_summary\"";
+    metrics.write(output);
+    output << '}';
+    const auto record = folly::parseJson(output.str());
+    assert(record["memory_mode"] == "system");
+    assert(record["requested_memory_mode"] == (preferHuge ? "prefer_hugetlb" : "system"));
+    assert(record["hugepage_bytes"].asInt() == 0);
+    assert(record["requested_hugepage_bytes"].asInt() == (preferHuge ? 2 * 1024 * 1024 : 0));
+    assert(record["arena_logical_bytes"].asInt() > 0);
+    assert(uint64_t(record["arena_logical_bytes"].asInt()) == allocation.logicalBytes);
+    assert(uint64_t(record["arena_mapped_bytes"].asInt()) == allocation.logicalBytes);
+    if (preferHuge) {
+      assert(!record["memory_fallback_reason"].asString().empty());
+      assert(record["memory_fallback_errno"].asInt() >= 0);
+    } else {
+      assert(record["memory_fallback_reason"].isNull());
+      assert(record["memory_fallback_errno"].asInt() == 0);
+    }
+    if (pool) {
+      assert(allocation.logicalBytes == pool->memoryInfo().logicalBytes);
+      assert(record["registered_arena_bytes"].asInt() < record["arena_logical_bytes"].asInt());
+    }
+  }
+}
+
 void testRegisteredOrdinaryBinary(size_t payloadBytes, bool sharedPool = false) {
   namespace urma = apache::thrift::urmalab;
   folly::EventBase evb;
@@ -417,6 +478,12 @@ int main() {
   currentCase = "initial metadata push / frame";
   testFrameAndInitialMetadataPushFactory();
 #ifdef TRANSPORT_LAB_HAS_URMA
+  for (bool pooled : {false, true}) {
+    for (bool preferHuge : {false, true}) {
+      currentCase = "actual memory allocation telemetry";
+      testMemoryAllocationTelemetry(pooled, preferHuge);
+    }
+  }
   currentCase = "registered ordinary binary 64KiB";
   testRegisteredOrdinaryBinary(64 * 1024);
   currentCase = "registered ordinary binary 2MiB";

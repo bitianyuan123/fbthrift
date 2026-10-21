@@ -48,13 +48,13 @@ post_prepared_work();
 
 ### 14.1.1 注册对齐、ARM 页大小与大页
 
-本次 **4 KiB 足以满足已核查 UDMA TABLE 路径的注册地址对齐约束**，不是“4 KiB 对齐即可保证任意设备注册成功”。设备能力、权限、pin 内存资源以及 SDK 版本仍需满足各自条件。当前 allocator 为 `posix_memalign`，没有显式 HugeTLB 模式；已完成的模拟测试不证明 ARM 不同页配置或大页硬件验收。
+本次 **4 KiB 足以满足已核查 UDMA TABLE 路径的注册地址对齐约束**，不是“4 KiB 对齐即可保证任意设备注册成功”。设备能力、权限、pin 内存资源以及 SDK 版本仍需满足各自条件。当前 allocator 提供 `system`、`hugetlb`、`prefer_hugetlb` 三种模式，分别是普通分配、强制显式大页、大页优先并允许记录后回退。已完成的软件测试不证明 ARM 不同页配置或大页硬件验收；配置与生命周期见[内存分配说明](17-memory-allocation.md)。
 
 | 层次 | 作用及约束 | 当前处理 |
 |---|---|---|
 | UMMU MAPT 权限表 | `MAPT_VPAGE_SHIFT=12`；TABLE grant 起始 VA 按 4096 对齐 | arena 基址对齐；WRITE_IMM 的 RX 导出起点再补齐 |
 | ARM Linux 基本页 | 内核配置可为 4/16/64 KiB；GUP 按系统页固定整个覆盖范围 | 不把基本页大小当作 MAPT 粒度；驱动自行按 `PAGE_MASK` 处理 pin 起点 |
-| 显式 HugeTLB / hugetlbfs | 整块分配、映射及释放遵守实际大页粒度 | 尚未实现；后续 allocator 单独管理映射长度和释放方式 |
+| 显式 HugeTLB / hugetlbfs | 整块分配、映射及释放遵守实际大页粒度 | `ArenaMemory` 保存实际映射长度，使用对应的 `munmap` 释放；预算计入向大页取整的容量 |
 | 透明大页 THP | 内核可提升或拆分底层页，应用可不感知 | 不据此强制所有通信槽或子窗口按大页对齐 |
 
 源码依据为[故障说明中的固定版本](16-two-host-troubleshooting.md#64-kib-write_imm客户端退出-1服务端正常退出)：kernel `drivers/iommu/hisilicon/perm_table.c:37,506` 使用固定 4 KiB 权限粒度，`drivers/iommu/hisilicon/sva.c:225` 另外选择 4/16/64 KiB 地址翻译粒度。`drivers/ub/urma/hw/udma/udma_common.c:86` 从 `va & PAGE_MASK` 开始 pin，并未要求用户传入的 VA 必须等于这个页起点。因此，不能仅因 ARM 基本页为 64 KiB，就推导出 TABLE 注册必须按 64 KiB 对齐。

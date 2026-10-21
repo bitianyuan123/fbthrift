@@ -216,6 +216,45 @@ def validate_execution_environment():
                            "python -O/-OO before running functional acceptance")
 
 
+def memory_inventory(args, *, proc_root=pathlib.Path('/proc'), sys_root=pathlib.Path('/sys')):
+    """Read host/NUMA hugepage inventory; never reserve pages or change policy."""
+    mode = getattr(args, 'urma_memory_mode', 'system')
+    requested = getattr(args, 'urma_hugepage_bytes', 0)
+    text = (proc_root / 'meminfo').read_text()
+    match = re.search(r'^Hugepagesize:\s+(\d+)\s+kB$', text, re.MULTILINE)
+    default = int(match[1]) * 1024 if match else 0
+    selected = (requested or default) if mode != 'system' else 0
+    sizes = []
+    for directory in sorted((sys_root / 'kernel/mm/hugepages').glob('hugepages-*kB')):
+        size = re.fullmatch(r'hugepages-(\d+)kB', directory.name)
+        if not size:
+            continue
+        node = sys_root / f'devices/system/node/node{args.server_numa}/hugepages' / directory.name
+        row = {'page_bytes': int(size[1]) * 1024}
+        for label, base in (('global', directory), ('numa', node)):
+            counts = {}
+            for name in ('nr_hugepages', 'free_hugepages', 'resv_hugepages', 'surplus_hugepages'):
+                try:
+                    counts[name] = int((base / name).read_text().strip())
+                except (OSError, ValueError):
+                    counts[name] = None
+            row[label] = counts
+        sizes.append(row)
+    chosen = next((x for x in sizes if x['page_bytes'] == selected), None)
+    result = {'requested_mode': mode, 'requested_hugepage_bytes': requested,
+              'base_page_bytes': os.sysconf('SC_PAGE_SIZE'),
+              'default_hugepage_bytes': default, 'selected_hugepage_bytes': selected,
+              'numa_node': args.server_numa, 'sizes': sizes,
+              'scope': 'Read-only inventory; free pages are a snapshot, not a reservation or allocation proof.'}
+    result['strict_error'] = None
+    if mode == 'hugetlb' and (not selected or chosen is None):
+        result['strict_error'] = 'Requested HugeTLB size is unavailable; inspect memory-preflight.json or use prefer_hugetlb for explicit memory fallback'
+    # Zero free pages can still permit a surplus allocation. Do not turn a
+    # shared inventory snapshot into an allocation verdict. mmap is decisive.
+    result['no_free_pages_observed'] = bool(chosen and chosen['numa']['free_hugepages'] == 0)
+    return result
+
+
 def preflight(args, output, *, need_build):
     validate_execution_environment()
     required = ["numactl", "taskset", "readelf", "ldd", "urma_admin"]
@@ -239,6 +278,14 @@ def preflight(args, output, *, need_build):
         raise RuntimeError("Requested CPUs are not all on the requested NUMA node.")
     run(["numactl", "--membind", str(args.server_numa),
          "taskset", "--cpu-list", args.server_cpus, "/bin/true"])
+    memory = memory_inventory(args)
+    save(output / 'memory-preflight.json', memory)
+    if memory['strict_error']:
+        raise RuntimeError(memory['strict_error'])
+    # Pin one requested hugepage size for both hosts/plans when available.
+    # prefer_hugetlb can still run with no configured HugeTLB pool.
+    if getattr(args, 'urma_memory_mode', 'system') != 'system' and not args.urma_hugepage_bytes:
+        args.urma_hugepage_bytes = memory['selected_hugepage_bytes']
     include = header_path(args.urma_include)
     library = library_path(args.urma_library)
     admin = run(["urma_admin", "show", "--all", "--whole"],
@@ -282,6 +329,7 @@ def preflight(args, output, *, need_build):
         "cpu_set": args.server_cpus, "numa_node": args.server_numa,
         "cpu_allowed": sorted(allowed),
         "numa_hardware": run(["numactl", "--hardware"]),
+        "memory": memory,
         "urma": {
             "device": args.urma_device, "eid_index": args.urma_eid_index,
             "bonding": args.urma_bonding,
@@ -350,7 +398,7 @@ def check_binaries(directory, output):
         "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
         "urmalab_core_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
-        "urmalab_process_pool_test", "fbthrift_urma_prepared_pool_test",
+        "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",
         "fbthrift_urma_rocket_shutdown_test",
     ]
     result = {}
@@ -409,10 +457,15 @@ def write_plan(args, output, bin_dir, library, *, local):
             for transport, port in (("tcp", 19390), ("urma", 19391))
         ]
         inflight, connections, repeats = [1, 4, 16], [1, 4], args.repeats
+    for case in cases:
+        case["memory_mode"] = getattr(args, "urma_memory_mode", "system") if case["transport"] == "urma" else "system"
+        case["hugepage_bytes"] = getattr(args, "urma_hugepage_bytes", 0) if case["transport"] == "urma" else 0
     common = [
         "--transport={transport}", "--urma_tp_type=1", "--urma_slot_bytes=4072",
         "--urma_tx_slots=128", "--urma_rx_slots=128", "--urma_max_writes=128",
         "--urma_max_connections=128", "--urma_strict_zero_copy=false",
+        "--urma_memory_mode={memory_mode}",
+        "--urma_hugepage_bytes={hugepage_bytes}",
     ]
     server_flags = common + [
         f"--urma_device={args.urma_device}", f"--urma_eid_index={args.urma_eid_index}",
@@ -428,6 +481,7 @@ def write_plan(args, output, bin_dir, library, *, local):
     plan = {
         "schema_version": 1,
         "expected_transport": "{transport}",
+        "urma_requirements": {"memory_mode": "{memory_mode}", "hugepage_bytes": "{hugepage_bytes}"},
         "purpose": "same-EID CTP loopback capability; failure does not establish two-host failure" if local else
                    "same IDL TCP/CTP comparison; 4072-byte URMA payload slots, no zero-copy claim",
         "hosts": hosts,
@@ -488,7 +542,10 @@ def write_strict_plan(args, output, comparison):
         "not validation of bulk payload zero-copy; use generated v2 plans"
     )
     plan["expected_transport"] = "urma"
-    plan["cases"] = [{**case, "transport": "urma", "port": 19391} for case in template["cases"]]
+    plan["cases"] = [{**case, "transport": "urma", "port": 19391,
+                      "memory_mode": getattr(args, "urma_memory_mode", "system"),
+                      "hugepage_bytes": getattr(args, "urma_hugepage_bytes", 0)}
+                     for case in template["cases"]]
     # Preserve the old bounded regression matrix separately from v2 coverage.
     plan["matrix"] = {**template["matrix"], "inflight": [1, 2, 4], "connections": [1]}
     plan["repeats"] = args.repeats
@@ -896,6 +953,8 @@ def check_peer(args, output, report):
         "--urma-include", args.peer_urma_include,
         "--expected-arch", platform.machine(),
         "--expected-header-digest", report["urma"]["header_digest"],
+        "--urma-memory-mode", getattr(args, 'urma_memory_mode', 'system'),
+        "--urma-hugepage-bytes", getattr(args, 'urma_hugepage_bytes', 0),
     ]
     peer_error = None
     try:
@@ -973,6 +1032,10 @@ def main():
                         default="standalone-iodie")
     parser.add_argument("--urma-include", default="")
     parser.add_argument("--urma-library", default="")
+    parser.add_argument("--urma-memory-mode", choices=("system", "hugetlb", "prefer_hugetlb"), default="system",
+                        help="URMA arena: system allocator, strict HugeTLB, or prefer HugeTLB with recorded memory fallback")
+    parser.add_argument("--urma-hugepage-bytes", type=int, default=0,
+                        help="HugeTLB page size in bytes; 0 resolves the host default, never assumes 2 MiB")
     parser.add_argument("--peer", default="root@76.53.151.40")
     parser.add_argument("--peer-root", default=str(ROOT))
     parser.add_argument("--peer-python", default="python3")
@@ -1008,6 +1071,13 @@ def main():
         parser.error("jobs/duration/repeats must be positive; warmup must be nonnegative")
     if args.urma_eid_index < 0 or args.peer_urma_eid_index < 0:
         parser.error("EID indices must be nonnegative")
+    page = args.urma_hugepage_bytes
+    if page and (page < 4096 or page > (1 << 62) or page & (page - 1)):
+        parser.error('urma-hugepage-bytes must be 0 or a power of two in 4096..2^62')
+    if args.urma_memory_mode == 'system' and page:
+        parser.error('urma-hugepage-bytes requires hugetlb or prefer_hugetlb mode')
+    if args.plan_only and args.urma_memory_mode == 'hugetlb' and not page:
+        parser.error('strict HugeTLB plan-only needs explicit --urma-hugepage-bytes; plan-only does not read host memory configuration')
     analysis_only = args.stages == ["analyze"]
     if analysis_only and not args.results:
         parser.error("--stages=analyze requires --results pointing to a workflow output")
@@ -1084,7 +1154,7 @@ def main():
         "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
         "urmalab_core_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
-        "urmalab_process_pool_test", "fbthrift_urma_prepared_pool_test",
+        "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",
         "fbthrift_urma_rocket_shutdown_test",
     ]
     if "build" in args.stages:

@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "Core.h"
+#include "ArenaMemory.h"
 #include "MemoryLayout.h"
 #include "ProcessMemoryPool.h"
 
@@ -23,7 +24,9 @@ Config checkedConfig(Config c, bool processPool = false) {
   if (!c.maxParts) c.maxParts = c.txSlots;
   if (!c.sendChunkBytes || c.sendChunkBytes > 16 * 1024 * 1024 || !c.batchSize || c.batchSize > kPostBatch || !c.signalEvery ||
       c.signalEvery > kPostBatch || c.maxParts > c.txSlots ||
-      static_cast<unsigned>(c.transferMode) > 2)
+      static_cast<unsigned>(c.transferMode) > 2 ||
+      unsigned(c.memoryMode) > unsigned(MemoryMode::PreferHugeTlb) ||
+      (c.memoryMode == MemoryMode::System && c.hugePageBytes))
     throw std::invalid_argument("invalid URMA submission bounds");
   if (!c.txSlots || !c.rxSlots || !c.maxWrites || c.slotBytes < 64 ||
       c.slotBytes > 16 * 1024 * 1024 || c.txSlots > 65536 ||
@@ -83,6 +86,7 @@ PostResult Provider::receiveBatch(const ReceiveRequest* wr, size_t count) noexce
 struct Resources {
   Config config;
   std::unique_ptr<Provider> provider;
+  ArenaMemory memory;
   std::byte* arena{nullptr};
   size_t bytes{0}, stride{0}, rxStride{0}, rxCapacity{0}, rxOffset{0};
   std::vector<std::atomic<uint8_t>> tx, rx;
@@ -121,17 +125,12 @@ struct Resources {
       arena = pool->region().base;
       bytes = pool->windowReservedBytes(); // Not the global registration size.
     } else {
-      void* memory = nullptr;
-      if (posix_memalign(&memory, kRegistrationAlignment, bytes))
-        throw std::bad_alloc();
-      arena = static_cast<std::byte*>(memory);
-      // Touch every byte once, outside the EventBase steady-state path.
-      std::memset(arena, 0, bytes);
+      memory = ArenaMemory::allocate(bytes, c.maxArenaBytes, c.memoryMode, c.hugePageBytes);
+      arena = memory.data();
     }
     releaseFd = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
     if (releaseFd < 0) {
       if (pool) pool->releaseWindow(window);
-      else std::free(arena);
       arena = nullptr;
       throw std::runtime_error("RX release eventfd");
     }
@@ -154,13 +153,12 @@ struct Resources {
         }
         if (windowQuarantined) pool->unquarantineWindow(window);
         pool->releaseWindow(window);
-      } else {
-        std::free(arena);
       }
     } else {
       // Never free registered memory on ambiguous retirement. This is a
       // bounded quarantined closure retained until process exit, not success.
       provider.release();
+      memory.abandon();
       if (pool && !windowQuarantined) pool->quarantineWindow(window);
     }
   }
@@ -1325,6 +1323,9 @@ bool Core::idle() const noexcept {
 }
 size_t Core::reservedBytes() const noexcept {
   return resources_->bytes;
+}
+MemoryAllocationInfo Core::memoryInfo() const noexcept {
+  return resources_->pool ? resources_->pool->memoryInfo() : resources_->memory.info();
 }
 size_t Core::retainedWriteBytes() const noexcept {
   size_t n = finLease_ ? resources_->stride : 0;

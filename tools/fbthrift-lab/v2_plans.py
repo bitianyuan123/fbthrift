@@ -14,6 +14,55 @@ import uuid
 import run as runner
 
 
+MEMORY_MODES = ("system", "hugetlb", "prefer_hugetlb")
+
+
+def check_memory_settings(mode, page_bytes):
+    if mode not in MEMORY_MODES:
+        raise ValueError("memory_mode must be system, hugetlb or prefer_hugetlb")
+    if (type(page_bytes) is not int or page_bytes < 0 or page_bytes > (1 << 62) or
+            (page_bytes and (page_bytes < 4096 or page_bytes & (page_bytes - 1)))):
+        raise ValueError("hugepage_bytes must be 0 (host default) or a power of two in 4096..2^62")
+    if mode == "system" and page_bytes:
+        raise ValueError("system memory_mode requires hugepage_bytes=0")
+    return mode, page_bytes
+
+
+def memory_settings(base, mode=None, page_bytes=None):
+    """Preserve an unambiguous base choice; never resolve the remote default locally."""
+    observed = set()
+    for role in ("server", "client"):
+        for case in base.get("cases", []):
+            if case.get("transport") != "urma":
+                continue
+            argv = base[role]["argv"]
+            flags = {}
+            for i, arg in enumerate(argv):
+                if arg.startswith("--urma_memory_mode=") or arg.startswith("--urma_hugepage_bytes="):
+                    name, value = arg[2:].split("=", 1)
+                    flags[name] = value
+                elif arg in ("--urma_memory_mode", "--urma_hugepage_bytes"):
+                    if i + 1 == len(argv):
+                        raise ValueError("memory flag missing value")
+                    flags[arg[2:]] = argv[i + 1]
+            variables = {**base.get("variables", {}), **case}
+            observed.add((runner.expand(flags.get("urma_memory_mode", "system"), variables),
+                          int(runner.expand(flags.get("urma_hugepage_bytes", "0"), variables))))
+    if len(observed) > 1 and (mode is None or page_bytes is None):
+        raise ValueError("base memory settings differ; explicitly choose memory mode and hugepage bytes")
+    old_mode, old_page = next(iter(observed), ("system", 0))
+    selected_mode = old_mode if mode is None else mode
+    selected_page = (0 if mode == "system" else old_page) if page_bytes is None else page_bytes
+    return check_memory_settings(selected_mode, selected_page)
+
+
+def memory_arguments(parser):
+    parser.add_argument("--urma-memory-mode", "--urma_memory_mode", choices=MEMORY_MODES,
+                        help="inherit base by default; hugetlb is strict, prefer_hugetlb permits recorded fallback")
+    parser.add_argument("--urma-hugepage-bytes", "--urma_hugepage_bytes", type=int,
+                        help="0 selects each host default; an explicit size permits exact capacity modeling")
+
+
 def set_flag(plan, role, name, value):
     prefix = "--" + name
     clean, skip = [], False
@@ -50,7 +99,8 @@ def check_base(base):
     return ports
 
 
-def resource_config(size, inflight, transfer_mode):
+def resource_config(size, inflight, transfer_mode, memory_mode="system", hugepage_bytes=0):
+    check_memory_settings(memory_mode, hugepage_bytes)
     # TX large slots and SEND RX frame slots have different native strides.
     if size == 2097152:
         slot_bytes, tx_slots = 4194304, 16
@@ -67,19 +117,31 @@ def resource_config(size, inflight, transfer_mode):
     rx_stride = (rx_capacity + 24 + 63) & ~63
     # TABLE-mode remote registration requires a 4 KiB aligned RX base.
     alignment_padding = (-tx_slots * tx_stride) % 4096 if transfer_mode == "write_imm" else 0
+    data_bytes = tx_slots * tx_stride + alignment_padding + rx_slots * rx_stride
+    logical_bytes = data_bytes + 64 * (tx_slots + rx_slots)
+    mapped_bytes = (logical_bytes if memory_mode == "system" else
+                    ((logical_bytes + hugepage_bytes - 1) // hugepage_bytes * hugepage_bytes
+                     if hugepage_bytes else None))
     return {
         "slot_bytes": slot_bytes, "tx_slots": tx_slots, "rx_slots": rx_slots,
         "max_parts": tx_slots, "max_writes": max(64, inflight * 2),
         # This excludes descriptor/control storage and provider/driver memory.
         "estimated_data_arena_bytes_per_connection":
-            tx_slots * tx_stride + alignment_padding + rx_slots * rx_stride,
+            data_bytes,
+        "estimated_logical_arena_bytes_per_connection": logical_bytes,
+        "estimated_mapped_arena_bytes_per_connection": mapped_bytes,
+        "mapped_estimate_scope": ("system allocation" if memory_mode == "system" else
+                                  "hugetlb candidate; prefer_hugetlb may fall back"),
     }
 
 
 def make_case(ports, transport, size=64, inflight=1, connections=1,
               transfer_mode="send", poll_mode="adaptive", method="serialize_cpu",
               iobuf_mode="serialize_copy", batch_size=16, signal_every=16,
-              moderation_count=-1, moderation_period_us=-1, idle_fallback="timer"):
+              moderation_count=-1, moderation_period_us=-1, idle_fallback="timer",
+              memory_mode="system", hugepage_bytes=0):
+    if transport == "tcp":
+        memory_mode, hugepage_bytes = "system", 0
     return {
         "transport": transport, "port": ports[transport],
         "method": method, "payload_bytes": size,
@@ -89,7 +151,8 @@ def make_case(ports, transport, size=64, inflight=1, connections=1,
         "batch_size": batch_size, "signal_every": signal_every,
         "moderation_count": moderation_count,
         "moderation_period_us": moderation_period_us,
-        **resource_config(size, inflight, transfer_mode),
+        "memory_mode": memory_mode, "hugepage_bytes": hugepage_bytes,
+        **resource_config(size, inflight, transfer_mode, memory_mode, hugepage_bytes),
     }
 
 
@@ -117,6 +180,7 @@ def build_plan(base, namespace, name, cases, purpose, *,
         urma_requirements={
             "strict_zero_copy": strict, "transfer_mode": "{transfer_mode}",
             "poll_mode": "{poll_mode}", "idle_fallback": "{idle_fallback}",
+            "memory_mode": "{memory_mode}", "hugepage_bytes": "{hugepage_bytes}",
         },
     )
     # ThriftServer allows its worker join up to 20s. Leave that framework
@@ -130,6 +194,7 @@ def build_plan(base, namespace, name, cases, purpose, *,
         "transport": "{transport}", "port": "{port}",
         "iobuf_mode": "{iobuf_mode}",
         "urma_strict_zero_copy": str(strict).lower(),
+        "urma_memory_mode": "{memory_mode}", "urma_hugepage_bytes": "{hugepage_bytes}",
         "urma_transfer_mode": "{transfer_mode}",
         "urma_poll_mode": "{poll_mode}", "urma_idle_fallback": "{idle_fallback}",
         "urma_batch_size": "{batch_size}", "urma_signal_every": "{signal_every}",
@@ -183,12 +248,20 @@ def build_plan(base, namespace, name, cases, purpose, *,
     return plan
 
 
-def generate(base, namespace):
+def generate(base, namespace, *, memory_mode=None, hugepage_bytes=None):
     ports = check_base(base)
+    memory_mode, hugepage_bytes = memory_settings(base, memory_mode, hugepage_bytes)
     specs = {}
 
     def add(name, cases, purpose, **kwargs):
-        specs[name] = build_plan(base, namespace, name, list(cases), purpose, **kwargs)
+        selected = []
+        for case in cases:
+            if case["transport"] == "urma":
+                case.update(memory_mode=memory_mode, hugepage_bytes=hugepage_bytes)
+                case.update(resource_config(case["payload_bytes"], case["inflight"],
+                                            case["transfer_mode"], memory_mode, hugepage_bytes))
+            selected.append(case)
+        specs[name] = build_plan(base, namespace, name, selected, purpose, **kwargs)
 
     add("functional",
         (case for method in ("serialize_cpu", "echo_cpu")
@@ -268,12 +341,14 @@ def main():
                         help="two-host-plan.json from the deployed entry point")
     parser.add_argument("--output", required=True, type=Path,
                         help="new directory; existing directories are never overwritten")
+    memory_arguments(parser)
     args = parser.parse_args()
     base_path = args.base.resolve()
     base = json.loads(base_path.read_text())
     output = args.output.resolve()
     namespace = "v2-" + uuid.uuid4().hex
-    plans = generate(base, namespace)
+    plans = generate(base, namespace, memory_mode=args.urma_memory_mode,
+                     hugepage_bytes=args.urma_hugepage_bytes)
     output.mkdir(parents=True, exist_ok=False)
     index = {
         "schema_version": 1, "status": "prepared_not_executed",
@@ -286,7 +361,9 @@ def main():
             "Default: functional then comparison. Optional plans are not automatically executed.",
             "2-MiB SEND is conditional: RX depth>=1024, CQ depth>=1040, native small SEND RX stride.",
             "If hardware capability is insufficient, retain an explicit skipped result; never silently reduce payload.",
-            "Arena estimates exclude control/descriptors/provider/driver memory; actual reserved/RSS/memlock decide admission.",
+            "Data estimates exclude control storage; logical/mapped arena estimates include it, but exclude provider/driver/C++ memory.",
+            "hugepage_bytes=0 is resolved on the endpoint; mapped estimate remains unknown, never an assumed 2-MiB default.",
+            "prefer_hugetlb may fall back with a recorded reason; compare actual memory profiles and do not label fallback runs as hugepage results.",
             "All URMA strict plans require actual both-endpoint transport, complete capture and zero staging copy.",
             "legacy-staging is a separate compatibility comparison, not strict zero-copy evidence.",
             "App/perf/BPF each run independently; diagnostic throughput is not the uninstrumented baseline.",
@@ -306,6 +383,14 @@ def main():
             "max_estimated_data_arena_bytes_per_endpoint": max(
                 c["estimated_data_arena_bytes_per_connection"] * c["connections"]
                 for c in plan["cases"] if c["transport"] == "urma"),
+            "max_estimated_logical_arena_bytes_per_endpoint": max(
+                c["estimated_logical_arena_bytes_per_connection"] * c["connections"]
+                for c in plan["cases"] if c["transport"] == "urma"),
+            "max_estimated_mapped_candidate_bytes_per_endpoint": (
+                None if any(c["estimated_mapped_arena_bytes_per_connection"] is None
+                            for c in plan["cases"] if c["transport"] == "urma") else
+                max(c["estimated_mapped_arena_bytes_per_connection"] * c["connections"]
+                    for c in plan["cases"] if c["transport"] == "urma")),
         }
     (output / "index.json").write_text(json.dumps(index, indent=2) + "\n")
     commands = ["#!/usr/bin/env bash", "set -euo pipefail",

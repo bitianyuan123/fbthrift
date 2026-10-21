@@ -268,6 +268,8 @@ mkdir -p "$OUT"
 正式矩阵、绑核/NUMA、制品校验和结果回传使用
 [双机指南](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
 
+URMA 注册内存可在两端设置 `--urma_memory_mode=prefer_hugetlb`：显式大页不可用时记录原因并回退普通分配，通信仍走 URMA。`system` 保留原默认行为，`hugetlb` 禁止回退用于专项验收；`--urma_hugepage_bytes=0` 读取主机默认尺寸。实际分配写入 `transport_summary` 与启用的进程池快照，不能仅凭启动参数认定大页成功。双机组合入口使用连字符形式 `--urma-memory-mode`，完整说明见[内存分配与大页](../../../docs/fbthrift-analysis/17-memory-allocation.md)。
+
 ## 采集和 URMA 对照在功能通过后进行
 
 基线关闭采样；应用、perf-stat、perf-record、BPF 各跑独立轮次。

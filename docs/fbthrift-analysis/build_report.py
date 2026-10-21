@@ -47,6 +47,7 @@ DOCS = [
     "16-two-host-workflow.md",
     "16-two-host-reference.md",
     "16-two-host-troubleshooting.md",
+    "17-memory-allocation.md",
 ]
 assets = ROOT / "diagrams"
 assets.mkdir(exist_ok=True)

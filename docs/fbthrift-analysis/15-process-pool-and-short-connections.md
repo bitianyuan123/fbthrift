@@ -37,7 +37,9 @@ sharedBytes =
 
 `receiveWindows` 是配置容量，整池在启动时申请、触页、注册，空窗口也属于常驻容量。活跃窗口、预备连接、仍被业务 IOBuf 持有的窗口及隔离窗口都占用该容量。预算必须另外计入 IOBuf 元数据、RPC 对象、队列描述符、设备/驱动资源；Native 的 `registeredBytes` 会包含有重叠地址的本地段与导出段注册长度，不能当作物理 RSS。
 
-对齐填充最多 4095 字节，私有模式每连接一份，共享模式每池一份；它计入 `maxArenaBytes`/`maxBytes` 与整池 `capacityBytes`。`region.txBytes` 仍是实际全局 TX 槽长度，不能因 RX 起点后移而包含填充；RX 导出长度、每连接窗口偏移/长度和 `windowReservedBytes` 均不扩大。SEND/READ 的 gap 为零，READ 导出 TX 起点仍为 arena 基址。规则由共享 [MemoryLayout.h](../../thrift/transport/urmalab/MemoryLayout.h) 实现；4 KiB 注册要求、参照源码版本及现场证据见[故障说明](16-two-host-troubleshooting.md#64-kib-write_imm客户端退出-1服务端正常退出)，不由目标机可能采用的页大小或大页策略推断。
+下列字节数仍是有效布局容量；显式 HugeTLB 另将整块分配长度向所选页大小取整，并按取整后长度检查预算。`capacityBytes` 保持有效布局容量，实际分配长度由 `arena_mapped_bytes` 单独报告；共享池记录不能按连接重复相加。
+
+注册起点对齐填充最多 4095 字节，私有模式每连接一份，共享模式每池一份；它计入 `maxArenaBytes`/`maxBytes` 与整池 `capacityBytes`。`region.txBytes` 仍是实际全局 TX 槽长度，不能因 RX 起点后移而包含填充；RX 导出长度、每连接窗口偏移/长度和 `windowReservedBytes` 均不扩大。SEND/READ 的 gap 为零，READ 导出 TX 起点仍为 arena 基址。规则由共享 [MemoryLayout.h](../../thrift/transport/urmalab/MemoryLayout.h) 实现；4 KiB 注册要求、参照源码版本及现场证据见[故障说明](16-two-host-troubleshooting.md#64-kib-write_imm客户端退出-1服务端正常退出)，不由目标机可能采用的页大小或大页策略推断。
 
 源码：[ProcessMemoryPool.h](../../thrift/transport/urmalab/ProcessMemoryPool.h)、[ProcessMemoryPool.cpp](../../thrift/transport/urmalab/ProcessMemoryPool.cpp)。
 
@@ -52,7 +54,7 @@ auto native = std::make_shared<NativeProcessPool>(nativeConfig, memory, importLi
 native->prewarm();           // serve/connect 前；失败不进入业务阶段
 ```
 
-进程可以按设备、NUMA 策略、应用权限域建立多个 pool 对象；并非跨全部设备和租户强行共享一个段。当前没有自动 NUMA 分配或大页分配器，不能把上述分组能力写成已实现 NUMA 优化。
+进程可以按设备、NUMA 策略、应用权限域建立多个 pool 对象；并非跨全部设备和租户强行共享一个段。当前通过进程的 `numactl --membind` 策略约束 NUMA，不做自动节点选择。`ArenaMemory` 已支持显式 HugeTLB、普通分配及大页失败回退；这不等于已验证目标设备的 NUMA 或大页性能收益。配置和实际分配记录见[内存分配说明](17-memory-allocation.md)。
 
 ## 15.2 资源归属与热路径
 

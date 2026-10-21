@@ -4,6 +4,26 @@
 #ifdef TRANSPORT_LAB_HAS_URMA
 #include <thrift/transport/urmalab/UrmaAsyncTransport.h>
 namespace apache::thrift::transport_lab {
+inline const char* memoryModeName(urmalab::MemoryMode mode) {
+  switch (mode) {
+    case urmalab::MemoryMode::System: return "system";
+    case urmalab::MemoryMode::HugeTlb: return "hugetlb";
+    case urmalab::MemoryMode::PreferHugeTlb: return "prefer_hugetlb";
+  }
+  return "unknown";
+}
+inline void writeMemoryAllocationInfo(
+    std::ostream& out, const urmalab::MemoryAllocationInfo& memory) {
+  out << ",\"memory_mode\":" << quote(memoryModeName(memory.mode))
+      << ",\"requested_memory_mode\":" << quote(memoryModeName(memory.requestedMode))
+      << ",\"arena_logical_bytes\":" << memory.logicalBytes
+      << ",\"arena_mapped_bytes\":" << memory.mappedBytes
+      << ",\"hugepage_bytes\":" << memory.hugePageBytes
+      << ",\"requested_hugepage_bytes\":" << memory.requestedHugePageBytes
+      << ",\"memory_fallback_errno\":" << memory.fallbackErrno
+      << ",\"memory_fallback_reason\":"
+      << (memory.fallbackReason ? quote(memory.fallbackReason) : "null");
+}
 // One snapshot schema is used by client and server. Server capture copies only
 // fixed-size values at connection destruction; formatting happens after serve.
 struct UrmaMetrics {
@@ -11,6 +31,7 @@ struct UrmaMetrics {
   urmalab::PollingConfig polling;
   urmalab::Counters counters;
   urmalab::PollingCounters policy;
+  urmalab::MemoryAllocationInfo memory;
   uint64_t arenaBytes{0}, timerWakes{0}, timerLateNs{0};
   bool strict{false};
   void capture(const urmalab::UrmaAsyncTransport& transport) noexcept {
@@ -19,11 +40,15 @@ struct UrmaMetrics {
     counters = transport.counters();
     policy = transport.pollingCounters();
     arenaBytes = transport.registeredArenaBytes();
+    memory = transport.memoryInfo();
     timerWakes = transport.timerWakeCount();
     timerLateNs = transport.timerWakeLateNs();
     strict = transport.getZeroCopy();
   }
   void write(std::ostream& out) const {
+    // Shared connections report the same process allocation. These sizes
+    // describe backing memory and must not be summed across those connections.
+    writeMemoryAllocationInfo(out, memory);
     const char* mode = config.transferMode == urmalab::TransferMode::Send
         ? "send"
         : config.transferMode == urmalab::TransferMode::WriteImm ? "write_imm"

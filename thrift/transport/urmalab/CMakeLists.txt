@@ -4,7 +4,7 @@ project(fbthrift_urmalab LANGUAGES CXX)
 option(URMALAB_NATIVE "Build the real liburma provider (dlopen runtime)" OFF)
 option(URMALAB_FOLLY "Build the Folly AsyncTransport adapter" OFF)
 option(URMALAB_TESTS "Build deterministic state-machine tests" ON)
-add_library(fbthrift_urmalab_core Core.cpp ProcessMemoryPool.cpp)
+add_library(fbthrift_urmalab_core ArenaMemory.cpp Core.cpp ProcessMemoryPool.cpp)
 target_compile_features(fbthrift_urmalab_core PUBLIC cxx_std_20)
 target_include_directories(fbthrift_urmalab_core PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 find_package(Threads REQUIRED)
@@ -28,6 +28,17 @@ if(URMALAB_FOLLY)
 endif()
 if(URMALAB_TESTS)
   enable_testing()
+  # Compile the allocator consumers here so syscall wrapping also works when
+  # the production core target is configured as a shared library.
+  add_executable(urmalab_arena_test tests/ArenaMemoryTest.cpp tests/FakeProvider.cpp
+    ArenaMemory.cpp Core.cpp ProcessMemoryPool.cpp)
+  target_compile_features(urmalab_arena_test PRIVATE cxx_std_20)
+  target_include_directories(urmalab_arena_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_link_libraries(urmalab_arena_test PRIVATE Threads::Threads)
+  target_link_options(urmalab_arena_test PRIVATE
+    -Wl,--wrap=mmap -Wl,--wrap=munmap -Wl,--wrap=madvise
+    -Wl,--wrap=posix_memalign -Wl,--wrap=open)
+  add_test(NAME urmalab_arena_test COMMAND urmalab_arena_test)
   add_executable(urmalab_core_test tests/CoreTest.cpp tests/FakeProvider.cpp)
   target_link_libraries(urmalab_core_test PRIVATE fbthrift_urmalab_core)
   add_test(NAME urmalab_core_test COMMAND urmalab_core_test)

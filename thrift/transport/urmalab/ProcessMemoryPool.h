@@ -1,6 +1,7 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #pragma once
 #include "Core.h"
+#include "ArenaMemory.h"
 
 namespace apache::thrift::urmalab {
 
@@ -32,6 +33,7 @@ class ProcessMemoryPool final
   MemoryRegion region() const;
   MemoryRegion region(uint32_t window) const;
   Snapshot snapshotStats() const noexcept;
+  MemoryAllocationInfo memoryInfo() const noexcept { return memory_.info(); }
   bool compatible(const Config&) const noexcept;
   uint32_t acquireTx() noexcept;
   void releaseTx(uint32_t) noexcept;
@@ -66,6 +68,7 @@ class ProcessMemoryPool final
   size_t bytes_{0}, txStride_{0}, rxStride_{0}, rxOffset_{0},
       controlOffset_{0}, rxWindowBytes_{0}, controlWindowBytes_{0};
   std::byte* arena_{nullptr};
+  ArenaMemory memory_;
   uint64_t epoch_{0};
   Bitmap txFree_, windowsFree_;
   std::atomic<uint64_t> txUsed_{0}, txPeak_{0}, txMisses_{0},

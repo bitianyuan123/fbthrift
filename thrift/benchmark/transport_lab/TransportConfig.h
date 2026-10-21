@@ -20,6 +20,10 @@ DEFINE_uint32(
     urma_rx_slots, 64, "Preallocated registered RX slots per connection");
 DEFINE_uint32(
     urma_slot_bytes, 65536, "Registered slot capacity per connection");
+DEFINE_string(
+    urma_memory_mode, "system", "Registered arena allocation: system|hugetlb|prefer_hugetlb");
+DEFINE_uint64(
+    urma_hugepage_bytes, 0, "HugeTLB page size in bytes; 0 selects the system default");
 DEFINE_uint32(
     urma_max_writes, 64, "Preallocated outstanding write descriptors");
 DEFINE_uint32(urma_max_connections, 128, "Process-wide retirement capacity");
@@ -80,6 +84,7 @@ DEFINE_int32(
 #include <thrift/transport/urma_rpc/TransportFactory.h>
 #include <thrift/transport/urmalab/ProcessMemoryPool.h>
 #include <thrift/transport/urmalab/UrmaAsyncTransport.h>
+#include "UrmaMetrics.h"
 #endif
 
 namespace apache::thrift::transport_lab {
@@ -105,6 +110,13 @@ inline void validateTransport() {
     require(
         FLAGS_urma_max_connections > 0,
         "urma_max_connections must be positive");
+    require(
+        FLAGS_urma_memory_mode == "system" || FLAGS_urma_memory_mode == "hugetlb" ||
+            FLAGS_urma_memory_mode == "prefer_hugetlb",
+        "urma_memory_mode must be system, hugetlb or prefer_hugetlb");
+    require(
+        FLAGS_urma_memory_mode != "system" || FLAGS_urma_hugepage_bytes == 0,
+        "urma_hugepage_bytes requires urma_memory_mode=hugetlb or prefer_hugetlb");
     require(
         FLAGS_urma_transfer_mode == "send" ||
             FLAGS_urma_transfer_mode == "write_imm" ||
@@ -146,6 +158,10 @@ inline std::shared_ptr<apache::thrift::urma_rpc::Options> makeUrmaOptions() {
   options->queues.slotBytes = FLAGS_urma_slot_bytes;
   options->queues.maxWrites = FLAGS_urma_max_writes;
   using namespace apache::thrift::urmalab;
+  options->queues.memoryMode = FLAGS_urma_memory_mode == "hugetlb"
+      ? MemoryMode::HugeTlb : FLAGS_urma_memory_mode == "prefer_hugetlb"
+      ? MemoryMode::PreferHugeTlb : MemoryMode::System;
+  options->queues.hugePageBytes = FLAGS_urma_hugepage_bytes;
   options->queues.transferMode = FLAGS_urma_transfer_mode == "write_imm"
       ? TransferMode::WriteImm
       : FLAGS_urma_transfer_mode == "read" ? TransferMode::Read
@@ -224,6 +240,7 @@ inline void writeProcessPoolSnapshot(
   if (pool) {
     const auto native = pool->snapshotStats();
     const auto memory = pool->memoryPool()->snapshotStats();
+    writeMemoryAllocationInfo(out, pool->memoryPool()->memoryInfo());
     out << ",\"pool_id\":" << pool->memoryPool()->region().poolEpoch
         << ",\"metrics\":{\"failed\":" << (native.failed ? "true" : "false");
     out << ",\"contexts_created\":" << native.contextsCreated;

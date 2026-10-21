@@ -118,3 +118,13 @@ urmalab/UrmaAsyncTransport.cpp   drive()
 **修复边界：** [MemoryLayout.h](../../thrift/transport/urmalab/MemoryLayout.h) 统一计算 WRITE_IMM 的 RX 起点，在 TX 与 RX 之间加入最多 4095 字节填充。本用例增加 2048 字节，RX 起点为 `8392704`，arena 总容量为 `16787456`。Core、NativeProvider、进程池和测试 provider 使用同一计算；填充计入内存预算与总容量，但不加入导出的 TX/RX 范围。READ 仍从 arena 基址导出实际 TX 长度；slot 容量、stride、窗口长度、Endpoint 字段语义和能力门槛不变。私有模式每连接计算填充，共享模式每池计算一次，见[容量公式](15-process-pool-and-short-connections.md#151-规模与容量)。
 
 **诊断与验证：** 注册失败现区分 SDK 空返回和扩展描述拒绝，保留本次 errno（未设置时明确标注）、注册地址/长度/权限及扩展字段；不沿用无关旧 errno。资源准备早失败也保留真实请求模式、slot 容量和所需读写字节数。本地回归覆盖两种现场布局、共享池不同 TX 容量、精确预算边界、导出范围不扩张及错误分支；模拟设备结果不代替目标机重测。历史失败项仍为失败，后续未执行项不能记为通过；恢复执行继续使用原操作指南。
+
+## 大页不可用时，功能是否应该失败
+
+**需求与原因：** 大页是内存分配优化，不应成为普通 URMA 业务的必备环境条件。两端未配置 HugeTLB、所绑 NUMA 节点容量不足、权限或尺寸不支持时，业务可以使用普通内存注册并通信；但不能把这个结果算作大页性能验收。此前仅有 `posix_memalign`，没有显式大页路径；WRITE_IMM 注册起点的 4 KiB 对齐修复与这里的整块分配策略是两个问题。
+
+**修复：** 新增 `prefer_hugetlb`，大页申请失败或取整后超预算时，记录原因后回退 `system`；新增 `hugetlb` 用于禁止回退的专项测试。非法配置、溢出、有效布局超预算、普通分配失败仍报错；注册和设备错误不会被吞掉。映射成功后使用可返回错误的 `MADV_POPULATE_WRITE` 预填页，避免把大页首次缺页失败直接变成 SIGBUS；预填失败先撤销映射，再回退或报错。两种申请均由统一 RAII 分配器管理，保持 DMA 安全退休后释放。共享池按整池申请，不逐连接重复申请大页。
+
+**观测：** stderr 的 `URMA hugetlb allocation fallback` 含失败原因、errno、尝试的页/映射大小和实际模式；日志限频不影响 JSONL 中的实际分配汇总。`requested_memory_mode=prefer_hugetlb`、`memory_mode=system` 表示内存回退，不能据此判断 TCP fallback。URMA 是否建立并收发，仍核对原传输及业务验收。强制大页失败应先检查 `memory-preflight.json`、对端 preflight 和 stderr；无需上传整包。
+
+**继续操作：** 更新工程后执行[操作指南第 2 步](16-two-host-workflow.md#2-更新代码构建部署并做功能测试)，其中已带优先模式。详细配置、NUMA、大页尺寸与性能比较见[内存分配说明](17-memory-allocation.md)。当前本地软件回归与目标 ARM/UB 硬件大页验收分开记录。

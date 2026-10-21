@@ -108,6 +108,21 @@ def process_snapshot(pid, with_smaps=False):
     }
 
 
+def page_configuration(huge_root=Path("/sys/kernel/mm/hugepages"),
+                       node_root=Path("/sys/devices/system/node")):
+    """Read pool inventory only; free/reserved counts are shared, not ownership proof."""
+    paths = sorted(huge_root.glob("hugepages-*kB")) + sorted(
+        node_root.glob("node[0-9]*/hugepages/hugepages-*kB"))
+    return {
+        "base_page_bytes": os.sysconf("SC_PAGE_SIZE"),
+        "meminfo": read("/proc/meminfo"),
+        "hugetlb_pools": {str(path): {name: read(path / name) for name in (
+            "nr_hugepages", "free_hugepages", "resv_hugepages", "surplus_hugepages")}
+            for path in paths},
+        "scope": "host and NUMA pool inventory; actual arena mode/size requires transport_summary",
+    }
+
+
 def host_snapshot():
     begin = time.monotonic_ns()
     paths = (
@@ -120,6 +135,7 @@ def host_snapshot():
         "monotonic_begin_ns": begin,
         "monotonic_end_ns": time.monotonic_ns(),
         "files": {path: read(path) for path in paths},
+        "memory_pages": page_configuration(),
         "scope": "host_or_network_namespace_shared_with_other_workloads",
     }
 
@@ -165,6 +181,7 @@ def metadata(repositories=(), binaries=(), metadata_files=()):
         "hostname": platform.node(), "kernel": platform.release(), "machine": platform.machine(),
         "python": platform.python_version(), "realtime_ns": time.time_ns(),
         "monotonic_ns": time.monotonic_ns(), "files": {p: read(p) for p in files},
+        "memory_pages": page_configuration(),
         "tools": {name: shutil.which(name) for name in ("perf", "bpftrace", "numactl", "taskset", "g++")},
         "repositories": {
             path: {

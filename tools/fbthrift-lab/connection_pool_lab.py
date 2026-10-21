@@ -17,8 +17,10 @@ import sys
 import uuid
 
 import run as runner
+from analyze import arena_profiles, analyze_run as analyze_transport_run
 from collect import key_values
-from v2_plans import build_plan, check_base, make_case, set_flag
+from v2_plans import (build_plan, check_base, check_memory_settings, make_case,
+                      memory_arguments, memory_settings, set_flag)
 
 
 def integer(config, name, default=None, minimum=0):
@@ -69,6 +71,10 @@ def capacity_model(config):
     rx_window = rx * rx_stride
     control_window = 64 * (tx_quota + rx)
     arena = tx_bytes + rx_padding + windows * (rx_window + control_window)
+    memory_mode, hugepage_bytes = check_memory_settings(
+        config.get("memory_mode", "system"), integer(config, "hugepage_bytes", 0))
+    if memory_mode == "hugetlb" and hugepage_bytes == 0:
+        raise ValueError("strict hugetlb capacity requires resolved hugepage_bytes; host default is unknown")
     retiring = integer(config, "retiring_connections_per_process", 0)
     quarantined = integer(config, "quarantined_connections_per_process", 0)
     prepared = integer(config, "prepared_ready_connections_per_process", 0)
@@ -78,8 +84,26 @@ def capacity_model(config):
     tx_demand = endpoints * assumed_tx + quarantine_tx
     maximum = integer(config, "max_bytes_per_process", 1 << 30, 1)
     retirement_capacity = integer(config, "retirement_slots", 128, 1)
-    private_arena = endpoints * (
-        tx_quota * tx_stride + private_rx_padding + rx_window + control_window)
+    private_logical = tx_quota * tx_stride + private_rx_padding + rx_window + control_window
+    huge_mapped = ((arena + hugepage_bytes - 1) // hugepage_bytes * hugepage_bytes
+                   if hugepage_bytes else None)
+    if memory_mode == "system":
+        reserved, reservation_status = arena, "system_exact"
+    elif huge_mapped is None:
+        reserved, reservation_status = None, "host_default_hugepage_size_unknown; system_fallback_allowed"
+    elif memory_mode == "prefer_hugetlb" and huge_mapped > maximum:
+        reserved, reservation_status = arena, "system_fallback_required_by_budget"
+    else:
+        reserved, reservation_status = huge_mapped, "hugetlb_candidate"
+    private_mapped = (private_logical if memory_mode == "system" else
+                      ((private_logical + hugepage_bytes - 1) // hugepage_bytes * hugepage_bytes
+                       if hugepage_bytes else None))
+    private_maximum = integer(config, "private_max_bytes_per_connection", 1 << 30, 1)
+    private_huge_candidate = private_mapped if memory_mode != "system" else None
+    if (memory_mode == "prefer_hugetlb" and private_mapped is not None and
+            private_mapped > private_maximum):
+        private_mapped = private_logical
+    private_arena = endpoints * private_mapped if private_mapped is not None else None
     distinct_peers = processes - 1 if topology != "explicit" else (
         1 if processes == 2 and endpoints else None)
     minimum_imports = 0 if mode == "send" else distinct_peers
@@ -97,22 +121,34 @@ def capacity_model(config):
             "rx_bytes_per_window": rx_window,
             "control_bytes_per_window": control_window,
             "receive_window_capacity": windows,
-            "reserved_arena_bytes": arena, "max_bytes": maximum,
+            "memory_mode": memory_mode, "hugepage_bytes": hugepage_bytes,
+            "logical_arena_bytes": arena, "system_candidate_arena_bytes": arena,
+            "hugetlb_candidate_arena_bytes": huge_mapped,
+            "hugetlb_candidate_within_budget": huge_mapped <= maximum if huge_mapped is not None else None,
+            "reserved_arena_bytes": reserved, "reservation_status": reservation_status,
+            "max_bytes": maximum,
             "tx_lease_demand_assumption": tx_demand,
             "receive_window_demand_assumption": window_demand,
             "retirement_slot_demand_assumption": window_demand,
             "retirement_slot_capacity": retirement_capacity,
         },
-        "modeled_total_arena_bytes": processes * arena,
+        "modeled_total_arena_bytes": processes * reserved if reserved is not None else None,
         "minimum_segment_imports_one_pool_generation": {
             "per_process": minimum_imports,
             "global": minimum_imports * processes if minimum_imports is not None else None,
             "assumptions": "one successful import per contacted distinct peer pool in bulk mode; evictions/restarts can only add calls",
         },
         "private_per_connection_arena_reference_bytes_per_process": private_arena,
+        "private_logical_arena_bytes_per_connection": private_logical,
+        "private_mapped_candidate_bytes_per_connection": private_mapped,
+        "private_hugetlb_candidate_bytes_per_connection": private_huge_candidate,
+        "private_max_bytes_per_connection": private_maximum,
+        "private_arena_within_budget": (private_mapped <= private_maximum if memory_mode == "hugetlb"
+                                         else private_logical <= private_maximum),
         "private_rx_registration_padding_bytes_per_connection": private_rx_padding,
         "admission_checks": {
-            "arena_within_budget": arena <= maximum,
+            "arena_within_budget": (huge_mapped <= maximum if memory_mode == "hugetlb"
+                                    else arena <= maximum),
             "receive_windows_cover_assumed_live_and_retiring_connections":
                 windows >= window_demand,
             "global_tx_covers_assumed_live_leases": global_tx >= tx_demand,
@@ -124,7 +160,8 @@ def capacity_model(config):
             "rx": "receive_windows * rx_slots_per_connection * rx_stride",
             "control": "receive_windows * 64 * (tx_quota_per_connection + rx_slots_per_connection)",
             "rx_padding": "(-tx) % 4096 for write_imm, otherwise 0; once per pool",
-            "reservation": "tx + rx_padding + rx + control; not connections * tx_quota * tx_stride",
+            "logical": "tx + rx_padding + rx + control; not connections * tx_quota * tx_stride",
+            "reservation": "system=logical; hugetlb=round_up(logical, resolved hugepage_bytes); once per pool, once per private connection",
         },
         "source": "fbthrift/thrift/transport/urmalab/ProcessMemoryPool.cpp",
         "excluded": [
@@ -140,6 +177,8 @@ def capacity_model(config):
             "Retirement and quarantine consume capacity until safe release; local close alone is not proof.",
             "A prepared but not connected Core reserves an RX/control window and a retirement slot.",
             "Two-host runner experiments do not measure a full-mesh deployment.",
+            "prefer_hugetlb is allowed to use system memory; candidate hugepage reservation is not proof of an actual huge allocation.",
+            "An unknown default hugepage size leaves mapped bytes unknown; budget admission for prefer_hugetlb covers only its permitted system fallback.",
             "Import-cache misses have a distinct-peer-pool lower bound: a full mesh with one pool per peer still has O(N^2) imports globally; pooling removes repeats, not distinct peers.",
         ],
     }
@@ -190,6 +229,8 @@ def effective_capacity(plan, case, role):
         "slot_bytes": int(flags["urma_slot_bytes"]),
         "send_chunk_bytes": int(flags["urma_send_chunk_bytes"]),
         "transfer_mode": flags["urma_transfer_mode"],
+        "memory_mode": flags.get("urma_memory_mode", "system"),
+        "hugepage_bytes": int(flags.get("urma_hugepage_bytes", "0")),
         "max_bytes_per_process": int(flags["urma_pool_max_bytes"]),
         "prepared_ready_connections_per_process": int(flags["urma_prepared_connections"]),
         # Budget one previous round's asynchronous retirement, not arbitrary
@@ -204,6 +245,8 @@ def effective_capacity(plan, case, role):
             if failed:
                 raise ValueError(role + " process pool capacity rejected: " + ", ".join(failed))
         else:
+            if not result["private_arena_within_budget"]:
+                raise ValueError(role + " private arena exceeds per-connection memory budget")
             needed = config["connections_per_process"] * 2 + config["prepared_ready_connections_per_process"]
             if needed > config["retirement_slots"]:
                 raise ValueError(role + " private retirement capacity cannot cover active/prepared/one retiring round")
@@ -213,8 +256,10 @@ def effective_capacity(plan, case, role):
 
 
 def generate_plans(base, namespace, *, connection_counts=(1, 4, 16, 64),
-                   rounds=20, repeats=2, modes=("send", "write_imm", "read")):
+                   rounds=20, repeats=2, modes=("send", "write_imm", "read"),
+                   memory_mode=None, hugepage_bytes=None):
     ports = check_base(base)
+    memory_mode, hugepage_bytes = memory_settings(base, memory_mode, hugepage_bytes)
     if (not connection_counts or any(type(n) is not int or not 1 <= n <= 64
                                      for n in connection_counts) or
             type(rounds) is not int or not 2 <= rounds <= 10000 or
@@ -233,7 +278,8 @@ def generate_plans(base, namespace, *, connection_counts=(1, 4, 16, 64),
             variants = [("tcp", "private", "send")]
             variants += [("urma", pool, mode) for mode in modes for pool in ("private", "process")]
             for transport, pool, mode in variants:
-                case = make_case(ports, transport, inflight=k, connections=k, transfer_mode=mode)
+                case = make_case(ports, transport, inflight=k, connections=k, transfer_mode=mode,
+                                 memory_mode=memory_mode, hugepage_bytes=hugepage_bytes)
                 case.update(
                     connection_rounds=round_count, connection_round_pause_ms=pause,
                     pool_mode=pool, process_pool=str(pool == "process").lower(),
@@ -245,6 +291,9 @@ def generate_plans(base, namespace, *, connection_counts=(1, 4, 16, 64),
                 # make_case's old per-connection estimate describes a different
                 # allocation; do not leak it into the process-pool plan.
                 case.pop("estimated_data_arena_bytes_per_connection", None)
+                case.pop("estimated_logical_arena_bytes_per_connection", None)
+                case.pop("estimated_mapped_arena_bytes_per_connection", None)
+                case.pop("mapped_estimate_scope", None)
                 yield case
 
     def add(name, counts, round_count, pause, functional=False):
@@ -535,6 +584,8 @@ def pool_snapshots(records):
         result.append({
             "role": role, "process_instance": instance, "pool_id": pool_id,
             "snapshots": len(snapshots), "fields": values,
+            "arena_memory_profiles": arena_profiles(snapshots),
+            "arena_memory_scope": "one actual pool allocation; do not sum repeated snapshots or per-connection views",
             "missing_counters": sorted(POOL_COUNTERS - set(fields)),
             "round_deltas": per_round,
             "failed_observed": any(s.get("metrics", {}).get("failed") is True for s in snapshots),
@@ -554,6 +605,7 @@ def pool_snapshots(records):
                 "import_successes": "SDK import_seg successes when this optional counter is present",
                 "import_failures": "combined cache-full, eviction-unimport and SDK-import failures; not SDK failure count",
                 "capacity_bytes": "one process pool payload/control arena; excludes provider/driver and C++ metadata",
+                "arena_mapped_bytes": "one actual allocation, including hugetlb rounding; registration still uses logical ranges",
             },
             "unavailable": ["failed SDK registration attempts", "unregister/unimport call counts"],
             "warning": "No substitution from transport_summary.registration_calls; missing counters are unknown, not zero"}
@@ -576,11 +628,14 @@ def process_memory(records):
                 "begin_ns": snapshot.get("monotonic_begin_ns"),
                 "end_ns": snapshot.get("monotonic_end_ns"), **status,
                 "Pss": smaps.get("Pss"),
+                "Shared_Hugetlb": smaps.get("Shared_Hugetlb"),
+                "Private_Hugetlb": smaps.get("Private_Hugetlb"),
             })
     processes = []
     for (host, role, pid, start_ticks), snapshots in sorted(groups.items()):
         fields = {}
-        for field in ("VmRSS", "VmHWM", "VmSize", "VmLck", "Pss"):
+        for field in ("VmRSS", "VmHWM", "VmSize", "VmLck", "VmHugetlb", "Pss",
+                      "Shared_Hugetlb", "Private_Hugetlb"):
             values = [r[field] for r in snapshots if type(r.get(field)) is int]
             fields[field] = {
                 "status": "observed" if values else "not_collected",
@@ -591,7 +646,7 @@ def process_memory(records):
         processes.append({"host_id": host, "role": role, "pid": pid, "start_ticks": start_ticks,
                           "snapshots": len(snapshots), "fields": fields})
     return {"status": "observed" if processes else "not_collected", "processes": processes,
-            "note": "VmHWM includes startup/prewarm; RSS/PSS sampling can miss transient peaks; independent process peaks are not summed"}
+            "note": "VmHWM includes startup/prewarm; RSS/PSS do not include all hugetlb memory, read VmHugetlb and smaps hugetlb fields separately; samples can miss peaks; independent process peaks are not summed"}
 
 
 def read_jsonl(path):
@@ -630,16 +685,18 @@ def analyze_run(directory):
         expected = parameters["connections"] * parameters["connection_rounds"]
     connection_data = connections([r for r in records if r["role"] == "client"], expected)
     pools = pool_snapshots(records)
+    transport_analysis = analyze_transport_run(directory)
     return {
         "run_id": run.get("run_id"), "parameters": parameters,
+        "comparison_parameters": transport_analysis["comparison_parameters"],
         "source_directory": str(directory.resolve()), "source_files": paths,
         "execution_status": run.get("status"), "parse_errors": parse_errors,
-        "valid_for_comparison": run.get("status") == "completed" and not parse_errors
+        "valid_for_comparison": transport_analysis["status"] == "completed" and not parse_errors
                                 and connection_data["status"] == "observed",
         "connections": connection_data, "process_pools": pools,
         "process_memory": process_memory(proc),
-        "transport_validation": run.get("transport_validation", {"status": "not_collected"}),
-        "urma_feature_validation": run.get("urma_feature_validation", {"status": "not_collected"}),
+        "transport_validation": transport_analysis["transport_validation"],
+        "urma_feature_validation": transport_analysis["urma_feature_validation"],
         "process_scope": "each run directory is a separate server/client process pair; reuse can be claimed only within that run",
     }
 
@@ -701,6 +758,7 @@ def main():
     prepare.add_argument("--rounds", type=int, default=20)
     prepare.add_argument("--repeats", type=int, default=2)
     prepare.add_argument("--modes", default="send,write_imm,read")
+    memory_arguments(prepare)
     analysis = commands.add_parser("analyze", help="read runner output; retain per-process and per-run scope")
     analysis.add_argument("results", nargs="+", type=Path, help="runner directories or individual raw JSONL files")
     analysis.add_argument("--output", type=Path, required=True)
@@ -720,7 +778,9 @@ def main():
         plans = generate_plans(base, namespace,
                                connection_counts=tuple(int(v) for v in args.connections.split(",")),
                                rounds=args.rounds, repeats=args.repeats,
-                               modes=tuple(args.modes.split(",")))
+                               modes=tuple(args.modes.split(",")),
+                               memory_mode=args.urma_memory_mode,
+                               hugepage_bytes=args.urma_hugepage_bytes)
         output = args.output.resolve()
         output.mkdir(parents=True, exist_ok=False)
         index = {"schema_version": 1, "status": "prepared_not_executed",
@@ -739,8 +799,10 @@ def main():
                 "client_connection_attempts": sum(
                     c["connections"] * c["connection_rounds"] for _, c in runner.matrix(plan)),
                 "maximum_process_arena_bytes_by_role": {
-                    role: max(c["capacity_models"][role]["pool_per_process"]["reserved_arena_bytes"]
-                              for c in plan["cases"] if c["process_pool"] == "true")
+                    role: (None if any(c["capacity_models"][role]["pool_per_process"]["reserved_arena_bytes"] is None
+                                       for c in plan["cases"] if c["process_pool"] == "true") else
+                           max(c["capacity_models"][role]["pool_per_process"]["reserved_arena_bytes"]
+                               for c in plan["cases"] if c["process_pool"] == "true"))
                     for role in ("server", "client")},
             }
             cmd = ["python3", "tools/fbthrift-lab/run.py", str(path), "--output", str(results)]

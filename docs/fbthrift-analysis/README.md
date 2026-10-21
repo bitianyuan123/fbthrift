@@ -7,6 +7,7 @@
 - [RPC 驱动](../../thrift/benchmark/transport_lab/README.md)：benchmark 组成、手动双机命令、IDL/方法、负载、线程和统计口径，以及与 ProtocolBench 的区别。
 - [双机测试参考](16-two-host-reference.md)：环境来源、矩阵、性能口径、池和 profiler 扩展实验；按需查询。
 - [双机故障说明](16-two-host-troubleshooting.md)：现场现象、定位依据、修复与恢复入口。
+- [内存分配与大页](17-memory-allocation.md)：大页优先与回退、NUMA 准备、实际分配证据和性能对照。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
 2026-10-21 的目标仍是取得原 Redis 双机环境的原生 UB 数据。此前已完成的本机 TCP、软件 DMA 模型、Native ABI shim 和有限回归支持工程验证，不能代替目标硬件测试，也不能用于宣称 URMA 相对 TCP 的收益。
@@ -37,6 +38,7 @@
 | [注册内存序列化与免反序列化](13-serialization-and-registered-memory.md) | brpc 输出分配借鉴、严格 payload 路径、Frozen2/Lazy/IOBufChain 的实际边界 |
 | [URMA v2 大块传输与资源寿命](14-v2-transport-and-validation.md) | SEND/WRITE_IMM/READ、批量与选择性完成、预注册窗口、关闭与分层验证 |
 | [进程级注册内存池与短连接](15-process-pool-and-short-connections.md) | 网状拓扑容量、共享注册/导入缓存、窗口和 DMA 生命周期、短连接时延与实测 |
+| [内存分配与大页](17-memory-allocation.md) | 分配、回退、实际页类型、容量预算、NUMA 与大页专项验收 |
 
 本地生成的离线阅读版 `fbthrift-analysis.html` 将各章与已渲染的图合并，不随源码提交；图的可编辑 Mermaid 源与 SVG 保存在本目录的 `diagrams` 子目录。重新生成 HTML 使用 [build_report.py](build_report.py)，需要已安装 Markdown、Playwright/Chromium；可用 `--mermaid-js /path/to/mermaid.js` 重新渲染图，未指定时复用源码未变的已提交 SVG。这些依赖不属于双机测试前置条件。
 

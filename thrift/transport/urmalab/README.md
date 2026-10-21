@@ -212,3 +212,17 @@ JFCE 使用 `urma_wait_jfc(..., timeout=0)` / `urma_ack_jfc()`，不是普通 ev
 5. 相同 CPU/NUMA 预算下的 TCP/SEND/WRITE/READ 吞吐、时延拆解、CPU/request、RSS、调度与 syscall/IRQ 证据。
 
 具体命令、计划和证据目录以 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md) 为准。
+
+## Arena allocation policy
+
+`Config::memoryMode` selects `System` (default), `HugeTlb` (required), or
+`PreferHugeTlb` (recorded allocation fallback to System). `hugePageBytes=0`
+resolves the host default; it never assumes 2 MiB. `ArenaMemory` owns allocation,
+prefault, size rounding and deallocation for private arenas and process pools.
+Registration and remote permissions use the logical layout, not the rounded
+mapping tail. DMA-uncertain retirement retains the allocation under the existing
+quarantine rules. `Core::memoryInfo()` reports actual allocation; shared cores
+report the same whole-pool allocation and must not be summed as private memory.
+
+See [memory configuration and acceptance](../../../docs/fbthrift-analysis/17-memory-allocation.md)
+for HugeTLB fallback, NUMA preparation, evidence and hardware test boundaries.

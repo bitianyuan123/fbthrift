@@ -278,6 +278,75 @@ def validate_transports(client_records, server_records, expected):
             "expected": expected, "errors": errors, "missing_evidence": missing}
 
 
+ARENA_FIELDS = ("memory_mode", "arena_logical_bytes", "arena_mapped_bytes", "hugepage_bytes")
+
+
+def arena_profiles(records, *, count_connections=False):
+    """Allocation profiles, not a sum: several connections can share one pool."""
+    profiles = defaultdict(int)
+    for record in records:
+        if all(key in record for key in ARENA_FIELDS):
+            profiles[json.dumps({key: record[key] for key in ARENA_FIELDS}, sort_keys=True)] += 1
+    return [{**json.loads(value), **({"connection_summary_records": profiles[value]}
+                                    if count_connections else {})}
+            for value in sorted(profiles)]
+
+
+def validate_arena_memory(record, requirements, label):
+    errors, missing = [], []
+    requested = requirements.get("memory_mode")
+    if requested is None:
+        return errors, missing
+    if requested not in ("system", "hugetlb", "prefer_hugetlb"):
+        return [label + ": invalid requested memory_mode"], missing
+    try:
+        page_request = requirements.get("hugepage_bytes", 0)
+        if isinstance(page_request, str):
+            page_request = int(page_request)
+        if (type(page_request) is not int or page_request < 0 or page_request > (1 << 62) or
+                (page_request and (page_request < 4096 or page_request & (page_request - 1))) or
+                (requested == "system" and page_request != 0)):
+            raise ValueError()
+    except (ValueError, TypeError):
+        return [label + ": invalid requested hugepage_bytes"], missing
+    fields = (*ARENA_FIELDS, "requested_memory_mode", "requested_hugepage_bytes",
+              "memory_fallback_reason", "memory_fallback_errno")
+    missing = [label + ": " + key for key in fields if key not in record]
+    if missing:
+        return errors, missing
+    if record["requested_memory_mode"] != requested:
+        errors.append(label + ": requested_memory_mode differs from plan")
+    if type(record["requested_hugepage_bytes"]) is not int or record["requested_hugepage_bytes"] != page_request:
+        errors.append(label + ": requested_hugepage_bytes differs from plan")
+    actual = record["memory_mode"]
+    logical, mapped, page = (record[key] for key in ARENA_FIELDS[1:])
+    if any(type(value) is not int for value in (logical, mapped, page)) or logical <= 0 or mapped < logical:
+        errors.append(label + ": invalid arena size evidence")
+    elif actual == "hugetlb":
+        if page < 4096 or page & (page - 1):
+            errors.append(label + ": invalid actual hugepage size")
+        elif mapped != ((logical + page - 1) // page) * page:
+            errors.append(label + ": hugepage mapped bytes are not the rounded logical arena")
+        if page_request and page != page_request:
+            errors.append(label + ": actual hugepage size differs from requested size")
+    elif actual == "system":
+        if page != 0 or mapped != logical:
+            errors.append(label + ": system allocation has inconsistent mapped size or hugepage size")
+    else:
+        errors.append(label + ": unknown actual memory_mode")
+    if requested != "prefer_hugetlb" and actual != requested:
+        errors.append(label + ": actual memory_mode differs from required mode")
+    reason, error = record["memory_fallback_reason"], record["memory_fallback_errno"]
+    if type(error) is not int or error < 0:
+        errors.append(label + ": invalid fallback errno evidence")
+    if requested == "prefer_hugetlb" and actual == "system":
+        if not isinstance(reason, str) or not reason.strip():
+            missing.append(label + ": system fallback requires a recorded reason")
+    elif reason not in (None, "") or error != 0:
+        errors.append(label + ": fallback evidence conflicts with actual allocation")
+    return errors, missing
+
+
 def validate_urma_features(client_records, server_records, expected, requirements):
     """Validate observed v2 behavior; configuration alone is not evidence."""
     if expected != "urma" or not requirements:
@@ -312,6 +381,9 @@ def validate_urma_features(client_records, server_records, expected, requirement
         totals = {}
         for index, record in enumerate(summaries):
             label = f"{role}[{index}]"
+            memory_errors, memory_missing = validate_arena_memory(record, requirements, label)
+            errors.extend(memory_errors)
+            missing.extend(memory_missing)
             if record.get("available") is False:
                 missing.append(label + ": transport unavailable")
             for requirement, field in expected_fields.items():
@@ -348,14 +420,31 @@ def validate_urma_features(client_records, server_records, expected, requirement
         wrs = totals.get("send_wrs", 0)
         evidence[role] = {
             "connections": len(summaries), "counters": totals,
+            "arena_memory_profiles": arena_profiles(summaries),
+            "memory_fallback_connections": sum(
+                r.get("requested_memory_mode") == "prefer_hugetlb" and r.get("memory_mode") == "system"
+                for r in summaries),
+            "memory_fallback_reasons": sorted({r["memory_fallback_reason"] for r in summaries
+                if isinstance(r.get("memory_fallback_reason"), str) and r["memory_fallback_reason"]}),
+            "arena_scope": "actual allocation profiles; shared pool arenas must not be summed per connection",
             "cqes_per_tx_wr": totals.get("send_cqes", 0) / wrs if wrs else None,
             "tx_wrs_per_batch_post": wrs / totals["batch_posts"]
             if totals.get("batch_posts") else None,
         }
+    memory_requested = "memory_mode" in requirements
+    known_memory = memory_requested and not errors and not missing and all(
+        evidence[role]["arena_memory_profiles"] for role in ("client", "server"))
+    all_huge = known_memory and all(profile["memory_mode"] == "hugetlb"
+        for role in ("client", "server") for profile in evidence[role]["arena_memory_profiles"])
     return {
         "status": "invalid" if errors else ("unverified" if missing else "valid"),
         "requirements": requirements, "errors": errors, "missing_evidence": missing,
         "observed": evidence,
+        "hugetlb_evidence": {
+            "status": "not_requested" if not memory_requested else "unverified" if not known_memory
+                      else "all_connections_hugetlb" if all_huge else "system_or_mixed",
+            "scope": "registered arena allocations only; prefer_hugetlb fallback is not hugepage performance evidence",
+        },
         "scope": "connection lifetime; not a hardware benchmark or proof of no codec/application allocation",
     }
 
@@ -538,8 +627,16 @@ def analyze_run(directory):
             status = transport_validation["status"]
         elif feature_validation["status"] not in ("valid", "not_requested"):
             status = feature_validation["status"]
+    comparison_parameters = dict(run["parameters"])
+    if expected_transport == "urma":
+        comparison_parameters["observed_arena_memory"] = {
+            role: arena_profiles([r for r in raw_records[role]
+                                  if r.get("record_type") == "transport_summary" and r.get("transport") == "urma"],
+                                 count_connections=True)
+            for role in ("client", "server")}
     return {
         "schema_version": 1, "run_id": run["run_id"], "parameters": run["parameters"],
+        "comparison_parameters": comparison_parameters,
         "source_directory": str(directory.resolve()),
         "status": status,
         "execution_status": run.get("status"), "roles": roles,
@@ -561,7 +658,7 @@ def analyze_matrix(directory):
     for run in runs:
         if run["status"] != "completed" or run["transport_validation"]["status"] != "valid":
             continue
-        groups[json.dumps(run["parameters"], sort_keys=True)].append(run)
+        groups[json.dumps(run["comparison_parameters"], sort_keys=True)].append(run)
     aggregate = []
     for key, values in groups.items():
         histograms, windows = [], []

@@ -61,11 +61,14 @@ declare -p LAB_PEER LAB_HOST_ARGS > .fbthrift-lab-results/host-args.sh
   bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
     --stages preflight,build,deploy,run,analyze \
     --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 2 \
-    --suites functional --scale quick --output "$LAB_RESULT" \
+    --suites functional --scale quick --urma-memory-mode prefer_hugetlb \
+    --output "$LAB_RESULT" \
     2>&1 | tee "$LAB_PARENT/console.log"
   python3 -m json.tool "$LAB_RESULT/status.json"
 )
 ```
+
+本块选择 `prefer_hugetlb`：URMA 优先申请大页，不可用时记录原因并回退普通内存，继续验证 URMA；TCP 保持原分配方式。无需为跑通功能先配置大页池。
 
 看到 `status=completed`、`two_host_executed=true` 后进入第 3 步。功能覆盖 TCP、URMA SEND / WRITE_IMM / READ、数据校验和进程池；设备容量不足时，条件大包 SEND 会单独标为跳过。**只看到本机 TCP smoke 通过，还没有完成双机 URMA 验证。**
 
@@ -89,13 +92,14 @@ declare -p LAB_PEER LAB_HOST_ARGS > .fbthrift-lab-results/host-args.sh
 
   bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
     --stages preflight,run,analyze --suites baseline --scale quick \
+    --urma-memory-mode prefer_hugetlb \
     --warmup-ms 1000 --duration-ms 3000 --repeats 1 \
     --output "$LAB_RESULT" 2>&1 | tee "$LAB_PARENT/console.log"
   python3 -m json.tool "$LAB_RESULT/status.json"
 )
 ```
 
-先用第 4 步检查成绩。短基线通过后，原样重跑本块，只把时间和重复数改为 `--warmup-ms 2000 --duration-ms 5000 --repeats 3`，得到正式重复测量的起点。每次命令都会创建新结果目录。
+先用第 4 步检查成绩。URMA 结果的 `observed_arena_memory` 显示两端实际分配；回退到 `system` 的轮次不能算大页成绩。做严格大页与普通内存对照时，分别把本块模式改为 `hugetlb`、`system`，其余负载保持一致；大页准备和判读见[内存模式说明](17-memory-allocation.md)。短基线通过后，原样重跑本块，只把时间和重复数改为 `--warmup-ms 2000 --duration-ms 5000 --repeats 3`，得到正式重复测量的起点。每次命令都会创建新结果目录。
 
 ## 4. 查看是否通过、性能怎样
 
