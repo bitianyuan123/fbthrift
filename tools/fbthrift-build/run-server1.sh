@@ -205,7 +205,18 @@ def device_capabilities(payload, args):
             "scope": "read_only_inventory; native context/RPC validation still required"}
 
 
+def validate_execution_environment():
+    injected = [name for name in ("LD_PRELOAD", "LD_AUDIT") if os.environ.get(name)]
+    if injected:
+        raise RuntimeError("Native TCP/URMA comparison requires an uninjected process environment; "
+                           "unset " + " ".join(injected) + " on this host before rerunning")
+    if sys.flags.optimize:
+        raise RuntimeError("Python assertions are disabled; unset PYTHONOPTIMIZE and do not use "
+                           "python -O/-OO before running functional acceptance")
+
+
 def preflight(args, output, *, need_build):
+    validate_execution_environment()
     required = ["numactl", "taskset", "readelf", "ldd", "urma_admin"]
     if need_build:
         required += ["cmake", "ninja", "pkg-config", "git"]
@@ -906,6 +917,7 @@ def main():
     parser.add_argument("--skip-build", action="store_true")
     parser.add_argument("--compiler", default=os.environ.get("CXX"))
     parser.add_argument("--c-compiler", default=os.environ.get("CC"))
+    parser.add_argument("--linker", choices=["auto", "lld", "default"], default="auto")
     parser.add_argument("--jobs", type=int, default=2)
     parser.add_argument("--address", default="76.53.151.39")
     parser.add_argument("--server-cpus", default="48-51")
@@ -1033,16 +1045,11 @@ def main():
     if "build" in args.stages:
         workflow["stage_status"]["build"] = {"status": "running"}
         persist_workflow(output, workflow)
-        compiler = args.compiler or shutil.which("clang++-19")
-        if not compiler:
-            raise RuntimeError("clang++-19 not found. Supply --compiler and --c-compiler or CXX/CC explicitly.")
-        if not shutil.which(compiler):
-            raise RuntimeError(f"C++ compiler does not exist: {compiler}")
-        probe = "#include <coroutine>\n#include <concepts>\n#include <span>\nstatic_assert(__cplusplus>=202002L);\nint main(){}\n"
-        run([compiler, "-std=c++20", "-fsyntax-only", "-x", "c++", "-"],
-            input_text=probe, log=output / "cxx20-probe.log")
+        # build.py owns selection and the C/C++20 compile/link check for both entries.
         command = [PYTHON, ROOT / "tools/fbthrift-build/build.py", "--lab", "--urma",
-                   "--urma-include", include, "--jobs", args.jobs, "--compiler", compiler]
+                   "--urma-include", include, "--jobs", args.jobs, "--linker", args.linker]
+        if args.compiler:
+            command += ["--compiler", args.compiler]
         if args.c_compiler:
             command += ["--c-compiler", args.c_compiler]
         run([*command, "--target", *targets], log=output / "build.log", stream=True)

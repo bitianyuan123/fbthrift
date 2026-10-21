@@ -1,5 +1,12 @@
 # Rocket transport_lab：先定义负载，再解释结果
 
+本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
+[构建指南](../../../tools/fbthrift-build/README.md)和
+[第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
+截至本轮测试，已确认测试机 Clang 17 构建后的**本机 TCP smoke 15 项通过**。
+这证明对应制品的本机功能和统计检查通过；尚无本轮双机 TCP/URMA 公平对照成绩，
+下文的瓶颈与优化方向都是待验证假设。
+
 ## 一个负载如何运行
 
 这个 benchmark 有独立的 server 和 client 进程。以如下负载为例：
@@ -179,22 +186,29 @@ round_index 区分。建链 ready 不等于首个 Rocket RPC 已完成；连接�
 ## 构建，然后运行上述负载
 
 在仓库根目录执行。完整依赖与 prepare/configure 步骤见
-[构建说明](../../../tools/fbthrift-build/README.md)。脚本默认 clang++-19、C++20、
-CMake/Ninja，并要求 Python 支持 `tarfile.data_filter`；依赖版本由仓库锁定。
-当前脚本始终启用 `THRIFT_BENCHMARKS`，配置时需要 Google Benchmark CMake 包，
-即使只选择 RPC 目标。以下 TCP 构建无需 URMA SDK：
+[构建说明](../../../tools/fbthrift-build/README.md)。工程要求 C++20；编译器可显式选择，
+已有目录复用配置中的工具链。更新后的 `build.py --lab` 默认构建两个应用和两个
+回归测试；只有启用 `--benchmarks` 或目标含 `ProtocolBench` 时才要求 Google Benchmark。
+TCP-only 构建无需 URMA SDK。以下命令**只用于已按构建指南配置好的 TCP 工作目录**，
+不会再次调用旧构建脚本覆盖其中的编译器、Benchmark 或 LibUring 设置：
 
 ```sh
-export BUILD_DIR="$PWD/.build-fbthrift-lab/tcp-intro/build"
-python3 tools/fbthrift-build/build.py \
-  --work "$PWD/.build-fbthrift-lab/tcp-intro" --lab --jobs 2 \
+BUILD_DIR="$PWD/.build-fbthrift-lab/tcp-intro/build"
+cmake --build "$BUILD_DIR" --parallel 2 \
   --target fbthrift_transport_lab_server fbthrift_transport_lab_client \
-  fbthrift_transport_lab_histogram_test fbthrift_response_factory_test ProtocolBench
+    fbthrift_transport_lab_histogram_test fbthrift_response_factory_test &&
+SMOKE_OUT=$(mktemp -d "$PWD/.build-fbthrift-lab/tcp-intro/tcp-smoke-XXXXXX") &&
 python3 thrift/benchmark/transport_lab/smoke_test.py \
-  --bin-dir "$BUILD_DIR/bin" --artifacts "$PWD/.build-fbthrift-lab/tcp-intro/smoke"
+  --bin-dir "$BUILD_DIR/bin" --artifacts "$SMOKE_OUT"
 ```
 
-`smoke_test.py` 运行本机真实 TCP RPC 和统计守恒检查，不验证双机网卡或 URMA。
+`smoke_test.py` 只调用 server/client，自动启动和关闭本机服务。脚本退出 0、
+本次输出目录中的 `test-result.json` 含 15 项 `passed` 才算通过。
+它覆盖六种方法、大小包、开环计数、重连、过载、超时、拒绝连接和传输记录覆盖；
+超限/超时/拒绝连接场景故意产生错误，由脚本核对，不能逐个原始日志都要求零错误。
+两个回归测试须另行运行，见构建指南；本 smoke 不验证双机网卡或 URMA。
+手工 `cmake --build` 不刷新构建身份清单，正式双机分发按第 16 章重新完成构建核验。
+
 双机应使用同版制品；若已由部署入口安装，将下面两端的 `LAB_BIN` 改为
 `"$PWD/install/bin"`。地址按实际环境修改；下面保持开头的 K=4、IO=2、C=64。
 
@@ -271,14 +285,123 @@ mkdir -p "$OUT"
 和 [进程池设计](../../../docs/fbthrift-analysis/15-process-pool-and-short-connections.md)。
 配对 FakeProvider 测试证明软件路径，不能代替真实 UB 功能或性能实测。
 
+### 公平比较时固定什么、报告什么
+
+先在同一版本通过两端 payload 与关闭检查，再比较相同 IDL、方法、请求/响应大小、
+`work_iterations`、K、C、两端 IO/CPU 线程、CPU/NUMA 预算、预热和测量时长。
+TCP 与 URMA 使用同一套支持 URMA 的制品切换 `--transport`，避免把编译版本差异
+混入传输差异。设备、runtime/provider、传输模式、轮询和池配置应随原件保存。
+URMA 的 poller、prepared 补充线程属于端点 CPU 预算；进程外驱动、IRQ/softirq
+另行观察。保持明文、无压缩；本驱动没有可供对照的 TLS/压缩开关。
+
+在固定并发下同时比较吞吐和尾延迟，在固定开环到达率下同时比较丢弃、超时和两种
+时延。每个点重复运行，查看逐轮离散程度；需要追加实验时交替运行 TCP/URMA，
+记录次序和环境变化，避免只取最快一轮。每次只改一个参数，正式基线保持采样配置一致。
+
+| 要报告的量 | 现有字段或原件 | 使用边界 |
+|---|---|---|
+| 成功吞吐与稳定性 | `window.success * 1e9 / elapsed_ns`；分析结果 `successful_rpc_per_second`、`qps_per_run` | 只用测量窗内成功完成数；保留逐轮值，不把 drain 成功数当窗口吞吐 |
+| 成功/失败的时延与比例 | `cohort`、`latency_ns`、`error_latency_ns`、`timeout_latency_ns`；聚合结果 `latency.summary.p50_ns/p99_ns` | 分别报告 error/timeout/cancelled；P99 是直方图桶上界，不能平均各轮 P99 |
+| 开环是否跟上 | `rate_rps`、`scheduled`、`dropped_inflight`、`dropped_generator_late`、`generator_lag_ns`、`scheduled_latency_ns` | 检查计划数守恒；成功请求很快但丢弃很多不算承载该到达率 |
+| 两端 CPU 与调度 | client `resource_window`；两端 `/proc`、逐 TID、独立 perf/BPF 原件 | 分析器的客户端 `cpu_seconds_per_successful_rpc` 是近似窗口，须看边界偏差；服务端生命周期 CPU、perf 窗口不能直接除以客户端窗口成功数 |
+| 内存与注册资源 | 两端 RSS/PSS/VmHWM；`process_pool_snapshot` 的容量、高水位、registrations、registered_bytes | RSS 采样可漏峰值；注册范围可重叠，不等于 RSS；不能相加两端不同时刻的峰值 |
+| 真实传输行为与代价 | 两端 `transport_summary`、服务端 `transport_coverage`、URMA WR/CQE/poll/copy 计数 | 多为连接生命周期累计；不能直接除以 measurement RPC 数，也不能当 NIC 线上字节 |
+| 建链和关闭 | `connection_sample`、`connection_coverage`、`transport_shutdown` | 与 RPC 时延分开；建链 ready 不含首次 Rocket SETUP/RPC，TCP/URMA close 边界不同 |
+
+[analyze.py](../../../tools/fbthrift-lab/analyze.py) 按 `parameters` 归并相同配置的
+桶和窗口，但不会替代对制品、CPU 预算及完整 argv 的审查。`aggregate` 中有结果
+不代表零错误，也不代表验证了计划未声明的 URMA 要求；同时检查 `runs` 内的状态、`transport_validation`、
+`urma_feature_validation`、错误和采集覆盖。`unverified`、`not_collected`、空桶、
+权限不足及不支持的 PMU 事件都不应补成零。原始手工 JSONL 的读取示例见
+[测量参考](measurement-reference.md)，runner 结果分析命令见第 16 章。
+
+### 怎样证明跑的是 TCP 或 URMA
+
+先核对 client measure summary 的 `transport` 与服务端 `server_summary.transport`
+一致，且 `observed_transports` 中预期传输计数为正、其他类型为零。
+`configured_transport` 和结果文件名只是配置标签。服务端混入其他传输、两端不一致
+或缺少观测记录时，应先解释该轮有效性，再讨论速度。
+
+URMA 还需两端有效的 `transport_summary`，以及服务端
+`transport_coverage.complete=true`。核对实际 `transfer_mode`、`poll_mode`、
+`poll_idle_fallback`、`batch_size`、`signal_every`。WRITE_IMM/READ 的两端
+`write_wrs` / `read_wrs` 应分别有正值；`uncertain_posts`、`protocol_errors`、
+`write_errors` 应为零，客户端 bulk 关闭应有完整成功的 `transport_shutdown`。
+基准计划中的 `urma_requirements` 可让 runner/分析器核对所声明的能力，不能仅改标签。
+
+声称严格传输无复制时，还要用**有业务 payload** 的功能轮验证两端
+`copied_tx_bytes/copied_rx_bytes=0`、完整记录覆盖和注册缓冲所有权。
+这只说明这些传输计数覆盖的复制为零，不说明 codec、应用对象或内核没有分配/复制。
+`cq_arm_calls=0` 只说明没有请求 CQ 通知，不证明硬件零中断。
+目前没有逐 WR 的 post→CQE→callback 时间戳；不能从累计计数推导裸 DMA 时延。
+
+### 从现象提出可验证的瓶颈假设
+
+先用关闭采样的重复基线找到变化点，再对同一点单独开 app、perf-stat、perf-record
+或 BPF。诊断轮用于定位，不并入正式成绩。`perf self/children` 不能相加，
+futex/epoll 的等待墙钟不是消耗的 CPU；服务端阶段和 executor 等待也可能重叠。
+
+| 现象与候选原因 | 需要的佐证 | 下一次只改一项的试验与判据 |
+|---|---|---|
+| 增加 C 后 QPS 不再增长，IO 线程繁忙：可能是编解码、内存或 EventBase 热点 | 逐 TID CPU、perf self 栈、processor decode/encode，检查客户端同样是否饱和 | 固定负载先比较 `serialize_*` 与 `echo_*` 的指定 IOBuf 模式，或单独增加 IO 线程并保持 K/C 合法；要求同 CPU 预算下成本下降且尾延迟/错误不恶化 |
+| `*_cpu` 比 `*_evb` 尾延迟高：可能是排队或跨线程回复 | `read_end_to_process_begin`、executor `wait_ns/run_wall_ns`、OS runqueue、实际 ResourcePool 覆盖 | 固定业务工作量改变 CPU 线程分配或降低 C；检查相应等待随之下降。executor wait 不含提交前 RequestPile 等待，不能只看一个空直方图 |
+| URMA 忙轮询 CPU 高、低负载收益小：可能在空转或唤醒策略不匹配 | `empty_polls/poll_calls`、`poll_policy`、timer wake/late、两端 CPU 和固定到达率尾延迟 | 用 `polling.json` 分别对比 busy/adaptive/event；在同 CPU 预算、可比吞吐与错误下比较 CPU 和 P99，不以 poll 次数减少单独认定更快 |
+| post/CQE 开销高：可能批量不足或完成通知过密 | `send_wrs/post_calls`、`batch_posts`、`signaled_wrs/send_cqes` 及相关调用栈 | 用 `batch-signal.json` 单独改变 batch 或 signal；核对实际 WR/CQE 比率，并检查小负载等待、尾延迟和关闭仍正确 |
+| 大包收益消失或报容量错误：可能复制、信用等待或池不足 | 两端 copied bytes、`pool_misses`、`remote_credit_stalls`、TX/RX held slots、池高水位及错误 | 固定 payload/在途量先核对容量与生命周期，再单独试传输模式或池预算；要求降低瓶颈计数且不增加错误、不超出 RSS 预算、没有回收失败 |
+| TCP CPU/尾延迟高：可能端点处理或网络拥塞 | 端点栈、同范围网络重传、softirq/IRQ、NIC 计数，先确认这些共享计数确属测试时段 | 固定同一链路负载分别改变 K 或 IO 分配，观察对应栈与指标是否一起改善；不能仅凭 TCP 较慢断定是协议栈或设备瓶颈 |
+| 后续短连接比首轮快：可能复用注册/import 或 prepared 资源 | setup 原始样本、同一 `process_instance` 的池计数差、import hit/miss/calls、prepared checkout | 分开执行私有池/进程池、prepared=0/>0 和有/无轮间暂停；改善必须同时具备命中证据、关闭成功及可接受的保留内存 |
+
+现有定点计划 `codec.json`、`concurrency-small.json`、`polling.json`、
+`batch-signal.json` 和可选 `moderation.json` 的执行方式见第 16 章。
+这些实验之间可能相互影响，不能将各自收益相加。需要改代码时先保留定位原件，
+给出一个可证伪的预期（例如“同负载下减少复制计数并降低相关栈占用”），再只做该项
+修改，重跑功能、无 profiler 基线及原诊断点。收益需在重复轮中成立，并同时报告
+CPU、尾延迟、错误和内存代价；不预设 URMA、更多线程或更大批量一定更快。
+
+### 长连接、短连接和池分别回答什么
+
+| 对照 | 测量范围 | 必须一起看 |
+|---|---|---|
+| 长连接稳态 | 每轮建链后预热，再固定 K/C 反复 RPC | 窗口 QPS/P99、两端 CPU、payload 与传输代价；连接准备成本未摊入 RPC 时延 |
+| 同进程短连接 | `connection_rounds>1` 重复 connect/load/drain/close | setup/close 原始分布、每轮成功/失败、连接覆盖；这是完整连接轮次，不是纯 connect-only 极限 |
+| 私有池与进程池 | 固定 K/C/消息/模式，比较注册与内存复用 | `process_pool_snapshot.metrics.registrations/import_calls/import_hits/import_misses`、每轮差值、容量和 RSS；缺失字段为未知 |
+| prepared 与非 prepared | 固定进程池，另改 `urma_prepared_connections` | `prepared.checkout_hits/checkout_misses/refill_errors`、setup 时延和额外 CPU/资源，避免把预先做的工作当消失 |
+
+同一 case 的后续轮可复用池和缓存；新的 case/repeat 会重启两端进程。
+`round_index=0` 与后续轮只是序号，是否命中缓存必须用计数证明。
+`registration_calls` 是旧 Core prepare 标记；实际 SDK 注册成功数来自
+`process_pool_snapshot.metrics.registrations`，不能相互替代。
+进程池减少重复分配/注册，不消除不同 peer pool 的首次 import；更多连接、prepared
+资源、异步 retiring 和隔离对象都会占预算。扩大配置前使用
+[connection_pool_lab.py](../../../tools/fbthrift-lab/connection_pool_lab.py) 的容量模型，
+再用实际高水位和关闭结果校验，模型本身不是实测。
+
+建链和关闭时间须与稳态 RPC 分开报告；TCP `local_close_return` 与 URMA 协议关闭
+回调不是同一个设备退役时刻。池开销、资源安全回收和独立连接分析输出见
+[第 15 章](../../../docs/fbthrift-analysis/15-process-pool-and-short-connections.md)
+及第 16 章的 pool 套件，不能把短连接改善写成长连接吞吐改善。
+
 ## ProtocolBench 只回答编解码问题
 
 [ProtocolBench.cpp](../../lib/cpp2/test/ProtocolBench.cpp) 是 Google Benchmark：
 固定 fixture，write 循环复用输出尾块，read 循环新建对象并解码。
 它没有网络、Rocket、线程交接或 URMA factory，不能从 RPC 时延中直接减去其结果。
-前面的构建包含该目标；以下先列准确名称，再运行两个小结构 case：
+该目标不在 TransportLab 默认构建中。确需微基准时，先准备 Google Benchmark
+开发库和 CMake package，再显式配置和构建；以下沿用 Clang 17，使用其他工具链时
+同步替换两项编译器参数。它仍在独立的 `tcp-intro` 教学目录中，不覆盖正式双机
+完整目标的构建身份记录。
 
 ```sh
+python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/tcp-intro \
+  --compiler clang++-17 --c-compiler clang-17 --linker default \
+  --lab --benchmarks --configure-only &&
+cmake --build .build-fbthrift-lab/tcp-intro/build --parallel 2 --target ProtocolBench
+```
+
+配置和编译成功后，先列准确名称，再运行两个小结构 case：
+
+```sh
+BUILD_DIR="$PWD/.build-fbthrift-lab/tcp-intro/build"
 MICRO_OUT="$PWD/.build-fbthrift-lab/tcp-intro/codec"
 mkdir -p "$MICRO_OUT"
 "$BUILD_DIR/bin/ProtocolBench" --benchmark_list_tests=true \

@@ -1,6 +1,8 @@
 # 16. 双机操作指南
 
-本章在 server1 上构建应用，通过 SSH 控制 agent1，依次完成 TCP/URMA 功能、长连接基线、连接池测试和性能采集。每节完成一项操作，命令后说明结果和下一步。除特别注明外，命令都在 **server1 的 fbthrift 仓库根目录**执行；不要在开发机生成一份包含开发机绝对路径的计划后直接拿到 server1 运行。
+本章从已完成的 TCP 入门构建，过渡到 server1 控制 agent1 的双机 TCP/URMA 对照。先完成同一份 Native 构建的功能检查和短基线，再按问题选择正式重复测量、连接池或诊断采集。除特别注明外，命令都在 **server1 的 `/home/bty/dev_fbthrift` 仓库根目录、同一个 Bash 会话**执行；不要在开发机生成包含开发机绝对路径的计划后直接拿到 server1 运行。
+
+当前用户回传的结果是 ARM64 / Clang 17 下 `tcp-intro` 的 server/client 两个目标链接成功，TCP smoke 的 15 项检查通过。这证明该次本机 TCP 功能；尚未证明 Native URMA 构建、agent1 部署、双机 URMA 功能或性能。本章没有新增真实 URMA 硬件验收结果。
 
 需要理解参数或手动定位问题时，查下面两份说明；本章不重复依赖清单和负载模型：
 
@@ -10,7 +12,14 @@
 | 客户端怎样发请求，连接/线程/并发是什么关系，哪些调用同步或异步 | [benchmark 说明](../../thrift/benchmark/transport_lab/README.md) |
 | JSON 计划格式、采集文件、CPU 与时延统计细节 | [采集工具说明](../../tools/fbthrift-lab/README.md) |
 
-只有普通 TCP 环境时，先执行构建说明中的 TCP 路径及 benchmark 的手动 TCP 示例。本章的组合入口要求两端 URMA 环境，即使选择的部分 case 使用 TCP。
+只有普通 TCP 环境时，继续使用构建说明中的 TCP 路径。本章的组合入口要求两端 URMA 环境，即使部分 case 使用 TCP。`tcp-intro` 成果和日志继续保留；正式对照重新使用同一份启用 Native URMA 的可执行文件切换 `--transport=tcp/urma`，不把旧 TCP-only 结果直接拼进新对照。
+
+| 阶段 | 完成标准 | 继续条件 |
+| --- | --- | --- |
+| 已有 TCP 入门 | 两目标链接、15 项 TCP smoke 通过 | 保存该次版本、编译日志和 smoke 原件 |
+| Native 构建与分发（16.2–16.5） | 两端环境检查、十目标制品、八个测试程序和本地 smoke、对端哈希核对 | 本轮设备/EID/CPU/SDK 与对端目录均已确认 |
+| 最小双机检查（16.6–16.7） | 功能计划通过，再跑 quick 的 16 个对照 case | 实际 transport、错误与时延数据有效 |
+| 正式测量与扩展（16.7 后半至 16.10） | 相同制品和资源预算下重复采集，按需扩大矩阵 | 不混入 profiler 结果，不将缺测或跳过当成通过 |
 
 ## 16.1 取得代码
 
@@ -23,46 +32,130 @@ cd /home/bty/dev_fbthrift
 git rev-parse HEAD
 ```
 
-结果应是该分支的一份完整 checkout；记下输出的提交。已经有这份专用 checkout 时进入目录并检查当前提交，不要再次 clone 到非空目录。后续应用、生成代码和实验工具都来自这份源码。
+结果应是该分支的一份完整 checkout；记下输出的提交。已经完成 `tcp-intro` 的用户直接检查现有目录，不要再次 clone 到非空目录：
+
+```bash
+cd /home/bty/dev_fbthrift
+git status --short
+git branch --show-current
+git rev-parse HEAD
+```
+
+先确认本地改动已经妥善保留、当前确为下列分支，再同步本轮工程修复；不要自动 stash 或重置工作区：
+
+```bash
+test "$(git branch --show-current)" = dev/urma-two-host-perf-20261021 &&
+git pull --ff-only &&
+git rev-parse HEAD
+```
+
+不是该分支、不能 fast-forward 或有待处理改动时，先处理该原因，不继续构建。入口第一次接管目录要求干净的专用 checkout 或验证过的源码包。后续应用、生成代码和实验工具都来自这份源码。
 
 agent1 不必预先编译。分发步骤会上传同架构的应用和运行工具；目标目录应为空、由本实验管理，或是工具文件与待分发版本一致的干净专用 clone。不能借用 Redis 等其他应用的目录。
 
 ## 16.2 核对两端地址与 SSH
 
-从 server1 验证非交互访问：
+先确认实际 SSH 入口。下面的地址是入口历史默认值，运行前替换成当前 agent1：
 
 ```bash
+cd /home/bty/dev_fbthrift
+unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+LAB_PEER='填写SSH用户@agent1地址'
 uname -m
-ssh -o BatchMode=yes -o ConnectTimeout=10 root@76.53.151.40 uname -m
+ssh -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" uname -m
 ```
 
-两行应输出两端架构，且 SSH 无需输入密码。当前分发方案要求两端架构和动态库兼容；SSH 超时要先修复网络入口，认证失败要先修复 SSH 配置。成功后，对照本次环境核对以下默认值：
+两行应输出两端架构，且 SSH 无需输入密码。当前分发方案要求两端架构和动态库兼容；SSH 超时要先修复网络入口，认证失败要先修复 SSH 配置。以下仅是入口当前默认值，**不代表本轮已经确认的设备、CPU、NUMA、EID 或对端目录**：
 
 | 项目 | server1：服务端及控制器 | agent1：客户端 |
 | --- | --- | --- |
 | 地址 | `76.53.151.39` | `76.53.151.40` |
-| 工程目录 | `/home/bty/dev_fbthrift` | `/home/bty/dev_fbthrift` |
+| 工程目录 | 本章使用 `/home/bty/dev_fbthrift` | 默认等于 server1 工程目录；须显式指定实际专用目录 |
 | 进程 CPU / 内存 NUMA | `48-51` / `1` | `0-3` / `0` |
 | 设备 / EID index | `bonding_dev_0` / `0` | `bonding_dev_0` / `0` |
 | 预期 EID | `4245:4944:0000:0000:0000:0000:0100:0000` | `4245:4944:0000:0000:0000:0000:0200:0000` |
 | 传输设置 | CTP、`standalone-iodie` | 同左 |
 | 服务端口 | TCP `19390`，URMA 建链 `19391` | 连接左侧端口 |
 
-四个 CPU 是每端整个应用进程的预算，包括 URMA 后台线程。设备中断、softirq 和进程外 provider 的开销另行观察。入口不调整系统 IRQ、THP 或 Redis 设置。
+历史日志中的两端 EID 尾段还出现过与此默认值相反的分配。以本轮各机 inventory 为准，不按 server1/agent1 名字猜 EID。先做只读盘点：
 
-默认值不符合当前环境时，后面每次命令使用相同的地址、CPU/NUMA、设备及 EID 参数；可用 `bash tools/fbthrift-build/run-server1.sh --help` 查看选项。
+```bash
+numactl --hardware
+taskset -pc $$
+urma_admin show --all --whole
+ssh -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
+  'uname -m; numactl --hardware; taskset -pc $$; urma_admin show --all --whole'
+```
+
+两端应各自具备匹配的 SDK/runtime/provider/驱动，选定设备有非零 EID、CTP priority 和足够的队列/消息容量。SDK 头文件目录与 `liburma.so` 的实际路径也要分别确认；对端路径不能默认沿用 server1。四个 CPU 是每端整个应用进程的预算，包括 URMA 后台线程。设备中断、softirq 和进程外 provider 的开销另行观察。入口不调整系统 IRQ、THP 或 Redis 设置。
+
+把下面所有“填写”项替换为本轮核对值，然后定义后续命令共用的参数；两端 CPU 数量应相同。`bonding` 只接受 `none` 或 `standalone-iodie`，按实际设备选择。`LAB_PEER` 沿用上面已经验证的 SSH 地址：
+
+```bash
+LAB_HOST_ARGS=(
+  --address '填写agent1可访问的server1地址'
+  --peer "$LAB_PEER"
+  --peer-root '/填写agent1上的专用绝对目录'
+  --server-cpus '填写server1的CPU列表' --server-numa '填写NUMA节点'
+  --peer-cpus '填写agent1的CPU列表' --peer-numa '填写NUMA节点'
+  --urma-device '填写server1设备名' --urma-eid-index '填写EID序号'
+  --expected-eid '填写server1实际EID' --urma-bonding '填写bonding模式'
+  --peer-urma-device '填写agent1设备名' --peer-urma-eid-index '填写EID序号'
+  --peer-expected-eid '填写agent1实际EID' --peer-urma-bonding '填写bonding模式'
+  --urma-include '/填写server1的SDK头文件目录'
+  --urma-library '/填写server1的liburma.so绝对路径'
+  --peer-urma-include '/填写agent1的SDK头文件目录'
+  --peer-urma-library '/填写agent1的liburma.so绝对路径'
+)
+mkdir -p .fbthrift-lab-results
+declare -p LAB_PEER LAB_HOST_ARGS > .fbthrift-lab-results/host-args.sh
+```
+
+最后两行把本轮配置保存在不计入源码身份的结果目录。新终端先执行下面两行，再继续所选步骤；机器或设备变化时重新核对并保存，不沿用上一轮值：
+
+```bash
+cd /home/bty/dev_fbthrift
+unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+source .fbthrift-lab-results/host-args.sh
+```
+
+后续每次入口命令都带 `"${LAB_HOST_ARGS[@]}"`，避免某次意外退回历史默认值。`LAB_BASE` 等结果目录变量没有随配置保存；跨终端读结果时，重新设为已经存在的实际目录，不能重新运行带时间戳的赋值来猜旧目录。选项全表见 `bash tools/fbthrift-build/run-server1.sh --help`。
+
+本轮不用 `LD_PRELOAD`/`LD_AUDIT` 接管 TCP，也不启用 Python 的 `-O`/`PYTHONOPTIMIZE`。入口在本机与对端实际 preflight 拒绝这些注入变量或 Python 优化模式，避免传输路径被替换或断言检查跳过；`--plan-only` 和离线分析不运行负载。若 agent1 因此拒绝，检查该 SSH 账号的登录环境并为实验会话清除设置，不卸载系统库或修改其他应用配置。
+
+确认参数后，可先运行 server1 的环境检查：
+
+```bash
+LAB_PREFLIGHT=/home/bty/fbthrift_diag/preflight-$(date +%Y%m%d-%H%M%S)
+bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+  --stages preflight --output "$LAB_PREFLIGHT"
+python3 -m json.tool "$LAB_PREFLIGHT/status.json"
+```
+
+成功为 `preflight_passed`。它读取本机环境/设备、检查 CPU/NUMA 绑定和库符号并写出记录，不创建 Native context 或发送 RPC；**此阶段不通过 SSH 检查 agent1**。对端完整检查在部署后执行。环境检查通过也不证明 SDK ABI、provider 或双机数据面可用。
 
 ## 16.3 准备构建依赖
 
-先按[构建说明](../../tools/fbthrift-build/README.md)安装工具链和系统开发依赖，并确认两端已安装匹配的 URMA SDK/runtime/provider/驱动。然后根据 server1 能否访问源码下载地址，选择一个操作。
+先按[构建说明](../../tools/fbthrift-build/README.md)安装工具链和系统开发依赖，并完成上面的两端环境核对。Native 启用并不改变 Clang 17 的选择：后续入口显式传 `--compiler clang++-17 --c-compiler clang-17 --linker default`，由 `build.py` 执行 C/C++20 编译链接检查，不要求安装或伪装成 Clang 19。
 
-server1 可以联网时：
+**组合入口固定使用工程根下的 `.build-fbthrift-lab/build` 与 `completed-build.json`，当前没有 `--work` 参数。** `tcp-intro/build` 或分步教学的 `native-intro/build` 不能直接作为它的已完成制品；不要复制这些目录的 CMakeCache 或完成记录来替代。它们的依赖归档可以复用。
+
+从当前已通过的 TCP 入门目录准备组合入口自己的依赖：
+
+```bash
+python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab \
+  --prepare-only --offline --dependency-cache .build-fbthrift-lab/tcp-intro/deps
+```
+
+这一步不编译，保留 `tcp-intro` 原件；把匹配归档准备到 `.build-fbthrift-lab/deps/`。若这里已存在另一编译器的 `.build-fbthrift-lab/build/CMakeCache.txt`，先决定继续那套工具链或使用新的专用工程 checkout，再运行构建；不要在原缓存上强换 Clang 17。入口不支持通过传入 `--work` 绕开这一限制。
+
+如果没有 `tcp-intro` 归档，server1 可以联网时改用：
 
 ```bash
 python3 tools/fbthrift-build/build.py --prepare-only
 ```
 
-这一步准备锁定提交的 Folly、Fizz、Wangle、mvfst，保存在 `.build-fbthrift-lab/deps/`；没有编译 RPC 库或应用。系统开发包也不会由这条命令安装。
+这一步准备锁定提交的 Folly、Fizz、Wangle、mvfst，保存在 `.build-fbthrift-lab/deps/`；系统开发包不会由这条命令安装。
 
 server1 不能联网时，先按构建说明准备并传入四份匹配的归档，然后在 server1 执行：
 
@@ -71,15 +164,16 @@ python3 tools/fbthrift-build/build.py --prepare-only --offline \
   --dependency-cache /path/to/pinned-archives
 ```
 
-将缓存路径换成实际目录。成功只说明四份源码可用；CMake 缺少其他依赖时仍可能尝试下载。因此离线机器必须同时备齐系统开发依赖，不能只复制这四个压缩包。分步编译、IDL 代码生成和离线检查见构建说明，后面的入口会复用这里的默认工作目录。
+以上三种准备方式任选其一。`--offline` 只约束 `build.py` 准备这四份源码；入口没有独立的离线开关，CMake 缺少基础依赖时仍可能尝试下载。离线机器须同时备齐系统开发依赖。`--prepare-only` 会更新准备阶段的 manifest；已经有完整 Native 构建时不要为一次性能重跑再次执行它，以免完成记录与 manifest 不一致。
 
 ## 16.4 生成计划，确认即将执行的负载
 
 ```bash
-PLAN=/home/bty/fbthrift_diag/plans-$(date +%Y%m%d-%H%M%S)
+LAB_PLAN=/home/bty/fbthrift_diag/plans-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh \
-  --plan-only --scale quick --suites functional,baseline,pool --output "$PLAN"
-python3 - "$PLAN/workflow-index.json" <<'PYTHON'
+  "${LAB_HOST_ARGS[@]}" --plan-only --scale quick \
+  --suites functional,baseline --output "$LAB_PLAN"
+python3 - "$LAB_PLAN/workflow-index.json" <<'PYTHON'
 import json, sys
 with open(sys.argv[1]) as f:
     workflow = json.load(f)
@@ -91,14 +185,14 @@ for item in workflow["plans"]:
 PYTHON
 ```
 
-这一步不访问设备或 SSH，不构建，不发送 RPC。应看到 `prepared_not_executed`，被选计划为 `not_executed`。它们表示计划已生成。默认 quick 共列出 101 个进程对运行项，包含功能、基线、池测试；2 个大包 SEND 项是否能运行，要等设备检查。
+这一步不访问设备或 SSH，不构建，不发送 RPC。应看到 `prepared_not_executed`，被选计划为 `not_executed`。本章首轮仅选 `functional,baseline`：当前 quick 计划列出 v2 功能 22 项、v3 功能 7 项、条件大包 SEND 2 项和短基线 16 项，共 47 个进程对运行项。它不是一个单点 smoke；2 个大包 SEND 项是否执行，要等两端设备检查。池扫描和 profiler 留到功能与基线通过后再选。
 
-这份目录用于预览。后续入口会按自己的命令参数重新生成计划，不会自动读取或沿用你对 `$PLAN` 的修改。需要定制时，在后续调用中传相同配置，或像 16.8 那样明确指定要执行的 JSON。
+这份目录用于预览。后续入口会按自己的命令参数重新生成计划，不会自动读取或沿用你对 `$LAB_PLAN` 的修改。需要定制时，在后续调用中传相同配置，或像 16.8 那样明确指定要执行的 JSON。
 
 实际业务参数在计划文件中。查看短基线的 case 和两端命令：
 
 ```bash
-python3 - "$PLAN/v2-plans/comparison.json" <<'PYTHON'
+python3 - "$LAB_PLAN/v2-plans/comparison.json" <<'PYTHON'
 import json, sys
 with open(sys.argv[1]) as f:
     plan = json.load(f)
@@ -110,79 +204,106 @@ for role in ("server", "client"):
 PYTHON
 ```
 
-当前 quick 基线是 `serialize_cpu`、请求和响应各 64 B/64 KiB、总连接 K=1、总在途 C=1/4；客户端 IO=1，服务端 IO=1/CPU=3，比较 TCP 与 URMA SEND/WRITE_IMM/READ。它使用异步客户端闭环发压，`serialize_cpu` 是服务端 CPU handler。各参数的具体执行含义见 benchmark 说明。该矩阵共 16 个 case；不要把它误认为已经扫描全部线程数和连接数。
+当前 quick 基线是 `serialize_cpu`、请求和响应各 64 B/64 KiB、总连接 K=1、总在途 C=1/4；客户端 IO=1，服务端 IO=1/CPU=3，比较 TCP 与 URMA SEND/WRITE_IMM/READ。它使用异步客户端闭环发压，`serialize_cpu` 是服务端 CPU handler。该矩阵共 16 个 case，不包含全部线程数和连接数扫描。分配给每端进程的 CPU 数量、NUMA 和后台线程归属仍由本轮 `LAB_HOST_ARGS` 决定。
 
 ## 16.5 构建、运行本地回归并分发
 
 ```bash
-BUILD=/home/bty/fbthrift_diag/build-$(date +%Y%m%d-%H%M%S)
+LAB_BUILD=/home/bty/fbthrift_diag/build-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh \
-  --stages preflight,build,deploy --jobs 2 --output "$BUILD"
-python3 -m json.tool "$BUILD/status.json"
+  "${LAB_HOST_ARGS[@]}" --stages preflight,build,deploy \
+  --compiler clang++-17 --c-compiler clang-17 --linker default \
+  --suites functional,baseline --jobs 2 --output "$LAB_BUILD"
+python3 -m json.tool "$LAB_BUILD/status.json"
 ```
 
-这条命令在 server1 编译十个应用/测试目标，核对源码、SDK 和二进制，把程序复制到本机 `install/bin`，执行八个测试程序及 TCP/握手 smoke，再上传到 agent1，检查对端环境、测试程序和二进制哈希。它不运行双机性能矩阵。
+这条命令在 server1 以 `--lab --urma` 编译十个应用/测试目标，核对源码、SDK 和二进制，把程序复制到本机 `install/bin`，执行八个测试程序及 TCP/握手 smoke，再上传到 agent1，检查对端环境、测试程序和二进制哈希。TCP 和 URMA 对照共用这份 Native 构建，使用相同 IDL、RPC 库、编译参数与 server/client 文件；Native 标志不会强迫 TCP case 使用 URMA。该步骤不运行双机性能矩阵。
 
-成功时 `status=completed`、`two_host_executed=false`。检查 `$BUILD/workflow-index.json` 的 preflight/build/deploy 均为 `passed`；两端环境与制品分别保存在 `preflight.json`、`peer-preflight.json`、`binaries.json`、`peer-binaries.json`。失败时先看 `status.json` 的错误，再看相应日志；不要跳过检查继续测试。
+之前只构建 `tcp-intro` 的两个应用，或手动执行 `cmake --build`，不会自动满足入口的十目标身份记录。首次不要使用 `--skip-build` 或直接跳到 `--stages run`；应由本次完整构建生成默认工作目录中的 `build-manifest.json`、`completed-build.json`。八个程序和握手 smoke 的通过也不代替下一节真实设备上的双机 RPC。
 
-SDK 路径不能自动发现时，本条及后续实际执行命令统一加 `--urma-include /实际/include --urma-library /实际/liburma.so`，对端分别用 `--peer-urma-include`、`--peer-urma-library`。入口不会安装或替换系统 URMA。十个目标、分步构建产物、额外 native shim 测试见构建说明。
+成功时 `status=completed`、`two_host_executed=false`。检查 `$LAB_BUILD/workflow-index.json` 的 preflight/build/deploy 均为 `passed`；两端环境与制品分别保存在 `preflight.json`、`peer-preflight.json`、`binaries.json`、`peer-binaries.json`。失败时先看 `status.json` 的错误，再看相应日志；不要跳过检查继续测试。
+
+本章已在 `LAB_HOST_ARGS` 显式指定两端 SDK/runtime 路径；入口不会安装或替换系统 URMA。十个目标、分步构建产物、额外 native shim 测试见构建说明。`build.log` 保留编译输出；本地 TCP 和握手检查分别见 `tcp-functional.log`、`handshake-functional.log`，对应目录保存逐项原件；对端部署与环境问题见 `peer-deploy.log`、`peer-preflight.log`。失败时先修复首个实质错误，不把未执行的后续阶段算作失败用例或通过。
 
 ## 16.6 只运行双机功能检查
 
 ```bash
-FUNC=/home/bty/fbthrift_diag/functional-$(date +%Y%m%d-%H%M%S)
+LAB_FUNC=/home/bty/fbthrift_diag/functional-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh \
-  --stages preflight,run,analyze --suites functional --scale quick --output "$FUNC"
-python3 -m json.tool "$FUNC/status.json"
+  "${LAB_HOST_ARGS[@]}" --stages preflight,run,analyze \
+  --suites functional --scale quick --output "$LAB_FUNC"
+python3 -m json.tool "$LAB_FUNC/status.json"
 ```
 
 这里复用上一步构建和部署的制品；本地完整构建目录仍须存在。入口仍核对源码/SDK/哈希、运行本地及对端回归，但不会替你更新对端二进制。代码或 SDK 变化后应重新执行 16.5。
 
-本轮执行 v2 payload 与 v3 共享池功能计划：两端开启请求/响应逐字节校验，检查实际使用的传输和关闭结果。结果位于 `$FUNC/results/v2-functional/`、`v3-functional/` 及条件执行的 `v2-functional-send-large/`。
+本轮执行 v2 payload 与 v3 共享池功能计划：两端开启请求/响应逐字节校验，检查实际使用的传输和关闭结果。结果位于 `$LAB_FUNC/results/v2-functional/`、`v3-functional/` 及条件执行的 `v2-functional-send-large/`。
 
-可以复用 16.4 的索引读取命令，把输入改成 `$FUNC/workflow-index.json`。必需功能应为 `passed`；失败则保留原件并停止。2 MiB SEND 需两端 `max_jfr_depth >= 1024`、`max_jfc_depth >= 1040`，不足时记录 `skipped/device_capacity`。这类跳过不能作为该场景通过；WRITE/READ 仍要通过各自的功能检查。
+可以复用 16.4 的索引读取命令，把输入改成 `$LAB_FUNC/workflow-index.json`。必需功能应为 `passed`；失败则保留原件并停止。2 MiB SEND 需两端 `max_jfr_depth >= 1024`、`max_jfc_depth >= 1040`，不足时记录 `skipped/device_capacity`。这类跳过不能作为该场景通过；WRITE/READ 仍要通过各自的功能检查。
 
-## 16.7 运行无 profiler 的 TCP/URMA 短基线
+## 16.7 先运行最小短基线，再做正式重复测量
 
 ```bash
-BASE=/home/bty/fbthrift_diag/baseline-$(date +%Y%m%d-%H%M%S)
+LAB_BASE=/home/bty/fbthrift_diag/baseline-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh \
-  --stages preflight,run,analyze --suites baseline --scale quick \
-  --warmup-ms 2000 --duration-ms 5000 --repeats 3 --output "$BASE"
+  "${LAB_HOST_ARGS[@]}" --stages preflight,run,analyze \
+  --suites baseline --scale quick \
+  --warmup-ms 1000 --duration-ms 3000 --repeats 1 --output "$LAB_BASE"
 ```
 
-这一步执行 16.4 展示的 16 个 case，每个预热 2 秒、测量 5 秒、重复 3 次，即 48 个基线进程对；开始前仍自动执行功能检查。请求/响应逐字节校验、应用 observer 和请求采样关闭，保留低频 OS 采集。
+这一步执行 16.4 展示的 16 个 case，每个预热 1 秒、测量 3 秒、重复 1 次，即 16 个基线进程对；开始前仍自动执行 v2/v3 功能检查。首次目的是检查完整测量链路和配对结果，单轮短窗口不足以支持稳定性能结论。基线关闭请求/响应逐字节校验、应用 observer 和请求采样，保留低频 OS 采集。
+
+只比较相同方法、请求/响应大小、K/C、线程数、CPU/NUMA、窗口和采样设置的组。二进制来自同一 Native build，两端哈希须一致；每端 TCP 与 URMA 的进程 CPU 预算相同，URMA poller 计入预算。输出还必须证明实际 transport 符合计划，不能只看参数中的 `transport` 标签。出现错误、超时、校验失败、传输不符或缺失时延数据时，先定位原因，不把该轮吞吐作为正常成绩。
 
 每轮重启两端进程，测量窗口内复用长连接。QPS 使用窗口内成功完成数；成功时延分布按入选请求统计，包含其中在排空阶段完成的请求。不要用整个进程运行时间重新计算 QPS，具体时间线见 benchmark 说明。
 
-先检查 `$BASE/workflow-index.json` 中 `v2-comparison` 是否 `passed`，再读 `$BASE/analysis/v2-comparison.json`；原始两端 JSONL 位于 `$BASE/results/v2-comparison/<run-id>/server/` 和 `client/`。同时看错误/超时、两端 CPU、时延和 URMA copy/WR/CQE，不能只比较 QPS。
+先检查 `$LAB_BASE/workflow-index.json` 中 `v2-comparison` 是否 `passed`，再读 `$LAB_BASE/analysis/v2-comparison.json`；原始两端 JSONL 位于 `$LAB_BASE/results/v2-comparison/<run-id>/server/` 和 `client/`。同时看错误/超时、两端 CPU、时延和 URMA copy/WR/CQE，不能只比较 QPS。
 
-用下面的命令列出各配置的结果，先确认所有运行的状态，再比较相同方法、大小与并发下的传输：
+下面仅使用 Python 标准库读取分析结果，先列出每轮状态/参数再看聚合。不要将为历史本机 TCP 结果编写的 `plot_results.py` 用于本轮双机 TCP/URMA 比较；其既有标题与分组方式不代表此处的传输对照：
 
 ```bash
-python3 - "$BASE/analysis/v2-comparison.json" <<'PYTHON'
+python3 - "$LAB_BASE/analysis/v2-comparison.json" <<'PYTHON'
 import collections, json, sys
 with open(sys.argv[1]) as f:
     data = json.load(f)
 print("run status:", dict(collections.Counter(r["status"] for r in data["runs"])))
+for run in data["runs"]:
+    print("run:", run.get("run_id"), run["status"], run.get("parameters"))
+    print("transport:", run.get("transport_validation"),
+          "URMA:", run.get("urma_feature_validation"))
+    for summary in run.get("roles", {}).get("client", {}).get("summaries", []):
+        print("window:", summary.get("window"), "cohort:", summary.get("cohort"))
 for group in data["aggregate"]:
-    hist = group["latency"]
+    hist = group.get("latency", {})
+    quantiles = hist.get("summary", {})
     print(group["parameters"], "QPS=", group["successful_rpc_per_second"],
-          "p50_ns=", hist.get("p50_ns"), "p99_ns=", hist.get("p99_ns"))
+          "per_run_QPS=", group.get("qps_per_run"), "latency_status=", hist.get("status"),
+          "p50_ns=", quantiles.get("p50_ns"), "p99_ns=", quantiles.get("p99_ns"))
 PYTHON
 ```
 
 分位数来自合并后的同布局直方图，不是各轮 P99 的平均值。`None` 或缺失指标表示没有对应可用数据，不能当成零。
 
-需要扩大基线时，另开结果目录，将 `--scale quick` 改为 `--scale full`，增加测量时长；先用相同参数的 `--plan-only` 检查规模。`full` 不会自动执行所有编解码、轮询和批量参数实验。
+最小短基线有效后，用同一批制品和主机配置另开正式结果目录。例如保留同样 16 个 case，预热 2 秒、测量 5 秒、重复 3 次：
+
+```bash
+LAB_FORMAL=/home/bty/fbthrift_diag/baseline-repeated-$(date +%Y%m%d-%H%M%S)
+bash tools/fbthrift-build/run-server1.sh \
+  "${LAB_HOST_ARGS[@]}" --stages preflight,run,analyze \
+  --suites baseline --scale quick \
+  --warmup-ms 2000 --duration-ms 5000 --repeats 3 --output "$LAB_FORMAL"
+python3 -m json.tool "$LAB_FORMAL/status.json"
+```
+
+这产生 48 个基线进程对，功能计划仍只执行各自固定次数。它是可复核的重复测量起点，窗口是否足够应看本机结果的稳定性；需要时再延长，保留每轮点和环境记录。读取时把上面的 `$LAB_BASE` 换成 `$LAB_FORMAL`，不要把单轮 bring-up 与正式轮直接混为一份成绩。需要扩大 payload/连接规模时，再以同样参数运行 `--plan-only --scale full` 查看规模；`full` 不会自动扫描全部线程、编解码、轮询和批量设置。
 
 ## 16.8 扫描并发和连接数
 
 在同一版本的双机功能已通过后，执行入口额外生成的扫描：
 
 ```bash
-python3 tools/fbthrift-lab/run.py "$BASE/v2-plans/concurrency-small.json" \
-  --output "$BASE/concurrency-small-extra"
+python3 tools/fbthrift-lab/run.py "$LAB_BASE/v2-plans/concurrency-small.json" \
+  --output "$LAB_BASE/concurrency-small-extra"
 ```
 
 这项扫描比较 C=1/4/16/64、K=1/4，用于判断增加在途量与增加连接数分别带来什么变化。它复用已部署制品，不重新构建和分发。先观察 QPS 何时不再增长、尾延迟如何变化，再对照 IO/CPU 线程、队列和传输等待。
@@ -201,9 +322,10 @@ python3 tools/fbthrift-lab/run.py "$BASE/v2-plans/concurrency-small.json" \
 ## 16.9 测试进程池和短连接
 
 ```bash
-POOL=/home/bty/fbthrift_diag/pool-$(date +%Y%m%d-%H%M%S)
+LAB_POOL=/home/bty/fbthrift_diag/pool-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh \
-  --stages preflight,run,analyze --suites pool --scale quick --output "$POOL"
+  "${LAB_HOST_ARGS[@]}" --stages preflight,run,analyze \
+  --suites pool --scale quick --output "$LAB_POOL"
 ```
 
 这一步先做功能检查，再运行 active、churn、churn-pause、prepared 对照。quick 使用 K=1/4 和 5 轮短连接。每个 case 启动新进程，**只有同一个 case 内的 `connection_rounds` 才复用进程内的池和缓存**。
@@ -223,9 +345,10 @@ bash tools/fbthrift-build/run-server1.sh \
 例如先采应用内部阶段：
 
 ```bash
-DIAG=/home/bty/fbthrift_diag/app-$(date +%Y%m%d-%H%M%S)
+LAB_DIAG=/home/bty/fbthrift_diag/app-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh \
-  --stages preflight,run,analyze --suites app --scale quick --output "$DIAG"
+  "${LAB_HOST_ARGS[@]}" --stages preflight,run,analyze \
+  --suites app --scale quick --output "$LAB_DIAG"
 ```
 
 这一步重新启动诊断负载；`app` 启用 observer、Processor、executor、EventBase 和客户端采样。先看索引中的实际方法、负载、采集覆盖，再定位排队、编解码或线程交接。它的结果不能混入关闭采样的基线。
@@ -243,13 +366,41 @@ bash tools/fbthrift-build/run-server1.sh \
 
 两台机器的单调时钟不能直接相减，服务端 lifetime 分布不等于客户端测量窗。当前也没有逐 WR 的 post→CQE→callback 时间戳。可测边界和统计方法见[采集工具说明](../../tools/fbthrift-lab/README.md)及[测量参考](../../thrift/benchmark/transport_lab/measurement-reference.md)，不用各阶段 P99 相加推导 RPC P99。
 
-## 16.11 回传原件并重新分析
+## 16.11 先回传必要文本，按需复核原件
 
-将需要复核的整个结果目录，以及本次 `.build-fbthrift-lab/build-manifest.json`、`completed-build.json` 一起归档。不要只保留最终 QPS 表。结果结构如下：
+本机保留完整结果目录与本次 `.build-fbthrift-lab/build-manifest.json`、`completed-build.json`；**保留全量不等于需要整包上传**。首次反馈先给本轮目录、源码提交、阶段/计划状态；成功时附 16.7 的逐组 QPS/时延与实际 transport 检查，失败时附首个错误及对应日志上下文。可在新终端独立执行：
+
+```bash
+cd /home/bty/dev_fbthrift
+LAB_REVIEW='/填写已经存在的本轮结果目录'
+git rev-parse HEAD
+python3 - "$LAB_REVIEW" <<'PYTHON'
+import json, pathlib, sys
+root = pathlib.Path(sys.argv[1])
+print("result_directory:", root)
+for name in ("status.json", "workflow-index.json"):
+    path = root / name
+    if not path.is_file():
+        print(name, "not_created")
+        continue
+    data = json.loads(path.read_text())
+    print(name, data.get("status"), data.get("error"))
+    for stage, detail in data.get("stage_status", {}).items():
+        print("stage:", stage, detail)
+    for plan in data.get("plans", []):
+        if plan.get("selected"):
+            print("plan:", plan["id"], plan["status"], plan.get("reason"),
+                  "runs:", plan["process_pair_runs"])
+PYTHON
+```
+
+源码提交须结合该轮 `verified-build.json` 的身份记录解释；运行后更新 checkout 不会改变旧制品所属版本。只有需要复核统计或某项故障而文本不足时，再提供相应 `run.json`、两端 JSONL/stderr 或采集原件；必要时才打包整轮。完整结果结构如下：
 
 ```text
 <run>/
   status.json, workflow-index.json, invocation.json
+  build.log, tcp-functional.log, handshake-functional.log
+  peer-deploy.log, peer-preflight.log, <suite-plan>.log
   preflight.json, peer-preflight.json, verified-build.json
   binaries.json, peer-binaries.json
   v2-plans/, connection-plans/, analysis/
@@ -259,11 +410,23 @@ bash tools/fbthrift-build/run-server1.sh \
     server/*stderr, client/*stderr, perf/BPF 原件
 ```
 
+文件按实际执行阶段生成；例如复用构建的运行目录没有本轮 `build.log`。查看失败时，先读 `status.json` 的错误，再读 `workflow-index.json` 的首个 `failed` 计划及其 `reason`；后续 `blocked` 是被前项阻止，不是独立执行结果。对应关系如下：
+
+| 失败位置 | 首先读取 | 下一步 |
+| --- | --- | --- |
+| 环境/设备检查 | `status.json`、存在时的 `preflight.json`、`urma-devices.txt` | 核对权限、实际 CPU/NUMA、SDK/runtime、设备/EID/CTP 容量 |
+| 构建或身份核对 | `build.log`、默认工作目录 `toolchain-check/*.log`、`completed-build.json` | 修复首个编译/链接问题；源码或 SDK 变化后由入口重新构建 |
+| 分发或对端检查 | `peer-deploy.log`、`peer-preflight.log`、`peer-status.json`、`peer-report-retrieval.json` | 核对 SSH、专用目录所有权、动态库、两端 SDK 头和二进制哈希 |
+| 功能/基线运行 | `<suite-plan>.log`、`results/<suite-plan>/<run-id>/run.json`、两端 `*.stderr` 与 JSONL | 核对实际 transport、首个业务/校验错误、关闭结果及设备记录 |
+| 分析/诊断采集 | `analysis/<suite-plan>.log`、分析 JSON、原始 profiler stderr | 保留缺测/无效状态，不将零退出码视为完整覆盖 |
+
+如果 server1/agent1 inventory 或 SSH 没通过，就在该阶段停止；不要用 `--local-only` 当作双机验收替代。该模式会走 same-EID loopback，部分 CTP 设备不支持；它既不能证明双机通过，也不能凭其失败认定双机失败。修复后使用新的 `--output`，保留旧目录的状态和首个错误原件。
+
 在有本仓库工具的机器上，对原目录或搬迁后的目录执行：
 
 ```bash
 bash tools/fbthrift-build/run-server1.sh \
-  --stages analyze --results "$BASE" \
+  --stages analyze --results "$LAB_BASE" \
   --output /home/bty/fbthrift_diag/reanalysis-$(date +%Y%m%d-%H%M%S)
 ```
 
@@ -274,12 +437,14 @@ bash tools/fbthrift-build/run-server1.sh \
 ## 16.12 熟悉上述步骤后，合并为一次操作
 
 ```bash
-RUN=/home/bty/fbthrift_diag/quick-$(date +%Y%m%d-%H%M%S)
+LAB_RUN=/home/bty/fbthrift_diag/quick-$(date +%Y%m%d-%H%M%S)
 bash tools/fbthrift-build/run-server1.sh \
-  --stages preflight,build,deploy,run,analyze \
-  --suites functional,baseline,pool --scale quick --jobs 2 --output "$RUN"
+  "${LAB_HOST_ARGS[@]}" --stages preflight,build,deploy,run,analyze \
+  --compiler clang++-17 --c-compiler clang-17 --linker default \
+  --suites functional,baseline --scale quick --jobs 2 \
+  --warmup-ms 1000 --duration-ms 3000 --repeats 1 --output "$LAB_RUN"
 ```
 
-它串联构建、分发、功能、默认短基线和池测试；操作含义与前面一致，但基线使用默认 1 秒预热/3 秒测量/1 次重复，不等于 16.7 的显式时间设置。每次 `--output` 都必须是新目录。失败后保留原目录，修复原因，再创建下一轮；未执行、跳过与通过分别记录。
+它串联同一 Native 构建、分发、双机功能和最小短基线，设置与 16.7 的首轮一致。需要池测试时另加 `pool`，不要在尚未完成最小检查时直接选择 `--suites all`。正式重复测量采用 16.7 后半的参数另开目录。每次 `--output` 都必须是新目录。失败后保留原件，修复原因，再创建下一轮；未执行、跳过与通过分别记录。
 
-当前真机验证状态见 [engineering-status.json](engineering-status.json)。2026-10-21 从开发机到这两台机器的 SSH 在连接阶段超时；此前本机 TCP、FakeProvider 和 native shim 记录不能作为双机 URMA 的性能成绩。本章提供执行步骤，真实结果以目标环境运行原件为准。
+历史工程验证记录见 [engineering-status.json](engineering-status.json)。其中开发机 SSH 超时、FakeProvider 和 native shim 记录不代替本轮目标环境检查；本次用户回传的 Clang 17 TCP 15 项通过也只证明该次本机 TCP。本章提供后续可执行步骤，双机 URMA 的功能与性能仍待 server1/agent1 实际执行并回传原件，不能标记为已经验收。

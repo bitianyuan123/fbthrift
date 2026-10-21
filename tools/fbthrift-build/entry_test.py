@@ -43,6 +43,26 @@ class EntryTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
+    def test_execution_environment_accepts_uninjected_asserting_python(self):
+        with mock.patch.dict(os.environ, {"LD_PRELOAD": "", "LD_AUDIT": ""}), \
+                mock.patch.object(sys, "flags", types.SimpleNamespace(optimize=0)):
+            NAMESPACE["validate_execution_environment"]()
+
+    def test_execution_environment_rejects_injected_loader(self):
+        for name in ("LD_PRELOAD", "LD_AUDIT"):
+            with self.subTest(name=name), \
+                    mock.patch.dict(os.environ, {"LD_PRELOAD": "", "LD_AUDIT": "", name: "/test/lib.so"}):
+                with self.assertRaisesRegex(RuntimeError, "unset " + name):
+                    NAMESPACE["validate_execution_environment"]()
+
+    def test_execution_environment_rejects_disabled_assertions_before_hardware(self):
+        with mock.patch.dict(os.environ, {"LD_PRELOAD": "", "LD_AUDIT": ""}), \
+                mock.patch.object(sys, "flags", types.SimpleNamespace(optimize=1)), \
+                mock.patch.dict(NAMESPACE, run=mock.Mock()) as patched:
+            with self.assertRaisesRegex(RuntimeError, "Python assertions are disabled"):
+                NAMESPACE["preflight"](None, self.root, need_build=False)
+            patched["run"].assert_not_called()
+
     def archive(self):
         content = io.BytesIO()
         with tarfile.open(fileobj=content, mode="w") as archive:

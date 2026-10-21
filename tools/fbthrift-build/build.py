@@ -11,9 +11,14 @@ import tarfile
 import time
 import urllib.request
 from layout import dependency_pins, discover_layout, revision, source_identity, urma_include
+from toolchain import check_toolchain, linker_flags, select_compilers
 
 LAYOUT = discover_layout()
 ROOT = LAYOUT.root
+LAB_TARGETS = [
+    "fbthrift_transport_lab_server", "fbthrift_transport_lab_client",
+    "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
+]
 
 def digest(path):
     value = hashlib.sha256()
@@ -82,27 +87,39 @@ def main():
                         help="reuse pinned *.tar.gz archives from this directory")
     parser.add_argument("--offline", action="store_true", help="never download dependencies")
     parser.add_argument("--jobs", type=int, default=1)
-    parser.add_argument("--compiler", default="clang++-19")
-    parser.add_argument("--c-compiler", default=None)
+    parser.add_argument("--compiler", help="C++ compiler executable; otherwise CXX, CMake cache, or automatic selection")
+    parser.add_argument("--c-compiler", help="C compiler executable; otherwise CC, CMake cache, or matching C compiler")
     parser.add_argument("--linker", choices=["auto", "lld", "default"], default="auto")
     parser.add_argument("--configure-only", action="store_true")
     parser.add_argument("--prepare-only", action="store_true")
     parser.add_argument("--lab", action="store_true")
+    parser.add_argument("--benchmarks", action="store_true",
+                        help="configure ProtocolBench (requires Google Benchmark); also enabled when explicitly targeted")
     parser.add_argument("--urma", action="store_true")
     parser.add_argument("--urma-include", type=pathlib.Path,
                         help="deployed SDK header directory; otherwise discover system/bundled headers")
-    parser.add_argument("--target", nargs="+", default=["thriftcpp2", "ProtocolBench"])
+    parser.add_argument("--target", nargs="+",
+                        help="build targets; default: TransportLab apps/tests with --lab, otherwise thriftcpp2 ProtocolBench")
     args = parser.parse_args()
+    if args.target is None:
+        args.target = LAB_TARGETS.copy() if args.lab else ["thriftcpp2", "ProtocolBench"]
+    benchmarks = args.benchmarks or "ProtocolBench" in args.target
     if args.jobs < 1:
         parser.error("--jobs must be positive")
-    for tool in (args.compiler, "cmake", "ninja"):
+    for tool in ("cmake", "ninja"):
         if not args.prepare_only and not shutil.which(tool):
             parser.error(f"required tool not found: {tool}")
     if not hasattr(tarfile, "data_filter"):
         parser.error("Python tarfile.data_filter is required (Python 3.12+ or a security-backported release)")
     work = args.work.resolve()
+    toolchain = None
     try:
         include = urma_include(LAYOUT, args.urma_include) if args.urma else None
+        if not args.prepare_only:
+            selected = select_compilers(work, args.compiler, args.c_compiler)
+            flags = linker_flags(work, selected["cxx"], args.linker)
+            print("+ toolchain", json.dumps(dict(selected, linker_flags=flags)), flush=True)
+            toolchain = check_toolchain(work, selected, flags)
         source_revision = revision(LAYOUT)
         deps = sources(work / "deps", cache=args.dependency_cache, offline=args.offline)
     except RuntimeError as error:
@@ -117,7 +134,10 @@ def main():
                          "non-documentation project inputs, including uncommitted files.",
         "source_directory": str(LAYOUT.source),
         "source_identity": source_identity(LAYOUT),
-        "compiler": version(args.compiler),
+        "compiler": toolchain["cxx_version"] if toolchain else None,
+        "toolchain": toolchain,
+        "targets": args.target,
+        "benchmarks_enabled": benchmarks,
         "cmake": version("cmake"),
         "requested_flags": "-O2 -g1 -DNDEBUG -fno-omit-frame-pointer",
         "effective_commands": str(work / "build/compile_commands.json"),
@@ -139,13 +159,14 @@ def main():
         return
     command = [
         "cmake", "-S", LAYOUT.source, "-B", work / "build", "-G", "Ninja",
-        f"-DCMAKE_CXX_COMPILER={args.compiler}",
-        f"-DCMAKE_C_COMPILER={args.c_compiler or args.compiler.replace('clang++', 'clang').replace('g++', 'gcc')}",
+        f"-DCMAKE_CXX_COMPILER={toolchain['cxx']}",
+        f"-DCMAKE_C_COMPILER={toolchain['cc']}",
         "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
         "-DCMAKE_CXX_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG -fno-omit-frame-pointer",
         "-DCMAKE_C_FLAGS_RELWITHDEBINFO=-O2 -g1 -DNDEBUG -fno-omit-frame-pointer",
         "-DCMAKE_EXPORT_COMPILE_COMMANDS=ON", "-DCMAKE_SKIP_INSTALL_RULES=ON",
-        "-DTHRIFT_RPC=ON", "-DTHRIFT_TESTS=OFF", "-DTHRIFT_BENCHMARKS=ON",
+        "-DTHRIFT_RPC=ON", "-DTHRIFT_TESTS=OFF",
+        f"-DTHRIFT_BENCHMARKS={'ON' if benchmarks else 'OFF'}",
         "-DTHRIFT_PY_DEPRECATED=OFF", "-DTHRIFT_PYTHON=OFF",
         "-DBUILD_TESTS=OFF", "-DBUILD_EXAMPLES=OFF",
         # Use the pinned source trees even when the host has other installations.
@@ -153,16 +174,14 @@ def main():
         "-DCMAKE_DISABLE_FIND_PACKAGE_fizz=ON",
         "-DCMAKE_DISABLE_FIND_PACKAGE_wangle=ON",
         "-DCMAKE_DISABLE_FIND_PACKAGE_mvfst=ON",
-        # This experiment uses libevent. Older liburing headers may be detected
-        # successfully yet lack the ZCRX APIs required by the pinned Folly.
+        # This experiment uses libevent. The root CMake also disables Folly's
+        # header-presence feature gate, so installed liburing.h cannot turn the
+        # implementation back on while the link dependency remains disabled.
         "-DCMAKE_DISABLE_FIND_PACKAGE_LibUring=ON",
         f"-DTHRIFT_TRANSPORT_LAB={'ON' if args.lab else 'OFF'}",
         f"-DTHRIFT_URMA={'ON' if args.urma else 'OFF'}",
     ]
-    linker = "lld" if args.linker == "auto" and (
-        shutil.which("ld.lld") or shutil.which("ld.lld-19")
-    ) else args.linker
-    command.append(f"-DCMAKE_EXE_LINKER_FLAGS={'-fuse-ld=lld' if linker == 'lld' else ''}")
+    command.append(f"-DCMAKE_EXE_LINKER_FLAGS={toolchain['linker_flags']}")
     if args.urma:
         command.append(f"-DURMA_INCLUDE_DIR={include}")
     for name, item in deps.items():

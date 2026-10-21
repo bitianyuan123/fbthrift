@@ -96,10 +96,35 @@
     "reason": "Development host TCP/22 connection attempts to both original Redis hosts timed out before authentication on 2026-10-21"
   },
   "next_steps": [
-    "Clone the development branch into a dedicated server1 directory",
-    "Generate and inspect quick plans; verify server1 to agent1 SSH and deployed SDK/runtime",
-    "Run default functional,baseline,pool suites and retain both endpoint evidence",
-    "Run expanded baseline and separate app/perf/BPF diagnostics under the same CPU budget",
-    "Check transport/copy/error/coverage evidence before comparing latency, CPU, memory or connection reuse"
-  ]
+    "Update the existing dedicated checkout to the published branch; retain tcp-intro evidence",
+    "Follow guide 16.2 to verify and save this run host/SDK/device/EID/CPU parameters",
+    "Reuse tcp-intro dependency archives in the default work directory; build/deploy all Native targets",
+    "Pass two-host functional checks before quick paired TCP/URMA baseline using identical binaries",
+    "Repeat the baseline; then vary connections, payload, pool or polling one dimension at a time",
+    "Collect separate application/perf/BPF diagnostics at measured bottlenecks; report CPU, tails, memory and errors together"
+  ],
+  "build_compatibility_validation": "validation/20261021-build-compatibility.json",
+  "operator_reported_tcp_validation": {
+    "host": "server1",
+    "machine": "aarch64",
+    "compiler": "Clang 17",
+    "work_directory": "/home/bty/dev_fbthrift/.build-fbthrift-lab/tcp-intro",
+    "result_directory": "tcp-smoke-f5JzxBUJ",
+    "targets": [
+      "fbthrift_transport_lab_server",
+      "fbthrift_transport_lab_client"
+    ],
+    "build_status": "ninja_no_work_to_do_and_BUILD_OK",
+    "tcp_functional_checks_passed": 15,
+    "completion_marker": "TCP_SMOKE_OK",
+    "evidence_source": "operator pasted terminal output in this conversation",
+    "commit_and_binary_hashes": "not_supplied",
+    "build_scope": "old helper cache with manual Benchmark/liburing configuration fixes",
+    "not_proven": [
+      "this commit full ARM64 Native build",
+      "two-host functionality",
+      "native URMA hardware",
+      "TCP versus URMA performance"
+    ]
+  }
 }

@@ -151,8 +151,12 @@ python3 tools/fbthrift-lab/analyze.py /results/tcp-main /results/tcp-c256 \
 [历史本机 TCP 结果](../../docs/fbthrift-analysis/11-local-tcp-results.md)。
 
 可选 `plot_results.py` 读取归并结果并输出闭环 QPS/P99 的 SVG、PDF、PNG
-及逐轮 CSV。它需要独立安装 matplotlib；runner/collector/analyzer 不依赖
-该包。绘图和安装应在性能采集结束后进行，避免占用被测 CPU。
+及逐轮 CSV。**这是历史单连接 TCP noop/echo 矩阵的绘图器，不用于新的双机
+TCP/URMA 比较或连接规模扫描。** 它会拒绝 URMA、混合传输、开环及不支持的矩阵，
+防止把不同传输画成同一条 TCP 曲线。新的对比读取双机指南中的逐轮/聚合 JSON 表；
+需要绘图时必须按完整配置分别分组，保留实际传输、连接数、CPU 预算和逐轮变化。
+绘图器需要独立安装 matplotlib；runner/collector/analyzer 不依赖该包。
+绘图和安装应在性能采集结束后进行，避免占用被测 CPU。
 
 server 的 `read_end_to_process_begin`、`process`、`write` 等计时来自
 [TServerObserver](../../thrift/lib/cpp/server/TServerObserver.h#L73)。

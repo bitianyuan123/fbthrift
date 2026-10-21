@@ -9,17 +9,40 @@ import json
 from pathlib import Path
 
 
+def validate_plot_scope(data):
+    """This historical plot does not group by transport or connection count."""
+    if not data.get("runs") or not data.get("aggregate"):
+        raise ValueError("No measured runs and aggregates to plot")
+    supported = {("noop_evb", 0), ("noop_cpu", 0), ("echo_cpu", 64),
+                 ("echo_cpu", 1024), ("echo_cpu", 65536)}
+    for run in data["runs"]:
+        if run.get("status") != "completed" or run.get("transport_validation", {}).get("status") != "valid":
+            raise ValueError("Historical plot requires completed, transport-validated runs; inspect failed runs first")
+        p = run["parameters"]
+        if set(p) - {"method", "payload_bytes", "inflight", "connections", "transport"}:
+            raise ValueError("Historical plot cannot group additional matrix dimensions; use the recorded JSON table")
+        if p.get("connections") != 1 or (p.get("method"), p.get("payload_bytes")) not in supported:
+            raise ValueError("This historical plot supports only its single-connection noop/echo matrix")
+        summaries = run.get("roles", {}).get("client", {}).get("summaries", [])
+        if not summaries or any(s.get("raw_summary", {}).get("transport") != "tcp"
+                                or s.get("arrival", {}).get("load_model") != "closed_loop"
+                                for s in summaries):
+            raise ValueError("This historical plot accepts explicit TCP closed-loop evidence only; "
+                             "do not use it for TCP/URMA comparison")
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("analysis", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     args = parser.parse_args()
+    data = json.loads(args.analysis.read_text())
+    validate_plot_scope(data)
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
     from matplotlib.ticker import ScalarFormatter
 
-    data = json.loads(args.analysis.read_text())
     args.output.mkdir(parents=True, exist_ok=True)
     rows = []
     labels = {
@@ -84,8 +107,8 @@ def main():
     axes[1].set_title("Successful request cohort latency")
     axes[1].legend(loc="upper left", fontsize=8)
     figure.suptitle(
-        "fbthrift Rocket / TCP loopback — 4-vCPU VM, 1 IO + 1 CPU worker\n"
-        "2 repeats × 2 s; × = individual run; ● = pooled result; no confidence interval",
+        "fbthrift Rocket / TCP — recorded closed-loop runs\n"
+        "× = individual run; ● = pooled result; no confidence interval",
         fontsize=11)
     for suffix in ("svg", "pdf", "png"):
         figure.savefig(args.output / f"tcp-concurrency.{suffix}")
@@ -97,8 +120,8 @@ def main():
         "throughput": "sum(completion-window success) / sum(window seconds)",
         "latency": "nearest-rank upper bound of merged sparse log2_64 histogram",
         "markers": {"x": "individual observed run", "circle": "pooled result"},
-        "uncertainty": "two repeats; no statistical confidence interval",
-        "hardware_scope": "same-host TCP loopback; not a Kunpeng or URMA performance result",
+        "uncertainty": "repeats as recorded in input; no statistical confidence interval",
+        "hardware_scope": "TCP only; host, CPU budget and duration must be read from original run evidence",
     }
     (args.output / "plot-metadata.json").write_text(json.dumps(metadata, indent=2) + "\n")
 

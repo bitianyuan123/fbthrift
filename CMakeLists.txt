@@ -150,6 +150,29 @@ endif ()
 find_package(folly CONFIG QUIET)
 if (NOT folly_FOUND)
   thrift_fetch_github(facebook folly)
+  if (CMAKE_DISABLE_FIND_PACKAGE_LibUring)
+    # This pinned Folly independently enables source code using __has_include.
+    # Disabling find_package alone removes the library but leaves that code on.
+    # Apply to folly_deps so every component OBJECT library and its consumers
+    # receive the same configuration, rather than just the monolithic archive.
+    if (NOT TARGET folly_deps)
+      message(FATAL_ERROR "Disabling liburing requires the source Folly dependency target")
+    endif ()
+    if (MSVC)
+      set(thrift_folly_no_uring_option "/FI")
+    else ()
+      set(thrift_folly_no_uring_option "-include")
+    endif ()
+    target_compile_options(folly_deps INTERFACE
+      "$<BUILD_INTERFACE:$<$<COMPILE_LANGUAGE:CXX>:SHELL:${thrift_folly_no_uring_option} \"${CMAKE_CURRENT_SOURCE_DIR}/thrift/cmake/FollyNoLiburing.h\">>")
+    # The compatibility configuration is a build-tree usage requirement. Do
+    # not export libraries whose installed Folly headers would enable it again.
+    if (DEFINED CMAKE_SKIP_INSTALL_RULES AND NOT CMAKE_SKIP_INSTALL_RULES)
+      message(FATAL_ERROR "The liburing-disabled Folly build requires CMAKE_SKIP_INSTALL_RULES=ON")
+    endif ()
+    thrift_build_local("Folly liburing-disabled configuration")
+    message(STATUS "Source Folly: liburing discovery and compilation disabled")
+  endif ()
 endif ()
 
 # A system fmt discovered by a fetched Folly has directory-local imported
