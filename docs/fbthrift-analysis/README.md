@@ -1,19 +1,17 @@
 # fbthrift 架构、传输与双机性能实验
 
-当前执行主线是[第 16 章：双机测试、采集与结果判读](16-two-host-workflow.md)。从 Git 分支克隆后，在 server1 构建、分发到 agent1，先通过 TCP/SEND/WRITE_IMM/READ 功能门禁，再运行基线、连接池与短连接矩阵，以及独立应用/perf/BPF 诊断。命令、输出目录、CPU 预算和数据有效性规则均在该章。
+**当前环境直接测试，只读[双机操作指南](16-two-host-workflow.md)。** 它按“保存一次环境 → 构建部署与功能测试 → 性能对照 → 查看结果”给出命令，各步骤可在新终端执行。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
 - [RPC 驱动](../../thrift/benchmark/transport_lab/README.md)：benchmark 组成、手动双机命令、IDL/方法、负载、线程和统计口径，以及与 ProtocolBench 的区别。
+- [双机测试参考](16-two-host-reference.md)：环境来源、矩阵、性能口径、池和 profiler 扩展实验；按需查询。
+- [双机故障说明](16-two-host-troubleshooting.md)：现场现象、定位依据、修复与恢复入口。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
 2026-10-21 的目标仍是取得原 Redis 双机环境的原生 UB 数据。此前已完成的本机 TCP、软件 DMA 模型、Native ABI shim 和有限回归支持工程验证，不能代替目标硬件测试，也不能用于宣称 URMA 相对 TCP 的收益。
 
-三份主指南按问题分工：构建说明负责依赖/工具链/产物，benchmark 说明负责负载模型/指标/瓶颈推断，第 16 章负责双机执行/验收/对照实验。采集工具说明是 JSON 与字段参考，不是必须依次读完的第四阶段。
-
-本轮 server1（ARM64/Clang 17）已回传两个应用构建成功和 `tcp-smoke-f5JzxBUJ` 的 15 项本机 TCP 检查通过。它使用旧脚本缓存及临时构建修复，缺少该次提交和二进制哈希，不据此宣称新提交、双机或原生 URMA 已验收。新增构建修复及本轮证据范围见[构建说明](../../tools/fbthrift-build/README.md)和[验证状态](engineering-status.json)。
-
-首次使用先读构建说明完成 TCP 本机验证；已通过者直接从第 16 章的过渡步骤进入 Native 构建与双机测试，不必重复独立 `native-intro` 教学构建。TCP/URMA 性能对照使用同一份支持两种传输的二进制，并固定 CPU/NUMA、负载和采样配置。第 16.2 节已填入前期 Redis 双机采集的地址、CPU/NUMA、设备/EID 和 SDK 路径，直接保存配置即可，启动时由入口自动核对；不需要重新手工采集填写。第 16 章每一步给出命令、结果检查和下一步；熟悉后可将步骤合并为一键执行。
+其余文档按问题查阅，不是额外的前置操作。已有 TCP 本机成果的用户可直接执行操作指南，不必重复 `native-intro` 教学构建。地址、CPU/NUMA、设备/EID 和 SDK 路径已按 Redis 双机记录填入，入口自动核验；TCP/URMA 对照使用同一份 Native 二进制。目标环境是否通过、性能有无收益，须以相应版本的真实双机结果为准。
 
 本目录第 1—9 章保留固定源码审计；第 10—11 章记录当时的构建与本机 TCP 实测；第 12—15 章描述后续轮询、注册序列化、大块传输与进程池。历史章节中的“未构建”“每连接 arena”“固定容量”等描述须结合其版本阅读。当前传输代码和新实验以本次源码提交、构建 manifest、SDK/runtime 与二进制哈希为身份；不混合不同版本的成绩。
 
@@ -21,7 +19,9 @@
 
 | 文档 | 回答的问题 |
 | --- | --- |
-| [双机执行指南](16-two-host-workflow.md) | 当前主线：clone、构建分发、功能门禁、负载扫描、进程池、独立诊断与结果判读 |
+| [双机操作指南](16-two-host-workflow.md) | 当前环境：直接执行功能、性能，查看结果和回传错误 |
+| [双机测试参考](16-two-host-reference.md) | 环境依据、负载矩阵、统计解释和扩展实验 |
+| [双机故障说明](16-two-host-troubleshooting.md) | 已遇问题的现象、定位、修复和恢复 |
 | [架构与场景](01-architecture-and-scenarios.md) | 4+1 视图；连接、Rocket unary、Header、stream／sink、超时与过载；时序、IPO、源码入口 |
 | [组件内性能](02-internal-performance.md) | 线程交接、排队、同步／异步、内存与复制、锁与原子、回压、测量边界、基准入口及补丁审计 |
 | [fbthrift 与 brpc 对比](03-fbthrift-vs-brpc.md) | 北向语言与协议、服务治理、线程模型、扩展性、公平性能对比及本地 UB 改造 |

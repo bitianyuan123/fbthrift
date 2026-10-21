@@ -1,6 +1,6 @@
 # fbthrift TCP / URMA 测量工具
 
-双机实验先读[执行指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)，按第 16.2 节保存已填好的双机环境配置。以下命令读取该配置，使用 `tools/fbthrift-build/run-server1.sh` 生成计划、分发制品、执行功能门禁后采集。本文说明 runner 与数据合同；历史静态模板不代替当前生成的计划。
+双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
 ```bash
 cd /home/bty/dev_fbthrift
@@ -76,7 +76,7 @@ schema 校验器。自定义参数通过 `{name}` 展开，例：
 
 ## 双机部署与运行
 
-第 16.2 节保存的配置在 server1 `76.53.151.39` 的 CPU `48-51`/NUMA `1` 上运行服务端，通过 SSH 在 agent1 `76.53.151.40` 的 CPU `0-3`/NUMA `0` 上启动客户端。专用工程目录 `/home/bty/dev_fbthrift`，TCP/URMA 控制端口 `19390/19391`；设备为各自的 `bonding_dev_0`、EID index `0`、CTP。命令显式传入这份配置中的两端地址、设备、SDK/runtime 路径；历史参数仍须通过本轮 preflight。
+操作指南第 1 步保存的配置在 server1 `76.53.151.39` 的 CPU `48-51`/NUMA `1` 上运行服务端，通过 SSH 在 agent1 `76.53.151.40` 的 CPU `0-3`/NUMA `0` 上启动客户端。专用工程目录 `/home/bty/dev_fbthrift`，TCP/URMA 控制端口 `19390/19391`；设备为各自的 `bonding_dev_0`、EID index `0`、CTP。命令显式传入这份配置中的两端地址、设备、SDK/runtime 路径；历史参数仍须通过本轮 preflight。
 
 ```bash
 cd /home/bty/dev_fbthrift

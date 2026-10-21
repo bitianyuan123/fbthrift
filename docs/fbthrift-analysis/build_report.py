@@ -45,6 +45,8 @@ DOCS = [
     "14-v2-transport-and-validation.md",
     "15-process-pool-and-short-connections.md",
     "16-two-host-workflow.md",
+    "16-two-host-reference.md",
+    "16-two-host-troubleshooting.md",
 ]
 assets = ROOT / "diagrams"
 assets.mkdir(exist_ok=True)

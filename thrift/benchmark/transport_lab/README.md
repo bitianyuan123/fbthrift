@@ -3,12 +3,10 @@
 本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
 [构建指南](../../../tools/fbthrift-build/README.md)和
 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
-截至 2026-10-21 的用户回传，ARM64/Clang 17 的 Native 十目标构建、八个软件测试
-程序、**本机 TCP smoke 15 项**和六项不使用硬件的握手检查均已通过。
-双机入口随后被 SSH 提示混入 JSON 的报告读取错误阻塞，尚未开始业务 RPC。
-修复后的继续操作见[双机指南 16.11](../../../docs/fbthrift-analysis/16-two-host-workflow.md#16112-ssh-提示混入-json导致部署后报解析错误)。
-这些软件检查不证明真实 URMA 数据面已通过；尚无本轮双机 TCP/URMA 公平对照成绩，
-下文的瓶颈与优化方向都是待验证假设。
+当前环境可直接执行的命令、下一步和结果检查均放在[双机操作指南](../../../docs/fbthrift-analysis/16-two-host-workflow.md)；
+遇到的问题单独记录在[故障说明](../../../docs/fbthrift-analysis/16-two-host-troubleshooting.md)。
+本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
+下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
 ## 一个负载如何运行
 
@@ -212,7 +210,7 @@ python3 thrift/benchmark/transport_lab/smoke_test.py \
 两个回归测试须另行运行，见构建指南；本 smoke 不验证双机网卡或 URMA。
 手工 `cmake --build` 不刷新构建身份清单，正式双机分发按第 16 章重新完成构建核验。
 
-下面的双机手工示例使用[第 16.5 节](../../../docs/fbthrift-analysis/16-two-host-workflow.md)
+下面的双机手工示例使用[操作指南第 2 步](../../../docs/fbthrift-analysis/16-two-host-workflow.md#2-更新代码构建部署并做功能测试)
 已部署到两端 `install/bin` 的同版制品。两端均从 `/home/bty/dev_fbthrift` 执行；
 地址沿用已采集的 server1 环境，负载保持开头的 K=4、IO=2、C=64。
 

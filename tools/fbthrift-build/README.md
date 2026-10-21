@@ -4,7 +4,10 @@
 再按第 8 步增加 URMA。双机地址、CPU/NUMA 分配、负载矩阵和采集步骤见
 [第 16 章](../../docs/fbthrift-analysis/16-two-host-workflow.md)，这里不重复一键套件说明。
 
-三份主指南的分工是：**本文负责构建**，
+**已完成 TCP 入门、准备继续当前双机测试：直接执行[双机操作指南第 2 步](../../docs/fbthrift-analysis/16-two-host-workflow.md#2-更新代码构建部署并做功能测试)。**
+该步骤包括增量构建、部署和功能测试；无需按本文再做一轮独立教学构建。
+
+三份主指南的分工是：**本文负责构建参考**，
 [应用指南](../../thrift/benchmark/transport_lab/README.md)负责负载、指标和瓶颈分析，
 [双机指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)负责实际执行和验收。
 已通过 TCP 本机测试、准备比较 TCP/URMA 的用户，直接按双机指南继续；不必先做
@@ -16,12 +19,8 @@
 组合入口固定使用 `.build-fbthrift-lab/build`，会在同一份 Native 应用中分别选择
 TCP/URMA；它不会自动消费 `tcp-intro` 或 `native-intro` 的二进制。
 
-截至 2026-10-21 的用户回传，server1（ARM64/Clang 17）已完成组合入口的 Native
-十目标构建、八个软件测试程序、15 项本机 TCP 检查，以及六项不使用硬件的握手检查。
-随后读取 agent1 报告时，旧脚本将 SSH 提示混入 JSON，导致部署验收失败；
-双机业务 RPC 和性能测量尚未开始。该错误不否定已完成的构建和软件测试，
-也不能据此认定真实 URMA 已通过。修复后的继续步骤见
-[双机指南 16.11 的 SSH 报告问题](../../docs/fbthrift-analysis/16-two-host-workflow.md#16112-ssh-提示混入-json导致部署后报解析错误)。
+现场故障和修复依据单独记录在[双机故障说明](../../docs/fbthrift-analysis/16-two-host-troubleshooting.md)，
+负载矩阵与统计解释见[双机测试参考](../../docs/fbthrift-analysis/16-two-host-reference.md)。
 
 ## 1. 先准备哪些依赖
 
@@ -426,7 +425,7 @@ cmake --build .build-fbthrift-lab/tcp-intro/build --parallel 2 --target Protocol
 
 ## 8. 增加 URMA 构建与软件回归
 
-下面按前期 Redis 双机环境使用已采集的 SDK 路径 `/usr/include/ub/umdk/urma`，无需手工填写。另建工作目录并复用 TCP 步骤已准备的四份归档；如果接下来直接进行双机实验，跳到[双机指南 16.2–16.5](../../docs/fbthrift-analysis/16-two-host-workflow.md)，无需重复这份独立教学构建：
+下面按前期 Redis 双机环境使用已采集的 SDK 路径 `/usr/include/ub/umdk/urma`，无需手工填写。另建工作目录并复用 TCP 步骤已准备的四份归档；如果接下来直接进行双机实验，跳到[双机操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)，无需重复这份独立教学构建：
 
 ```bash
 python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
@@ -502,8 +501,8 @@ shim 不执行设备 DMA。当前顶层 `ctest -N` 可能发现零测试，不�
 
 | 现象 | 处理 |
 | --- | --- |
-| 部署后或功能测试前报 `Expecting value: line 1 column 1 (char 0)`，`peer-*.json` 以 SSH 提示开头 | 旧版远端执行函数合并了 stdout/stderr。更新代码后 SSH 提示另存 `peer-*.json.ssh-stderr.log`，只严格解析 stdout；详见双机指南 16.11。保留构建缓存，由入口增量构建、分发并刷新身份后继续，不删除依赖、不跳过报告验收 |
-| `Unowned project directory`，`git status` 仅有 `?? .vscode/` | 旧版目录检查将编辑器配置视作源码变化。更新本分支后根 `.vscode/` 会被忽略、保留，并排除在源码指纹及离线包之外；无需删除它或重编依赖。使用新输出目录重试，命令见双机指南 16.11；其他真实源码改动仍需检查 |
+| 部署后或功能测试前报 `Expecting value: line 1 column 1 (char 0)`，`peer-*.json` 以 SSH 提示开头 | 旧版远端执行函数合并了 stdout/stderr；修复后的证据与恢复说明见[双机故障说明](../../docs/fbthrift-analysis/16-two-host-troubleshooting.md#ssh-提示混入-json) |
+| `Unowned project directory`，`git status` 仅有 `?? .vscode/` | 旧版目录检查将编辑器配置视作源码变化；无需删除个人配置。详见[双机故障说明](../../docs/fbthrift-analysis/16-two-host-troubleshooting.md#编辑器目录被误当成工程改动) |
 | `required tool not found: clang++-19` | 旧版默认编译器在目标机不存在；只有 Clang 17 时按 4.1 显式选成对编译器。已有源码归档可复用 |
 | 缺 C++20 头、能力检查编译/链接失败 | 检查 `toolchain-check/` 的首个错误；Clang 和它选择的 libstdc++/libc++ 是两部分。补配套开发包和运行库，不靠修改文件名、强制关闭协程解决 |
 | 所选编译器与 CMake 缓存不一致 | 未打算切换时检查误设的 `CC/CXX` 或命令参数；确需切换时使用新工作目录，并通过 `--dependency-cache` 复用归档 |

@@ -1,0 +1,207 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-21",
+  "timezone": "Asia/Shanghai",
+  "source_base_commit": "fc924d63b8",
+  "source_scope": "Final smoke script and tests are identified by the enclosing commit; existing local application binaries were reused, not rebuilt for this Python-only change.",
+  "environment": {
+    "architecture": "x86_64",
+    "real_urma_used": false
+  },
+  "python_tests": [
+    {
+      "suite": "tools/fbthrift-build/*test.py",
+      "passed": 82,
+      "failed": 0
+    },
+    {
+      "suite": "tools/fbthrift-lab/tests/test_*.py",
+      "passed": 57,
+      "failed": 0
+    }
+  ],
+  "tcp_smoke": {
+    "artifacts": "/tmp/fbthrift-smoke-timeout-fixed-20261021",
+    "passed": 15,
+    "checks": [
+      {
+        "case": 0,
+        "method": "noop_evb",
+        "status": "passed"
+      },
+      {
+        "case": 1,
+        "method": "noop_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 2,
+        "method": "echo_evb",
+        "status": "passed"
+      },
+      {
+        "case": 3,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 4,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 5,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 6,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 7,
+        "method": "serialize_evb",
+        "status": "passed"
+      },
+      {
+        "case": 8,
+        "method": "serialize_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 9,
+        "method": "serialize_cpu",
+        "status": "passed"
+      },
+      {
+        "case": "same_process_connection_rounds",
+        "status": "passed"
+      },
+      {
+        "case": "overload",
+        "status": "passed"
+      },
+      {
+        "case": "timeout_and_drain",
+        "status": "passed"
+      },
+      {
+        "case": "connection_refused",
+        "status": "passed"
+      },
+      {
+        "case": "bounded_server_transport_records",
+        "status": "passed"
+      }
+    ],
+    "binary_sha256": {
+      "fbthrift_transport_lab_server": "a55d0f2bdb63d87d8f1df9f01ead16e5b58e81ce6d03b8c5eb7424bc3902e72a",
+      "fbthrift_transport_lab_client": "e2d9168de004d3f3d6c198d5e6402a09bea5e593207eb7d0e23115567fcd6e09"
+    }
+  },
+  "timeout_fixture": {
+    "method": "Loopback TCP peer accepts and reads but never responds; real client times out after submission window",
+    "passed_repetitions": 5,
+    "results": [
+      {
+        "iteration": 0,
+        "cohort": {
+          "attempt": 1,
+          "success": 0,
+          "error": 0,
+          "timeout": 1,
+          "cancelled": 0,
+          "drain_ns": 813449253
+        },
+        "peer": {
+          "accepted": true,
+          "received_bytes": 183,
+          "error": null,
+          "thread_joined": true,
+          "port": 34613
+        }
+      },
+      {
+        "iteration": 1,
+        "cohort": {
+          "attempt": 1,
+          "success": 0,
+          "error": 0,
+          "timeout": 1,
+          "cancelled": 0,
+          "drain_ns": 814481473
+        },
+        "peer": {
+          "accepted": true,
+          "received_bytes": 183,
+          "error": null,
+          "thread_joined": true,
+          "port": 34687
+        }
+      },
+      {
+        "iteration": 2,
+        "cohort": {
+          "attempt": 1,
+          "success": 0,
+          "error": 0,
+          "timeout": 1,
+          "cancelled": 0,
+          "drain_ns": 814449153
+        },
+        "peer": {
+          "accepted": true,
+          "received_bytes": 183,
+          "error": null,
+          "thread_joined": true,
+          "port": 34619
+        }
+      },
+      {
+        "iteration": 3,
+        "cohort": {
+          "attempt": 1,
+          "success": 0,
+          "error": 0,
+          "timeout": 1,
+          "cancelled": 0,
+          "drain_ns": 814450493
+        },
+        "peer": {
+          "accepted": true,
+          "received_bytes": 183,
+          "error": null,
+          "thread_joined": true,
+          "port": 52277
+        }
+      },
+      {
+        "iteration": 4,
+        "cohort": {
+          "attempt": 1,
+          "success": 0,
+          "error": 0,
+          "timeout": 1,
+          "cancelled": 0,
+          "drain_ns": 814457183
+        },
+        "peer": {
+          "accepted": true,
+          "received_bytes": 183,
+          "error": null,
+          "thread_joined": true,
+          "port": 52213
+        }
+      }
+    ]
+  },
+  "operator_failure": {
+    "output": "/home/bty/fbthrift_diag/ssh-report-retry-2srSd8QL/run",
+    "observed_stage": "local TCP smoke timeout_and_drain expected exit 2 assertion",
+    "actual_exit_code": "not recorded by old script; request for saved summary pending",
+    "two_host_rpc_started": false,
+    "code_issue": "Fixed CPU iteration count plus a 1ms timeout does not guarantee timeout callback delivery before response across platforms."
+  },
+  "scope": "Tests keep strict timeout classification and drain accounting. No business C++ or URMA implementation change. Target ARM64 retry and two-host hardware acceptance remain pending."
+}

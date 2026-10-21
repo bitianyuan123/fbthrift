@@ -2,13 +2,123 @@
 """Run real Rocket RPCs, then validate accounting and sampled timestamps."""
 
 import argparse
+import contextlib
 import json
 import signal
 import socket
 import subprocess
 import tempfile
+import threading
 import time
 from pathlib import Path
+
+
+def run_client(command, output, case, expected, timeout=15):
+    """Keep process evidence even when stderr is empty or the child times out."""
+    stdout_path = output / f"{case}.stdout"
+    stderr_path = output / f"{case}.stderr"
+    metadata_path = output / f"{case}-process.json"
+    metadata = {"command": list(map(str, command)), "expected_returncode": expected,
+                "stdout_path": str(stdout_path), "stderr_path": str(stderr_path),
+                "returncode": None, "timed_out": False}
+    evidence = f"{metadata_path}, {stdout_path}, {stderr_path}"
+
+    def persist(stdout, stderr):
+        def text(value):
+            return value.decode(errors="replace") if isinstance(value, bytes) else value or ""
+        stdout_path.write_text(text(stdout))
+        stderr_path.write_text(text(stderr))
+        metadata_path.write_text(json.dumps(metadata, indent=2) + "\n")
+
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=timeout)
+    except subprocess.TimeoutExpired as error:
+        metadata["timed_out"] = True
+        persist(error.stdout, error.stderr)
+        raise RuntimeError(f"{case}: client process timed out after {timeout}s; see {evidence}") from error
+    except OSError as error:
+        metadata["launch_error"] = str(error)
+        persist("", str(error))
+        raise RuntimeError(f"{case}: client could not start; see {evidence}: {error}") from error
+    metadata["returncode"] = result.returncode
+    persist(result.stdout, result.stderr)
+    if result.returncode != expected:
+        detail = (result.stderr or result.stdout)[-1000:].strip() or "<empty stdout/stderr>"
+        raise RuntimeError(f"{case}: got exit {result.returncode}, expected {expected}; "
+                           f"see {evidence}; {detail}")
+    return result
+
+
+@contextlib.contextmanager
+def unresponsive_peer():
+    """Accept and drain a TCP stream without returning application responses."""
+    stop = threading.Event()
+    state = {"accepted": False, "received_bytes": 0, "error": None, "thread_joined": False}
+    with socket.socket() as listener:
+        listener.bind(("127.0.0.1", 0))
+        listener.listen(1)
+        listener.settimeout(0.1)
+        state["port"] = listener.getsockname()[1]
+
+        def serve():
+            try:
+                while not stop.is_set():
+                    try:
+                        connection, _ = listener.accept()
+                    except socket.timeout:
+                        continue
+                    state["accepted"] = True
+                    with connection:
+                        connection.settimeout(0.1)
+                        while not stop.is_set():
+                            try:
+                                data = connection.recv(65536)
+                            except socket.timeout:
+                                continue
+                            if not data:
+                                return
+                            state["received_bytes"] += len(data)
+                    return
+            except OSError as error:
+                state["error"] = str(error)
+
+        thread = threading.Thread(target=serve, name="smoke-unresponsive-peer", daemon=True)
+        thread.start()
+        try:
+            yield state
+        finally:
+            stop.set()
+            thread.join(timeout=2)
+            state["thread_joined"] = not thread.is_alive()
+            if not state["thread_joined"]:
+                raise RuntimeError("timeout fixture thread did not stop")
+
+
+def check_timeout_and_drain(client, output):
+    path = output / "timeout.jsonl"
+    # A fixed CPU loop does not promise a wall-clock delay, and the request
+    # timer is quantized. Hold back every response instead. With one request
+    # and a timeout longer than the submission window, completion must drain
+    # after the window. Other smoke cases still exercise the real RPC server.
+    peer = {}
+    try:
+        with unresponsive_peer() as peer:
+            run_client([
+                str(client), f"--port={peer['port']}", "--method=echo_cpu",
+                "--request_bytes=0", "--response_bytes=0", "--work_iterations=0",
+                "--io_threads=1", "--connections=1", "--inflight=1",
+                "--warmup_ms=0", "--duration_ms=200", "--timeout_ms=1000",
+                "--sample_every=1", f"--output={path}",
+            ], output, "timeout", expected=2)
+    finally:
+        (output / "timeout-peer.json").write_text(json.dumps(peer, indent=2) + "\n")
+    summary = validate(path)
+    cohort = summary["cohort"]
+    assert peer["accepted"] and peer["received_bytes"] > 0 and not peer["error"], peer
+    assert cohort["attempt"] > 0, ("timeout: no requests issued in measurement window", summary)
+    assert cohort["timeout"] == cohort["attempt"], summary
+    assert cohort["success"] == cohort["error"] == cohort["cancelled"] == 0, summary
+    assert summary["window"]["inflight_at_end"] == 1 and cohort["drain_ns"] > 0, summary
 
 
 def records(path):
@@ -96,14 +206,13 @@ def check_transport_record_limit(server, client, output):
                 if process.poll() is not None or time.monotonic() > deadline:
                     raise RuntimeError("bounded transport test server failed readiness")
                 time.sleep(0.02)
-            result = subprocess.run([
+            run_client([
                 str(client), f"--port={port}", "--connections=2", "--inflight=2",
                 "--warmup_ms=20", "--duration_ms=60", "--method=echo_cpu",
                 "--request_bytes=65536", "--response_bytes=65536", "--work_iterations=0",
                 "--iobuf_mode=serialize_copy", "--verify_payload",
                 f"--output={output / 'bounded-transport-client.jsonl'}",
-            ], capture_output=True, text=True, timeout=10)
-            assert result.returncode == 0, result.stderr
+            ], output, "bounded-transport-client", expected=0, timeout=10)
         finally:
             process.send_signal(signal.SIGTERM)
             try:
@@ -181,9 +290,7 @@ def main():
                 "--sample_every=7", "--verify_payload", f"--output={path}",
                 f"--run_id=smoke-{index}", *extra,
             ]
-            result = subprocess.run(command, capture_output=True, text=True, timeout=15)
-            (output / f"case-{index}.stderr").write_text(result.stderr)
-            assert result.returncode == expected, (command, result.returncode, result.stderr)
+            run_client(command, output, f"case-{index}", expected=expected)
             summary = validate(path, bool(extra))
             if expected == 0:
                 assert summary["cohort"]["success"] > 0
@@ -192,16 +299,14 @@ def main():
                 assert summary["cohort"]["error"] > 0
             completed.append({"case": index, "method": method, "status": "passed"})
         path = output / "connection-rounds.jsonl"
-        result = subprocess.run([
+        run_client([
             str(client), f"--port={port}", "--method=serialize_cpu",
             "--request_bytes=64", "--response_bytes=64", "--verify_payload",
             "--io_threads=2", "--connections=3", "--inflight=3",
             "--connection_rounds=3", "--connection_round_pause_ms=5",
             "--warmup_ms=10", "--duration_ms=50", "--timeout_ms=500",
             f"--output={path}",
-        ], capture_output=True, text=True, timeout=15)
-        (output / "connection-rounds.stderr").write_text(result.stderr)
-        assert result.returncode == 0, result.stderr
+        ], output, "connection-rounds", expected=0)
         rows = records(path)
         summaries = [row for row in rows if row["record_type"] == "summary"]
         samples = [row for row in rows if row["record_type"] == "connection_sample"]
@@ -222,30 +327,17 @@ def main():
         completed.append({"case": "same_process_connection_rounds", "status": "passed"})
         # Drop arrivals at the client's inflight cap; this is not server admission.
         path = output / "overload.jsonl"
-        result = subprocess.run([
+        run_client([
             str(client), f"--port={port}", "--method=echo_cpu",
             "--request_bytes=0", "--response_bytes=0", "--work_iterations=10000",
             "--load_model=open_loop", "--rate_rps=1000000", "--inflight=1",
             "--warmup_ms=20", "--duration_ms=100", "--timeout_ms=1000",
             "--sample_every=7", f"--output={path}",
-        ], capture_output=True, text=True, timeout=15)
-        (output / "overload.stderr").write_text(result.stderr)
-        assert result.returncode == 0, result.stderr
+        ], output, "overload", expected=0)
         summary = validate(path, True)
         assert summary["dropped_inflight"] > 0
         completed.append({"case": "overload", "status": "passed"})
-        path = output / "timeout.jsonl"
-        result = subprocess.run([
-            str(client), f"--port={port}", "--method=echo_cpu",
-            "--request_bytes=0", "--response_bytes=0",
-            "--work_iterations=10000000", "--inflight=1",
-            "--warmup_ms=0", "--duration_ms=40", "--timeout_ms=1",
-            "--sample_every=1", f"--output={path}",
-        ], capture_output=True, text=True, timeout=15)
-        (output / "timeout.stderr").write_text(result.stderr)
-        assert result.returncode == 2, result.stderr
-        summary = validate(path)
-        assert summary["cohort"]["timeout"] > 0
+        check_timeout_and_drain(client, output)
         completed.append({"case": "timeout_and_drain", "status": "passed"})
     finally:
         process.send_signal(signal.SIGTERM)
@@ -303,16 +395,15 @@ def main():
     assert default_async["tasks_processed"] >= default_async["tasks_sampled"] > 0, default_async
     assert default_async["observation"] == "tasks_observed", default_async
     path = output / "closed-port.jsonl"
-    result = subprocess.run([
+    run_client([
         str(client), f"--port={port}", "--method=noop_cpu",
         "--request_bytes=0", "--response_bytes=0",
         "--work_iterations=0",
         "--warmup_ms=0", "--duration_ms=40", "--timeout_ms=100",
         "--sample_every=7", f"--output={path}",
-    ], capture_output=True, text=True, timeout=15)
-    (output / "closed-port.stderr").write_text(result.stderr)
-    assert result.returncode == 1, result.stderr
-    assert "setup failed" in result.stderr, result.stderr
+    ], output, "closed-port", expected=1)
+    error_text = (output / "closed-port.stderr").read_text()
+    assert "setup failed" in error_text, error_text
     failed_connections = [
         row for row in records(path) if row["record_type"] == "connection_sample"
     ]

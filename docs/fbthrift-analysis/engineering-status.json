@@ -154,5 +154,17 @@
     "root_cause": "remote() used a helper that merged SSH stderr (host-key notice and login banner) into stdout; report retrieval accepted any nonempty text as JSON evidence.",
     "next_action": "Update matching tool sources on both Git checkouts; preserve caches and run incremental build, deploy, functional and analysis with a fresh output directory.",
     "scope": "Previous operator execution, not hardware validation of the SSH report fix."
+  },
+  "latest_smoke_validation": "validation/20261021-smoke-timeout.json",
+  "operation_guide": "16-two-host-workflow.md",
+  "operation_reference": "16-two-host-reference.md",
+  "troubleshooting": "16-two-host-troubleshooting.md",
+  "latest_operator_run": {
+    "output": "/home/bty/fbthrift_diag/ssh-report-retry-2srSd8QL/run",
+    "status": "local_tcp_timeout_case_failed",
+    "incremental_build_passed": true,
+    "software_test_programs_passed": 8,
+    "two_host_rpc_started": false,
+    "next_action": "Update code and execute operation guide step 2; retains caches and rebuilds incrementally."
   }
 }
