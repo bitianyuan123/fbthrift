@@ -1,0 +1,18 @@
+flowchart LR
+    subgraph CLIENT["客户端进程"]
+      CALLER["应用线程 / coroutine executor"]
+      STUB["生成的 Client + Channel wrapper"]
+      CEVB["客户端 I/O EventBase 与连接"]
+      CALLER --> STUB --> CEVB
+    end
+    subgraph SERVER["服务端进程"]
+      LISTEN["监听与接入"]
+      SEVB["I/O workers / EventBase"]
+      RP["一个或多个 ResourcePool"]
+      H["生成 Processor + 业务 Handler"]
+      LISTEN --> SEVB --> RP --> H
+      H --> SEVB
+    end
+    CEVB <-->|"Rocket 或 Header；按配置使用安全传输"| LISTEN
+    H --> DEP["业务下游：存储、其他 RPC、计算服务"]
+    CONF["运行配置、观测、线程与连接限制"] -.-> SERVER

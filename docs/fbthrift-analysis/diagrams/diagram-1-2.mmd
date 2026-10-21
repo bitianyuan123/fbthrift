@@ -1,0 +1,12 @@
+flowchart LR
+    SCHEMA["业务 .thrift 与注解"] --> COMP["thrift/compiler"]
+    COMP --> GEN["生成的 types / client / processor"]
+    GEN --> PROT["thrift/lib/cpp2/protocol"]
+    GEN --> ASYNC["thrift/lib/cpp2/async"]
+    ASYNC --> SERVER["thrift/lib/cpp2/server"]
+    ASYNC --> TRANS["thrift/lib/cpp2/transport"]
+    SERVER --> TRANS
+    TRANS --> WIREMETA["thrift/lib/thrift：RPC metadata 类型"]
+    ASYNC --> FOLLY["Folly：EventBase、Executor、IOBuf、Future、coro"]
+    SERVER --> WANGLE["Wangle / 接入与 TLS 支持"]
+    TRANS --> FOLLY

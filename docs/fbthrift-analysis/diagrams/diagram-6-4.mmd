@@ -1,0 +1,18 @@
+sequenceDiagram
+    participant E as Owner EventBase
+    participant T as Transport state
+    participant W as Retire service
+    participant P as Provider and CQ
+    E->>T: closeNow or fatal error
+    T->>T: Stop admission detach read callback seal generation
+    Note over T,P: Baseline DMA accesses adapter private staging only
+    T-->>E: Deliver pending write errors once in order
+    T->>W: Transfer private DMA blocks and retirement record
+    W->>P: Stop new posts and retire according to provider contract
+    alt DMA stopped and all references released
+        P-->>W: Completion or verified flush retirement
+        W->>W: Release leases unregister and delete resources
+    else Completion or retirement uncertain
+        W->>W: Quarantine retain memory report bounded failure
+    end
+    Note over E,W: Retirement record never keeps a dead Rocket callback pointer

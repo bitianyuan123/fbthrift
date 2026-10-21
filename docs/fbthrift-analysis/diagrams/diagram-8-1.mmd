@@ -1,0 +1,10 @@
+flowchart TB
+    A["业务与生成 Client / Handler"] --> B["fbthrift<br/>协议、Rocket、Processor、准入和资源池"]
+    B --> C["Folly 执行机制<br/>Executor、Future、coro、同步原语"]
+    B --> D["Folly I/O 机制<br/>EventBase、AsyncTransport、AsyncSocket"]
+    B --> E["Folly 缓冲机制<br/>IOBuf、IOBufQueue、所有权"]
+    C --> O["OS 线程、调度与内存"]
+    D --> T["现有 TCP / TLS 路径"]
+    D -. "通过 AsyncTransport 扩展" .-> U["拟议 URMA transport<br/>CQ、注册池、信用与退役"]
+    E --> T
+    E --> U

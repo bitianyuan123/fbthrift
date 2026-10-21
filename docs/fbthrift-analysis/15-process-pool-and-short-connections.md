@@ -1,0 +1,257 @@
+# 15. 进程级注册内存池与短连接
+
+本章对应 2026-10-20 夜间的工程修改，取代第 14 章“每连接独立 arena/segment”作为唯一实现的描述。保留独立连接模式用于对照；共享模式由 `--urma_process_pool=1` 启用。真实 UB 设备结果与本地软件验证分别记录，不用软件模拟的耗时推断硬件建链收益。
+
+## 15.1 规模与容量
+
+有 N 个进程，每对进程一条双向连接时，每进程持有 N-1 个连接端点，全局 N(N-1)/2 条连接、N(N-1) 个端点。若双方各自发起独立连接，数量还会增加。改成进程池不会消除 Jetty、CQ、连接状态等随端点数量增长的开销。
+
+本地注册从“每连接一/两个段”降为“每进程池一/两个段”。远端 import 则从“每连接”降为“每个不同的远端池”；如果网状拓扑本来就是每 peer 仅一条连接，大块 READ/WRITE 仍需每进程 N-1 份远端导入，全局仍为 O(N²)。缓存主要消除同 peer 多连接、短连接反复 import；不能消除访问不同远端内存所必需的描述。SEND 模式本身不需要 remote data segment import。
+
+旧实现每连接预留全部 TX payload 容量，内存需求为：
+
+```text
+txStride = align64(slotBytes + 24)
+rxCapacity = SEND ? min(slotBytes, sendChunkBytes) : slotBytes
+rxStride = align64(rxCapacity + 24)
+
+privateBytes = connections *
+  (txQuota * txStride + rxSlots * rxStride + 64 * (txQuota + rxSlots))
+```
+
+新实现将注册与申请粒度分开：
+
+```text
+ProcessMemoryPool
+  [global TX slots]               // 活跃请求借用，连接数不乘 TX quota
+  [RX windows for connections]    // 每窗口 rxSlots 个槽，保证已经承诺的接收额度
+  [control windows]              // 小块 header/credit/offer/close 控制消息
+
+sharedBytes =
+  globalTxSlots * txStride +
+  receiveWindows * (rxSlots * rxStride + 64 * (txQuota + rxSlots))
+```
+
+`receiveWindows` 是配置容量，整池在启动时申请、触页、注册，空窗口也属于常驻容量。活跃窗口、预备连接、仍被业务 IOBuf 持有的窗口及隔离窗口都占用该容量。预算必须另外计入 IOBuf 元数据、RPC 对象、队列描述符、设备/驱动资源；Native 的 `registeredBytes` 会包含有重叠地址的本地段与导出段注册长度，不能当作物理 RSS。
+
+源码：[ProcessMemoryPool.h](../../thrift/transport/urmalab/ProcessMemoryPool.h)、[ProcessMemoryPool.cpp](../../thrift/transport/urmalab/ProcessMemoryPool.cpp)。
+
+```cpp
+PoolConfig config;
+config.connection = queues;  // txSlots 是连接配额，rxSlots 是窗口额度
+config.txSlots = globalTxCapacity;
+config.receiveWindows = rxWindowCapacity;
+config.maxBytes = registeredMemoryBudget;
+auto memory = std::make_shared<ProcessMemoryPool>(config);
+auto native = std::make_shared<NativeProcessPool>(nativeConfig, memory, importLimit);
+native->prewarm();           // serve/connect 前；失败不进入业务阶段
+```
+
+进程可以按设备、NUMA 策略、应用权限域建立多个 pool 对象；并非跨全部设备和租户强行共享一个段。当前没有自动 NUMA 分配或大页分配器，不能把上述分组能力写成已实现 NUMA 优化。
+
+## 15.2 资源归属与热路径
+
+| 资源 | 归属及申请时机 | 连接结束 |
+|---|---|---|
+| arena、local segment、exported segment | 进程池；启动申请/触页/注册 | 池退出且 DMA 安全后注销 |
+| URMA context | NativeProcessPool | 最后资源退出后销毁 |
+| imported remote segment | 进程池内有界缓存；按远端池身份复用 | 活跃引用归零后可保留供短连接复用 |
+| TX payload slot | 全局空闲位图；序列化输出时借用 | 完成覆盖/READ ACK 确认后归还 |
+| RX/control window | 连接建链或预备连接池借用 | DMA 安全且最后业务引用释放后归还 |
+| Jetty、JFR、JFC/JFCE | 连接独立 | 后台清理；不把未知状态的队列重新分配 |
+| byte stream offset、credit、CQE 关联、timeout | 连接独立 | 随连接清理 |
+
+池的 TX 分配使用 64 位空闲位图和 CAS；不是逐次 malloc/register。每连接仍保留本地配额状态，用来限制单个连接占满全局 TX 容量。位图耗尽时显式失败，不进入同步扩容、注册或隐式复制。
+
+```cpp
+localSlot = reserve_connection_quota();
+globalSlot = processPool.acquireTx();
+if (globalSlot == invalid) {
+  release_connection_quota(localSlot);
+  return exhausted;
+}
+txMemory[localSlot] = globalSlot;
+return Lease(connectionResources, localSlot);
+```
+
+序列化 factory、IOBuf Lease、WRITE/READ 生命周期继续沿用既有接口。READ offer 发送的是实际全局 TX 地址相对导出 TX 区的偏移；不能再用连接本地槽位编号计算远端地址。WRITE 的偏移仍相对该连接 RX window，NativeProvider 在检查边界后加上窗口偏移。
+
+源码：[Core.cpp](../../thrift/transport/urmalab/Core.cpp)、[UrmaAsyncTransport.cpp](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)。
+
+## 15.3 RX 预留的约束
+
+共享池已经消除每条空闲连接的整组 TX payload 预留，RX 仍需配置。若要求每个空闲连接随时接收一次大块 WRITE，且发送前没有额外申请目标地址的交互，接收端就必须提前提供有效目标容量。这份已经承诺的容量不能同时借给另一连接。
+
+因此当前 WRITE 实现使用小而固定的连接窗口和 credit。不能把 `rxSlots=64, slotBytes=4MiB` 原样带到数千连接，再宣称进程池解决了内存规模问题。应根据突发量、业务保留 RX 数据时间、credit 归还时间调整 `rxSlots`，并测量 `remoteCreditStalls` 和尾延迟。
+
+```text
+初始窗口小 → 内存少，但突发可能等待 credit
+初始窗口大 → 突发余量大，但每个空闲连接也保留更多容量
+```
+
+继续缩减 RX 占用有三种不同机制，不能混为一项已实现特征：
+
+1. READ 接收目标可在收到 offer 后从全局 RX 池借用；需要把当前按连接 RX 槽编号的状态机改为可变物理槽映射。
+2. WRITE 可通过既有反向控制消息发布新增窗口描述，按信用扩大/缩小窗口；首次无目标额度仍要等待，不能承诺消除这个依赖。
+3. 共享 JFR/CQ 或复用物理连接可以进一步摊销资源，但需要接收分发和连接隔离机制。当前 JFR/CQ 仍连接独立。
+
+本轮没有把上述三项标为完成。固定窗口是明确的容量合同，既不是临时注册慢路径，也不是可无限扩展的内存保证。
+
+## 15.4 建链仍要交换什么
+
+外部握手为 `URMARPC3`；Endpoint 固定 160 字节，按网络字节序编码。版本不匹配直接拒绝，不在含糊的布局上尝试兼容。
+
+| 字段 | 用途 | 是否随连接变化 |
+|---|---|---|
+| magic/version、mode、slot/stride、sendChunk | 解析和容量校验 | 配置变化时变化 |
+| EID、UASID、Jetty ID、Jetty token、TP/priority | import/bind 当前远端队列 | Jetty 相关随连接变化 |
+| session | byte stream 与 READ offer 代次 | 是 |
+| exported segment descriptor、地址、长度、权限、token | 导入远端池；本地构造合法 SGE | 池重建时变化 |
+| poolEpoch（偏移 132） | 区分池重建/进程重启后的旧描述 | 池重建时变化 |
+| receiveWindowOffset（偏移 140） | 当前连接相对 RX 导出区的窗口起点 | 是 |
+| receiveWindowBytes（偏移 148） | 当前连接可访问的 RX 窗口大小 | 随配置或窗口租借变化 |
+
+JFS/JFR/JFC 的本地指针不跨进程交换；使用 Jetty 接入时不需要逐一发送这些本地对象。SEND 不导出远端数据 segment。
+
+缓存键包含本地共享 context，以及远端 poolEpoch、完整 segment 描述、权限和 token；不把每连接 session/窗口偏移放进 segment 缓存键。缓存命中后仍校验本连接窗口边界。仅以 IP、PID、虚拟地址或 token 中的一项作为键都不够。
+
+每次 hello 仍内联完整描述。这样缓存未命中可直接 import，不需要先询问“是否认识 pool ID”再补发描述。优化的是驱动注册/import次数，而不是为节省几十个控制字节增加一次 RTT。缓存有限，只有没有活跃引用的条目可淘汰；容量耗尽时不能注销正在被 DMA 使用的条目。
+
+源码：[NativeProvider.cpp](../../thrift/transport/urmalab/NativeProvider.cpp)、[TransportFactory.cpp](../../thrift/transport/urma_rpc/TransportFactory.cpp)。
+
+## 15.5 短连接时延拆解
+
+```text
+T_ready =
+  本地取得或准备资源
+  + TCP 控制连接建立
+  + Endpoint 双边交换及线程排队
+  + remote segment cache lookup / 首次 import
+  + remote Jetty import + bind
+  + receive prepost
+  + EventBase 交接
+```
+
+这不是所有阶段都串行的精确加法；采集应使用各阶段实际起止时间，并保留重叠关系。应用侧 `ready_ns - attempt_begin_ns` 是可直接比较的建链总时间。
+
+```mermaid
+sequenceDiagram
+    participant P as 启动与资源预热
+    participant E as 连接 EventBase
+    participant S as setup executor
+    participant R as 远端
+    P->>P: allocate / prefault / register process pool
+    P->>P: 可选预备未绑定连接
+    E->>S: 取得预备资源或准备连接队列
+    S-->>E: Core + RX/control window
+    E->>R: 控制 TCP + hello(队列、池描述、窗口、session)
+    R-->>E: hello
+    E->>S: 校验并查 segment cache
+    alt 首次对端或池代次变化
+        S->>S: import segment
+    else 缓存命中
+        S->>S: retain existing import
+    end
+    S->>S: import Jetty / bind / prepost
+    S-->>E: ready
+```
+
+共享注册和 import 缓存不能消除首次远端 import、Jetty import/bind、TCP 建链、调度等待。预备连接池只能提前准备本地尚未绑定的队列，不能提前绑定未知 Jetty，也不能保证任意连接突发永不耗尽。
+
+`NativeProcessPool::prewarm()` 负责共享 context 和注册段，不创建连接队列。队列预备通过独立开关 `--urma_prepared_connections=K` 启用，默认 0：
+
+```cpp
+// 启动时；K 个未绑定的 Core 已有本地队列和 RX/control window。
+prewarmPrepared(options, K);
+
+// setup executor
+auto prepared = options.preparedPool->take(); // 取空显式失败；没有同步创建 fallback
+prepared->core->bindOwner();
+prepared->core->connect(peerEndpoint);       // import/cache lookup, bind, prepost
+
+// 独立的单线程补充 executor
+// 同时最多一个补充任务，每个任务最多构造 K 个资源。
+replenish_ready_cores();
+```
+
+补充线程与负责远端 import/bind 的 setup executor 分开，避免本地 queue-create 排在当前握手的 bind 前面。已绑定或失败的 Core 不回到预备池；未使用的预备 Core 在停止时走既有退休路径。后台任务只保留共享 State，不保留自己的 executor，避免最后引用在 executor 线程上触发自我 join。
+
+预算必须满足 `active + readyPrepared + retiring + quarantined <= receiveWindows`，退役服务的 admission 容量也要覆盖这些项。预备池占用的是实际 RX/control 和队列资源，并非无成本提速；持续建链速率超过后台补充速率时仍会耗尽。源码：[PreparedReservoir.h](../../thrift/transport/urma_rpc/PreparedReservoir.h)、[TransportFactory.h](../../thrift/transport/urma_rpc/TransportFactory.h)。
+
+远端缓存的 metadata 锁只覆盖查找、引用与发布；未命中和淘汰的 SDK 调用由独立冷路径锁串行化。同 key 并发未命中在取得冷路径锁后再检查，合并为一次导入。已有其他 key 的命中不等待这把冷路径锁，异步事件 ACK 也不等待缓存 SDK 操作。`importCalls/importSuccesses` 是实际 SDK 尝试/成功数，`importMisses/importFailures` 还可能包含容量拒绝，不能互相替代。
+
+同进程反复建链必须保持 `NativeProcessPool` 活着。每轮退出 client 进程会重建自己的 context/内存池，不能用这种测试证明客户端缓存命中。服务端也要持续运行，不能每个 round 重启。
+
+## 15.6 共享内存的回收条件
+
+共享模式面向同一受信应用/权限域。整个导出段的硬件访问权限大于单个连接窗口，软件边界校验不能提供对恶意远端的硬件隔离。不同租户应使用不同权限域/池；不能把 session 或 generation 当作硬件撤销 DMA 权限。
+
+对遵守协议的对端，旧 WR 只引用它已经取得的窗口或源槽位。回收必须保留这些地址，直到确实可以复用：
+
+```cpp
+on_tx_lease_release(slot):
+  if (completion_proved_safe || provider_retired)
+    global_pool.release(slot);
+  else
+    mark_retained(slot);  // 不回到全局空闲位图
+
+on_connection_retire():
+  stop_new_posts();
+  require_peer_quiesced_for_exported_windows();
+  drain_and_destroy_local_queues();
+  drop_remote_segment_active_reference();
+  // 应用 IOBuf / factory 仍可持有 Resources
+  release_window_only_after_last_resource_reference();
+```
+
+本轮特别修正了共享池下的区别：旧连接独占 arena 时，Core 销毁后的槽位状态不会使别的连接取得该地址；共享模式中，若 Lease 析构直接归还槽位，就会产生迟到 DMA 写入新请求的错误。因此新增 `txSafe` 与 retained 状态，未知完成的槽位保持占用。异常连接不因超时或空 CQ 自动恢复容量。
+
+进程池 context 的异步事件必须统一消费、确认和传播，不能由多个连接各自读取同一 async fd 而丢失别人的错误。CQ/JFCE 仍属于各连接，批量完成和 owner EventBase 的既有规则不变。
+
+本地 SDK 的 `urma_cmd_delete_jfr()` 仍调用 `wait_async_event_ack()`，该路径没有像部分其他队列删除函数那样检查 non-blocking 标志。见 [urma_cmd.c](/root/redis_dev/umdk/src/urma/lib/urma/core/urma_cmd.c:1005)。因此本轮新增 `asyncConsumerDead`：已知唯一事件消费者不可恢复地退出时，provider 退休和进程池销毁直接保留资源，不进入可能永远等 ACK 的 SDK 删除调用。测试注入 `get_async_event=EIO` 和未确认事件，检查后续删除/注销次数保持零。
+
+这个保护不等于能取消已进入 SDK 的等待。如果删除已开始，随后设备或事件接口发生不可恢复错误，当前 SDK 的同步等待仍可能阻塞后台回收线程；本模块不能安全地取消该调用或释放仍被它引用的内存。该故障竞争需要目标 SDK/驱动的有界退出契约和设备故障测试，不用本地 shim 通过替代这个结论。业务 EventBase 不执行这些删除调用。
+
+## 15.7 参考代码与采用范围
+
+| 参考 | 本地源码证据 | 本轮采用 |
+|---|---|---|
+| brpc + ubsocket | [ubiobuf.cpp](/root/redis_dev/brpc/src/butil/ubiobuf.cpp)、[umq_ub.c](/root/redis_dev/ubs-comm/src/hcom/umq/src/umq_ub/core/private/umq_ub.c) | 输出 allocator 接管；按设备内存池注册；按远端进程身份共享 import |
+| Redis on URMA | [ub_provider_native.c](/root/redis_dev/redis/src/urmatransport/ub_provider_native.c) | context/已注册 arena 缓存；返池前验证队列、target、bind 状态已安全清理 |
+| datasystem | [urma_manager.cpp](/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp) | 整池注册后分配；复用健康连接以摊销建链与远端导入 |
+
+ubsocket 当前引用计数归零后可能销毁远端 import，不能直接称其已实现“无连接期间持续缓存”。本轮为短连接保留有界空闲缓存，并独立统计命中、未命中、淘汰与失败。
+
+## 15.8 验证与性能采集
+
+本地功能测试包括：多连接共享少量 TX 槽、SEND/WRITE/READ 实际槽映射、RX 引用超过连接寿命、未知 DMA 阻止复用、并发位图分配、容量上限。测试 provider 用 memcpy 模拟 DMA，只验证状态机和数据内容。Native ABI shim 验证真实适配器调用、注册/import计数与资源释放顺序，不代表真实设备 DMA。
+
+短连接基准增加 `--connection_rounds`，同进程反复执行 connect/load/drain/close；`connection_sample` 记录成功与失败、attempt/ready/close 时间；`process_pool_snapshot` 记录双端池占用和 Native 缓存累计计数。分析入口：[connection_pool_lab.py](../../tools/fbthrift-lab/connection_pool_lab.py)。
+
+```bash
+# 在原 Redis UB 环境的 fbthrift 构建/功能入口成功后，沿用其地址、CPU、
+# NUMA、库路径和制品信息；output 必须是新的目录。
+python3 tools/fbthrift-lab/connection_pool_lab.py prepare \
+  --base /absolute/path/to/two-host-plan.json \
+  --output /absolute/path/to/new-connection-plans
+bash /absolute/path/to/new-connection-plans/RUN-CONNECTIONS.sh
+```
+
+生成器分别输出 functional、active、churn、churn-pause、prepared 计划；前四项显式关闭队列预备，最后一项在共享注册池固定的条件下比较预备容量 0/4。生成时按最终展开的双端参数检查内存预算及 active/prepared/retiring 容量。完整默认矩阵共 195 个进程对运行，计划本身不表示这些实验已经执行。
+
+| 实验 | 固定项 | 观察项 |
+|---|---|---|
+| 私有池 vs 共享池 | 连接数、payload、在途量、轮询和 CQE 设置 | 注册次数、RSS、locked memory、建链 P50/P99 |
+| 同 peer 连续短连接 | 双端进程不退出 | 首次 import 与后续 cache hit、注销/淘汰、close→reclaim |
+| 多 peer 网状连接 | 每进程活跃度和业务量 | 每进程容量、全局端点数、cache 容量压力 |
+| 空闲连接多、活跃连接少 | 总连接数逐级增加 | TX 是否只随活跃量增长；RX/control 保留成本 |
+| 突发与长时间持有 RX | 注册预算固定 | pool misses、credit stalls、业务时延、被持有窗口 |
+| 失败/进程重启 | 同地址的新 poolEpoch | 错误传播、旧导入不误命中、未知 DMA 资源不复用 |
+
+PROF/perf/BPF 应分别采集 setup executor、owner EventBase 和后台回收/补充线程。对 `urma_register_seg`、`urma_import_seg`、`urma_create_jetty`、`urma_bind_jetty` 做实际调用计数/耗时探针；Native 内置计数用于交叉核对，不能替代驱动实际延迟。以同一采样窗口记录 CPU、RSS、page faults、上下文切换、队列长度、进程池高水位和业务 P99。
+
+2026-10-20 夜间从开发机再次连接 Redis 双机地址 `76.53.151.39` / `76.53.151.40`，SSH 仍超时。本地没有 UB 设备，暂不填写 URMA 建链延迟或相对 TCP 的收益数值。
+
+本轮最终构建包含 client/server、ProtocolBench 和全部相关测试目标。最终二进制的 9 次测试运行、15 项 TCP 功能回归、6 项无硬件握手检查均通过；共享池/Core、Native SDK shim、预备连接容器另通过 ASAN/UBSAN 检查。51 项采集工具测试、11 项部署入口测试通过。完整记录见 [工程状态](engineering-status.json) 和 [本轮验证清单](/root/redis_dev/.build-fbthrift-lab/process-pool-validation/validation.json)。
+
+Native shim 在每种模式的 25 次短连接测试中检查到：同一进程池只创建 1 个 context；SEND 注册 1 次，READ/WRITE 注册 2 次；同一远端池的大块传输 segment 只导入 1 次。这些是 SDK 调用次数断言，不是设备耗时测量。195 组计划目前仅完成生成与参数校验，所用 base 是本地验证 fixture；在目标机执行前，必须从该机已经成功的双机计划重新生成。

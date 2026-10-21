@@ -1,0 +1,105 @@
+{
+  "schema_version": 4,
+  "updated_date": "2026-10-21",
+  "timezone": "Asia/Shanghai",
+  "status": "two_host_workflow_ready_local_validation_passed_native_hardware_pending",
+  "development_branch": "dev/urma-two-host-perf-20261021",
+  "guide": "16-two-host-workflow.md",
+  "entry": "../../tools/fbthrift-build/run-server1.sh",
+  "validation": "validation/20261021-workflow.json",
+  "historical_v3_validation": "validation/20261020-native-software.json",
+  "target_environment": {
+    "reuse": "Redis server1 / agent1",
+    "server": "root@76.53.151.39",
+    "client": "root@76.53.151.40",
+    "device": "bonding_dev_0",
+    "eid_index": 0,
+    "transport_path": "CTP",
+    "bonding": "standalone-iodie",
+    "server_cpus": "48-51",
+    "client_cpus": "0-3",
+    "server_numa_node": 1,
+    "client_numa_node": 0,
+    "direct_ssh_from_development_host": "timeout",
+    "historical_execution": "operator executes on server1 and returns logs",
+    "user_confirmed_reuse": true,
+    "connectivity_last_checked": "2026-10-21"
+  },
+  "native_capabilities": {
+    "batch_tx_rx_post": true,
+    "selective_cqe_with_signaled_batch_tail": true,
+    "notification_moderation": true,
+    "busy_adaptive_event_polling": true,
+    "send_registered_source_segmentation": true,
+    "write_imm": true,
+    "read": true,
+    "registered_serialization_binary_payload": true,
+    "strict_iobuf_serialize_copy": true,
+    "configurable_max_parts": true,
+    "two_phase_stop_quiesced_shutdown": true,
+    "real_device_validated": false,
+    "automatic_size_based_mode_selection": false,
+    "shared_context_cq": false,
+    "zero_allocation_entire_rpc_proven": false,
+    "copy_scope": "adapter staging counters; ordinary encoding writes and application allocations remain",
+    "process_registered_pool": true,
+    "process_context": true,
+    "shared_cq": false,
+    "global_tx_slot_leases": true,
+    "per_connection_rx_control_window": true,
+    "bounded_remote_segment_import_cache": true,
+    "pool_epoch_and_window_handshake_v3": true,
+    "prepared_unbound_connections": true,
+    "async_event_dispatch_per_context": true,
+    "known_async_consumer_death_quarantines_resources": true,
+    "shared_mode_default": false,
+    "prepared_connections_default": 0,
+    "whole_rpc_zero_allocation": false,
+    "shared_context_cq_note": "Context shared; CQ/JFC remain connection-owned. Historical combined field remains false."
+  },
+  "workflow": {
+    "default_stages": [
+      "preflight",
+      "build",
+      "deploy",
+      "run",
+      "analyze"
+    ],
+    "default_suites": [
+      "functional",
+      "baseline",
+      "pool"
+    ],
+    "diagnostic_suites": [
+      "app",
+      "perf-stat",
+      "perf-record",
+      "bpf-syscalls",
+      "bpf-offcpu"
+    ],
+    "default_scale": "quick",
+    "quick_planned_process_pairs": 101,
+    "plan_only_accesses_hardware": false,
+    "offline_analysis_supports_relocated_result_tree": true,
+    "source_sdk_binary_identity_required_for_reuse": true
+  },
+  "latest_validation": {
+    "python_tooling": 51,
+    "deployment_entry": 26,
+    "checkout_bundle_portability": 6,
+    "final_binary_invocations": 9,
+    "tcp_functional": 15,
+    "hardware_free_handshake": 6
+  },
+  "hardware_execution": {
+    "performed": false,
+    "reason": "Development host TCP/22 connection attempts to both original Redis hosts timed out before authentication on 2026-10-21"
+  },
+  "next_steps": [
+    "Clone the development branch into a dedicated server1 directory",
+    "Generate and inspect quick plans; verify server1 to agent1 SSH and deployed SDK/runtime",
+    "Run default functional,baseline,pool suites and retain both endpoint evidence",
+    "Run expanded baseline and separate app/perf/BPF diagnostics under the same CPU budget",
+    "Check transport/copy/error/coverage evidence before comparing latency, CPU, memory or connection reuse"
+  ]
+}

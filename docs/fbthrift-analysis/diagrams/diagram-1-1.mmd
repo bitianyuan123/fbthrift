@@ -1,0 +1,21 @@
+flowchart TB
+    IDL["Thrift IDL：类型、服务、方法、注解"] --> CG["thrift compiler"]
+    CG --> TYPES["生成的类型与读写逻辑"]
+    CG --> CLI["生成的 Client"]
+    CG --> PROC["生成的 AsyncProcessor / ServiceHandler 接口"]
+    APP_C["客户端业务"] --> CLI
+    CLI --> PROTO["Binary / Compact 等序列化"]
+    TYPES --- PROTO
+    PROTO --> CH["RequestChannel：请求、回调、metadata"]
+    CH --> WRAP["可选 Pooled / Reconnecting 等 Channel 包装"]
+    WRAP --> WIRE["Rocket 或 Header 传输"]
+    CH --> WIRE
+    WIRE --> ROUTE["服务端路由、连接与请求状态"]
+    ROUTE --> ADMIT["准入、超时、拦截器、方法 metadata"]
+    ADMIT --> DISPATCH["Cpp2Worker 分派"]
+    DISPATCH --> POOL["ResourcePool / legacy ThreadManager"]
+    POOL --> PROC
+    PROC --> HANDLER["业务 Handler：sync / future / coro / callback"]
+    HANDLER --> CB["HandlerCallback：结果编码与完成"]
+    CB --> REPLY["连接所属 EventBase 写响应"]
+    REPLY --> WIRE

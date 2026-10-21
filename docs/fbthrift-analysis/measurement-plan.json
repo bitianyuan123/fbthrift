@@ -1,0 +1,503 @@
+{
+  "schema_version": 1,
+  "kind": "measurement_specification",
+  "status": "not_executed",
+  "description": "fbthrift 后续负载建模与归因的数据契约。所有 null 均为待填写，不代表零值；扫描值是实验建议，不是测量结果。此文件不是采集器或自动化执行任务。",
+  "run_record_template": {
+    "run_id": null,
+    "baseline_group_id": null,
+    "changed_variable": null,
+    "run_purpose": null,
+    "repeat_index": null,
+    "start_time_utc": null,
+    "end_time_utc": null,
+    "artifact_identity": {
+      "fbthrift_commit": null,
+      "folly_commit": null,
+      "fizz_commit": null,
+      "wangle_commit": null,
+      "application_commit": null,
+      "patch_sha256": null,
+      "server_binary_sha256": null,
+      "client_binary_sha256": null,
+      "compiler_and_flags": null,
+      "allocator_and_settings": null,
+      "generated_idl_sha256": null,
+      "effective_configuration_sha256": null
+    },
+    "host_identity": {
+      "client_host_id": null,
+      "server_host_id": null,
+      "cpu_model": null,
+      "kernel_release": null,
+      "kernel_source_commit_if_known": null,
+      "logical_and_physical_cpu_topology": null,
+      "cpu_frequency_policy_and_observed_frequency": null,
+      "numa_cpu_and_memory_placement": null,
+      "cpuset_effective": null,
+      "cgroup_path_and_cpu_max": null,
+      "memory_max_high_and_swap_policy": null,
+      "network_or_ub_device_and_driver": null,
+      "provider_and_firmware_version": null,
+      "link_speed_and_route": null,
+      "irq_rss_rps_xps_placement": null,
+      "actual_page_sizes_and_thp_policy": null,
+      "other_host_workload": null
+    },
+    "load": {
+      "scenario_id": null,
+      "method_name": null,
+      "rpc_kind": null,
+      "handler_executor_type": null,
+      "resource_pool_controller_and_limits": null,
+      "client_api_and_callback_executor": null,
+      "channel_type": null,
+      "transport_and_actual_transport_counters": null,
+      "serialization_protocol": null,
+      "request_and_response_schema": null,
+      "request_bytes_distribution": null,
+      "response_bytes_distribution": null,
+      "integer_value_distribution": null,
+      "connection_count": null,
+      "per_connection_outstanding_limit": null,
+      "arrival_model": null,
+      "target_arrival_rate_per_second": null,
+      "actual_offered_arrival_rate_per_second": null,
+      "generator_lag_distribution": null,
+      "fanout_and_dependency_graph": null,
+      "handler_cpu_work_and_async_wait": null,
+      "producer_and_consumer_rates": null,
+      "stream_element_size_distribution": null,
+      "tls_compression_checksums": null,
+      "retry_backup_timeout_and_cancel_policy": null,
+      "payload_lifetime_contract": null,
+      "warmup_and_working_set": null,
+      "idle_and_teardown_observation": null,
+      "cpu_executor_queue_and_semaphore": null,
+      "semaphore_wakeup_interval_and_spin_settings": null,
+      "executor_dynamic_thread_settings": null,
+      "event_base_backend_and_notification_mode": null,
+      "reply_queue_and_notification_batch_settings": null
+    },
+    "window": {
+      "window_id": null,
+      "host_local_monotonic_begin_ns": null,
+      "host_local_monotonic_end_ns": null,
+      "cross_host_clock_sync_method_and_error_ns": null,
+      "outstanding_at_begin": null,
+      "outstanding_at_end": null,
+      "offered_logical_requests": null,
+      "admitted_attempts": null,
+      "completed_successful_logical_requests": null,
+      "completed_attempts": null,
+      "rejected_attempts": null,
+      "timed_out_logical_requests": null,
+      "cancelled_logical_requests": null,
+      "retries_and_backup_attempts": null,
+      "connection_and_stream_events": null,
+      "actual_sent_attempts": null,
+      "server_received_attempts": null,
+      "generator_unsent_logical_requests": null,
+      "generator_scheduling_misses": null,
+      "completed_successful_attempts": null,
+      "completed_failed_attempts": null,
+      "completed_successful_logical_requests_within_slo": null,
+      "slo_definition_and_origin": null,
+      "attempt_denominator_boundary": null,
+      "sampling_clock_source_and_calibration_error_ns": null
+    },
+    "instrumentation": {
+      "application_prof_collector_version": null,
+      "application_prof_boundary_version": null,
+      "request_sampling_policy_and_propagation": null,
+      "server_observer_sample_interval": null,
+      "processor_event_handlers_installed": null,
+      "executor_task_observer_installed": null,
+      "event_base_time_measurement_and_observers": null,
+      "rocket_connection_observers_effective": null,
+      "queue_observer_factory_effective": null,
+      "request_logging_registry_effective": null,
+      "binary_usdt_probe_inventory": null,
+      "external_profiler_and_mode": null,
+      "symbol_and_unwind_validation": null,
+      "collector_overhead_against_uninstrumented_baseline": null
+    }
+  },
+  "measurement_status_values": [
+    "valid",
+    "not_applicable",
+    "not_collected",
+    "unsupported",
+    "permission_denied",
+    "partial_symbols",
+    "partial_events",
+    "invalid_window",
+    "invalid_configuration"
+  ],
+  "join_keys": {
+    "logical_request": [
+      "run_id",
+      "logical_request_id"
+    ],
+    "attempt": [
+      "run_id",
+      "logical_request_id",
+      "attempt_id"
+    ],
+    "wire_stream": [
+      "run_id",
+      "host_id",
+      "process_incarnation_id",
+      "connection_id",
+      "connection_generation",
+      "stream_id"
+    ],
+    "stream_element": [
+      "run_id",
+      "host_id",
+      "process_incarnation_id",
+      "connection_id",
+      "connection_generation",
+      "stream_id",
+      "element_sequence"
+    ],
+    "thread": [
+      "run_id",
+      "host_id",
+      "process_incarnation_id",
+      "pid",
+      "process_start_time",
+      "tid",
+      "thread_generation"
+    ],
+    "executor_task": [
+      "run_id",
+      "host_id",
+      "process_incarnation_id",
+      "executor_id",
+      "executor_task_id"
+    ],
+    "transport_write": [
+      "run_id",
+      "host_id",
+      "process_incarnation_id",
+      "connection_id",
+      "connection_generation",
+      "write_batch_id"
+    ],
+    "urma_wr": [
+      "run_id",
+      "host_id",
+      "process_incarnation_id",
+      "provider_context_id",
+      "connection_generation",
+      "wr_id",
+      "wr_generation"
+    ],
+    "allocation": [
+      "run_id",
+      "host_id",
+      "process_incarnation_id",
+      "allocation_id",
+      "allocation_generation"
+    ]
+  },
+  "join_rules": [
+    "保存 batch 到 request/stream-element 字节区间的多对多映射；一个写批次不等于一个请求。",
+    "保存 writeChain 到 WR 的一对多映射；CQE、通知事件、poll调用和成功RPC分别计数。",
+    "Parallel controller 的 executor task 执行时才 dequeue；不能按投递次序强行绑定某个 request。",
+    "异步请求跨线程延续以逻辑ID关联，不能以TID或复用地址单独关联。",
+    "READ 源寿命同时记录描述本地完成、远端确认和源引用释放；RPC响应是另一状态。",
+    "连接重建后增加 generation；取消和超时后仍记录迟到完成、释放和隔离。",
+    "跨主机单调时钟不可直接相减；未经同步和误差核对的跨机时间保持不可计算。",
+    "host-local connection_id和stream_id不能直接跨主机匹配；使用经握手或trace验证的connection_pair_id及请求关联字段，无法关联时不重建伪造的端到端单请求轨迹。",
+    "所有host-local连接、task、allocation和WR标识都绑定host与process_incarnation（boot_id、PID及进程起始时间）；TID还需thread_generation或线程起始时间，防止同进程内线程号复用。"
+  ],
+  "span_record_fields": [
+    "run_id",
+    "window_id",
+    "host_id",
+    "process_incarnation_id",
+    "span_id",
+    "parent_span_id",
+    "logical_request_id",
+    "parent_logical_request_id",
+    "attempt_id",
+    "connection_id",
+    "connection_generation",
+    "connection_pair_id",
+    "stream_id",
+    "executor_task_id",
+    "write_batch_id",
+    "stage",
+    "boundary_version",
+    "clock_source",
+    "begin_ns",
+    "end_ns",
+    "begin_tid",
+    "end_tid",
+    "execution_role",
+    "sample_selection_id",
+    "sample_probability",
+    "logical_bytes",
+    "allocation_capacity_bytes",
+    "outcome",
+    "measurement_status",
+    "begin_thread_generation",
+    "end_thread_generation"
+  ],
+  "span_contracts": [
+    {
+      "stage": "client_logical_rtt",
+      "begin": "压测器实际提交一次逻辑调用前",
+      "end": "该逻辑调用成功或失败终态",
+      "clock": "同一客户端单调时钟",
+      "notes": "另记计划到达与实际提交的偏差；重试属于该逻辑跨度内的多个attempt。"
+    },
+    {
+      "stage": "server_queue_residence",
+      "begin": "请求成功进入RequestPile",
+      "end": "该请求实际从pile取出",
+      "clock": "同一服务端单调时钟，允许跨TID",
+      "notes": "可包含许可等待、executor等待和OS调度等待；不可再直接加这些子项。"
+    },
+    {
+      "stage": "executor_task_delay",
+      "begin": "任务向executor发布前",
+      "end": "任务开始执行",
+      "clock": "同一服务端单调时钟，允许跨TID",
+      "notes": "这是task尺度；不假定每个任务与每个请求一一对应。"
+    },
+    {
+      "stage": "decode",
+      "begin": "生成Processor业务参数反序列化入口",
+      "end": "业务参数反序列化返回",
+      "clock": "当前线程单调时钟；CPU时间需独立采集",
+      "notes": "解压单列。记录CPU/EVB实际位置、异常与有效字段量。"
+    },
+    {
+      "stage": "handler_async_dependency",
+      "begin": "下游操作提交",
+      "end": "下游完成已观察",
+      "clock": "同一进程单调时钟，允许跨TID",
+      "notes": "另记完成到continuation恢复；等待期间不存在专属于该请求的睡眠线程。"
+    },
+    {
+      "stage": "reply_handoff",
+      "begin": "结果进入连接回复队列",
+      "end": "连接EventBase开始消费该结果",
+      "clock": "同一服务端单调时钟，允许跨TID",
+      "notes": "包括队列与事件循环延迟；内联回复路径标记not_applicable。"
+    },
+    {
+      "stage": "write_batch_completion_observed",
+      "begin": "该次writeChain调用前",
+      "end": "对应写批次success或error回调",
+      "clock": "连接宿主单调时钟",
+      "notes": "允许同步触发回调；不是远端应用接收时间，也不是单个请求的裸网络耗时。"
+    },
+    {
+      "stage": "urma_post_to_cqe_observed",
+      "begin": "指定WR提交API调用前",
+      "end": "软件取出并验证对应CQE",
+      "clock": "同一宿主单调时钟",
+      "notes": "包含提交、设备进展、完成发现与调度；不称裸DMA耗时。失败/取消/未匹配单列。"
+    },
+    {
+      "stage": "buffer_lifetime",
+      "begin": "分配或借用引用建立",
+      "end": "最后一个应用/传输/DMA引用安全释放",
+      "clock": "同一宿主单调时钟，允许跨TID",
+      "notes": "记录唯一backing allocation、切片引用和分配容量，不把多个slice重复计物理内存。"
+    }
+  ],
+  "metric_record_fields": [
+    "run_id",
+    "window_id",
+    "host_id",
+    "process_incarnation_id",
+    "source",
+    "source_version",
+    "scope",
+    "role",
+    "pid",
+    "tid",
+    "cpu_set",
+    "device",
+    "name",
+    "unit",
+    "aggregation",
+    "value",
+    "measurement_status",
+    "raw_value",
+    "counter_begin",
+    "counter_end",
+    "counter_reset_detected",
+    "denominator_name",
+    "denominator_value",
+    "time_enabled",
+    "time_running",
+    "sample_count",
+    "lost_event_count",
+    "cancelled_span_count",
+    "stack_unwind_failure_count",
+    "histogram_layout",
+    "raw_artifact",
+    "thread_generation"
+  ],
+  "normalization_rules": [
+    "CPU秒/成功逻辑RPC使用同一窗口和角色的CPU增量作分子，成功逻辑RPC作分母；错误工作包含在CPU中，必须同时报告错误和attempt数。",
+    "CPU秒/attempt、CPU秒/成功RPC和CPU秒/stream元素是不同指标，不能互换。",
+    "进程CPU与宿主CPU/IRQ/softirq保留独立口径，未做互斥归属前不直接相加。",
+    "平均CPU需求不是平均RTT；QPS乘每请求CPU秒为所需核数的理想估计，实际受串行、内存和配额限制。",
+    "copy bytes、wire bytes、payload bytes、registered bytes、allocation capacity bytes分开定义。",
+    "按字节归一时保留请求/响应方向、编码前后和TLS/压缩边界。",
+    "只有同布局histogram才可合并；禁止平均各轮P99或将阶段P99相加为端到端P99。",
+    "采样事件数不能自动当作调用次数；PMU period权重、enabled/running和采样损失必须保留。",
+    "缺失、未启用、不支持、错误解析和真实零值不能合并；不为缺字段填0。",
+    "稳态窗口至少记录起止inflight；窗口边界工作未匹配时保留边界误差。",
+    "uncore/接口/宿主计数包含共享范围其他流量；除非隔离或硬件过滤已证实，不宣称进程独占归因。",
+    "CPU/attempt必须声明分母是actual_sent、server_received或admitted；客户端与服务端若分母不同须分别标注，不能默认为相同样本。",
+    "goodput使用同一时间窗内成功且满足明确定义SLO的业务操作数；开环SLO需声明从计划时刻还是实际发送计时，未发出及迟发另报。",
+    "容量模型的permit-seconds按每业务操作所有并行、重试及hedge的许可占用累计，各资源池分别核算。",
+    "成本分解采用互斥exclusive成本，或联合拟合条件系数；不把inclusive codec、alloc、copy与transport成本直接相加。",
+    "RSS、注册页、用户映射驱动队列按唯一宿主页去重；设备本地SRAM等分栏计量。",
+    "任务数、队列通知数、eventfd/pipe写次数、futex操作数与上下文切换数分别计量，不假定一一对应；睡眠空闲需结合请求积压解释。",
+    "cpp2旧QPSStats的TOTAL可混入错误、oneway本地发送及stream元素，不作为成功RPC分母；正式驱动分别记录这些量。",
+    "Folly微基准的每迭代测量分位数与RPC单请求延迟分位数分别报告，禁止互换。",
+    "preWrite/postWrite不包含此前的尺寸计算和初始IOBuf分配，且postWrite不是传输完成；记录外层构造及独立写完成边界。"
+  ],
+  "suggested_experiments": [
+    {
+      "id": "E0",
+      "question": "RPC实际使用哪条路径且语义正确",
+      "variables": [
+        "Rocket/Header",
+        "EVB/CPU方法",
+        "实际transport"
+      ],
+      "required_outputs": [
+        "完整值校验",
+        "错误与超时",
+        "线程角色",
+        "运行配置",
+        "fallback计数"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "E1",
+      "question": "固定工作量下交接与调度成本",
+      "variables": [
+        "明确的EVB noop与CPU noop",
+        "IO/CPU线程配置"
+      ],
+      "required_outputs": [
+        "CPU/RPC",
+        "pile跨度",
+        "executor任务跨度",
+        "reply_handoff",
+        "按TID栈"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "E2",
+      "question": "编码与复制是否主导",
+      "variables": [
+        "payload及字段分布",
+        "Binary/Compact",
+        "普通buffer/受控共享buffer"
+      ],
+      "required_outputs": [
+        "CPU/byte",
+        "copy bytes",
+        "分配次数与容量",
+        "PMU",
+        "RSS与在途"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "E3",
+      "question": "Kunpeng单项优化是否在当前路径命中",
+      "variables": [
+        "同版本无补丁",
+        "单项补丁",
+        "组合补丁"
+      ],
+      "required_outputs": [
+        "路径命中与fallback",
+        "正确性",
+        "同负载吞吐和尾延迟",
+        "CPU与内存代价"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "E4",
+      "question": "URMA是否改善相同RPC语义的传输成本",
+      "variables": [
+        "同框架TCP",
+        "同框架URMA",
+        "CQ owner/worker"
+      ],
+      "required_outputs": [
+        "实际链路",
+        "逻辑成功RPC",
+        "两端CPU",
+        "完成观察与handoff",
+        "WR/CQE/通知",
+        "注册与内存"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "E5",
+      "question": "收益是否依赖特殊所有权、负载或忙轮询",
+      "variables": [
+        "可变普通输入/不可变注册源",
+        "尺寸与并发",
+        "有界polling",
+        "冷态与稳态"
+      ],
+      "required_outputs": [
+        "复制覆盖率",
+        "fallback",
+        "CPU/成功RPC",
+        "idle CPU",
+        "注册池hit/miss",
+        "内存预算"
+      ],
+      "status": "planned"
+    },
+    {
+      "id": "E6",
+      "question": "过载与故障下性能和资源是否受控",
+      "variables": [
+        "突发",
+        "慢消费者",
+        "超时取消",
+        "断链",
+        "池耗尽",
+        "关闭"
+      ],
+      "required_outputs": [
+        "拒绝与超时分类",
+        "内存峰值",
+        "credit与队列",
+        "迟到完成",
+        "恢复时间",
+        "安全退役与隔离"
+      ],
+      "status": "planned"
+    }
+  ],
+  "acceptance": {
+    "correctness": "按具体IDL与业务结果定义；不能仅以进程退出码或收发字节相等代替。",
+    "performance": "按业务指定SLA下的成功吞吐、尾延迟和两端CPU/内存代价判定；不预设提升比例。",
+    "reproducibility": "保留原始制品、有效配置、计数起止、重复轮次和失败状态；正式性能与插桩归因分开运行。",
+    "observability": "事件损失、符号缺失、窗口错位、错误时钟和未命中路径必须显式进入结果状态。",
+    "implementation_status": "尚未实现fbthrift URMA适配和统一采集器；本文件仅定义后续实验输入和输出。"
+  }
+}

@@ -1,0 +1,38 @@
+sequenceDiagram
+    autonumber
+    participant C as 客户端/网络
+    participant IO as 服务端连接所属 I/O EventBase
+    participant P as RequestPile + Controller
+    participant E as CPU executor
+    participant W as CPU worker / Handler
+    participant R as I/O 回复队列
+    C->>IO: 请求字节到达，读回调
+    IO->>IO: 帧完整性检查、元数据、准入检查
+    IO->>IO: Cpp2Worker::dispatchRequest / 选池
+    IO->>P: acceptAsync → enqueue(request)
+    P->>P: onEnqueued → trySchedule / 原子许可
+    Note over P,E: 许可不足时留在 pile；许可充足则投递取请求任务
+    P-->>E: H1: executor.add / addWithPriority
+    Note over E,W: Q1: executor 等待 + worker 可运行后的调度等待
+    E-->>W: 执行任务，pile.dequeue
+    W->>W: 过期检查、RequestContext、解压/反序列化、handler
+    opt handler 使用异步下游
+        W-->>C: 发起下游操作（示意）
+        Note over W: handler 挂起，worker 可运行其他任务
+        C-->>E: 完成通知/continuation（实际 executor 由实现决定）
+        E-->>W: Q2: continuation 恢复
+    end
+    alt Future 或 coro 的 complete 入口
+        W->>P: maybeNotifyComplete 先释放许可
+        W->>W: result / doResult 序列化
+        W-->>R: H2: putMessageInReplyQueue
+    else 直接 result 入口
+        W->>W: doResult 序列化
+        W-->>R: H2: putMessageInReplyQueue
+        W->>P: 通常在 callback 析构时释放许可
+    end
+    Note over R,IO: Q3: 回复队列 + EventBase 调度等待
+    R-->>IO: ReplyInfoConsumer
+    IO->>IO: framing / 写批处理
+    IO-->>C: writeChain 异步提交
+    Note over IO,C: socket 可写/缓冲排空等待；write callback ≠ 对端应用收到

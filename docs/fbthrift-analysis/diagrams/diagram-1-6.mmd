@@ -1,0 +1,24 @@
+sequenceDiagram
+    autonumber
+    participant C as Header 客户端
+    participant H as HeaderServerChannel / I/O
+    participant N as Cpp2Connection / I/O
+    participant W as Cpp2Worker / I/O
+    participant E as 选定执行线程（CPU 或 I/O）
+    C->>H: Header 封装消息
+    H->>N: requestReceived
+    N->>N: 解析消息 envelope，检查过载与 preprocess
+    N->>N: trim message begin，保留序列化参数体
+    N->>N: 创建 Cpp2Request，安排 queue/task timer
+    N->>W: dispatchRequest
+    alt ResourcePool 已开启且配置
+        W-->>E: 选择 pool 并投递
+    else legacy，ANY metadata 且有 ThreadManager
+        W-->>E: processViaExecuteRequest / ThreadManager 投递
+    else EVB 或 inline 条件
+        W->>E: 当前 I/O 线程内联执行，不发生线程切换
+    end
+    E->>E: executeRequest 解参数并调用 Handler
+    E-->>N: 编码结果；跨线程时经 reply queue，I/O 内可直接发送
+    N->>H: sendReply / sendException
+    H->>C: Header 响应

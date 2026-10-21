@@ -1,0 +1,14 @@
+flowchart TB
+    R["请求已入pile：保留内存"] --> A["许可及executor条件满足"]
+    A --> T["取请求task可运行"]
+    T --> RUN["OS调度worker运行，dequeue并开始请求"]
+    RUN --> SYNC["同步阻塞：worker等待"]
+    RUN --> ASYNC["异步挂起：请求等待，worker可做其他任务"]
+    RUN --> CPU["CPU活跃片段"]
+    SYNC --> WAKE["线程被唤醒"]
+    ASYNC --> READY["依赖完成，continuation可运行"]
+    READY --> WAKE
+    WAKE --> RQ["可能等待OS runqueue或executor"]
+    RQ --> CPU
+    CPU --> REPLY["结果就绪，回复交接"]
+    REPLY --> IO["I/O消费，写出"]

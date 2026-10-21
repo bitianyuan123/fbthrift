@@ -1,0 +1,10 @@
+flowchart TB
+    A["客户端<br/>构造与序列化"] --> B["客户端 EventBase<br/>提交与发送"]
+    B --> C["服务端 EventBase<br/>读入 帧与元数据"]
+    C --> Q["请求准入与排队<br/>RequestPile 或 legacy"]
+    Q --> E["CPU executor<br/>开始执行与参数解码"]
+    E --> H["handler<br/>计算 或异步依赖"]
+    H --> S["结果序列化<br/>可能涉及其他executor"]
+    S --> R["回到所属 EventBase<br/>发送排队与flush"]
+    R --> K["客户端接收<br/>响应解码与完成"]
+    C -. "EVB或同步池<br/>内联解码后调用" .-> H

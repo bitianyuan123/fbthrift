@@ -1,0 +1,12 @@
+sequenceDiagram
+    participant S as 发送方 owner EventBase
+    participant R as 接收方 owner EventBase
+    participant N as URMA设备
+    participant A as Rocket与业务
+    S->>R: OFFER(source offset, length, ID, session, watermark)
+    R->>N: batch READ(remote source, registered RX target)
+    N-->>R: successful ordered CQE
+    R->>A: movable IOBuf(RX lease)
+    R->>S: 累计READ完成确认，优先捎带反向消息
+    Note over S: offer本地完成且remoteDone，才能复用TX源
+    A-->>R: 业务引用释放，复用本地RX目标

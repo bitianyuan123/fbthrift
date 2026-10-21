@@ -1,0 +1,54 @@
+{
+  "inspection_date": "2026-10-20",
+  "scope": "Read-only PATH and selected workspace/build artifact checks; no build, profiling or RPC measurement",
+  "host": {
+    "architecture": "x86_64",
+    "kernel": "6.12.95+deb13-amd64"
+  },
+  "path_tools": {
+    "cmake": "/usr/bin/cmake",
+    "ninja": "/usr/bin/ninja",
+    "g++": "/usr/bin/g++",
+    "clang++": null,
+    "thrift1": null,
+    "perf": null,
+    "bpftrace": null,
+    "numactl": null,
+    "pidstat": null,
+    "prof": null,
+    "buck2": null
+  },
+  "perf_event_paranoid": "3",
+  "kernel_btf_vmlinux_present": true,
+  "actual_perf_or_bpf_permission_tested": false,
+  "source_repositories": {
+    "fbthrift": "ed498f3ec3500706322fe761a69513d72a8e9a70",
+    "folly": "ea41cb2f0b3c13a225a616ffef33cdfa85eb4aad"
+  },
+  "measurement_executed": false,
+  "artifact_search": {
+    "scope": "PATH and fbthrift/Folly conventional build directories; no claim about all private paths",
+    "benchmark_executable_confirmed": false,
+    "cmake_cache_confirmed": false
+  },
+  "public_benchmark_targets_verified_in_source": {
+    "fbthrift": [
+      "ProtocolBench"
+    ],
+    "folly": [
+      "io_iobuf_benchmark",
+      "io_async_event_base_benchmark",
+      "futures_benchmark",
+      "synchronization_baton_benchmark",
+      "synchronization_lifo_sem_bench"
+    ]
+  },
+  "build_or_probe_validation_executed": false,
+  "assessment": {
+    "component_benchmark_foundation": "sufficient_for_development_after_build",
+    "application_prof_hooks": "available_needs_collector_and_cross_layer_mapping",
+    "rpc_harness": "source_available_needs_build_and_measurement_semantics_work",
+    "urma_specific_instrumentation": "planned_with_adapter",
+    "current_environment": "no_confirmed_runnable_benchmark_or_profiling_toolchain"
+  }
+}

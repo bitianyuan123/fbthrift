@@ -1,0 +1,15 @@
+flowchart LR
+    L["业务到达率或突发增加"] --> Q["RequestPile与在途增加"]
+    Q --> M["buffer与对象生存期增加"]
+    M --> MC["cache/TLB压力或回收增加"]
+    MC --> C["每请求CPU服务需求上升"]
+    C --> IO["I/O或CPU worker处理率下降"]
+    IO --> Q
+    IO --> T["响应尾延迟与超时增加"]
+    T --> R["若启用重试，attempt率增加"]
+    R --> Q
+    S["慢消费者或下游"] --> M
+    S --> T
+    N["IRQ/NUMA/配额或同机干扰"] --> C
+    N --> D["runnable调度延迟增加"]
+    D --> IO

@@ -1,0 +1,14 @@
+sequenceDiagram
+    participant C as Client EventBase
+    participant I as Server ThriftIO0
+    participant P as Server ThriftSrv.N0
+    C->>C: actual_start；编码、Rocket 排队
+    C->>I: TCP 写入/读取；Rocket 完整请求 readEnd
+    I->>P: ResourcePool 入队；异步交接
+    P->>P: processBegin；preRead → postRead
+    P->>P: handler；size pass；初始 IOBuf 分配
+    P->>P: preWrite → postWrite；序列化
+    P->>I: 响应交回 EventBase
+    I->>I: processEnd；writeBegin；批次/传输发送
+    I-->>C: writeEnd 对应本地发送完成回调；客户端读取响应
+    C->>C: 解码；completion_ns；闭环补发下一请求

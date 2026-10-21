@@ -1,0 +1,15 @@
+sequenceDiagram
+  participant E as 分配线程 EventBase
+  participant P as TLS current_share
+  participant W as 消费线程 worker
+  participant M as malloc/free
+  E->>P: 申请 slice，块引用 +1
+  P-->>E: slice 包装为 IOBuf
+  E->>W: 请求携带 IOBuf / 共享引用
+  E->>P: 当前块不足，放掉 TLS 引用
+  alt 所有 slice 已释放
+    P->>P: 进入本线程 idle cache
+  else 仍有活动 slice
+    P-->>W: 块继续由 slice 引用维持
+    W->>M: 最后 slice 释放，直接 free 整块
+  end

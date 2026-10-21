@@ -1,0 +1,30 @@
+sequenceDiagram
+    autonumber
+    participant A as 客户端调用线程
+    participant CI as 客户端 I/O EventBase
+    participant SI as 服务端 I/O EventBase
+    participant Q as RequestPile 与控制器
+    participant E as CPU Executor
+    participant H as 业务 Handler / 下游
+    A->>A: 生成 Client 编码参数
+    A-->>CI: Pooled Channel 投递已序列化请求
+    CI->>SI: Rocket REQUEST_RESPONSE 帧
+    SI->>SI: 解帧和 metadata，校验、准入、方法查询
+    Note over SI: 普通请求体此时可仍为压缩字节
+    SI->>Q: ServerRequest 入队
+    Q-->>E: 调度执行 / 出队
+    E->>E: 检查开始资格，解压并反序列化业务参数
+    E->>H: async_tm 适配调用
+    alt sync Handler
+        H->>H: 同步执行；阻塞会占用当前 CPU 线程
+        H-->>E: 结果
+    else Future 或 coroutine
+        H-->>E: 返回 Future 或任务挂起
+        Note over E: 线程可执行其他任务，逻辑请求仍存活
+        H-->>E: 完成或恢复，由内部 executor 续执行
+    end
+    E->>E: HandlerCallback 调生成函数编码结果
+    E-->>SI: reply queue 移交响应缓冲
+    SI->>CI: Rocket PAYLOAD / error
+    CI-->>A: 完成 callback 或唤醒 sync 等待
+    Note over CI,A: 结果解码位置取决于 API 和 callback 策略
