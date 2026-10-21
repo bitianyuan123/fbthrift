@@ -146,7 +146,7 @@ PY
 
 ## 5. 失败时提供什么
 
-**先回传第 4 步输出，再附控制台最后 40 行即可，不需要上传整包。** 新版失败记录直接包含两端退出状态、验收原因和每端 stderr 最后 1 KiB（注明省略量）；出现 `SIGABRT` 等退出异常时，先定位崩溃，再看缺失的汇总。
+**先回传第 4 步输出，再附控制台最后 40 行即可，不需要上传整包。** 新版失败记录直接包含两端退出状态、验收原因、客户端业务摘要和每端 stderr 最后 1 KiB（注明省略量）；退出码 2 且 stderr 为空时，看 `client_workload_summary` 中的 warmup、cohort 和 transport_shutdown；出现 `SIGABRT` 等退出异常时，先定位崩溃，再看缺失的汇总。
 
 ```bash
 cd /home/bty/dev_fbthrift

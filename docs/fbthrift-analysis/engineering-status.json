@@ -2,7 +2,7 @@
   "schema_version": 4,
   "updated_date": "2026-10-21",
   "timezone": "Asia/Shanghai",
-  "status": "two_host_workflow_ready_local_validation_passed_native_hardware_pending",
+  "status": "native_hardware_partial_functional_pass_rx_debug_retention_fix_pending_retest",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "16-two-host-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
@@ -74,7 +74,8 @@
     ],
     "memory_default": "system",
     "workflow_recommended_memory_mode": "prefer_hugetlb",
-    "hugetlb_hardware_validated": false
+    "hugetlb_hardware_validated": false,
+    "real_device_validated_scope": "Complete capability matrix not yet accepted; each reported run has 22 completed URMA cases. Latest failed 2 MiB SEND has one successful RPC then receive-slot starvation."
   },
   "workflow": {
     "default_stages": [
@@ -111,16 +112,18 @@
     "hardware_free_handshake": 6
   },
   "hardware_execution": {
-    "performed": false,
-    "reason": "Development host TCP/22 connection attempts to both original Redis hosts timed out before authentication on 2026-10-21"
+    "performed": true,
+    "executor": "operator on server1 / agent1",
+    "evidence": "validation/20261021-functional-a0d7a6568f.json",
+    "acceptance": "Two reported generations each 30 completed/1 failed. New failed-case HugeTLB and first RPC observed; complete matrix/performance acceptance pending.",
+    "development_host_execution": false,
+    "development_host_access_note": "Previous direct SSH attempts timed out; this review uses operator console evidence."
   },
   "next_steps": [
-    "Update the existing dedicated checkout to the published branch; retain tcp-intro evidence",
-    "Load and save the already populated Redis host/SDK/device/EID/CPU parameters in guide 16.2; existing preflight checks for drift",
-    "Reuse tcp-intro dependency archives in the default work directory; build/deploy all Native targets",
-    "Pass two-host functional checks before quick paired TCP/URMA baseline using identical binaries",
-    "Repeat the baseline; then vary connections, payload, pool or polling one dimension at a time",
-    "Collect separate application/perf/BPF diagnostics at measured bottlenecks; report CPU, tails, memory and errors together"
+    "Apply the benchmark request-debug payload retention fix, then rerun operation guide step 2 with saved host arguments and a fresh result directory.",
+    "Accept the full functional matrix, including repeated 2 MiB SEND, before formal TCP/URMA performance comparison.",
+    "For comparison keep both transports on the same request-debug policy and record actual memory mode.",
+    "Extend pool/concurrency/long-duration tests separately; small repeated connections do not establish scale or performance gains."
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -170,6 +173,97 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
+    "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
+    "reported_tested_commit": "a0d7a6568f",
+    "evidence": "validation/20261021-functional-a0d7a6568f.json",
+    "status": "partial_functional_large_send_rx_slots_retained_by_request_debug_payload",
+    "completed_cases": 30,
+    "completed_urma_cases": 22,
+    "completed_tcp_cases": 8,
+    "failed_cases": 1,
+    "groups": {
+      "v2-functional": "22/22 completed",
+      "v3-functional": "7/7 completed; 64 B, 1 connection, 3 rounds, pool off/on",
+      "v2-functional-send-large": "TCP completed; URMA failed"
+    },
+    "failed_case": {
+      "case": "0001-b6a9c0e49c",
+      "suite": "v2-functional-send-large",
+      "transfer_mode": "send",
+      "payload_bytes": 2097152,
+      "client_exit": 2,
+      "server_exit": 0,
+      "server_forced_kill": false,
+      "transport_validation": "valid",
+      "urma_feature_validation": "valid",
+      "warmup_success": 1,
+      "warmup_timeout": 1,
+      "cohort_attempt": 0,
+      "shutdown_success": 1,
+      "server_rx_held_slots": 1024,
+      "server_receive_posts": 1025,
+      "server_receive_cqes": 1025,
+      "actual_memory_both_endpoints": "hugetlb",
+      "actual_hugepage_bytes": 2097152,
+      "memory_fallback": false
+    },
+    "root_cause": "Default RequestsRegistry retains completed request IOBuf clone; first 2 MiB request occupies about 516 RX slots after completion. Second request exhausts remaining slots before it can trigger next-request cache eviction.",
+    "fix_scope": "Disable request payload retention equally for benchmark TCP/URMA before Worker creation, preserve metadata, record actual policy. No transport protocol, live lease ownership, queue-depth or timeout relaxation.",
+    "source_identity": "Operator-reported commit and console artifact; selected raw endpoint JSONL fields printed later, no independent binary hash audit.",
+    "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
+  },
+  "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
+  "previous_operator_run": {
+    "output": "/home/bty/fbthrift_diag/functional-lO595AS2/run",
+    "status": "native_send_server_sigabrt_after_client_success",
+    "hardware_free_handshake_checks_passed": 6,
+    "deployment_and_peer_checks_passed": true,
+    "two_host_rpc_started": true,
+    "first_tcp_case": "completed",
+    "first_urma_case": "0001-f17fc6b67d",
+    "client_exit": 0,
+    "server_exit": -6,
+    "client_urma_send_wrs": 20759,
+    "client_urma_send_cqes": 20758,
+    "server_records": 0,
+    "core_stack": [
+      "Parser::readEOF",
+      "Core::deliver",
+      "Core::progress",
+      "UrmaAsyncTransport::drive"
+    ],
+    "root_cause": "Registered allocator rejects new TX after peer FIN; Rocket tried serializing optional connection-close frame through that allocator from a noexcept EOF callback.",
+    "acceptance": "not_passed; client counters do not replace server evidence and clean exit",
+    "source_identity": "operator terminal and core paths supplied; commit/build hashes not independently read",
+    "next_action": "Update both source checkouts and execute operation guide step 2 with a fresh output; do not run performance until functionality passes."
+  },
+  "failure_diagnostic_update": {
+    "date": "2026-10-21",
+    "base_commit": "d6490b9aef",
+    "changes": [
+      "Validate retrieved evidence after nonzero client exit while preserving the first failure",
+      "Console includes at most 1024 source bytes of stderr per endpoint and explicit truncation counts",
+      "Early native capability failures report actual requested transfer mode and required versus advertised capacities"
+    ],
+    "local_validation": {
+      "lab_python_tests_passed": 76,
+      "native_load_and_api_shim_tests_passed": 2,
+      "native_target_incremental_build": "passed"
+    },
+    "hardware_root_cause": "pending failed-case stderr; no capacity threshold or transport protocol change"
+  },
+  "registration_alignment_fix_validation": "validation/20261021-write-imm-registration.json",
+  "hugetlb_memory_implementation": {
+    "validation": "validation/20261021-hugetlb-memory.json",
+    "guide": "17-memory-allocation.md",
+    "scope": "Private registered arenas and process registered-memory pools; transport remains URMA after memory fallback.",
+    "allocation": "Explicit MAP_HUGETLB with full-range MADV_POPULATE_WRITE; actual rounded allocation budget and matching deallocation.",
+    "fallback": "prefer_hugetlb records mmap/prefault/default-size/budget fallback to System; invalid configuration, logical budget, cleanup, system allocation and provider failures remain errors.",
+    "ownership": "Existing application lease and DMA retirement/quarantine rules retained; rounded tail is not added to remote registration permissions.",
+    "evidence": "requested and actual memory mode/page/bytes plus fallback reason/errno in transport and pool summaries; analysis separates actual allocation profiles.",
+    "hardware_status": "Operator JSONL confirms actual 2 MiB HugeTLB on both endpoints of failed SEND case, first RPC succeeds with no memory fallback. Full HugeTLB case inventory and performance acceptance remain pending; later SEND stalls on debug payload retention."
+  },
+  "previous_alignment_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-IcEy7V63/run",
     "status": "64k_write_imm_export_registration_layout_fixed_pending_hardware_retest",
     "source_identity": "Operator terminal excerpt; commit and binary hashes not independently collected.",
@@ -234,55 +328,35 @@
     "next_action": "Use operation guide step 2 with unchanged saved host arguments: incremental build, deploy, then full two-host functional test in a fresh result directory. Do not clear caches or start performance acceptance before functional completion.",
     "fix": "Align the RX grant start to 4096 (new offset 8392704); include padding in private/pool budgets and keep exported lengths, access flags, slot stride and wire fields unchanged. Preserve immediate SDK errno and distinguish unsupported segment extension."
   },
-  "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
-  "previous_operator_run": {
-    "output": "/home/bty/fbthrift_diag/functional-lO595AS2/run",
-    "status": "native_send_server_sigabrt_after_client_success",
-    "hardware_free_handshake_checks_passed": 6,
-    "deployment_and_peer_checks_passed": true,
-    "two_host_rpc_started": true,
-    "first_tcp_case": "completed",
-    "first_urma_case": "0001-f17fc6b67d",
-    "client_exit": 0,
-    "server_exit": -6,
-    "client_urma_send_wrs": 20759,
-    "client_urma_send_cqes": 20758,
-    "server_records": 0,
-    "core_stack": [
-      "Parser::readEOF",
-      "Core::deliver",
-      "Core::progress",
-      "UrmaAsyncTransport::drive"
-    ],
-    "root_cause": "Registered allocator rejects new TX after peer FIN; Rocket tried serializing optional connection-close frame through that allocator from a noexcept EOF callback.",
-    "acceptance": "not_passed; client counters do not replace server evidence and clean exit",
-    "source_identity": "operator terminal and core paths supplied; commit/build hashes not independently read",
-    "next_action": "Update both source checkouts and execute operation guide step 2 with a fresh output; do not run performance until functionality passes."
-  },
-  "failure_diagnostic_update": {
-    "date": "2026-10-21",
-    "base_commit": "d6490b9aef",
-    "changes": [
-      "Validate retrieved evidence after nonzero client exit while preserving the first failure",
-      "Console includes at most 1024 source bytes of stderr per endpoint and explicit truncation counts",
-      "Early native capability failures report actual requested transfer mode and required versus advertised capacities"
-    ],
-    "local_validation": {
-      "lab_python_tests_passed": 76,
-      "native_load_and_api_shim_tests_passed": 2,
-      "native_target_incremental_build": "passed"
+  "previous_alignment_retest": {
+    "output": "/home/bty/fbthrift_diag/functional-8VEWGcWb/run",
+    "tested_commit": "9ba04de9e0",
+    "evidence": "validation/20261021-functional-9ba04de9e0.json",
+    "status": "partial_functional_large_send_client_exit_2",
+    "completed_cases": 30,
+    "completed_urma_cases": 22,
+    "completed_tcp_cases": 8,
+    "failed_cases": 1,
+    "groups": {
+      "v2-functional": "22/22 completed",
+      "v3-functional": "7/7 completed; 64 B, 1 connection, 3 rounds, pool off/on",
+      "v2-functional-send-large": "TCP completed; URMA failed"
     },
-    "hardware_root_cause": "pending failed-case stderr; no capacity threshold or transport protocol change"
+    "failed_case": {
+      "case": "0001-bbce101a91",
+      "suite": "v2-functional-send-large",
+      "transfer_mode": "send",
+      "payload_bytes": 2097152,
+      "client_exit": 2,
+      "server_exit": 0,
+      "server_forced_kill": false,
+      "transport_validation": "valid",
+      "urma_feature_validation": "valid",
+      "client_stderr": "empty"
+    },
+    "root_cause": "Operator follow-up confirms first warmup success then second-request timeout, server RX held=1024. RequestsRegistry debug payload clone retains completed request receive buffers; next fragmented request cannot complete.",
+    "source_identity": "Operator-supplied console ends at clean 9ba04de9e0; binary hashes/raw JSONL not independently retrieved.",
+    "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
-  "registration_alignment_fix_validation": "validation/20261021-write-imm-registration.json",
-  "hugetlb_memory_implementation": {
-    "validation": "validation/20261021-hugetlb-memory.json",
-    "guide": "17-memory-allocation.md",
-    "scope": "Private registered arenas and process registered-memory pools; transport remains URMA after memory fallback.",
-    "allocation": "Explicit MAP_HUGETLB with full-range MADV_POPULATE_WRITE; actual rounded allocation budget and matching deallocation.",
-    "fallback": "prefer_hugetlb records mmap/prefault/default-size/budget fallback to System; invalid configuration, logical budget, cleanup, system allocation and provider failures remain errors.",
-    "ownership": "Existing application lease and DMA retirement/quarantine rules retained; rounded tail is not added to remote registration permissions.",
-    "evidence": "requested and actual memory mode/page/bytes plus fallback reason/errno in transport and pool summaries; analysis separates actual allocation profiles.",
-    "hardware_status": "pending ARM HugeTLB registration, transfer, lifecycle and performance acceptance; this development host has no reserved HugeTLB pages or UB device."
-  }
+  "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json"
 }

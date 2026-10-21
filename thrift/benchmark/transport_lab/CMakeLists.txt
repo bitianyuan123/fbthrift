@@ -12,6 +12,12 @@ add_library(fbthrift_transport_lab_idl STATIC ${transport_lab_generated})
 target_link_libraries(fbthrift_transport_lab_idl PUBLIC thriftcpp2 Folly::folly)
 target_include_directories(fbthrift_transport_lab_idl PUBLIC
   "${PROJECT_SOURCE_DIR}" "${PROJECT_BINARY_DIR}")
+if(TARGET fbthrift_urma_rocket_shutdown_test)
+  target_compile_definitions(fbthrift_urma_rocket_shutdown_test PRIVATE
+    TRANSPORT_LAB_RETENTION_TEST=1)
+  target_link_libraries(fbthrift_urma_rocket_shutdown_test PRIVATE
+    fbthrift_transport_lab_idl)
+endif()
 
 foreach(role server client)
   add_executable(fbthrift_transport_lab_${role} ${role}.cpp)

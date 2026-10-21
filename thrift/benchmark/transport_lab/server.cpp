@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "Common.h"
 #include "SchedulingProfile.h"
+#include "ServerConfig.h"
 #include "ServerTransportProfile.h"
 #include "StageProfile.h"
 #include "TransportConfig.h"
@@ -248,7 +249,8 @@ class Observer final : public apache::thrift::server::TServerObserver {
     add(total_, timestamps.readEnd, timestamps.writeEnd);
   }
 
-  void write(std::ostream& out, uint64_t begin, uint64_t end) {
+  void write(std::ostream& out, uint64_t begin, uint64_t end,
+             const apache::thrift::ThriftServer& server) {
     out << std::setprecision(20)
         << "{\"schema_version\":1,\"record_type\":\"server_summary\",\"run_id\":"
         << quote(FLAGS_run_id)
@@ -269,6 +271,15 @@ class Observer final : public apache::thrift::server::TServerObserver {
         << ",\"sample_every\":" << FLAGS_sample_every
         << ",\"observer_enabled\":"
         << (FLAGS_enable_observer ? "true" : "false")
+        << ",\"request_debug_payload\":{\"enabled\":"
+        << (server.getMaxDebugPayloadMemoryPerRequest() &&
+                    server.getMaxDebugPayloadMemoryPerWorker() ? "true" : "false")
+        << ",\"max_bytes_per_request\":"
+        << server.getMaxDebugPayloadMemoryPerRequest()
+        << ",\"max_bytes_per_worker\":"
+        << server.getMaxDebugPayloadMemoryPerWorker()
+        << ",\"finished_requests_limit\":"
+        << server.getMaxFinishedDebugPayloadsPerWorker() << "}"
         << ",\"received\":" << received_.load()
         << ",\"admitted\":" << admitted_.load()
         << ",\"sent_reply\":" << replies_.load()
@@ -424,6 +435,7 @@ int main(int argc, char** argv) {
     std::atomic<uint64_t> servingSince{0};
     std::atomic<bool> finished{false};
     apache::thrift::ThriftServer server;
+    configureServerDebugPayloadRetention(server);
     server.setAddress(FLAGS_host, FLAGS_port);
     server.setNumIOWorkerThreads(FLAGS_io_threads);
     server.setNumCPUWorkerThreads(FLAGS_cpu_threads);
@@ -492,7 +504,8 @@ int main(int argc, char** argv) {
     observer->write(
         FLAGS_output == "-" ? std::cout : outputFile,
         servingSince.load(),
-        nowNs());
+        nowNs(),
+        server);
     transportProfile->write(
         FLAGS_output == "-" ? std::cout : outputFile,
         FLAGS_run_id,

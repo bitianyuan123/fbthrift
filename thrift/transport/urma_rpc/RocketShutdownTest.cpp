@@ -5,6 +5,7 @@
 #include <sys/socket.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdlib>
@@ -15,7 +16,17 @@
 
 #include <folly/init/Init.h>
 #include <folly/io/async/AsyncSocket.h>
+#ifdef TRANSPORT_LAB_RETENTION_TEST
+#include <thrift/benchmark/transport_lab/ServerConfig.h>
+#include <thrift/benchmark/transport_lab/gen-cpp2/TransportLab.h>
+#include <thrift/benchmark/transport_lab/gen-cpp2/TransportLabAsyncClient.h>
+#include <thrift/lib/cpp2/async/RocketClientChannel.h>
+#include <thrift/lib/cpp2/server/Cpp2Worker.h>
+#endif
 #include <thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.h>
+#ifdef TRANSPORT_LAB_RETENTION_TEST
+#include <thrift/lib/cpp2/transport/rocket/server/ThriftRocketServerHandler.h>
+#endif
 
 #include "UrmaAsyncTransport.h"
 #include "tests/FakeProvider.h"
@@ -84,8 +95,7 @@ struct Pair {
   std::shared_ptr<RetirementService> retirement =
       std::make_shared<RetirementService>(2);
   UrmaAsyncTransport::UniquePtr client, server;
-  Pair() {
-    Config config{8, 8, 1024, 8};
+  explicit Pair(Config config = Config{8, 8, 1024, 8}) {
     auto a = std::make_unique<FakeProvider>();
     auto b = std::make_unique<FakeProvider>();
     a->pair(b.get());
@@ -164,6 +174,130 @@ void registeredPoolExhaustion() {
   REQUIRE(observed.sendWrs == 0 && observed.writeErrors == 0);
   REQUIRE(observed.copies == 0);
 }
+
+#ifdef TRANSPORT_LAB_RETENTION_TEST
+class LargeHandler final
+    : public ServiceHandler<transport_lab::TransportLab> {
+ public:
+  std::atomic<unsigned> calls{0};
+  void sync_serializeCpu(
+      transport_lab::SerializedResponse& response,
+      std::unique_ptr<transport_lab::SerializedRequest> request) override {
+    REQUIRE(request->data()->size() == 2 * 1024 * 1024);
+    REQUIRE(*request->data() == std::string(2 * 1024 * 1024, 'x'));
+    response.sequence() = *request->sequence();
+    response.data() = *request->data();
+    ++calls;
+  }
+};
+
+void registeredDebugPayloadRetention(bool disablePayloads) {
+  ThriftServer server;
+  server.setAddress("127.0.0.1", 0);
+  server.setNumIOWorkerThreads(1);
+  server.setNumCPUWorkerThreads(1);
+  if (disablePayloads) {
+    transport_lab::configureServerDebugPayloadRetention(server);
+  }
+  auto handler = std::make_shared<LargeHandler>();
+  server.setInterface(handler);
+  server.setup();
+  {
+    Pair pair(Config{16, 1024, 4 * 1024 * 1024, 64});
+    auto worker = Cpp2Worker::create(&server, &pair.evb);
+    pair.tick();
+    REQUIRE(worker->getRequestsRegistry());
+    const std::vector<std::unique_ptr<SetupFrameHandler>> setupHandlers;
+    const std::vector<std::unique_ptr<SetupFrameInterceptor>> setupInterceptors;
+    folly::SocketAddress peer("127.0.0.1", 1);
+    auto* clientTransport = pair.client.get();
+    auto* serverTransport = pair.server.get();
+    MemoryTracker ingress, egress;
+    auto* connection = new RocketServerConnection(
+        std::move(pair.server),
+        std::make_unique<ThriftRocketServerHandler>(
+            worker, peer, serverTransport, setupHandlers, setupInterceptors),
+        ingress, egress);
+    folly::DelayedDestruction::DestructorGuard guard(connection);
+    std::shared_ptr<RocketClientChannel> channel =
+        RocketClientChannel::newChannel(std::move(pair.client));
+    channel->setTimeout(30000);
+    Client<transport_lab::TransportLab>::Options clientOptions;
+    clientOptions.setIOBufFactory(clientTransport->makeIOBufFactory());
+    auto client = std::make_unique<Client<transport_lab::TransportLab>>(
+        channel, std::move(clientOptions));
+    transport_lab::SerializedRequest request;
+    request.response_bytes() = 2 * 1024 * 1024;
+    request.data() = std::string(2 * 1024 * 1024, 'x');
+    uint64_t retainedFirst{0};
+    auto driveUntil = [&](const char* stage, auto predicate) {
+      const auto until =
+          std::chrono::steady_clock::now() + std::chrono::seconds(10);
+      while (!predicate() && std::chrono::steady_clock::now() < until) {
+        pair.tick();
+        std::this_thread::sleep_for(std::chrono::microseconds(50));
+      }
+      if (!predicate()) {
+        const auto counters = serverTransport->counters();
+        std::cerr << "timed out: " << stage << " disable_payloads="
+                  << disablePayloads << " handler_calls=" << handler->calls
+                  << " rx_held=" << counters.rxHeldSlots
+                  << " rx_ready=" << counters.rxReadySlots << '\n';
+        std::abort();
+      }
+    };
+    for (unsigned round = 0; round < (disablePayloads ? 3u : 2u); ++round) {
+      request.sequence() = round;
+      auto response = client->semifuture_serializeCpu(request).via(&pair.evb);
+      if (!disablePayloads && round == 1) {
+        // FakeProvider accepts or refuses an entire list on RX pressure;
+        // hardware can complete a partial list before waiting for more RQEs.
+        const auto stalledHeld =
+            retainedFirst + ((1024 - retainedFirst) / 16) * 16;
+        driveUntil("debug payload exhausts RX capacity", [&] {
+          return serverTransport->counters().rxHeldSlots == stalledHeld;
+        });
+        REQUIRE(!response.isReady());
+        REQUIRE(handler->calls == 1);
+        REQUIRE(serverTransport->counters().rxReadySlots == 0);
+        std::cout << "retained debug payload: first=" << retainedFirst
+                  << " second 2MiB request blocked at " << stalledHeld
+                  << "/1024 RX leases (fake requires a complete 16-WR list)\n";
+        continue;
+      }
+      driveUntil("large RPC response", [&] { return response.isReady(); });
+      auto result = std::move(response).get();
+      REQUIRE(*result.sequence() == round);
+      REQUIRE(*result.data() == *request.data());
+      pair.tick();
+      if (disablePayloads) {
+        driveUntil("completed RPC releases RX slots", [&] {
+          return serverTransport->counters().rxHeldSlots == 0;
+        });
+      } else {
+        retainedFirst = serverTransport->counters().rxHeldSlots;
+        REQUIRE(retainedFirst >= 516 && retainedFirst < 1024);
+        REQUIRE(worker->getRequestsRegistry()->getFinished().size() == 1);
+      }
+    }
+    if (disablePayloads) {
+      REQUIRE(handler->calls == 3);
+      REQUIRE(worker->getRequestsRegistry()->getFinished().size() == 3);
+      REQUIRE(serverTransport->counters().copiedRxBytes == 0);
+      REQUIRE(clientTransport->counters().copiedRxBytes == 0);
+      REQUIRE(serverTransport->counters().writeErrors == 0);
+    }
+    if (auto* transport = channel->getTransport()) {
+      transport->closeNow();
+    }
+    connection->close({});
+    pair.tick();
+    client.reset();
+    channel.reset();
+  }
+  server.cleanUp();
+}
+#endif
 
 void tcpPeerHalfClose(bool backpressure) {
   folly::EventBase evb;
@@ -272,6 +406,12 @@ int main(int argc, char** argv) {
   std::cout << "PASS registered_peer_eof\n";
   registeredPoolExhaustion();
   std::cout << "PASS registered_pool_exhaustion\n";
+#ifdef TRANSPORT_LAB_RETENTION_TEST
+  registeredDebugPayloadRetention(false);
+  std::cout << "PASS registered_debug_payload_retention_reproduced\n";
+  registeredDebugPayloadRetention(true);
+  std::cout << "PASS registered_debug_payload_disabled_three_large_rpcs\n";
+#endif
   tcpPeerHalfClose(false);
   std::cout << "PASS tcp_peer_half_close\n";
   tcpPeerHalfClose(true);

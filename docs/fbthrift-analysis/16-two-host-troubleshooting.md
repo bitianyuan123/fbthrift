@@ -119,6 +119,58 @@ urmalab/UrmaAsyncTransport.cpp   drive()
 
 **诊断与验证：** 注册失败现区分 SDK 空返回和扩展描述拒绝，保留本次 errno（未设置时明确标注）、注册地址/长度/权限及扩展字段；不沿用无关旧 errno。资源准备早失败也保留真实请求模式、slot 容量和所需读写字节数。本地回归覆盖两种现场布局、共享池不同 TX 容量、精确预算边界、导出范围不扩张及错误分支；模拟设备结果不代替目标机重测。历史失败项仍为失败，后续未执行项不能记为通过；恢复执行继续使用原操作指南。
 
+## 2 MiB SEND：请求调试缓存持有全部接收槽
+
+**两轮现场：** `tmp_log/20261021/1530-001/log` 对应 `9ba04de9e0` 的 `functional-8VEWGcWb/run`；`more.log` 对应用户报告的新提交 `a0d7a6568f`、`functional-iSH9GSui/run`。两轮都是以下结果。提交由操作者报告，旧终端还显示运行后 HEAD 和干净工作树；未在本机独立读取目标二进制哈希。
+
+| 测试组 | 每轮结果 | 已覆盖范围 |
+| --- | --- | --- |
+| 主功能 `v2-functional` | 22/22 完成 | `serialize_cpu`、`echo_cpu`；64 B、64 KiB 的 TCP / SEND / WRITE_IMM / READ，2 MiB 的 TCP / WRITE_IMM / READ |
+| 重连与进程池 `v3-functional` | 7/7 完成 | 64 B、1 条连接、同进程 3 轮；TCP，以及 URMA 三模式各自池关闭/开启 |
+| 条件大包 `v2-functional-send-large` | 1/2 完成 | 2 MiB TCP 完成；2 MiB URMA SEND 失败 |
+
+每轮 **30 项完成（22 URMA、8 TCP），1 项失败**。完成项经过端点退出、传输及要求的特性检查，支持真实双机 URMA RPC 和双向负载校验。严格零拷贝检查针对适配层 staging copy，不表示整个编码/应用链路没有复制。进程池的三项配置执行成立，但回显没有池快照原件，不能量化注册次数、缓存命中和性能收益。单连接 3 轮也不等于高并发或长期稳定性。64 KiB WRITE_IMM 的原失败配置在两轮中通过，支持注册对齐修复在这些场景生效。
+
+**失败与日志：** 旧失败 `0001-bbce101a91`，新失败 `0001-b6a9c0e49c`，均是 `serialize_cpu` 请求/响应各 2 MiB、1 连接、1 在途请求，SEND、adaptive、timer；`slot_bytes=4194304, tx_slots=16, rx_slots=1024, max_parts=16`。客户端退出 2，stderr 为空；服务端退出 0、未被强杀。两端传输和特性检查均为 valid，但业务失败，不能覆盖为通过。操作者随后打印的原 JSONL 在两轮中一致：
+
+```text
+client warmup: success=1, timeout=1
+client cohort: attempt=0, success=0, error=0, timeout=0
+client first_error: TTransportException: Timed out
+client shutdown: attempt=1, success=1, timeout=0, error=0
+server receive_posts=1025, receive_cqes=1025
+server rx_held_slots=1024, rx_ready_slots=0
+server app_rx_bytes=4165914, app_tx_bytes=2097218
+server protocol_errors=0, write_errors=0
+```
+
+首笔预热 RPC 已成功，第二笔预热 RPC 等待超过 5 秒；这笔请求跨过整个 500 ms 测量窗口，导致测量 cohort 没有请求。`client.cpp` 因 cohort.success 为 0 返回 2；不能把空 cohort 解释为业务没跑，也不能把它仅当测量时间过短。关闭成功；主要故障是第二笔请求不能完整接收。服务端已收到约 4 MiB，并耗尽 1024 个 RX 槽，距离客户端已提交的两笔字节量还差 28627 字节。
+
+**源码根因：**
+
+1. [ThriftRocketServerHandler::handleRequestCommon](../../thrift/lib/cpp2/transport/rocket/server/ThriftRocketServerHandler.cpp) 对请求执行 `payload.clone()`，调试副本与业务输入共享 IOBuf 底层内存。
+2. [RequestsRegistry](../../thrift/lib/cpp2/server/RequestsRegistry.cpp) 把副本交给 DebugStub；请求完成后仍保留最近完成请求的记录。默认上限见 [ThriftServerConfig](../../thrift/lib/cpp2/server/ThriftServerConfig.h)：每请求/每 Worker 正文预算 16 MiB，最近完成请求数 10。
+3. [UrmaAsyncTransport 的 IOBuf 元数据池](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp) 仅在底层 IOBuf 最后一个引用释放后归还 RX lease。这是必要的内存安全约束。第一笔 2 MiB 请求约需 516 个 SEND 分片，其调试副本继续持有这些槽。
+4. 剩余槽不足以接完第二笔。Registry 在完整请求注册或完成时检查留存上限，只有超出正文预算或完成数上限才实际淘汰；第二笔尚未完整就先耗尽槽，不能依赖后续请求触发回收。`enable_observer=false` 不会关闭这个独立的调试缓存。
+
+```mermaid
+flowchart LR
+  A[首笔请求完成] --> B[调试副本继续持有 RX 槽]
+  B --> C[第二笔仅能收到一部分]
+  C --> D[全部 1024 RX 槽被持有]
+  D --> E[无法形成完整请求]
+  E --> F[无法靠后续请求推进缓存淘汰]
+  F --> D
+```
+
+**修复范围：** 测试服务端在创建 Worker 前，统一对 TCP 和 URMA 关闭请求正文的调试留存；保留最近请求的元数据。服务端汇总记录实际配置。这样既释放完成请求的 RX，又让 TCP/URMA 性能比较采用相同观测策略。不改 SEND 协议、不强制回收合法 IOBuf 引用、不加隐藏复制、不扩大接收槽或超时。通用应用同样需要选择正文诊断策略，操作见[应用接入与接收槽管理](16-two-host-reference.md#请求调试缓存与接收槽管理)。
+
+runner 同时补充失败时的 `client_workload_summary`：有限的 cohort/window/warmup/shutdown 和 first_error，标明缺失及省略。first_error 可能来自预热；原始失败原因保留，不改变通过条件。
+
+**大页结论：** 新轮次失败项两端均报告 `requested_memory_mode=prefer_hugetlb, memory_mode=hugetlb, hugepage_bytes=2097152, memory_fallback_reason=null`，已使用实际 2 MiB HugeTLB 建链并完成首笔 RPC。本次故障与大页申请无关；这份证据不能替代所有用例的内存分配复核或完整大页性能验收。
+
+**验证与继续：** [旧轮次](validation/20261021-functional-9ba04de9e0.json)、[新轮次](validation/20261021-functional-a0d7a6568f.json)保留逐项结果及操作者回传计数。本地使用真实 Rocket handler、生成的客户端、请求注册表和 FakeProvider 复现了默认缓存导致的停滞；关闭正文留存后连续三笔 2 MiB RPC 完成，每笔 RX 槽归零，完成请求元数据仍保留。FakeProvider 按 16 条 WR 整批接纳，因此停在 1012/1024；现场硬件能部分推进到 1024，二者不是同一个设备测试。该目标共 6 项回归、15 项 TCP 冒烟和 93 项 Python 测试通过，细节见[修复验证](validation/20261021-rx-debug-retention.json)。更新后仍执行[操作指南第 2 步](16-two-host-workflow.md#2-更新代码构建部署并做功能测试)，旧结果不改写为通过；功能矩阵通过后再进行性能比较，无需继续上传这两轮全量日志。
+
 ## 大页不可用时，功能是否应该失败
 
 **需求与原因：** 大页是内存分配优化，不应成为普通 URMA 业务的必备环境条件。两端未配置 HugeTLB、所绑 NUMA 节点容量不足、权限或尺寸不支持时，业务可以使用普通内存注册并通信；但不能把这个结果算作大页性能验收。此前仅有 `posix_memalign`，没有显式大页路径；WRITE_IMM 注册起点的 4 KiB 对齐修复与这里的整块分配策略是两个问题。

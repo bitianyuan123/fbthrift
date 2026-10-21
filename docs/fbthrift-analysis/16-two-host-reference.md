@@ -172,3 +172,22 @@ bash tools/fbthrift-build/run-server1.sh --stages analyze \
 ```
 
 `analysis_written` 仅表示分析文件写出；只有计划没有执行数据时为 `no_execution_evidence`。分析原件不产生新的硬件验收。历史工程记录见 [engineering-status.json](engineering-status.json)。
+
+## 请求调试缓存与接收槽管理
+
+通过 `makeRoutingHandler` 接入原生 URMA 的应用，应在 `serve()` / Worker 创建前明确请求正文的调试留存策略。普通 TCP 接收数据由堆内存承载，调试 clone 共享该存储；URMA 的 clone 还会同时持有有限的注册 RX 槽。两者的 `clone()` 都不会复制正文。长期保留调试副本、业务输入或 IOBuf，都必须计入可用接收容量。
+
+当前基准服务端对 TCP/URMA 一致采用以下设置，保留最近完成请求的元数据：
+
+```cpp
+apache::thrift::ThriftServer server;
+server.setMaxDebugPayloadMemoryPerRequest(0);
+server.setMaxDebugPayloadMemoryPerWorker(0);
+// 然后配置服务接口、URMA routing handler，最后 serve()。
+```
+
+这只关闭 RequestsRegistry 的请求正文留存，不等于关闭日志、请求元数据、错误统计或所有观测。`setObserver(nullptr)` / 基准的 `enable_observer=false` 不能替代这两项设置。传输工厂不会静默改写整个应用服务端的配置。
+
+如业务确需保存请求正文供事后诊断，应另行设计有界的独立副本，并记录复制字节和内存成本；或明确核算在途请求、业务持有和调试缓存共同占用的注册槽。前一种会增加复制，后一种可能显著增加注册内存。当前基准没有提供隐藏的正文复制回退，也不会在应用尚有引用时强制归还槽。仅增加槽数不解决无界持有问题。
+
+观察 `server_summary.request_debug_payload` 中的真实配置，以及 transport_summary 的 `rx_held_slots`、`receive_posts`、`receive_cqes`、`app_rx_bytes`。高 held 本身不一定是错误：判断是否在完整请求处理后归还、重投是否持续、后续 RPC 是否成功。控制数据校验、记录策略、线程/负载和内存模式一致后，才比较 TCP/URMA 性能。具体故障证据见[2 MiB SEND 问题记录](16-two-host-troubleshooting.md#2-mib-send请求调试缓存持有全部接收槽)。

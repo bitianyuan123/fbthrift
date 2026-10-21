@@ -18,6 +18,7 @@ import sys
 import time
 import uuid
 from pathlib import Path
+from collections import deque
 
 from analyze import analyze_matrix
 from collect import dump_json
@@ -236,6 +237,10 @@ def check_endpoint_exit(run, role, result):
 def check_run_evidence(run, directory, expected, requirements):
     from analyze import read_jsonl, validate_transports, validate_urma_features
     client, client_errors = read_jsonl(directory / "client/client.jsonl")
+    run["client_workload_summary"] = client_workload_summary(
+        client, directory / "client/client.jsonl", client_errors)
+    if expected is None:
+        return
     server, server_errors = read_jsonl(directory / "server/server.jsonl")
     run["record_errors"] = {"client": client_errors, "server": server_errors}
     if client_errors or server_errors:
@@ -245,6 +250,75 @@ def check_run_evidence(run, directory, expected, requirements):
     for key in ("transport_validation", "urma_feature_validation"):
         if run[key]["status"] not in ("valid", "not_requested"):
             fail_run(run, key, key + " failed; inspect errors and missing_evidence")
+
+
+def client_workload_summary(records, source_file, record_errors):
+    """Project already parsed evidence, keeping the last (possibly failed) rounds.
+
+    This is diagnostic only: absent or malformed counters are never replaced
+    with zero, and this projection does not decide whether a workload passed.
+    """
+    limit, error_limit = 4, 512
+    summaries = deque(maxlen=limit)
+    count = 0
+    groups = {
+        "cohort": ("attempt", "success", "error", "timeout", "cancelled", "drain_ns"),
+        "window": ("begin_ns", "end_ns", "inflight_at_begin", "inflight_at_end",
+                   "success", "error", "timeout", "cancelled"),
+        "warmup": ("success", "error", "timeout", "cancelled"),
+        "transport_shutdown": ("attempt", "success", "timeout", "unavailable", "error"),
+    }
+    for record in records:
+        if (not isinstance(record, dict) or record.get("record_type") != "summary"
+                or record.get("phase") != "measure"):
+            continue
+        row = {"summary_index": count, "phase": "measure"}
+        missing, invalid = [], []
+
+        def counters(source, target, fields, prefix=""):
+            for field in fields:
+                value = source.get(field)
+                if field not in source:
+                    missing.append(prefix + field)
+                elif type(value) is int and 0 <= value <= (1 << 64) - 1:
+                    target[field] = value
+                else:
+                    invalid.append(prefix + field)
+
+        counters(record, row, ("round_index", "attempt", "success", "error", "timeout", "cancelled"))
+        for group, fields in groups.items():
+            value = record.get(group)
+            if group not in record:
+                missing.append(group)
+            elif not isinstance(value, dict):
+                invalid.append(group)
+            else:
+                row[group] = {}
+                counters(value, row[group], fields, group + ".")
+        error = record.get("first_error")
+        if "first_error" not in record:
+            missing.append("first_error")
+        elif not isinstance(error, str):
+            invalid.append("first_error")
+        else:
+            row["first_error"] = error[:error_limit]
+            row["first_error_omitted_chars"] = max(0, len(error) - error_limit)
+            row["first_error_truncated"] = len(error) > error_limit
+        row["missing_fields"], row["invalid_fields"] = missing, invalid
+        summaries.append(row)
+        count += 1
+    status = "available"
+    if not count:
+        status = ("not_collected" if any(e.get("status") == "not_collected" for e in record_errors)
+                  else "missing_summary")
+    elif record_errors or any(row["missing_fields"] or row["invalid_fields"] for row in summaries):
+        status = "partial"
+    return {"status": status, "source_file": str(source_file),
+            "summary_count": count, "included_count": len(summaries),
+            "omitted_count": count - len(summaries), "limit": limit, "selection": "last",
+            "first_error_limit_chars": error_limit,
+            "first_error_scope": "may include warmup; not necessarily the first measurement error",
+            "record_error_count": len(record_errors), "summaries": list(summaries)}
 
 
 def endpoint_stderr_tail(directory, role):
@@ -275,6 +349,8 @@ def console_result(run, directory):
     result["failure_stage"] = run.get("failure_stage")
     result["endpoint_stderr"] = {
         role: endpoint_stderr_tail(directory, role) for role in ("server", "client")}
+    if "client_workload_summary" in run:
+        result["client_workload_summary"] = run["client_workload_summary"]
     for role in ("server", "client"):
         if role + "_exit" in run:
             result[role + "_exit"] = run[role + "_exit"]
@@ -403,11 +479,14 @@ def execute(plan, output, repeat, parameters, index):
                 except Exception as exc:
                     run.setdefault("cleanup_errors", []).append(role + " agent: " + str(exc))
                     fail_run(run, "cleanup", role + " agent: " + str(exc))
-        if plan.get("expected_transport") is not None:
-            try:
-                check_run_evidence(run, directory, expand(plan["expected_transport"], variables),
-                                   expand(plan.get("urma_requirements", {}), variables))
-            except Exception as exc:
+        try:
+            check_run_evidence(run, directory, expand(plan.get("expected_transport"), variables),
+                               expand(plan.get("urma_requirements", {}), variables))
+        except Exception as exc:
+            run.setdefault("client_workload_summary", {
+                "status": "read_error", "source_file": str(directory / "client/client.jsonl"),
+                "error": type(exc).__name__})
+            if plan.get("expected_transport") is not None:
                 fail_run(run, "evidence_validation", type(exc).__name__ + ": " + str(exc))
         run["end_realtime_ns"] = time.time_ns()
         dump_json(directory / "run.json", run)
