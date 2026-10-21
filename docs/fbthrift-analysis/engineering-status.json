@@ -23,7 +23,16 @@
     "direct_ssh_from_development_host": "timeout",
     "historical_execution": "operator executes on server1 and returns logs",
     "user_confirmed_reuse": true,
-    "connectivity_last_checked": "2026-10-21"
+    "connectivity_last_checked": "2026-10-21",
+    "configuration_source": "Prior Redis raw inventories and two-host execution logs, 2026-10-17 through 2026-10-19",
+    "server_expected_eid": "4245:4944:0000:0000:0000:0000:0100:0000",
+    "client_expected_eid": "4245:4944:0000:0000:0000:0000:0200:0000",
+    "server_urma_include": "/usr/include/ub/umdk/urma",
+    "client_urma_include": "/usr/include/ub/umdk/urma",
+    "runtime_entry": "/usr/lib64/liburma.so",
+    "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
+    "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
+    "manual_inventory_required": false
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -97,7 +106,7 @@
   },
   "next_steps": [
     "Update the existing dedicated checkout to the published branch; retain tcp-intro evidence",
-    "Follow guide 16.2 to verify and save this run host/SDK/device/EID/CPU parameters",
+    "Load and save the already populated Redis host/SDK/device/EID/CPU parameters in guide 16.2; existing preflight checks for drift",
     "Reuse tcp-intro dependency archives in the default work directory; build/deploy all Native targets",
     "Pass two-host functional checks before quick paired TCP/URMA baseline using identical binaries",
     "Repeat the baseline; then vary connections, payload, pool or polling one dimension at a time",

@@ -425,13 +425,13 @@ cmake --build .build-fbthrift-lab/tcp-intro/build --parallel 2 --target Protocol
 
 ## 8. 增加 URMA 构建与软件回归
 
-另建工作目录并复用 TCP 步骤已准备的四份归档；SDK 路径换成实际安装目录：
+下面按前期 Redis 双机环境使用已采集的 SDK 路径 `/usr/include/ub/umdk/urma`，无需手工填写。另建工作目录并复用 TCP 步骤已准备的四份归档；如果接下来直接进行双机实验，跳到[双机指南 16.2–16.5](../../docs/fbthrift-analysis/16-two-host-workflow.md)，无需重复这份独立教学构建：
 
 ```bash
 python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
   --dependency-cache .build-fbthrift-lab/tcp-intro/deps --offline \
   --compiler clang++-17 --c-compiler clang-17 --linker default \
-  --lab --urma --urma-include /path/to/deployed/urma/include --configure-only
+  --lab --urma --urma-include /usr/include/ub/umdk/urma --configure-only
 ```
 
 上例延续第 4.1 步的 Clang 17；若 TCP 已用其他工具链通过，请同时把两项编译器参数
@@ -447,7 +447,7 @@ SDK/runtime/provider、内核驱动、设备/EID 和网络配置。
 ```bash
 python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
   --compiler clang++-17 --c-compiler clang-17 --linker default \
-  --lab --urma --urma-include /path/to/deployed/urma/include --jobs 2 \
+  --lab --urma --urma-include /usr/include/ub/umdk/urma --jobs 2 \
   --target fbthrift_transport_lab_server fbthrift_transport_lab_client \
     fbthrift_transport_lab_histogram_test fbthrift_response_factory_test \
     urmalab_core_test urmalab_transport_test urmalab_polling_test \

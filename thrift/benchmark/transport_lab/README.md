@@ -209,14 +209,16 @@ python3 thrift/benchmark/transport_lab/smoke_test.py \
 两个回归测试须另行运行，见构建指南；本 smoke 不验证双机网卡或 URMA。
 手工 `cmake --build` 不刷新构建身份清单，正式双机分发按第 16 章重新完成构建核验。
 
-双机应使用同版制品；若已由部署入口安装，将下面两端的 `LAB_BIN` 改为
-`"$PWD/install/bin"`。地址按实际环境修改；下面保持开头的 K=4、IO=2、C=64。
+下面的双机手工示例使用[第 16.5 节](../../../docs/fbthrift-analysis/16-two-host-workflow.md)
+已部署到两端 `install/bin` 的同版制品。两端均从 `/home/bty/dev_fbthrift` 执行；
+地址沿用已采集的 server1 环境，负载保持开头的 K=4、IO=2、C=64。
 
 server1：2 个 IO 线程、2 个 CPU 工作线程；开启请求验证，先做功能检查。
 `ready_file` 出现后再启动 agent1。服务保持前台运行：
 
 ```sh
-LAB_BIN="$PWD/.build-fbthrift-lab/tcp-intro/build/bin"
+cd /home/bty/dev_fbthrift
+LAB_BIN="$PWD/install/bin"
 SERVER_ADDR=76.53.151.39
 OUT="$PWD/.build-fbthrift-lab/manual-tcp"
 mkdir -p "$OUT"
@@ -235,7 +237,8 @@ agent1：4 条连接分给 2 个线程、总在途上限 64，发 64 B、收 102
 预热 500 ms、测量 2 s，每请求超时 2 s，逐字节检查响应：
 
 ```sh
-LAB_BIN="$PWD/.build-fbthrift-lab/tcp-intro/build/bin"
+cd /home/bty/dev_fbthrift
+LAB_BIN="$PWD/install/bin"
 SERVER_ADDR=76.53.151.39
 OUT="$PWD/.build-fbthrift-lab/manual-tcp"
 mkdir -p "$OUT"

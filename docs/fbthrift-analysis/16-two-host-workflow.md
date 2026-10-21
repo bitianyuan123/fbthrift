@@ -17,7 +17,7 @@
 | 阶段 | 完成标准 | 继续条件 |
 | --- | --- | --- |
 | 已有 TCP 入门 | 两目标链接、15 项 TCP smoke 通过 | 保存该次版本、编译日志和 smoke 原件 |
-| Native 构建与分发（16.2–16.5） | 两端环境检查、十目标制品、八个测试程序和本地 smoke、对端哈希核对 | 本轮设备/EID/CPU/SDK 与对端目录均已确认 |
+| Native 构建与分发（16.2–16.5） | 两端环境检查、十目标制品、八个测试程序和本地 smoke、对端哈希核对 | 已加载 16.2 的 Redis 环境配置 |
 | 最小双机检查（16.6–16.7） | 功能计划通过，再跑 quick 的 16 个对照 case | 实际 transport、错误与时延数据有效 |
 | 正式测量与扩展（16.7 后半至 16.10） | 相同制品和资源预算下重复采集，按需扩大矩阵 | 不混入 profiler 结果，不将缺测或跳过当成通过 |
 
@@ -53,65 +53,59 @@ git rev-parse HEAD
 
 agent1 不必预先编译。分发步骤会上传同架构的应用和运行工具；目标目录应为空、由本实验管理，或是工具文件与待分发版本一致的干净专用 clone。不能借用 Redis 等其他应用的目录。
 
-## 16.2 核对两端地址与 SSH
+## 16.2 直接使用已采集的 Redis 双机环境
 
-先确认实际 SSH 入口。下面的地址是入口历史默认值，运行前替换成当前 agent1：
+以下配置已按前期 Redis 的原始拓扑、URMA inventory 和双机执行记录填好。在 server1 执行配置块即可，**不需要重新手工采集 NUMA、查询 EID 或填写环境占位项**。每次启动仍由入口自动检查配置是否与实际环境一致；只有检查报告变化时，才针对该项调整。
+
+| 项目 | server1：服务端及控制器 | agent1：客户端 |
+| --- | --- | --- |
+| 地址 / SSH | `76.53.151.39`，当前 root 终端 | `root@76.53.151.40`，已有免密 SSH |
+| fbthrift 专用目录 | `/home/bty/dev_fbthrift` | `/home/bty/dev_fbthrift`，由部署步骤准备 |
+| 进程 CPU / 内存 NUMA | `48-51` / `1` | `0-3` / `0` |
+| 所选 NUMA 节点的 CPU 范围 | node 1：`48-95` | node 0：`0-47` |
+| 所选节点的历史内存容量 | `127438 MB` | `127438 MB` |
+| 设备 / EID index | `bonding_dev_0` / `0` | `bonding_dev_0` / `0` |
+| EID | `4245:4944:0000:0000:0000:0000:0100:0000` | `4245:4944:0000:0000:0000:0000:0200:0000` |
+| 传输设置 | CTP、`standalone-iodie` | 同左 |
+| SDK 头文件目录 | `/usr/include/ub/umdk/urma` | `/usr/include/ub/umdk/urma` |
+| 系统运行库入口 | `/usr/lib64/liburma.so` | `/usr/lib64/liburma.so` |
+| 服务端口 | TCP `19390`，URMA 建链 `19391` | 连接左侧端口 |
+| 结果父目录 | `/home/bty/fbthrift_diag` | 原件由实验工具管理 |
+
+这套 CPU/内存选择沿用 Redis 双机配置：server1 的 node 0/2 没有内存，agent1 的 node 1/3 没有内存，不能把两端统一写成 NUMA 0。所选 CPU 都属于各自有内存的节点；这不表示 CPU 已独占，也不声称它们一定是 bonding 设备的最近节点。四个 CPU 是每端整个应用进程的预算，包含进程内 URMA 后台线程。入口不会修改系统 IRQ、THP 或 Redis 配置。
+
+配置来源是 Redis 仓库的 `tmp-logs/20261019/0930-001/{server,client}.log`（NUMA、设备和 EID）、`tmp-logs/20261017/1650-007/agent_topo.log`（主机名/IP 和 SSH）、`tmp-logs/20261019/0930-001/log.log` 与 `tmp-logs/20261019/1130-002/two_host_client.log`（两端 SDK 构建路径）及 `tools/urma/plans/two-host-server1-agent1.json`（已执行的 CPU/内存配置）。这里采用 10 月 Redis 环境，不混用 9 月 UBSocket 记录中的 EID 分配。fbthrift 工程目录和 19390/19391 端口是本实验的独立部署选择，不复用 Redis 的工程或监听端口。
+
+运行库按现有系统安装位置指定；server1 历史记录已确认 `/usr/lib64/liburma.so` 指向实际版本库并加载 `/usr/lib64/liburma.so.0`。agent1 的绝对库路径没有在已回传原始日志中单独打印，因此由既有对端 preflight 自动检查该位置并记录解析后的文件、符号和身份；无需为此手工补日志或替换库。
+
+在 server1 的 Bash 终端直接执行：
 
 ```bash
 cd /home/bty/dev_fbthrift
 unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
-LAB_PEER='填写SSH用户@agent1地址'
-uname -m
-ssh -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" uname -m
-```
-
-两行应输出两端架构，且 SSH 无需输入密码。当前分发方案要求两端架构和动态库兼容；SSH 超时要先修复网络入口，认证失败要先修复 SSH 配置。以下仅是入口当前默认值，**不代表本轮已经确认的设备、CPU、NUMA、EID 或对端目录**：
-
-| 项目 | server1：服务端及控制器 | agent1：客户端 |
-| --- | --- | --- |
-| 地址 | `76.53.151.39` | `76.53.151.40` |
-| 工程目录 | 本章使用 `/home/bty/dev_fbthrift` | 默认等于 server1 工程目录；须显式指定实际专用目录 |
-| 进程 CPU / 内存 NUMA | `48-51` / `1` | `0-3` / `0` |
-| 设备 / EID index | `bonding_dev_0` / `0` | `bonding_dev_0` / `0` |
-| 预期 EID | `4245:4944:0000:0000:0000:0000:0100:0000` | `4245:4944:0000:0000:0000:0000:0200:0000` |
-| 传输设置 | CTP、`standalone-iodie` | 同左 |
-| 服务端口 | TCP `19390`，URMA 建链 `19391` | 连接左侧端口 |
-
-历史日志中的两端 EID 尾段还出现过与此默认值相反的分配。以本轮各机 inventory 为准，不按 server1/agent1 名字猜 EID。先做只读盘点：
-
-```bash
-numactl --hardware
-taskset -pc $$
-urma_admin show --all --whole
-ssh -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
-  'uname -m; numactl --hardware; taskset -pc $$; urma_admin show --all --whole'
-```
-
-两端应各自具备匹配的 SDK/runtime/provider/驱动，选定设备有非零 EID、CTP priority 和足够的队列/消息容量。SDK 头文件目录与 `liburma.so` 的实际路径也要分别确认；对端路径不能默认沿用 server1。四个 CPU 是每端整个应用进程的预算，包括 URMA 后台线程。设备中断、softirq 和进程外 provider 的开销另行观察。入口不调整系统 IRQ、THP 或 Redis 设置。
-
-把下面所有“填写”项替换为本轮核对值，然后定义后续命令共用的参数；两端 CPU 数量应相同。`bonding` 只接受 `none` 或 `standalone-iodie`，按实际设备选择。`LAB_PEER` 沿用上面已经验证的 SSH 地址：
-
-```bash
+LAB_PEER=root@76.53.151.40
 LAB_HOST_ARGS=(
-  --address '填写agent1可访问的server1地址'
+  --address 76.53.151.39
   --peer "$LAB_PEER"
-  --peer-root '/填写agent1上的专用绝对目录'
-  --server-cpus '填写server1的CPU列表' --server-numa '填写NUMA节点'
-  --peer-cpus '填写agent1的CPU列表' --peer-numa '填写NUMA节点'
-  --urma-device '填写server1设备名' --urma-eid-index '填写EID序号'
-  --expected-eid '填写server1实际EID' --urma-bonding '填写bonding模式'
-  --peer-urma-device '填写agent1设备名' --peer-urma-eid-index '填写EID序号'
-  --peer-expected-eid '填写agent1实际EID' --peer-urma-bonding '填写bonding模式'
-  --urma-include '/填写server1的SDK头文件目录'
-  --urma-library '/填写server1的liburma.so绝对路径'
-  --peer-urma-include '/填写agent1的SDK头文件目录'
-  --peer-urma-library '/填写agent1的liburma.so绝对路径'
+  --peer-root /home/bty/dev_fbthrift
+  --server-cpus 48-51 --server-numa 1
+  --peer-cpus 0-3 --peer-numa 0
+  --urma-device bonding_dev_0 --urma-eid-index 0
+  --expected-eid 4245:4944:0000:0000:0000:0000:0100:0000
+  --urma-bonding standalone-iodie
+  --peer-urma-device bonding_dev_0 --peer-urma-eid-index 0
+  --peer-expected-eid 4245:4944:0000:0000:0000:0000:0200:0000
+  --peer-urma-bonding standalone-iodie
+  --urma-include /usr/include/ub/umdk/urma
+  --urma-library /usr/lib64/liburma.so
+  --peer-urma-include /usr/include/ub/umdk/urma
+  --peer-urma-library /usr/lib64/liburma.so
 )
 mkdir -p .fbthrift-lab-results
 declare -p LAB_PEER LAB_HOST_ARGS > .fbthrift-lab-results/host-args.sh
 ```
 
-最后两行把本轮配置保存在不计入源码身份的结果目录。新终端先执行下面两行，再继续所选步骤；机器或设备变化时重新核对并保存，不沿用上一轮值：
+最后两行保存的是参数，不执行构建或负载。新终端先恢复这份配置，再继续所选步骤：
 
 ```bash
 cd /home/bty/dev_fbthrift
@@ -119,11 +113,11 @@ unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
 source .fbthrift-lab-results/host-args.sh
 ```
 
-后续每次入口命令都带 `"${LAB_HOST_ARGS[@]}"`，避免某次意外退回历史默认值。`LAB_BASE` 等结果目录变量没有随配置保存；跨终端读结果时，重新设为已经存在的实际目录，不能重新运行带时间戳的赋值来猜旧目录。选项全表见 `bash tools/fbthrift-build/run-server1.sh --help`。
+后续每次入口命令都带 `"${LAB_HOST_ARGS[@]}"`，让计划、构建、部署、测试和诊断使用同一组环境。`LAB_BASE` 等结果目录变量没有随配置保存；跨终端读结果时，将其设为已经存在的实际目录。只有更换机器、设备或部署路径时，才修改上面的对应参数并重新保存；选项全表见 `bash tools/fbthrift-build/run-server1.sh --help`。
 
-本轮不用 `LD_PRELOAD`/`LD_AUDIT` 接管 TCP，也不启用 Python 的 `-O`/`PYTHONOPTIMIZE`。入口在本机与对端实际 preflight 拒绝这些注入变量或 Python 优化模式，避免传输路径被替换或断言检查跳过；`--plan-only` 和离线分析不运行负载。若 agent1 因此拒绝，检查该 SSH 账号的登录环境并为实验会话清除设置，不卸载系统库或修改其他应用配置。
+本轮不用 `LD_PRELOAD`/`LD_AUDIT` 接管 TCP，也不启用 Python 的 `-O`/`PYTHONOPTIMIZE`。入口在本机与对端实际 preflight 拒绝这些注入变量或 Python 优化模式，避免传输路径被替换或断言检查跳过；`--plan-only` 和离线分析不运行负载。若 agent1 因此拒绝，为该实验 SSH 会话清除对应变量即可。
 
-确认参数后，可先运行 server1 的环境检查：
+可先运行 server1 的自动环境检查；也可以继续 16.3，由 16.5 的构建部署步骤自动执行相同检查：
 
 ```bash
 LAB_PREFLIGHT=/home/bty/fbthrift_diag/preflight-$(date +%Y%m%d-%H%M%S)
@@ -132,11 +126,11 @@ bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
 python3 -m json.tool "$LAB_PREFLIGHT/status.json"
 ```
 
-成功为 `preflight_passed`。它读取本机环境/设备、检查 CPU/NUMA 绑定和库符号并写出记录，不创建 Native context 或发送 RPC；**此阶段不通过 SSH 检查 agent1**。对端完整检查在部署后执行。环境检查通过也不证明 SDK ABI、provider 或双机数据面可用。
+成功为 `preflight_passed`。它读取本机环境/设备、检查 CPU/NUMA 绑定和库符号并写出记录，不创建 Native context 或发送 RPC；此独立阶段不检查 agent1。对端完整检查在部署后自动执行。自动检查通过也不代替后续真实数据面测试。
 
 ## 16.3 准备构建依赖
 
-先按[构建说明](../../tools/fbthrift-build/README.md)安装工具链和系统开发依赖，并完成上面的两端环境核对。Native 启用并不改变 Clang 17 的选择：后续入口显式传 `--compiler clang++-17 --c-compiler clang-17 --linker default`，由 `build.py` 执行 C/C++20 编译链接检查，不要求安装或伪装成 Clang 19。
+先按[构建说明](../../tools/fbthrift-build/README.md)安装工具链和系统开发依赖，并加载上面的已填配置。Native 启用并不改变 Clang 17 的选择：后续入口显式传 `--compiler clang++-17 --c-compiler clang-17 --linker default`，由 `build.py` 执行 C/C++20 编译链接检查，不要求安装或伪装成 Clang 19。
 
 **组合入口固定使用工程根下的 `.build-fbthrift-lab/build` 与 `completed-build.json`，当前没有 `--work` 参数。** `tcp-intro/build` 或分步教学的 `native-intro/build` 不能直接作为它的已完成制品；不要复制这些目录的 CMakeCache 或完成记录来替代。它们的依赖归档可以复用。
 
@@ -223,7 +217,7 @@ python3 -m json.tool "$LAB_BUILD/status.json"
 
 成功时 `status=completed`、`two_host_executed=false`。检查 `$LAB_BUILD/workflow-index.json` 的 preflight/build/deploy 均为 `passed`；两端环境与制品分别保存在 `preflight.json`、`peer-preflight.json`、`binaries.json`、`peer-binaries.json`。失败时先看 `status.json` 的错误，再看相应日志；不要跳过检查继续测试。
 
-本章已在 `LAB_HOST_ARGS` 显式指定两端 SDK/runtime 路径；入口不会安装或替换系统 URMA。十个目标、分步构建产物、额外 native shim 测试见构建说明。`build.log` 保留编译输出；本地 TCP 和握手检查分别见 `tcp-functional.log`、`handshake-functional.log`，对应目录保存逐项原件；对端部署与环境问题见 `peer-deploy.log`、`peer-preflight.log`。失败时先修复首个实质错误，不把未执行的后续阶段算作失败用例或通过。
+本章已在 `LAB_HOST_ARGS` 显式指定 Redis 环境中的两端 SDK/runtime 路径；入口不会安装或替换系统 URMA。十个目标、分步构建产物、额外 native shim 测试见构建说明。`build.log` 保留编译输出；本地 TCP 和握手检查分别见 `tcp-functional.log`、`handshake-functional.log`，对应目录保存逐项原件；对端部署与环境问题见 `peer-deploy.log`、`peer-preflight.log`。失败时先修复首个实质错误，不把未执行的后续阶段算作失败用例或通过。
 
 ## 16.6 只运行双机功能检查
 

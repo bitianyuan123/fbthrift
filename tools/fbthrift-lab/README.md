@@ -1,9 +1,12 @@
 # fbthrift TCP / URMA 测量工具
 
-双机实验先读[执行指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)。从仓库根目录运行 `tools/fbthrift-build/run-server1.sh`，使用实际环境生成计划、分发制品、执行功能门禁后采集。本文说明 runner 与数据合同；历史静态模板不代替当前生成的计划。
+双机实验先读[执行指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)，按第 16.2 节保存已填好的双机环境配置。以下命令读取该配置，使用 `tools/fbthrift-build/run-server1.sh` 生成计划、分发制品、执行功能门禁后采集。本文说明 runner 与数据合同；历史静态模板不代替当前生成的计划。
 
 ```bash
-bash tools/fbthrift-build/run-server1.sh --plan-only --scale quick \
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/host-args.sh
+bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+  --plan-only --scale quick \
   --suites functional,baseline,pool --output /tmp/fbthrift-plan-review
 ```
 
@@ -73,12 +76,13 @@ schema 校验器。自定义参数通过 `{name}` 展开，例：
 
 ## 双机部署与运行
 
-入口默认在 server1 `76.53.151.39` 的 CPU `48-51`/NUMA `1` 上运行服务端，通过 SSH 在 agent1 `76.53.151.40` 的 CPU `0-3`/NUMA `0` 上启动客户端。专用工程目录 `/home/bty/dev_fbthrift`，TCP/URMA 控制端口 `19390/19391`；设备为各自的 `bonding_dev_0`、EID index `0`、CTP。参数来自历史环境，仍须通过本轮 preflight。
+第 16.2 节保存的配置在 server1 `76.53.151.39` 的 CPU `48-51`/NUMA `1` 上运行服务端，通过 SSH 在 agent1 `76.53.151.40` 的 CPU `0-3`/NUMA `0` 上启动客户端。专用工程目录 `/home/bty/dev_fbthrift`，TCP/URMA 控制端口 `19390/19391`；设备为各自的 `bonding_dev_0`、EID index `0`、CTP。命令显式传入这份配置中的两端地址、设备、SDK/runtime 路径；历史参数仍须通过本轮 preflight。
 
 ```bash
 cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/host-args.sh
 RUN=/home/bty/fbthrift_diag/quick-$(date +%Y%m%d-%H%M%S)
-bash tools/fbthrift-build/run-server1.sh \
+bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
   --stages preflight,build,deploy,run,analyze \
   --suites functional,baseline,pool --scale quick --output "$RUN"
 ```
@@ -218,33 +222,26 @@ scheduled == attempt + dropped_inflight + dropped_generator_late;
 完整汇总优先使用驱动直方图。到达率应先围绕闭环容量附近逐步增加，
 不要直接把发生器饱和误判为服务端饱和。
 
-## 单点采集
+## 诊断采集
 
 正式成绩、应用 observer、OS 采样分别运行相同参数，不同时打开所有工具。
-下面从双机配置裁出一个目标点，写入新文件：
+完成同版制品部署和功能检查后，按[第 16.10 节](../../docs/fbthrift-analysis/16-two-host-workflow.md)
+选择一种采集。下面使用保存的双机配置重新生成并运行 `perf-stat` 诊断计划：
 
 ```bash
-python3 - <<'PY'
-import json
-from pathlib import Path
-p = json.loads(Path("tools/fbthrift-lab/plans/two-host-tcp.json").read_text())
-p.pop("cases", None)
-p["matrix"] = {"method": ["echo_cpu"], "inflight": [64],
-               "connections": [4], "payload_bytes": [1024]}
-p["repeats"] = 3
-p["collector"]["enabled"] = True
-p["profile"] = {"mode": "perf-stat", "roles": ["server", "client"],
-                "duration_seconds": 10,
-                "events": "task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults"}
-Path("/home/bty/fbthrift_diag/tcp-profile-plan.json").write_text(json.dumps(p, indent=2))
-PY
-
-python3 tools/fbthrift-lab/run.py \
-  /home/bty/fbthrift_diag/tcp-profile-plan.json \
-  --output /home/bty/fbthrift_diag/tcp-profile-001
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/host-args.sh
+LAB_DIAG=/home/bty/fbthrift_diag/perf-stat-$(date +%Y%m%d-%H%M%S)
+bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+  --stages preflight,run,analyze --suites perf-stat --scale quick \
+  --output "$LAB_DIAG"
 ```
 
-一次只选以下一个 mode：
+查看 `$LAB_DIAG/workflow-index.json` 中的实际负载、采集状态和生成计划；
+诊断结果不并入关闭采样的基线。需要缩小到单点时，从本次生成的计划另存修改，
+保留其两端环境、制品路径和采集窗口。
+
+入口每次选择一种采集套件；生成计划中的 `profile.mode` 含义如下：
 
 | mode | 输出 | 解释 |
 |---|---|---|
