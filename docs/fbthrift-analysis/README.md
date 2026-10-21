@@ -2,12 +2,14 @@
 
 当前执行主线是[第 16 章：双机测试、采集与结果判读](16-two-host-workflow.md)。从 Git 分支克隆后，在 server1 构建、分发到 agent1，先通过 TCP/SEND/WRITE_IMM/READ 功能门禁，再运行基线、连接池与短连接矩阵，以及独立应用/perf/BPF 诊断。命令、输出目录、CPU 预算和数据有效性规则均在该章。
 
-- [构建与部署工具](../../tools/fbthrift-build/README.md)：阶段/套件入口、SDK 与制品身份。
+- [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
-- [RPC 驱动](../../thrift/benchmark/transport_lab/README.md)：IDL/方法、线程、统计和参数的实际语义。
+- [RPC 驱动](../../thrift/benchmark/transport_lab/README.md)：benchmark 组成、手动双机命令、IDL/方法、负载、线程和统计口径，以及与 ProtocolBench 的区别。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
 2026-10-21 的目标仍是取得原 Redis 双机环境的原生 UB 数据。此前已完成的本机 TCP、软件 DMA 模型、Native ABI shim 和有限回归支持工程验证，不能代替目标硬件测试，也不能用于宣称 URMA 相对 TCP 的收益。
+
+首次使用从第 16 章的“构建什么、测量什么”开始，先理解应用与库的关系，再核对依赖、分步构建并运行一组手动 TCP 功能测试，最后进入双机一键矩阵。指南将业务字段大小、连接数、在途量、线程数和到达率分别定义，避免用一个“并发”参数代替整个负载模型。
 
 本目录第 1—9 章保留固定源码审计；第 10—11 章记录当时的构建与本机 TCP 实测；第 12—15 章描述后续轮询、注册序列化、大块传输与进程池。历史章节中的“未构建”“每连接 arena”“固定容量”等描述须结合其版本阅读。当前传输代码和新实验以本次源码提交、构建 manifest、SDK/runtime 与二进制哈希为身份；不混合不同版本的成绩。
 

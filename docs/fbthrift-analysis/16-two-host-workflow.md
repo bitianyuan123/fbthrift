@@ -4,6 +4,37 @@
 
 第 11 章的 x86 虚拟机 TCP 数据用于验证方法；Core/FakeProvider、Native ABI shim 用于验证软件合同。它们都不是目标 UB 设备的性能成绩。2026-10-21 从开发机连接 `76.53.151.39` 和 `76.53.151.40` 的 SSH 均在连接阶段超时，尚未到认证阶段；真实 UB 功能、吞吐、时延与池复用收益仍待执行。可以在能访问两台机器的终端登录 server1 后运行本章流程。
 
+## 16.0 首次使用：构建什么、测量什么
+
+本实验没有单独部署一个通用 RPC 守护进程。构建得到服务端和客户端两个应用，它们把 fbthrift C++ 库及生成的业务代码链接进各自进程。服务端实现测试 handler，客户端负责建立连接、产生请求、记录完成；Python 工具负责双机进程管理、采集和结果汇总。
+
+```text
+TransportLab.thrift --thrift 编译器--> C++ 请求/响应类型、Client、Processor
+                                              |
+client.cpp --> 生成 Client --> RocketClientChannel --> TCP / URMA
+                                                        |
+server.cpp <-- Handler <-- 生成 Processor <-- Rocket <---+
+
+Folly: EventBase、executor、IOBuf、Future、AsyncTransport 等基础组件
+run-server1.sh / run.py: 构建分发、负载计划、进程启停、双端采集、分析
+```
+
+IDL 定义业务数据和方法；Rocket 是这里的 RPC 通道，编解码协议由通道选择；TCP/URMA 是其下的数据传输。更换传输不等于更换 IDL。当前实验为 C++ unary 请求/响应，不覆盖 TLS、压缩、stream/sink 或其他语言客户端。实际代码入口为 [IDL](../../thrift/benchmark/transport_lab/TransportLab.thrift)、[客户端](../../thrift/benchmark/transport_lab/client.cpp)、[服务端](../../thrift/benchmark/transport_lab/server.cpp) 和 [CMake 目标](../../thrift/benchmark/transport_lab/CMakeLists.txt)。
+
+| 程序或测试 | 实际执行的工作 | 可以回答的问题 |
+| --- | --- | --- |
+| `ProtocolBench` | 单进程内对生成的数据结构执行编码/解码等微基准，没有网络服务端 | 固定类型与协议的编解码成本；不能给出 RPC RTT 或 URMA 收益 |
+| `fbthrift_transport_lab_server/client` | 真实生成 Client/Processor、Rocket、handler 和 TCP/URMA 数据路径 | 完整 RPC 吞吐、时延、线程与传输成本；本章双机测试的主体 |
+| `smoke_test.py`、histogram、FakeProvider、ABI shim 回归 | 本机 TCP 功能、统计约束、资源寿命或 SDK 调用合同 | 开发回归；软件模型通过不能证明 UB 硬件性能 |
+| 双机 `functional` 套件 | 两端真实传输及请求/响应内容检查 | 当前制品、SDK、设备和对端组合能否正确运行，之后才进入性能轮 |
+
+首次操作按以下顺序阅读，随后仍使用一键入口保存可复现的计划和制品身份：
+
+1. [构建说明](../../tools/fbthrift-build/README.md)：工具链、系统开发包、四个固定源码依赖、URMA SDK/runtime、分步构建与产物。
+2. [benchmark 说明](../../thrift/benchmark/transport_lab/README.md)：六种方法、手动启动 TCP 双机、负载参数、计时与统计口径。
+3. 本章 16.1—16.4：核对机器，生成计划，通过功能检查，运行无 profiler 基线。
+4. 本章 16.5—16.8 和[采集工具说明](../../tools/fbthrift-lab/README.md)：连接池、独立诊断、结果判读和重分析。
+
 ## 16.1 机器、目录和预算
 
 | 项目 | server1：控制器与服务端 | agent1：客户端 |
@@ -46,6 +77,29 @@ ssh -o BatchMode=yes -o ConnectTimeout=10 root@76.53.151.40 uname -m
 构建使用 fbthrift 固定的 Folly/Fizz/Wangle/mvfst 提交；首次 clone 需要下载锁定归档，或使用 [build.py](../../tools/fbthrift-build/build.py) 支持的依赖缓存。系统开发包、C++20 工具链、Python 的 `tarfile.data_filter`、URMA SDK/provider/驱动由目标环境提供。入口检查缺失项并退出，不自动安装系统包。构建细节见 [构建说明](../../tools/fbthrift-build/README.md)。
 
 `--urma-include`、`--urma-library` 与 `--peer-urma-include`、`--peer-urma-library` 可分别指定两端实际安装；未指定时走已有安装的发现逻辑。头文件哈希相同和导出符号齐全是必要检查，不能替代真实设备上的功能 RPC。
+
+### 16.2.1 分步理解构建与部署
+
+依赖分四层：编译器/CMake/Ninja/Python，系统 C/C++ 开发库，固定版本的 Folly/Fizz/Wangle/mvfst 源码，以及仅在 native URMA 模式需要的 SDK、运行库、provider 和设备。第一至第三层用于 TCP 构建；URMA 构建增加第四层。Folly 不只提供线程池，IOBuf、事件循环和传输接口也直接参与本实验。[构建说明](../../tools/fbthrift-build/README.md)列出依赖来源、检查命令和失败定位；脚本不替用户安装系统软件。
+
+若先在普通开发机理解编译过程，可以使用独立的 TCP 构建目录；以下三步依次准备源码、生成构建规则、编译应用：
+
+```bash
+# 从仓库根目录执行；此示例不需要 URMA SDK 或设备。
+TCP_WORK="$PWD/.build-fbthrift-lab/tcp-intro"
+python3 tools/fbthrift-build/build.py --work "$TCP_WORK" --prepare-only
+python3 tools/fbthrift-build/build.py --work "$TCP_WORK" --lab --configure-only
+python3 tools/fbthrift-build/build.py --work "$TCP_WORK" --lab --jobs 2 \
+  --target fbthrift_transport_lab_server fbthrift_transport_lab_client \
+  fbthrift_transport_lab_histogram_test ProtocolBench
+"$TCP_WORK/build/bin/fbthrift_transport_lab_histogram_test"
+```
+
+默认编译器名为 `clang++-19`；环境采用其他工具链时，三步使用相同的 `--compiler`/`--c-compiler` 参数，并选择新的构建目录。`--prepare-only` 成功只说明固定源码已准备；`--configure-only` 成功只说明该配置通过 CMake 检查。最终编译成功、TCP 功能成功、native URMA 双机成功是后续独立步骤。TCP 手动 server/client 命令见 [benchmark 说明](../../thrift/benchmark/transport_lab/README.md)。
+
+构建目录中的 `build/bin/` 是程序，`build/lib/` 是构建库，`build/compile_commands.json` 是实际编译命令，`build-manifest.json` 和 `completed-build.json` 记录输入与完成制品。入口在目标 server1 上另外构建完整的 URMA 实验制品，再分发到 agent1；它不会自动采用上述 `tcp-intro` 目录。
+
+完整双机入口默认检查 URMA 环境；只有 TCP 条件时使用上述构建与手动 TCP 测试。需要单独构建原生 URMA 时，使用构建说明中的 `--lab --urma --urma-include ...`。只有头文件并不足以运行 native 路径；对端还需匹配的架构、动态库和设备环境。`ProtocolBench` 需显式选择，当前一键默认构建的十个目标不包括它。
 
 ## 16.3 先检查计划，再执行功能和短基线
 
@@ -90,6 +144,35 @@ bash tools/fbthrift-build/run-server1.sh \
 
 ## 16.4 长连接负载：先看两个端点，再扫描参数
 
+### 16.4.1 先写清楚业务与负载
+
+客户端 `--method` 选择 `noop_evb/noop_cpu`、`echo_evb/echo_cpu` 或 `serialize_evb/serialize_cpu`。`noop` 无业务 payload；`echo` 使用 IOBuf 字段，返回指定长度的预制确定性数据，并非把输入原样复制回来；`serialize` 使用普通 IDL `binary`，生成 C++ `std::string`。`*_evb` 在连接的事件循环上执行 handler，`*_cpu` 经 CPU 执行器；`--work_iterations` 增加可观察的整数计算，不代表固定微秒数。字段、线程和注册内存的详细语义见 [benchmark 业务说明](../../thrift/benchmark/transport_lab/README.md)。
+
+```text
+一个负载点 = 方法 + 请求字节 R + 响应字节 S + 计算迭代数 W
+           + 负载模型 + 总在途上限 C + 总连接数 K
+           + 客户端 IO 线程 + 服务端 IO/CPU 线程 + 两端 CPU/NUMA 预算
+           + 传输/池配置 + 预热/测量时间 + 校验/采样开关
+```
+
+例如 `R=S=65536, K=4, C=64, client_io=2` 表示整个客户端最多 64 个在途 RPC，各 IO 线程分到 2 条连接和 32 个槽位；不是每连接 64 个。C、K 按商与余数静态分配，空槽不能跨 EventBase 借用；要求 `C >= client_io` 且 `K >= client_io`。请求和响应各 64 KiB，仅指业务字段，线上的 Rocket/Thrift/传输头及控制消息还需另计。同一连接可以复用多个在途请求，增加 K 与增加 C 回答不同问题。手动例子允许 R、S 不同；已有基线计划的 `payload_bytes` 通常同时设置两者，应检查展开后的两端参数。
+
+| 顺序与场景 | 业务及改变的量 | 固定条件与应检查的结果 |
+| --- | --- | --- |
+| 功能 | 六种方法的适用组合，小包/大包，两端逐字节校验 | 先确认真实使用的传输、错误、超时、长度与内容；结果不作为性能基线 |
+| 空业务与线程交接 | `noop_evb` 对 `noop_cpu`，从 C1 开始 | 同连接数和 CPU 预算；观察整体 RTT 与调度证据，差值不等于纯线程切换耗时 |
+| 小请求容量 | 64 B，固定方法，扫描 C，再独立扫描 K | 无 profiler；同时记录成功 QPS、尾延迟、错误和双端 CPU，定位饱和点 |
+| 大数据与编码 | 64 KiB/2 MiB，`serialize_*`；另测 `echo_*` 的相应 IOBuf 模式 | 保持业务和容量约束；观察编码、复制、注册源命中、带宽及 CQ；不能跨方法直接归因传输收益 |
+| 业务计算 | 固定 payload，逐级增加 W；分别测 EVB/CPU | EVB 上的计算占用 I/O 线程，可能连带延迟其他连接；记录工作量与线程 CPU |
+| 接近容量的到达率 | 已知闭环结果后，固定间隔开环逐级增加 `rate_rps` | 同时报告计划/实际到达、客户端丢弃、超时和含发生器迟延的时延 |
+| 连接与资源 | 同进程 active/churn/prepared 计划 | 建链、关闭和 RPC 分开；首次注册/import 与后续命中分开，见 16.5 |
+
+上表是实验顺序，不表示默认一键套件已自动覆盖所有点。默认基线、额外生成的扫描和手动扩展必须分别保留实际计划。空业务用于定位固定成本；普通 binary 用于评估通常的编码路径；IOBuf 用于评估缓冲所有权和复制策略，三组都有必要。
+
+`noop` 仍执行完整 RPC，并不是进程空闲测量；当前驱动没有单独的“建立连接后不发请求”阶段。客户端完成建链后进入共同的预热/测量时间线，结束后排空已提交请求；`warmup_ms=0` 会把首个请求上的 Rocket 初始化工作带入测量。QPS 按测量窗内成功完成数计算，延迟分布按入选请求统计，排空期间完成的入选请求可以进入延迟分布而不进入窗口 QPS。两者分母不同，详细定义及读取结果的命令见 [benchmark 说明](../../thrift/benchmark/transport_lab/README.md)。
+
+### 16.4.2 执行基线与独立扫描
+
 功能通过后，在同一制品上扩大基线。下例将正式基线设为预热 2 秒、测量 15 秒、3 次重复；它不是已经取得的结果：
 
 ```bash
@@ -131,6 +214,8 @@ scheduled == attempt + dropped_inflight + dropped_generator_late;
 ```
 
 速率从实测可持续区间逐步增加；同时增大或固定客户端 cap 要单独记录。`dropped_inflight` 是客户端未提交的到达，不是服务端拒绝。开环成功样本的 P99 不能隐藏未提交到达和超时。
+
+当前开环按固定间隔产生全局到达序号，再分配到 IO 线程；不是 Poisson 到达。单次定时回调最多追赶 64 个到达，`dropped_generator_late` 记录测量结束仍未处理的计划到达，并非任何迟到都会立即丢弃。`generator_lag` 只覆盖实际接收并提交的到达，需连同丢弃计数解释。计划中的 `drain_ms` 用于运行工具计算超时预算，客户端结束后实际等待的是未完成 RPC 的完成或每请求超时，不是固定休眠该时长。
 
 ## 16.5 进程池与短连接：首次和复用分开看
 
@@ -191,6 +276,8 @@ bash tools/fbthrift-build/run-server1.sh \
 ```
 
 各诊断计划独立启动进程，外部 profile 配置为 `roles=["server","client"]`。`app` 是服务器 observer/processor/executor/EventBase 采样与客户端请求抽样，不是一个名为 PROF 的外部工具。
+
+外部 profiler 的启动等待从客户端进程启动算起，应用测量窗则从全部连接 ready 后再加 warmup 算起。慢建链时，外部采集可能包含 setup/warmup；两端 profiler 也依次启动，不能假定它们与应用窗口严格对齐。判读时检查实际采集时间和覆盖范围，单独注明未覆盖区间。
 
 | 套件 | 两端保存内容 | 先检查 |
 | --- | --- | --- |
@@ -279,4 +366,4 @@ python3 tools/fbthrift-lab/connection_pool_lab.py analyze \
   "$POOL/results/v3-churn" --output "$POOL/churn-connections-reanalysis.json"
 ```
 
-没有执行原件时，离线入口记录 `no_execution_evidence`，不能解释为分析通过。回传整个输出目录与本次 `completed-build.json`/构建 manifest，不只回传最终 QPS。绘图留到采集全部结束之后；每张并发-QPS、并发-p99、双端 CPU/RPC、RSS/池高水位图都保留逐轮点和版本。诊断与基线、同机与双机、私有池与共享池分别成组；两次重复不能包装成可靠的置信区间。
+没有执行原件时，离线入口记录 `no_execution_evidence`，不能解释为分析通过。回传整个输出目录与本次 `completed-build.json`/构建 manifest，不只回传最终 QPS。绘图留到采集全部结束之后；每张并发-QPS、并发-p99、双端 CPU 核时、客户端近似 CPU/RPC、RSS/池高水位图都保留逐轮点和版本。客户端 `rusage` 保存测量窗边界偏差；双机服务端尚无与客户端严格同窗的 CPU/RPC，不能把服务端整个生命周期 CPU 除以客户端窗口完成数。诊断与基线、同机与双机、私有池与共享池分别成组；两次重复不能包装成可靠的置信区间。

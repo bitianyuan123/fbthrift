@@ -63,49 +63,165 @@ bash tools/fbthrift-build/run-server1.sh \
 默认不要求同 EID 的 CTP loopback；`--local-only` 的同机 URMA 检查单独标注，
 不能代替双机功能验证。
 
-## 构建位置、固定依赖与 SDK
+## 应用如何构建
+
+应用入口是 [server.cpp](../../thrift/benchmark/transport_lab/server.cpp) 和
+[client.cpp](../../thrift/benchmark/transport_lab/client.cpp)。构建依赖按以下顺序展开，
+不需要预先安装另一套 Thrift 编译器：
+
+```text
+固定提交的 Folly / Fizz / Wangle / mvfst + 系统开发依赖
+  → 本仓库 thrift 编译器、thriftcpp2 / Rocket RPC 库
+  → TransportLab.thrift 生成的 C++ 类型、客户端和服务端处理器
+  → fbthrift_transport_lab_server / fbthrift_transport_lab_client
+  + --urma：URMA Core → NativeProvider / Folly AsyncTransport → Rocket 建链工厂
+```
+
+[TransportLab.thrift](../../thrift/benchmark/transport_lab/TransportLab.thrift) 定义业务接口，
+[应用 CMake](../../thrift/benchmark/transport_lab/CMakeLists.txt) 调用仓库内 `thrift`
+目标生成代码，再编译 `fbthrift_transport_lab_idl`。修改 IDL 后重新构建即可，
+不要手工修改生成目录。业务、负载参数与 benchmark 的测量范围见
+[应用说明](../../thrift/benchmark/transport_lab/README.md)。
+
+一键入口默认明确构建 **10 个目标，不包含 `ProtocolBench`**：
+
+| 类别 | 目标 |
+| --- | --- |
+| 双端应用 | `fbthrift_transport_lab_server`、`fbthrift_transport_lab_client` |
+| 应用回归 | `fbthrift_transport_lab_histogram_test`、`fbthrift_response_factory_test` |
+| 传输回归 | `urmalab_core_test`、`urmalab_transport_test`、`urmalab_polling_test`、`urmalab_native_load_test`、`urmalab_process_pool_test` |
+| 预备连接池回归 | `fbthrift_urma_prepared_pool_test` |
+
+编译器、生成代码库和 native ABI shim 是这些目标的依赖。`ProtocolBench` 是
+[编解码微基准](../../thrift/lib/cpp2/test/ProtocolBench.cpp)，可手动构建；它不产生
+双机 RPC。注意：[build.py](build.py) 自身不传 `--target` 时默认构建
+`thriftcpp2` 和 `ProtocolBench`，与一键入口的目标集不同。
+
+## 构建依赖与固定版本
 
 [layout.py](layout.py) 同时支持直接 clone（源码在工程根目录）和历史源码包
-（源码在 `ROOT/fbthrift`）。默认构建在 `.build-fbthrift-lab`，依赖提交来自
-[build/deps/github_hashes](../../build/deps/github_hashes)。Folly/Fizz/Wangle/mvfst
-均从固定提交构建，显式禁用这四个系统包的查找；关闭可选 LibUring，保持
-本实验的 libevent TCP 路径。不覆盖系统 Folly、URMA 或 Redis 制品。
+（源码在 `ROOT/fbthrift`）。默认工作目录为 `.build-fbthrift-lab`；脚本显式禁用
+Folly/Fizz/Wangle/mvfst 系统包查找，使用下列提交。完整版本以当前仓库的
+[固定提交文件](../../build/deps/github_hashes)为准，构建清单记录完整提交和归档哈希。
 
-仅准备依赖，或在没有网络的目标机导入已有固定归档：
+| 源码依赖 | 当前提交前 12 位 | 固定版本文件 |
+| --- | --- | --- |
+| Folly | `c517b06a4bfc` | `facebook/folly-rev.txt` |
+| Fizz | `7924cf1d5ecd` | `facebookincubator/fizz-rev.txt` |
+| Wangle | `16e660e4c1df` | `facebook/wangle-rev.txt` |
+| mvfst | `473f490101e2` | `facebook/mvfst-rev.txt` |
+
+其他依赖由[顶层 CMake](../../CMakeLists.txt)及固定 Folly 的
+`CMake/folly-deps.cmake` 检测。系统安装并不由上述四个提交锁定；记录实际包版本、
+`CMakeCache.txt` 和链接库，不能只记录 fbthrift 的 Git 提交。
+
+| 条件 | 需要的依赖与处理方式 |
+| --- | --- |
+| 配置和编译工具 | CMake ≥ 3.24、Ninja、C/C++ 编译器及支持本源码的 C++20 标准库；`pkg-config` 用于部分库检测。默认 `clang++-19` / `clang-19`，并非声明其他编译器都不支持 |
+| Python 工具 | `tarfile.data_filter`，通常 Python 3.12+ 或带安全回移的版本；`--prepare-only` 不要求编译器/CMake/Ninja 已安装 |
+| 基础库 | Boost ≥ 1.69 的 context/filesystem/program_options/regex、FastFloat、fmt、gflags、glog、libevent、OpenSSL ≥ 1.1.1、ZLIB、Zstd、xxhash、libsodium，以及线程和 Linux `libatomic` 支持；需开发头和链接库，不能只有运行库 |
+| 可自动准备的后备路径 | 找不到时，固定 Folly 可按自身 manifests 获取 Boost/FastFloat/fmt/gflags/glog/libevent/OpenSSL；fbthrift 可按 [manifests](../../build/fbcode_builder/manifests) 获取 xxhash/libsodium。OpenSSL 源码构建另需 Perl 和 make，libsodium 源码构建需 make |
+| 当前 wrapper 的 benchmark 配置 | **Google Benchmark 的 CMake package 必需**：脚本固定 `THRIFT_BENCHMARKS=ON`，配置阶段即执行 `find_package(benchmark CONFIG REQUIRED)`，即使本轮不编译 `ProtocolBench` |
+| 可选能力 | BZip2/LZMA/LZ4/Snappy、libunwind/libdwarf 等按检测结果启用，不把它们全部视为应用的必装包；本 wrapper 关闭 LibUring，TCP 使用本实验的 libevent 路径 |
+
+wrapper 关闭上游 `THRIFT_TESTS`、`BUILD_TESTS` 和两种 Python binding，故本流程
+不要求为这些功能安装 GTest/Cython；上表中的实验回归目标有自己的构建规则。
+这些规则不等于完整上游测试已运行。入口不安装软件包，不覆盖系统 Folly、URMA
+或 Redis 制品。
+
+## 分步构建与产物
+
+以下命令均从工程根目录执行。prepare 只准备四份固定依赖并写清单；configure
+执行 CMake 的依赖/编译器检查并生成 Ninja 规则；普通 `build.py` 调用再次配置，
+然后编译指定目标，成功后才写 `completed-build.json`。
 
 ```bash
+# 1. 准备源码依赖；不编译应用。
 python3 tools/fbthrift-build/build.py --prepare-only
-# 在首次构建前执行；缓存文件名须为 <name>-<固定提交>.tar.gz。
+
+# 2. 配置 URMA 应用；改成目标实际安装的 SDK 头目录。
+python3 tools/fbthrift-build/build.py --lab --urma \
+  --urma-include /path/to/deployed/urma/include --configure-only
+
+# 3. 编译与一键入口相同的 10 个目标。
+python3 tools/fbthrift-build/build.py --lab --urma --jobs 2 \
+  --urma-include /path/to/deployed/urma/include \
+  --target fbthrift_transport_lab_server fbthrift_transport_lab_client \
+    fbthrift_transport_lab_histogram_test fbthrift_response_factory_test \
+    urmalab_core_test urmalab_transport_test urmalab_polling_test \
+    urmalab_native_load_test urmalab_process_pool_test fbthrift_urma_prepared_pool_test
+
+# 4. 本机软件回归；不代表设备 DMA 或双机性能测试。
+for test in fbthrift_transport_lab_histogram_test fbthrift_response_factory_test \
+  urmalab_core_test urmalab_transport_test urmalab_polling_test \
+  urmalab_native_load_test urmalab_process_pool_test fbthrift_urma_prepared_pool_test; do
+  ".build-fbthrift-lab/build/bin/$test" || exit 1
+done
+# native 无参分支检查缺失库等错误；显式传 shim 才执行额外的 SDK ABI 调用测试。
+.build-fbthrift-lab/build/bin/urmalab_native_load_test \
+  .build-fbthrift-lab/build/lib/liburmalab_native_shim.so
+```
+
+当前顶层构建用 `ctest -N` 可能发现零个测试，不以 CTest 空测试集作为回归通过。
+一键入口直接执行上述 8 个无参测试，再执行应用与握手 smoke；带 shim 的额外
+native ABI 分支使用上述手动命令。shim 不执行设备 DMA，也不是吞吐测试。
+
+TCP-only 不传 `--urma`，无需 URMA SDK、liburma 或 UB 设备；仍保持
+`THRIFT_RPC=ON`，会配置 Folly/Fizz/Wangle/mvfst。建议使用独立工作目录，避免
+与一键流程的 URMA 构建缓存混用：
+
+```bash
+python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/tcp-intro \
+  --lab --configure-only
+python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/tcp-intro --lab --jobs 2 \
+  --target fbthrift_transport_lab_server fbthrift_transport_lab_client
+# 可选的本机编解码微基准。
+python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/tcp-intro --lab \
+  --target ProtocolBench
+```
+
+URMA 构建需要 SDK 头，`NativeProvider` 通过 `dlopen` 在运行时加载 `liburma.so`；
+编译和 FakeProvider/ABI shim 测试不要求硬件，真正的 URMA RPC 则要求两端有
+匹配的 SDK/runtime/provider、内核驱动、有效设备/EID 和网络配置。
+`build.py --urma` 按显式路径、系统头、包内参考头顺序查找 SDK；参考头仅用于
+编译。双机入口只接受目标已有安装，不把参考头当作部署 ABI 的证明。
+
+| 默认路径 | 内容 |
+| --- | --- |
+| `.build-fbthrift-lab/deps/` | 四份固定归档及解包源码 |
+| `.build-fbthrift-lab/build/bin/` | `thrift`、应用、所请求的测试程序及可选 `ProtocolBench` |
+| `.build-fbthrift-lab/build/lib/` | fbthrift/应用 IDL 等库；native 测试 shim 为 `liburmalab_native_shim.so` |
+| `.build-fbthrift-lab/build/thrift/benchmark/transport_lab/gen-cpp2/` | 生成的 `TransportLabAsyncClient`、处理器、类型和元数据 |
+| `.build-fbthrift-lab/build/` | `CMakeCache.txt`、`compile_commands.json` 和 Ninja 规则 |
+| `.build-fbthrift-lab/` | `build-manifest.json`、成功构建后的 `completed-build.json` |
+
+`--work` 改变上述前缀。wrapper 禁用安装规则，不执行系统 `cmake --install`；
+一键入口另把已核验的制品复制到私有 `install/bin`。直接执行 `cmake --build`
+不会刷新 wrapper 的制品身份记录；正式分发使用一键 build 阶段或上述完整目标集。
+请求的编译参数为 `-O2 -g1 -DNDEBUG -fno-omit-frame-pointer`，依赖可能追加参数，
+以 `compile_commands.json` 为准。默认单任务，可用 `--jobs` 调整；可通过
+`--compiler` / `--c-compiler` 选工具链，`--linker default` 使用默认链接器，
+否则默认自动选择已存在的 lld。
+
+## 离线准备与运行环境
+
+没有网络时，可导入已有固定归档；文件名须为 `<name>-<完整固定提交>.tar.gz`：
+
+```bash
 python3 tools/fbthrift-build/build.py --prepare-only --offline \
   --dependency-cache /path/to/pinned-archives
 ```
 
-缓存导入后，入口复用 `.build-fbthrift-lab/deps`。`--offline` 约束该 Python
-工具的四个依赖下载；不是完整离线 SDK。CMake 的其他依赖仍须由环境满足，
-xxhash、sodium、OpenSSL 等后备路径可能访问上游，离线构建需预先满足依赖。
+后续在同一工作目录复用 `deps`。`--offline` 只禁止 Python 工具下载这四份归档，
+不约束 CMake 的 FetchContent/ExternalProject；其他依赖须预先安装到 CMake
+可发现的位置，或另行备齐其源码缓存。prepare 成功不代表离线 configure/build
+也能成功。[bundle.py](bundle.py) 可封装源码、工具、文档及已准备的四份归档，
+可选携带 SDK 参考头；不包含整套系统开发包、驱动或可搬迁的 CMake 构建缓存。
 
-开发机可单独构建目标；正式双机使用入口构建并验证其完整 target 集：
-
-```bash
-python3 tools/fbthrift-build/build.py --configure-only
-python3 tools/fbthrift-build/build.py --lab \
-  --target fbthrift_transport_lab_server fbthrift_transport_lab_client ProtocolBench
-python3 tools/fbthrift-build/build.py --lab --urma \
-  --urma-include /path/to/deployed/urma/include \
-  --target fbthrift_transport_lab_server fbthrift_transport_lab_client urmalab_core_test
-```
-
-请求的编译参数为 `-O2 -g1 -DNDEBUG -fno-omit-frame-pointer`；依赖可能追加参数，
-以 `compile_commands.json` 为准。默认单任务编译；入口 `--jobs` 可以调整。
-`build.py --urma` 按显式路径、系统头、历史包参考头顺序寻找 SDK；参考头只支持
-编译，不能证明部署 ABI。双机入口只接受目标已有安装，不用包内参考头冒充设备 SDK。
-
-Python 需要 `tarfile.data_filter`（通常 Python 3.12+ 或带安全回移的版本）。
-入口可用 `FBL_PYTHON=/path/to/python3`，远端可用 `--peer-python`。工具链默认
-`clang++-19`；可指定 `--compiler`/`--c-compiler` 或入口的 `CXX`/`CC`，先检查
-C++20 标准库。需要已有 `git`、`cmake`、`ninja`、`pkg-config`、`numactl`、
-`taskset`、`readelf`、`ldd`、`urma_admin` 及 CMake 检查的系统开发依赖。
-perf/BPF 只在选择相应诊断时要求。入口不执行 apt/dnf，不改内核或 Redis 配置。
+双机执行除应用动态库外还需 Bash、Python、SSH、`numactl`、`taskset`、
+`readelf`、`ldd`、`urma_admin` 等入口检查工具；perf/BPF 仅在相应诊断套件需要。
+Git 用于 clone/源码身份和可用的本地依赖归档；已准备的无 `.git` 源码包也可构建。
+入口 Python 可用 `FBL_PYTHON=/path/to/python3`，远端可用 `--peer-python`。
 
 两端 SDK/runtime 可分别指定：
 
@@ -123,6 +239,17 @@ bash tools/fbthrift-build/run-server1.sh \
 `--address`、`--peer`、CPU/NUMA、设备、bonding、EID 参数显式调整。
 `--expected-eid`/`--peer-expected-eid` 默认沿用原 Redis 两机地址；传空字符串仅
 取消固定地址核对，仍要求所选 EID 存在且非零。
+
+常见构建故障可先按下表定位，不通过改清单或跳过核验绕过问题：
+
+| 现象 | 检查与处理 |
+| --- | --- |
+| `required tool not found` 或 C++20 编译失败 | 指定实际 `--compiler` / `--c-compiler`，同时检查标准库头与链接库；更换工具链使用新的 `--work`，不复用旧 CMake 缓存 |
+| 找不到 `benchmarkConfig.cmake`、ZLIB/Zstd 等 | 补齐对应开发包及 CMake 查找路径；Google Benchmark 是当前 configure 的依赖，不能因目标列表未含 `ProtocolBench` 而省略 |
+| `Missing pinned archive` / `existing source does not match` | 核对固定提交和缓存文件名；为新提交使用匹配归档及新工作目录，不改 `.transport-lab-revision` 冒充匹配 |
+| 编译进程被杀或链接内存不足 | 查看进程退出原因和系统 OOM 记录，先降为 `--jobs 1`；应用运行时内存预算不等于编译所需内存 |
+| 找不到实验 target / 运行时不支持 URMA | 配置和构建都保留 `--lab`；URMA 目标另需 `--urma` 和实际 SDK。TCP-only 二进制不会因运行时安装 liburma 而增加 URMA 能力 |
+| `dlopen`/符号缺失、SDK 或制品身份不匹配 | 对照两端预检与构建清单，修正 SDK/runtime 路径或重建完整目标集；ABI shim 通过不能替代真实 provider 检查 |
 
 ## 分发与制品身份
 

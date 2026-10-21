@@ -7,25 +7,40 @@
 
 这是两个独立进程：`fbthrift_transport_lab_server` 与
 `fbthrift_transport_lab_client`。默认传输为明文 TCP Rocket，协议使用
-RocketClientChannel 默认协议。当前未实现 TLS、压缩开关、stream、sink、
+[`RocketClientChannelBase::protocolId_`](../../lib/cpp2/async/RocketClientChannelBase.h#L153)
+当前默认的 Compact Protocol。当前未实现 TLS、压缩开关、stream、sink、
 自动断线重连与重试。同进程多轮建链由 `--connection_rounds` 显式控制。`THRIFT_URMA=ON` 构建还提供原生 URMA 连接，保留同一
 IDL、负载与统计口径。
 
 ## 构建与功能检查
 
-在 fbthrift 顶层构建中启用 `THRIFT_TRANSPORT_LAB`，随后：
+以下命令在 fbthrift 仓库根目录执行。依赖准备、C++20 编译器和系统开发包见
+[构建说明](../../../tools/fbthrift-build/README.md)；入口默认使用 clang++-19、
+CMake、Ninja，并要求 Python 提供 `tarfile.data_filter`。辅助脚本按仓库锁定的
+版本准备 Folly/Fizz/Wangle/mvfst，构建产物留在指定 work 目录。这里不启用
+URMA，因此不要求 URMA SDK 或设备。当前 `build.py` 始终启用
+`THRIFT_BENCHMARKS`，即使目标不含 `ProtocolBench`，配置阶段也需要 Google
+Benchmark 的 CMake 包。
 
 ```sh
-cmake --build BUILD_DIR --target \
-  fbthrift_transport_lab_server fbthrift_transport_lab_client \
-  fbthrift_transport_lab_histogram_test
-BUILD_DIR/bin/fbthrift_transport_lab_histogram_test
+export BUILD_DIR="$PWD/.build-fbthrift-lab/tcp-intro/build"
+python3 tools/fbthrift-build/build.py \
+  --work "$PWD/.build-fbthrift-lab/tcp-intro" --lab --jobs 2 \
+  --target fbthrift_transport_lab_server fbthrift_transport_lab_client \
+  fbthrift_transport_lab_histogram_test fbthrift_response_factory_test ProtocolBench
+
+"$BUILD_DIR/bin/fbthrift_transport_lab_histogram_test"
+"$BUILD_DIR/bin/fbthrift_response_factory_test"
 python3 thrift/benchmark/transport_lab/smoke_test.py \
-  --bin-dir BUILD_DIR/bin --artifacts /tmp/fbthrift-lab-smoke
+  --bin-dir "$BUILD_DIR/bin" --artifacts "$PWD/.build-fbthrift-lab/tcp-intro/smoke"
 ```
 
-[CMakeLists.txt](CMakeLists.txt) 只依赖当前构建的 `thriftcpp2`、
-`Folly::folly` 和同目录 IDL 生成代码。`histogram_test.cpp` 还可单独构建；
+`--lab` 启用 `THRIFT_TRANSPORT_LAB`。已有正确配置的构建可用
+`cmake --build "$BUILD_DIR" --target fbthrift_transport_lab_server fbthrift_transport_lab_client`
+增量构建；部署入口使用的完整制品清单仍应由构建脚本生成。
+[CMakeLists.txt](CMakeLists.txt) 将驱动链接到当前构建的 `thriftcpp2`、
+`Folly::folly` 和同目录 IDL 生成代码；URMA 构建再链接原生传输适配器。
+`histogram_test.cpp` 还可单独构建；
 它不验证网络、IDL 或服务器行为。
 
 ```sh
@@ -34,18 +49,104 @@ c++ -std=c++17 -O2 -Wall -Wextra -Werror \
 /tmp/histogram-test
 ```
 
+## benchmark 测量什么
+
+完整 RPC 的调用链由 [client.cpp](client.cpp)、生成的
+[TransportLab.thrift](TransportLab.thrift) 客户端/处理器和 [server.cpp](server.cpp)
+组成。服务端 CPU 方法由 fbthrift 的执行器调度；EVB 方法直接在服务端事件循环
+处理。`cpu_threads` 控制框架工作线程配置，实际线程与资源池覆盖应查看采样结果。
+
+```text
+client EventBase: slot → generated client → Compact encode → Rocket → transport
+server:          transport → Rocket → decode → handler(EVB or CPU executor)
+server:          response → Compact encode → Rocket → transport
+client EventBase: response decode/check → completion → reuse slot
+```
+
+| 工具 | 输入与测量范围 | 不包含的工作 |
+|---|---|---|
+| `ProtocolBench` | 固定 Thrift 结构的协议编码或解码，每次操作耗时 | 网络、Rocket、线程交接、RPC 排队、URMA 工厂 |
+| `transport_lab` | 可配请求/响应长度、处理方法、连接数与在途量的完整 RPC | 真实业务数据库、磁盘访问、应用自身的缓存与锁 |
+| `smoke_test.py` | 本机真实 TCP RPC、内容和统计守恒检查 | 双机网卡性能、真实 URMA 设备验证 |
+
+协议微基准与 RPC 测试的负载不同，不能把两者耗时直接相减得到“网络耗时”。
+
+## 手动双机 TCP 功能检查
+
+两端使用同一源码与依赖构建的可执行文件。以下以 server1 的业务地址
+`76.53.151.39` 为例；按实际可达地址修改。每台机器在自己的仓库根目录执行，
+`LAB_BIN` 指向本节构建结果；使用双机入口部署时改为 `"$PWD/install/bin"`。
+
+server1 前台启动；`ready_file` 出现后再启动客户端：
+
+```sh
+LAB_BIN="$PWD/.build-fbthrift-lab/tcp-intro/build/bin"
+SERVER_ADDR=76.53.151.39
+OUT="$PWD/.build-fbthrift-lab/manual-tcp"
+mkdir -p "$OUT"
+rm -f "$OUT/server.ready"
+"$LAB_BIN/fbthrift_transport_lab_server" \
+  --transport=tcp --host="$SERVER_ADDR" --port=18181 \
+  --io_threads=1 --cpu_threads=2 --max_connections=128 --max_requests=4096 \
+  --max_request_bytes=2097152 --max_response_bytes=2097152 \
+  --verify_request=true --enable_observer=false \
+  --sample_every=0 --profile_every=0 --scheduler_sample_every=0 \
+  --run_id=manual-tcp-functional --ready_file="$OUT/server.ready" \
+  --output="$OUT/server.jsonl"
+```
+
+agent1 发起带业务字段的 RPC，逐字节检查响应：
+
+```sh
+LAB_BIN="$PWD/.build-fbthrift-lab/tcp-intro/build/bin"
+SERVER_ADDR=76.53.151.39
+OUT="$PWD/.build-fbthrift-lab/manual-tcp"
+mkdir -p "$OUT"
+"$LAB_BIN/fbthrift_transport_lab_client" \
+  --transport=tcp --host="$SERVER_ADDR" --port=18181 \
+  --io_threads=1 --connections=1 --inflight=1 --load_model=closed_loop \
+  --method=serialize_cpu --request_bytes=64 --response_bytes=1024 \
+  --work_iterations=0 --verify_payload=true \
+  --warmup_ms=500 --duration_ms=2000 --timeout_ms=2000 --sample_every=0 \
+  --run_id=manual-tcp-functional --output="$OUT/client.jsonl"
+```
+
+客户端成功退出后，在服务端终端按 Ctrl-C，让服务器输出最终摘要与连接记录。
+客户端退出码非零、错误/超时非零或没有成功请求，都不能当作通过。
+这组命令是功能检查；本机将地址改为 `127.0.0.1` 只能验证命令与 RPC，不能代表
+双机成绩。正式对照使用双机入口记录两端制品、绑核、NUMA、系统和采集状态。
+
+建议按下表逐步改变单一因素，完整矩阵由
+[双机指南](../../../docs/fbthrift-analysis/16-two-host-workflow.md) 生成：
+
+| 阶段 | 修改 | 检查内容 |
+|---|---|---|
+| 功能 | `serialize_cpu` 与 `serialize_evb`；64 B、64 KiB、2 MiB；保持两端逐字节校验 | 内容、错误/超时、服务端长度上限 |
+| TCP 基线 | 关闭两端逐字节校验与采样；固定方法和 payload，扫描 `inflight=1,4,16,64` | 吞吐、成功时延、客户端与服务端 CPU |
+| 调度与负载 | 固定总在途，分别改变连接数、IO 线程数；再比较 `*_evb` / `*_cpu` 与 `work_iterations` | 连接复用、线程交接、处理工作量 |
+| URMA 对照与采集 | 功能通过后使用同一负载的 TCP/URMA 计划；应用/perf/BPF 分开运行 | 实际传输、两端覆盖、copy/池/CQ 与 OS 瓶颈 |
+
+长度是业务字段字节数，不含协议头、Rocket 帧和传输控制信息；请求、响应长度
+可不同。`work_iterations` 是整数运算循环次数，不是纳秒或真实业务服务时间。
+性能轮次应重启服务端，设置 `--verify_request=false`，客户端设置
+`--verify_payload=false`；两端使用新的输出文件，避免覆盖功能证据。
+
 ## 业务语义与资源
 
 [TransportLab.thrift](TransportLab.thrift) 定义六个方法：
 
-| 方法 | 处理线程 | 参数与响应 |
-|---|---|---|
-| `noopEvb` | 服务端 EventBase | 无业务 payload，无 CPU 工作 |
-| `noopCpu` | 服务端 CPU executor | 无业务 payload，无 CPU 工作 |
-| `echoEvb` | 服务端 EventBase | Request → Response |
-| `echoCpu` | 服务端 CPU executor | Request → Response |
-| `serializeEvb` | 服务端 EventBase | 普通 `binary` 字段的 SerializedRequest → SerializedResponse |
-| `serializeCpu` | 服务端 CPU executor | 普通 `binary` 字段的 SerializedRequest → SerializedResponse |
+| IDL 方法 | 客户端 `--method` | 处理线程 | 参数与响应 |
+|---|---|---|---|
+| `noopEvb` | `noop_evb` | 服务端 EventBase | 无业务 payload，无 CPU 工作 |
+| `noopCpu` | `noop_cpu` | 服务端 CPU executor | 无业务 payload，无 CPU 工作 |
+| `echoEvb` | `echo_evb` | 服务端 EventBase | IOBuf Request → Response |
+| `echoCpu` | `echo_cpu` | 服务端 CPU executor | IOBuf Request → Response |
+| `serializeEvb` | `serialize_evb` | 服务端 EventBase | 普通 binary SerializedRequest → SerializedResponse |
+| `serializeCpu` | `serialize_cpu` | 服务端 CPU executor | 普通 binary SerializedRequest → SerializedResponse |
+
+六个方法都是请求/响应调用；`void` 的 noop 仍有响应，不是 oneway。
+运行 noop 必须显式设置 `--request_bytes=0 --response_bytes=0 --work_iterations=0`；
+默认请求、响应长度均为 64 B。
 
 `echo` 返回请求 `sequence`、CPU 工作结果和指定长度的已准备响应 payload。
 **它不把任意输入数据复制到响应中。** 输入和输出使用同一确定性字节模式，
@@ -86,7 +187,8 @@ response.data.trimEnd(max_response_bytes - request.response_bytes);
 与 echo 方法同义。客户端每个在途槽在负载开始前构造请求字符串；服务端每次
 构造响应字符串。字符串构造、协议编码写入和接收端反序列化仍有开销。
 URMA 客户端的 `AsyncClient::Options::setIOBufFactory()` 与服务端
-`ScopedResponseIOBufFactory` 把序列化输出分配到该连接预注册 TX 池：
+`ScopedResponseIOBufFactory` 使用该连接的工厂取得注册 TX 租约：未启用进程池时
+来自私有池，启用时来自进程共享预注册池，单连接配额仍有效。编码过程如下：
 
 ```cpp
 auto output = registered_factory(encoded_size + headroom);
@@ -136,17 +238,20 @@ TCP `connect` 在共同负载时间线开始前完成；连接失败作为 setup
 
 ## 闭环
 
+以下是另一次本机闭环示例，先结束前面的服务端。`BUILD_DIR` 使用构建节定义；
+双机运行时服务端绑定业务地址，客户端 `--host` 填该地址。
+
 ```sh
-BUILD_DIR/bin/fbthrift_transport_lab_server \
+"$BUILD_DIR/bin/fbthrift_transport_lab_server" \
   --host=127.0.0.1 --port=18181 --io_threads=2 --cpu_threads=4 \
-  --sample_every=1000 --ready_file=/tmp/fbthrift.ready \
+  --enable_observer=false --sample_every=0 --ready_file=/tmp/fbthrift.ready \
   --output=/tmp/fbthrift-server.jsonl
 
-BUILD_DIR/bin/fbthrift_transport_lab_client \
+"$BUILD_DIR/bin/fbthrift_transport_lab_client" \
   --host=127.0.0.1 --port=18181 --io_threads=2 --connections=8 --inflight=64 \
   --method=echo_cpu --request_bytes=64 --response_bytes=1024 \
   --warmup_ms=2000 --duration_ms=10000 --timeout_ms=2000 \
-  --sample_every=1000 --output=/tmp/fbthrift-client.jsonl
+  --sample_every=0 --output=/tmp/fbthrift-client.jsonl
 ```
 
 ```cpp
@@ -166,7 +271,7 @@ assert(cohort.attempt == cohort.success + cohort.error +
 ## 开环
 
 ```sh
-BUILD_DIR/bin/fbthrift_transport_lab_client \
+"$BUILD_DIR/bin/fbthrift_transport_lab_client" \
   --host=127.0.0.1 --port=18181 --io_threads=2 --connections=8 --inflight=256 \
   --load_model=open_loop --rate_rps=50000 \
   --method=echo_cpu --request_bytes=64 --response_bytes=1024 \
@@ -271,6 +376,47 @@ WRITE_IMM/READ 等待双方 STOP/QUIESCED 与相关完成事件后，才释放�
 minor/major fault 差，以及两次读操作前后的单调时钟。它包含客户端所有线程。
 实际采样时刻可能晚于目标窗口边界，字段保留该偏差；CPU/RPC 比率不能假定
 这些采样边界与 RPC 统计窗口完全一致。
+
+### 读取客户端结果
+
+手动命令生成的是原始 JSONL。下面逐轮输出窗口 QPS、cohort 计数和成功时延桶上界；
+`OUT` 使用客户端命令定义的目录。完整 runner 目录的联合分析见采集工具说明。
+
+```sh
+python3 - "$OUT/client.jsonl" <<'PYTHON'
+import json
+import sys
+
+def upper_percentile(hist, percent):
+    if not hist["count"]:
+        return None
+    target = (hist["count"] * percent + 99) // 100
+    total = 0
+    for bucket in hist["buckets"]:
+        total += bucket["count"]
+        if total >= target:
+            return bucket["upper_bound"]
+
+with open(sys.argv[1]) as source:
+    for line in source:
+        row = json.loads(line)
+        if row.get("record_type") != "summary":
+            continue
+        print(json.dumps({
+            "round_index": row.get("round_index", 0),
+            "window_success_rps": row["window"]["success"] * 1e9 / row["elapsed_ns"],
+            "cohort": row["cohort"],
+            "p50_upper_ns": upper_percentile(row["latency_ns"], 50),
+            "p99_upper_ns": upper_percentile(row["latency_ns"], 99),
+            "first_error": row.get("first_error"),
+        }, ensure_ascii=False))
+PYTHON
+```
+
+时延计时在客户端提交生成方法前开始，在响应解码、校验和释放后完成；包含客户端
+编码、往返和服务器处理，不包含启动时的 payload 模板准备与 transport 建链。
+暖场后停止新增请求的时刻由 `duration_ms` 决定，随后 drain 已提交请求；
+不能用整个进程运行时长计算本轮 QPS，也不能把两台机器的单调时钟相减。
 
 ## 服务端阶段计时
 
@@ -438,10 +584,11 @@ Native provider 在创建 context 后、创建 queue/segment 前调用公开的
 不会回退成 TCP 后仍标记 `transport=urma`。
 
 客户端将该连接的注册 IOBuf factory 传给 `GeneratedAsyncClient::Options`。
-业务 payload 仍由可共享的 IOBuf 模板提供；它在 Request 和序列化链间存在
-共享所有权。当前 transport 的自动直发合同要求同一连接注册池来源且独占，
-所以此业务 payload 仍可能触发 staging copy。服务器 response 模板也不属于
-连接注册池。`--urma_strict_zero_copy=true` 要求遇到不满足合同的写失败，
+`echo_* --iobuf_mode=shared` 的业务 payload 由可共享 IOBuf 模板提供，
+在 Request 和序列化链间存在共享所有权。自动直发要求工厂持有的有效注册租约
+且独占，因此这一模式仍可能触发 staging copy；服务端 response 模板也不是
+注册输出。`serialize_*` 和 `echo_* --iobuf_mode=serialize_copy` 的必要编码
+写入则进入最终注册输出，见前文。`--urma_strict_zero_copy=true` 要求遇到不满足合同的写失败，
 不是自动消除复制的开关。性能报告必须连同真实 copy 计数解释结果；
 不能因使用注册 factory 就声称 echo 的整条路径零拷贝。
 
@@ -482,3 +629,39 @@ IOBuf 节点数。容量不足明确失败，不在热路径扩容或静默复�
 计划和原始连接记录分析。[第 15 章](../../../docs/fbthrift-analysis/15-process-pool-and-short-connections.md)
 说明资源回收和 import 边界，[第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)
 给出双机功能、负载、诊断与回传步骤。真实 UB 性能仍需目标机器实测。
+
+## ProtocolBench：单独测协议编解码
+
+[ProtocolBench.cpp](../../lib/cpp2/test/ProtocolBench.cpp) 使用 Google Benchmark。
+它的结构和数据由 [ProtocolBenchData.thrift](../../lib/cpp2/test/ProtocolBenchData.thrift)
+与测试 fixture 固定，不能通过 transport_lab 的 `request_bytes` 改变。
+前文构建命令已包含该目标；先列出准确名称，再运行少量 case：
+
+```sh
+MICRO_OUT="$PWD/.build-fbthrift-lab/tcp-intro/codec"
+mkdir -p "$MICRO_OUT"
+"$BUILD_DIR/bin/ProtocolBench" --benchmark_list_tests=true \
+  --benchmark_filter='^CompactProtocol_(read|write)_SmallInt$'
+"$BUILD_DIR/bin/ProtocolBench" \
+  --benchmark_filter='^CompactProtocol_(read|write)_SmallInt$' \
+  --benchmark_min_time=0.2s --benchmark_repetitions=5 \
+  --benchmark_out="$MICRO_OUT/protocol.json" --benchmark_out_format=json
+
+python3 - "$MICRO_OUT/protocol.json" <<'PYTHON'
+import json
+import sys
+with open(sys.argv[1]) as source:
+    for row in json.load(source)["benchmarks"]:
+        print(row["name"], row.get("iterations"), row.get("real_time"),
+              row.get("cpu_time"), row.get("time_unit"),
+              row.get("aggregate_name", "iteration"))
+PYTHON
+```
+
+`writeBench` 在循环前准备对象，循环内编码并复用 IOBufQueue 的尾块；
+`readBench` 在循环前编码并 coalesce，循环内新建对象、解码和析构。
+输出的 `real_time` / `cpu_time` 按 `time_unit` 解释，是每次操作耗时；
+重复轮次的汇总不是 RPC P99。`benchmark_min_time` 是每个 case 的测量预算，
+不是请求超时。检查标准错误中的优化、CPU 频率与库构建提示；例如
+`Library was built as DEBUG` 时，只能把此次运行作为命令检查，不能据此给出正式
+优化收益。RPC 开销仍使用同方法、同 payload 的双机 transport_lab 对照。
