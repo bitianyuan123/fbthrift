@@ -73,8 +73,96 @@ avg 较低但 QPS 未同比增加也不矛盾：[客户端](../../thrift/benchma
 
 ## 5. 下一步怎么做
 
-1. **先取得重复基线。** 按[操作指南第 3 步](16-two-host-workflow.md#3-运行-tcp--urma-性能对照)，改为 `--warmup-ms 2000 --duration-ms 5000 --repeats 3`，其他条件不变。现有制品可复用，无需重新编译或再单独运行第 2 步；baseline 会自行先核验功能。
-2. **若 64 KiB、C=4 的 SEND 劣化仍稳定出现，再做针对性诊断。** `batch-signal.json` 包含该负载点，可按[扩展计划操作](16-two-host-reference.md#功能基线通过后选择一个扩展方向)选择它。该计划为 URMA 的 2 个大小 × 3 个传输方式 × 3 组 batch/signal × 2 次重复，共 36 次运行，全部 C=4；它没有新增 TCP 对照。保持 payload、K/C、CPU/NUMA 和内存模式一致，比较 batch / signal，而后根据计数选择轮询或栈采样。默认 profiler / polling 计划并不等于这一负载，不能用另一负载的热点直接定本例根因。
-3. **单独验证池与规模。** 重复基线稳定后执行参考文档的 `pool` 套件，记录 active、churn、churn-pause、prepared 的首次/复用建链、资源回收和内存成本，再扩展连接数。不要把当前单连接池功能通过当作池性能通过。
+先按[全景采集指南](19-performance-diagnostics-workflow.md)建立不同大小、负载、连接数、处理路径和轮询方式的整体画像；矩阵与阶段边界见[全景设计](21-performance-panorama.md)。已完成的重复基线和本页第 6 节的单点诊断保留为历史对照，不作为缩小采集范围的理由。
 
-继续按操作指南第 4 步打印状态和性能汇总即可。保留原始结果；当前没有新的失败需要补全量日志，也没有仅凭这份短测量就必须修改的传输协议问题。
+全局分析后，再安排 batch/signal、内存/NUMA、线程及池规模等机制实验。比较性能、尾时延、CPU/内存和生命周期，既覆盖已知劣化点，也覆盖低负载和其他传输。现有 `pool` 功能通过不等于池容量或性能已验收。
+
+## 6. 单点应用与 perf-stat 诊断回传
+
+来源：`tmp_log/20261021/1600-002/diag.log`，目录 `/home/bty/fbthrift_diag/profile-oFQZkl22/run`；逐项证据与行号见[诊断审计记录](validation/20261021-diagnostic-1600.json)。本批使用上一版 `--suites app,perf-stat --diagnostic-points 65536:4 --repeats 1`，没有运行新全景矩阵。
+
+| 实际执行 | 完成数 | 说明 |
+|---|---:|---|
+| 主功能、池/重连功能、大包 SEND | 22＋7＋2＝31 | 全部 completed；不是池压力或池性能套件 |
+| 无应用抽样/外部 profiler 的对照 | 4 | TCP、SEND、WRITE_IMM、READ |
+| 应用 PROF | 4 | 相同负载；两端应用记录均存在 |
+| perf stat | 4 | 相同负载；工作流报告整套 capture=recorded |
+| **总计** | **43/43** | 六套均 passed，最终 completed；无业务失败 |
+
+诊断负载为 `serialize_cpu`、请求/响应各 64 KiB、全客户端最多 4 笔在途、1 条连接，预热 2 秒、测量 15 秒。控制台出现其他计划的 `--validate-only` 只表示参数校验，不能计为 perf-record/BPF/轮询扫描等实测。
+
+两次 `profile_report.py` 输出重复同一批记录，不是重复测量。两次均显示 `diagnostic_runs=8, printed_runs=6, omitted_runs=2, read_errors=0`：默认 24 KiB stdout 预算先于数量上限耗尽，裁掉 WRITE_IMM、READ 的 perf-stat 明细。`--limit 8` 只限制数量，不能解除字节上限；缺失两项已有 completed 与整套 capture=recorded 回显。可将报告目录指向 `results/v2-perf-stat` 分套查看，或显式增加 `--max-bytes`；无需重跑或上传完整采集文件。
+
+应用层真实记录数如下，八份 JSONL 均无解析错误：
+
+| 传输 | 服务端 processor 样本 | 客户端 request 样本 |
+|---|---:|---:|
+| TCP | 227 | 203 |
+| SEND | 176 | 157 |
+| WRITE_IMM | 643 | 569 |
+| READ | 575 | 509 |
+
+`tool=not_requested` 是应用内 PROF 没有启动外部 profiler 的正常状态。样本数不是成功 RPC 总数，不能据此反推 QPS、完整时延或零丢样；各观察器还使用不同总体和生命周期边界。阶段耗时及 scheduler 覆盖随后由操作者打印补充，纳入下文分析；原件为 `analysis/v2-app.json`。
+
+操作者随后打印了同批 12 条性能汇总、4 条应用阶段汇总及 TCP/SEND/WRITE_IMM 的双端 perf-stat。补充来源在审计记录的 `supplement` 中，不能将这些字段标成原 `diag.log` 已有内容。补充输出再次达到 24 KiB 上限，因此 READ 的双端 perf 具体计数仍未展示；当前不需要为此重跑。
+
+### 6.1 无采样对照与采样变化
+
+以下四项来自同批 `v2-diagnostic-control`。均为 15 秒测量、每条件 1 次；P99 为直方图桶上界。
+
+| 传输 | 对照 QPS | avg（µs） | P99 上界（µs） | 相对 TCP QPS | app QPS变化 | perf-stat QPS变化 |
+|---|---:|---:|---:|---:|---:|---:|
+| TCP | 13335.67 | 295.652 | 393.215 | 1.000× | +1.08% | +2.99% |
+| SEND | 10386.40 | 353.927 | 393.215 | 0.779× | +0.37% | −0.22% |
+| WRITE_IMM | 37889.40 | 85.398 | 111.615 | 2.841× | +0.16% | −2.83% |
+| READ | 34354.67 | 100.078 | 119.807 | 2.576× | −1.31% | −0.81% |
+
+SEND 相对 TCP 吞吐低 22.12%、avg 高 19.71%，但本次 P99 桶上界相同。WRITE_IMM/READ 的吞吐和平均/尾时延均明显更好。本批进一步复现先前基线的传输排序；不能将这一个大小、一个并发点推广到所有应用负载。
+
+app/perf 相对各自对照的 QPS 变化落在 −2.83% 到 +2.99%。当前未观察到数十个百分点的采样扰动，但每组只有一次、分批执行，正负变化包含时段漂移，不能证明 profiler 无开销或给出稳定开销上界。上一版 app 抽样率为 1/1000，不能把这里的扰动直接用于新 overview 的 1/100 抽样配置。
+
+**九个 URMA 条件（对照/app/perf 各三个）的双端实际页类型均为 hugetlb，页大小 2 MiB。** SEND 的每端 arena 映射 10 MiB，WRITE_IMM/READ 各 18 MiB；这些只是 arena，不是进程 RSS 或全部锁定/驱动内存。本批 bulk 模式的吞吐收益伴随更大的 arena 配置，需在全景资源效率分析中保留这一代价。TCP 对照不是“TCP 同样注册大页”的实验，本批也未单独隔离大页收益。
+
+### 6.2 应用阶段说明了什么
+
+服务端采样均值如下，单位 µs。各列是不同观察区间，**不能相加或从 RTT 中减去以得到网络耗时**。
+
+| 传输 | preRead→postRead | postRead→preWrite | preWrite→postWrite | executor wait | executor run wall |
+|---|---:|---:|---:|---:|---:|
+| TCP | 1.962 | 1.636 | 3.684 | 3.715 | 9.992 |
+| SEND | 3.499 | 3.346 | 1.020 | 3.099 | 12.364 |
+| WRITE_IMM | 3.469 | 2.110 | 1.227 | 4.403 | 8.859 |
+| READ | 3.313 | 2.069 | 1.206 | 5.696 | 8.726 |
+
+SEND 的 executor 平均等待并没有高于 TCP 或 bulk 模式，因此现有证据不支持把约 354 µs 的 RTT 直接归因于 CPU worker 队列。SEND 与 bulk 的 preRead→postRead 接近，但三者 RTT 差距大；已采的服务端区间尚不足以解释主要差距。应联合观察客户端发起/完成、EventBase 推进、分片/批量、CQE/信用及缓冲释放等路径，而不是只调整 CPU worker 数。
+
+这些字段有具体边界：preRead→postRead 是处理器读取/反序列化 hook 区间；preWrite→postWrite 是写/序列化 hook 区间，不包括完整网络写出，也不包括该 hook 之前的 size pass/首次缓冲分配；postRead→preWrite 包含 handler、响应准备、size pass 和首次输出缓冲申请等经过时间，也不等于纯 handler CPU。executor run wall 是任务墙钟区间，包含被调度出去的时间且不包含之后的异步 continuation。具体 hook 边界见 [GeneratedAsyncProcessorBase.h](../../thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h#L239)，统计解释见 [application_profiles](../../tools/fbthrift-lab/analyze.py#L274) 和[分析参考](20-performance-diagnostics-reference.md)。
+
+四组均检测到并安装了 5 个 executor observer，实际有任务的 executor 为 1；`DefaultSync` 没有独立 executor，`missing_resource_pool_entries=0`。这不表示只用了一个工作线程或 observer 安装失败。processor 样本只有 176–643，尤其不能将其 P99.9（不足一个尾部观察量）作为稳定尾时延结论。
+
+### 6.3 CPU、调度和内存的共同分析
+
+已展示的六份 perf-stat（TCP/SEND/WRITE_IMM 双端）中，六个事件均为数值、运行比例 100%，无未支持/未计数或 PMU 复用标记。
+
+| 传输/端点 | task-clock（CPU秒） | IPC | 上下文切换 | page-faults |
+|---|---:|---:|---:|---:|
+| TCP server | 9.22071 | 1.129 | 313157 | 130921 |
+| TCP client | 6.46518 | 1.508 | 233444 | 562072 |
+| SEND server | 8.42304 | 1.713 | 178984 | 3743 |
+| SEND client | 6.79175 | 1.838 | 83734 | 2 |
+| WRITE_IMM server | 13.98586 | 1.789 | 358203 | 9612 |
+| WRITE_IMM client | 9.94648 | 2.039 | 14600 | 3 |
+
+TCP 在该工具窗口内的缺页和上下文切换多于 SEND，但业务吞吐仍更高，说明减少这两类次数并不保证整条 RPC 路径更快。SEND IPC 较高的同时总指令数更多，也不能仅凭 IPC 判定更省 CPU。WRITE_IMM 获得更高吞吐，同时使用更多采集窗口 CPU 时间；后续应在严格同窗下比较每成功 RPC/每业务字节成本。
+
+page-faults 未区分 minor/major，不能直接归因磁盘 IO；缺页少也不证明没有堆分配。URMA 与 TCP 的内存分配和复用路径不同，不能把全部缺页差异都归因于大页。perf-record 调用栈、分配/注册计时和目标 PMU 的 cache/TLB 事件能进一步区分这些成本。
+
+外部工具请求采集 10 秒，应用测量 15 秒，尚未精确同窗。因此不计算 perf 总计数除以业务成功数的每请求成本，也不以请求的 10 秒替代实际采集墙钟求准确 CPU 核数。进程多线程累计 CPU 时间可超过墙钟时间，WRITE_IMM server 的 13.99 CPU 秒本身不是异常。
+
+### 6.4 工程判断与下一步
+
+这轮没有新的业务失败，也没有证据要求直接修改协议、队列容量或默认轮询参数。可以继续[全景采集](19-performance-diagnostics-workflow.md)，将这里的数据作为单点对照。下一步优先形成：不同负载的吞吐/尾时延曲线、双端 CPU/内存代价、应用阶段与等待组成、以及采样扰动和缺口表。
+
+全景中共同检查三类机制：SEND 的分片和完成推进成本、TCP/URMA 的分配/缺页与缓冲复用差异、EventBase 和 worker 的交接/等待。热点、计数及阶段证据一致后再进行改动，并回归小消息、低并发、bulk 和连接生命周期，避免仅优化已知慢点。READ 的 perf 计数仍未回传，不能记零或据此阻塞全部实验；后续全景会再次覆盖它。
+
+日志及补充回显均未展开构建 commit 和二进制哈希，不能用开发机当前 HEAD 或日志上传提交反推运行身份。

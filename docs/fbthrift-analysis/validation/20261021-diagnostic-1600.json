@@ -1,0 +1,1379 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-21",
+  "source": "tmp_log/20261021/1600-002/diag.log",
+  "source_sha256": "8bacf5105013bfa91139cfe85b33d9661f43eae50e8576f7384e0bd9736ec8cc",
+  "scope": "Operator supplied console evidence; deduplicated report blocks, not independent raw-artifact or hardware rerun",
+  "output_directory": "/home/bty/fbthrift_diag/profile-oFQZkl22/run",
+  "requested_suites": [
+    "app",
+    "perf-stat"
+  ],
+  "diagnostic_points": "65536:4",
+  "repeats": 1,
+  "plan_counts": {
+    "v2-functional": 22,
+    "v3-functional": 7,
+    "v2-functional-send-large": 2,
+    "v2-diagnostic-control": 4,
+    "v2-app": 4,
+    "v2-perf-stat": 4
+  },
+  "completed_runs": 43,
+  "failed_runs": 0,
+  "plans_reported_passed": {
+    "lines": [
+      478,
+      479,
+      480,
+      481,
+      482,
+      483
+    ],
+    "app_capture": "recorded",
+    "perf_stat_capture": "recorded"
+  },
+  "runs": [
+    {
+      "line": 393,
+      "suite": "v2-functional",
+      "run_id": "0000-49dab7c203",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 394,
+      "suite": "v2-functional",
+      "run_id": "0001-b41c5107ff",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 395,
+      "suite": "v2-functional",
+      "run_id": "0002-4fdae0b061",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 396,
+      "suite": "v2-functional",
+      "run_id": "0003-de0c357a38",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 397,
+      "suite": "v2-functional",
+      "run_id": "0004-e3f20f42e3",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 398,
+      "suite": "v2-functional",
+      "run_id": "0005-8b9d3dc2d5",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 399,
+      "suite": "v2-functional",
+      "run_id": "0006-f17db9085e",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 400,
+      "suite": "v2-functional",
+      "run_id": "0007-4269048449",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 401,
+      "suite": "v2-functional",
+      "run_id": "0008-f3d608fce1",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 402,
+      "suite": "v2-functional",
+      "run_id": "0009-f1eeb9b225",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 403,
+      "suite": "v2-functional",
+      "run_id": "0010-f5f6997461",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 404,
+      "suite": "v2-functional",
+      "run_id": "0011-4a2a16da03",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 405,
+      "suite": "v2-functional",
+      "run_id": "0012-bb5c6bb11c",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 406,
+      "suite": "v2-functional",
+      "run_id": "0013-39427a597a",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 407,
+      "suite": "v2-functional",
+      "run_id": "0014-261d2910e6",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 408,
+      "suite": "v2-functional",
+      "run_id": "0015-f537d53983",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 409,
+      "suite": "v2-functional",
+      "run_id": "0016-bd925a8c8d",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 410,
+      "suite": "v2-functional",
+      "run_id": "0017-3a23038b71",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 411,
+      "suite": "v2-functional",
+      "run_id": "0018-017eab0231",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 65536,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 412,
+      "suite": "v2-functional",
+      "run_id": "0019-f6dba6672d",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 413,
+      "suite": "v2-functional",
+      "run_id": "0020-9df34129d8",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 414,
+      "suite": "v2-functional",
+      "run_id": "0021-9473b7c6f4",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "echo_cpu"
+      }
+    },
+    {
+      "line": 416,
+      "suite": "v3-functional",
+      "run_id": "0000-afa4b61cdd",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 417,
+      "suite": "v3-functional",
+      "run_id": "0001-540a0c482e",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 418,
+      "suite": "v3-functional",
+      "run_id": "0002-a4e10153db",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 419,
+      "suite": "v3-functional",
+      "run_id": "0003-d9fea539e4",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 420,
+      "suite": "v3-functional",
+      "run_id": "0004-03dcde2839",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 421,
+      "suite": "v3-functional",
+      "run_id": "0005-27cfb76b7b",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 422,
+      "suite": "v3-functional",
+      "run_id": "0006-38a6f465a6",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 64,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 424,
+      "suite": "v2-functional-send-large",
+      "run_id": "0000-7f73be2c85",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 425,
+      "suite": "v2-functional-send-large",
+      "run_id": "0001-fce9f8a7b4",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 2097152,
+        "inflight": 1,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 427,
+      "suite": "v2-diagnostic-control",
+      "run_id": "0000-004f539e37",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 428,
+      "suite": "v2-diagnostic-control",
+      "run_id": "0001-c215e32409",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 429,
+      "suite": "v2-diagnostic-control",
+      "run_id": "0002-33deb0fa0d",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 430,
+      "suite": "v2-diagnostic-control",
+      "run_id": "0003-ba5774aa0f",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 432,
+      "suite": "v2-app",
+      "run_id": "0000-de5e5f228b",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 433,
+      "suite": "v2-app",
+      "run_id": "0001-6f99087d73",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 434,
+      "suite": "v2-app",
+      "run_id": "0002-058571859b",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 435,
+      "suite": "v2-app",
+      "run_id": "0003-8d9cd24f1e",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 437,
+      "suite": "v2-perf-stat",
+      "run_id": "0000-2f383d878d",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "tcp",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 438,
+      "suite": "v2-perf-stat",
+      "run_id": "0001-9d7e778cb1",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "send",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 439,
+      "suite": "v2-perf-stat",
+      "run_id": "0002-4baed5481d",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "write_imm",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    },
+    {
+      "line": 440,
+      "suite": "v2-perf-stat",
+      "run_id": "0003-975eec7275",
+      "status": "completed",
+      "error": null,
+      "parameters": {
+        "transport": "urma",
+        "transfer_mode": "read",
+        "payload_bytes": 65536,
+        "inflight": 4,
+        "connections": 1,
+        "method": "serialize_cpu"
+      }
+    }
+  ],
+  "app_presence": [
+    {
+      "line": 485,
+      "run_id": "0000-de5e5f228b",
+      "transport": "tcp",
+      "transfer_mode": "send",
+      "role": "server",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 2,
+        "server_summary": 1,
+        "transport_summary": 1,
+        "transport_coverage": 1,
+        "processor_sample": 227,
+        "processor_summary": 1,
+        "executor_sample": 229,
+        "executor_summary": 1,
+        "eventbase_summary": 1,
+        "scheduler_coverage": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    },
+    {
+      "line": 485,
+      "run_id": "0000-de5e5f228b",
+      "transport": "tcp",
+      "transfer_mode": "send",
+      "role": "client",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 4,
+        "connection_sample": 1,
+        "connection_coverage": 1,
+        "transport_summary": 1,
+        "request": 203,
+        "summary": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    },
+    {
+      "line": 486,
+      "run_id": "0001-6f99087d73",
+      "transport": "urma",
+      "transfer_mode": "send",
+      "role": "server",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 2,
+        "server_summary": 1,
+        "transport_summary": 1,
+        "transport_coverage": 1,
+        "processor_sample": 176,
+        "processor_summary": 1,
+        "executor_sample": 178,
+        "executor_summary": 1,
+        "eventbase_summary": 1,
+        "scheduler_coverage": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    },
+    {
+      "line": 486,
+      "run_id": "0001-6f99087d73",
+      "transport": "urma",
+      "transfer_mode": "send",
+      "role": "client",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 4,
+        "connection_sample": 1,
+        "connection_coverage": 1,
+        "transport_summary": 1,
+        "request": 157,
+        "summary": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    },
+    {
+      "line": 487,
+      "run_id": "0002-058571859b",
+      "transport": "urma",
+      "transfer_mode": "write_imm",
+      "role": "server",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 2,
+        "server_summary": 1,
+        "transport_summary": 1,
+        "transport_coverage": 1,
+        "processor_sample": 643,
+        "processor_summary": 1,
+        "executor_sample": 645,
+        "executor_summary": 1,
+        "eventbase_summary": 1,
+        "scheduler_coverage": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    },
+    {
+      "line": 487,
+      "run_id": "0002-058571859b",
+      "transport": "urma",
+      "transfer_mode": "write_imm",
+      "role": "client",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 4,
+        "connection_sample": 1,
+        "connection_coverage": 1,
+        "transport_summary": 1,
+        "request": 569,
+        "summary": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    },
+    {
+      "line": 488,
+      "run_id": "0003-8d9cd24f1e",
+      "transport": "urma",
+      "transfer_mode": "read",
+      "role": "server",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 2,
+        "server_summary": 1,
+        "transport_summary": 1,
+        "transport_coverage": 1,
+        "processor_sample": 575,
+        "processor_summary": 1,
+        "executor_sample": 577,
+        "executor_summary": 1,
+        "eventbase_summary": 1,
+        "scheduler_coverage": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    },
+    {
+      "line": 488,
+      "run_id": "0003-8d9cd24f1e",
+      "transport": "urma",
+      "transfer_mode": "read",
+      "role": "client",
+      "exists": true,
+      "counts": {
+        "process_pool_snapshot": 4,
+        "connection_sample": 1,
+        "connection_coverage": 1,
+        "transport_summary": 1,
+        "request": 509,
+        "summary": 1
+      },
+      "invalid_lines": 0,
+      "note": "Presence only; inspect dropped samples and stage coverage in analysis"
+    }
+  ],
+  "perf_stat_observed": [
+    {
+      "line": 489,
+      "run_id": "0000-2f383d878d",
+      "transport": "tcp",
+      "transfer_mode": "send",
+      "role": "server",
+      "tool": {
+        "status": "valid_tool_exit",
+        "returncode": 0,
+        "not_supported": 0,
+        "not_counted": 0,
+        "event_validity": "inspect individual events and time_running; zero exit is not all events supported"
+      },
+      "events": [
+        {
+          "event": "task-clock",
+          "unit": "msec",
+          "status": "numeric",
+          "count_as_reported": 9220.71,
+          "event_runtime_ns": 9220714850.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cycles",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 23080841032.0,
+          "event_runtime_ns": 9220635170.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "instructions",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 26067038933.0,
+          "event_runtime_ns": 9220635170.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "context-switches",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 313157.0,
+          "event_runtime_ns": 9220607870.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cpu-migrations",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 45.0,
+          "event_runtime_ns": 9220607670.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "page-faults",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 130921.0,
+          "event_runtime_ns": 9220571830.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        }
+      ],
+      "ipc": 1.129379943168442,
+      "task_clock_seconds": 9.220709999999999,
+      "normalization": "perf tool lifetime only; no division by RPC count or requested wall time"
+    },
+    {
+      "line": 489,
+      "run_id": "0000-2f383d878d",
+      "transport": "tcp",
+      "transfer_mode": "send",
+      "role": "client",
+      "tool": {
+        "status": "valid_tool_exit",
+        "returncode": 0,
+        "not_supported": 0,
+        "not_counted": 0,
+        "event_validity": "inspect individual events and time_running; zero exit is not all events supported"
+      },
+      "events": [
+        {
+          "event": "task-clock",
+          "unit": "msec",
+          "status": "numeric",
+          "count_as_reported": 6465.18,
+          "event_runtime_ns": 6465184550.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cycles",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 16185109438.0,
+          "event_runtime_ns": 6465173040.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "instructions",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 24410240199.0,
+          "event_runtime_ns": 6465173040.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "context-switches",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 233444.0,
+          "event_runtime_ns": 6465168490.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cpu-migrations",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 497.0,
+          "event_runtime_ns": 6465191330.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "page-faults",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 562072.0,
+          "event_runtime_ns": 6465199380.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        }
+      ],
+      "ipc": 1.5081912354382192,
+      "task_clock_seconds": 6.46518,
+      "normalization": "perf tool lifetime only; no division by RPC count or requested wall time"
+    },
+    {
+      "line": 490,
+      "run_id": "0001-9d7e778cb1",
+      "transport": "urma",
+      "transfer_mode": "send",
+      "role": "server",
+      "tool": {
+        "status": "valid_tool_exit",
+        "returncode": 0,
+        "not_supported": 0,
+        "not_counted": 0,
+        "event_validity": "inspect individual events and time_running; zero exit is not all events supported"
+      },
+      "events": [
+        {
+          "event": "task-clock",
+          "unit": "msec",
+          "status": "numeric",
+          "count_as_reported": 8423.04,
+          "event_runtime_ns": 8423040460.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cycles",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 21466729317.0,
+          "event_runtime_ns": 8423072790.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "instructions",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 36781131846.0,
+          "event_runtime_ns": 8423072790.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "context-switches",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 178984.0,
+          "event_runtime_ns": 8423166090.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cpu-migrations",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 243.0,
+          "event_runtime_ns": 8423228860.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "page-faults",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 3743.0,
+          "event_runtime_ns": 8423156320.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        }
+      ],
+      "ipc": 1.7134017624600208,
+      "task_clock_seconds": 8.42304,
+      "normalization": "perf tool lifetime only; no division by RPC count or requested wall time"
+    },
+    {
+      "line": 490,
+      "run_id": "0001-9d7e778cb1",
+      "transport": "urma",
+      "transfer_mode": "send",
+      "role": "client",
+      "tool": {
+        "status": "valid_tool_exit",
+        "returncode": 0,
+        "not_supported": 0,
+        "not_counted": 0,
+        "event_validity": "inspect individual events and time_running; zero exit is not all events supported"
+      },
+      "events": [
+        {
+          "event": "task-clock",
+          "unit": "msec",
+          "status": "numeric",
+          "count_as_reported": 6791.75,
+          "event_runtime_ns": 6791748800.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cycles",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 17417756492.0,
+          "event_runtime_ns": 6791794100.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "instructions",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 32021840494.0,
+          "event_runtime_ns": 6791794100.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "context-switches",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 83734.0,
+          "event_runtime_ns": 6791833970.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "cpu-migrations",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 134.0,
+          "event_runtime_ns": 6791845550.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        },
+        {
+          "event": "page-faults",
+          "unit": "",
+          "status": "numeric",
+          "count_as_reported": 2.0,
+          "event_runtime_ns": 6791812050.0,
+          "running_percent": 100.0,
+          "multiplexed": false
+        }
+      ],
+      "ipc": 1.8384595345966444,
+      "task_clock_seconds": 6.79175,
+      "normalization": "perf tool lifetime only; no division by RPC count or requested wall time"
+    }
+  ],
+  "report_ends": [
+    {
+      "line": 491,
+      "event": "diagnostic_end",
+      "diagnostic_runs": 8,
+      "printed_runs": 6,
+      "omitted_runs": 2,
+      "read_errors": 0,
+      "scope": "raw artifacts retained locally; omitted or missing evidence is not zero"
+    },
+    {
+      "line": 501,
+      "event": "diagnostic_end",
+      "diagnostic_runs": 8,
+      "printed_runs": 6,
+      "omitted_runs": 2,
+      "read_errors": 0,
+      "scope": "raw artifacts retained locally; omitted or missing evidence is not zero"
+    }
+  ],
+  "not_executed": [
+    "overview campaign",
+    "perf-record",
+    "bpf-syscalls",
+    "bpf-offcpu",
+    "pool pressure suites"
+  ],
+  "not_independently_observed": [
+    "perf-stat counter values for READ",
+    "processor drop counters and request full-span correlation",
+    "host/proc snapshot values",
+    "binary hashes and build commit of this run",
+    "exact profiler/application measurement-window alignment"
+  ],
+  "interpretation": [
+    "App sample presence is not full RPC population or zero-loss proof.",
+    "Two repeated printed report blocks are one experiment.",
+    "The two omitted perf-stat records are stdout budget omissions, not absent executions.",
+    "Perf tool requested 10 seconds; application measure is 15 seconds after 2 seconds warmup; exact alignment not established.",
+    "page-faults is not proof of disk IO; no minor/major breakdown in shown events.",
+    "Higher IPC alone does not establish higher throughput or lower CPU per RPC."
+  ],
+  "supplement": {
+    "source": "User text reply to bounded METRIC/APP/PERF extraction after diag.log audit; numerical fields transcribed here, not present in original diag.log",
+    "reported_output_limit_reached": true,
+    "metrics": [
+      {
+        "layer": "control",
+        "mode": "tcp",
+        "runs": 1,
+        "qps": 13335.666666666666,
+        "rtt_mean_us": 295.652076731572,
+        "rtt_p99_upper_us": 393.215,
+        "qps_change_vs_control_percent": 0.0
+      },
+      {
+        "layer": "control",
+        "mode": "send",
+        "runs": 1,
+        "qps": 10386.4,
+        "rtt_mean_us": 353.9270657590696,
+        "rtt_p99_upper_us": 393.215,
+        "qps_change_vs_control_percent": 0.0
+      },
+      {
+        "layer": "control",
+        "mode": "write_imm",
+        "runs": 1,
+        "qps": 37889.4,
+        "rtt_mean_us": 85.39798904877028,
+        "rtt_p99_upper_us": 111.615,
+        "qps_change_vs_control_percent": 0.0
+      },
+      {
+        "layer": "control",
+        "mode": "read",
+        "runs": 1,
+        "qps": 34354.666666666664,
+        "rtt_mean_us": 100.07808202119855,
+        "rtt_p99_upper_us": 119.807,
+        "qps_change_vs_control_percent": 0.0
+      },
+      {
+        "layer": "app",
+        "mode": "tcp",
+        "runs": 1,
+        "qps": 13479.866666666667,
+        "rtt_mean_us": 292.41641482606155,
+        "rtt_p99_upper_us": 385.023,
+        "qps_change_vs_control_percent": 1.0813107706151515
+      },
+      {
+        "layer": "app",
+        "mode": "send",
+        "runs": 1,
+        "qps": 10424.6,
+        "rtt_mean_us": 352.69180407241845,
+        "rtt_p99_upper_us": 389.119,
+        "qps_change_vs_control_percent": 0.36778864669182454
+      },
+      {
+        "layer": "app",
+        "mode": "write_imm",
+        "runs": 1,
+        "qps": 37950,
+        "rtt_mean_us": 85.9553257484462,
+        "rtt_p99_upper_us": 111.615,
+        "qps_change_vs_control_percent": 0.15993919143613144
+      },
+      {
+        "layer": "app",
+        "mode": "read",
+        "runs": 1,
+        "qps": 33904.4,
+        "rtt_mean_us": 103.27208334201786,
+        "rtt_p99_upper_us": 121.855,
+        "qps_change_vs_control_percent": -1.3106419312271855
+      },
+      {
+        "layer": "perf_stat",
+        "mode": "tcp",
+        "runs": 1,
+        "qps": 13734.666666666666,
+        "rtt_mean_us": 286.98754570915446,
+        "rtt_p99_upper_us": 405.503,
+        "qps_change_vs_control_percent": 2.9919764041292707
+      },
+      {
+        "layer": "perf_stat",
+        "mode": "send",
+        "runs": 1,
+        "qps": 10363.2,
+        "rtt_mean_us": 354.8681116150407,
+        "rtt_p99_upper_us": 393.215,
+        "qps_change_vs_control_percent": -0.22336902102748635
+      },
+      {
+        "layer": "perf_stat",
+        "mode": "write_imm",
+        "runs": 1,
+        "qps": 36818.53333333333,
+        "rtt_mean_us": 86.74740498263556,
+        "rtt_p99_upper_us": 111.615,
+        "qps_change_vs_control_percent": -2.8262961848608548
+      },
+      {
+        "layer": "perf_stat",
+        "mode": "read",
+        "runs": 1,
+        "qps": 34076,
+        "rtt_mean_us": 102.01092062417587,
+        "rtt_p99_upper_us": 119.807,
+        "qps_change_vs_control_percent": -0.8111464720950035
+      }
+    ],
+    "app_stages": {
+      "tcp": {
+        "processor_samples": 227,
+        "executor_samples": 229,
+        "pre_read_to_post_read_mean_ns": 1962.4581497797358,
+        "pre_write_to_post_write_mean_ns": 3683.6299559471368,
+        "post_read_to_pre_write_mean_ns": 1635.9471365638767,
+        "executor_wait_mean_ns": 3714.7467248908297,
+        "executor_run_wall_mean_ns": 9991.545851528384
+      },
+      "send": {
+        "processor_samples": 176,
+        "executor_samples": 178,
+        "pre_read_to_post_read_mean_ns": 3499.4772727272725,
+        "pre_write_to_post_write_mean_ns": 1019.9431818181819,
+        "post_read_to_pre_write_mean_ns": 3346.068181818182,
+        "executor_wait_mean_ns": 3098.876404494382,
+        "executor_run_wall_mean_ns": 12363.932584269663
+      },
+      "write_imm": {
+        "processor_samples": 643,
+        "executor_samples": 645,
+        "pre_read_to_post_read_mean_ns": 3469.393468118196,
+        "pre_write_to_post_write_mean_ns": 1227.3639191290824,
+        "post_read_to_pre_write_mean_ns": 2110.0746500777605,
+        "executor_wait_mean_ns": 4402.989147286822,
+        "executor_run_wall_mean_ns": 8858.786046511628
+      },
+      "read": {
+        "processor_samples": 575,
+        "executor_samples": 577,
+        "pre_read_to_post_read_mean_ns": 3312.8069565217393,
+        "pre_write_to_post_write_mean_ns": 1206.2747826086957,
+        "post_read_to_pre_write_mean_ns": 2069.4017391304346,
+        "executor_wait_mean_ns": 5695.75389948007,
+        "executor_run_wall_mean_ns": 8725.7712305026
+      }
+    },
+    "scheduler_coverage_all_four": {
+      "executors_detected": 5,
+      "executor_observers_installed": 5,
+      "executors_with_tasks": 1,
+      "resource_pools_without_executor": 1,
+      "missing_resource_pool_entries": 0,
+      "eventbase_observers_installed": 1,
+      "pool_without_executor": "DefaultSync"
+    },
+    "actual_memory": {
+      "scope": "All nine URMA conditions across control/app/perf-stat, both roles, one connection summary per role",
+      "memory_mode": "hugetlb",
+      "hugepage_bytes": 2097152,
+      "arena_mapped_bytes_per_role": {
+        "send": 10485760,
+        "write_imm": 18874368,
+        "read": 18874368
+      },
+      "not_total_process_rss": true
+    },
+    "additional_perf_stat": {
+      "write_imm": {
+        "server": {
+          "task_clock_msec": 13985.86,
+          "cycles": 35547951674,
+          "instructions": 63583480537,
+          "context_switches": 358203,
+          "cpu_migrations": 965,
+          "page_faults": 9612
+        },
+        "client": {
+          "task_clock_msec": 9946.48,
+          "cycles": 25733601996,
+          "instructions": 52476633584,
+          "context_switches": 14600,
+          "cpu_migrations": 121,
+          "page_faults": 3
+        },
+        "all_events_numeric_running_100_percent": true
+      },
+      "read": {
+        "status": "not_printed_due_to_stdout_budget",
+        "not_zero_or_failed": true
+      }
+    },
+    "scope": "One run per layer/condition. Differences versus control include time drift and sampling; no causal overhead or statistically stable tails claim."
+  }
+}
