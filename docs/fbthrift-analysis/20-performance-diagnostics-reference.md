@@ -215,7 +215,18 @@ BPF 工具正常退出或只打印 `target_pid` 不足以证明采到了目标�
 
 首轮相同业务下，64 KiB / C4 的 SEND QPS 约为 TCP 的 0.768 倍；64 KiB / C1 的 SEND 却更快。数值来自一次短运行，支持“负载相关”的观察，**没有直接证明某个瓶颈**。详细数值和证据边界见[结果第 3 节](18-two-host-results-20261021.md#3-首轮性能数值)。
 
-先用 `--diagnostic-points 65536:4` 单点四传输复测，再用 `baseline` 诊断选点确认 C1/C4、64B/64KiB 的差异。如下假设按优先级逐个验证：
+后续上传的 [more.log](../../tmp_log/20261021/1600-002/more.log) 回显又确认：`baseline-WlxbhkFp/run` 的功能 31/31 完成，性能 16 点各 3 次、共 48/48 完成且传输验证 valid。命令指定预热 2 秒、测量 5 秒，未展开实际时间窗口原件。64 KiB / C4 汇总如下（avg/P99 是分析器合并后的时延统计，不是三次 P99 的平均）：
+
+| 传输 | QPS | avg µs | P99 µs |
+| --- | ---: | ---: | ---: |
+| TCP | 13,507.07 | 292.147 | 380.927 |
+| SEND | 10,364.33 | 354.535 | 401.407 |
+| WRITE_IMM | 37,917.20 | 85.857 | 111.615 |
+| READ | 34,344.47 | 101.433 | 119.807 |
+
+SEND 三次 QPS（10386.4、10357.6、10349.0）均低于 TCP 三次中的最小值 13256.8，汇总低约 23.3%，因此劣化有重复证据。URMA 性能分组记录两端实际均为 2 MiB HugeTLB，不能把差异归因于本组基础页回退；也不能据此推断所有功能项的实际页模式。日志没有运行 commit/二进制哈希，上传日志的 Git 提交不能替代被测构建身份。这些结果仍未定位热点或等待来源。
+
+先用 `--diagnostic-points 65536:4` 单点四传输诊断，再用 `baseline` 诊断选点确认 C1/C4、64B/64KiB 的差异。如下假设按优先级逐个验证：
 
 | 假设 | 现有源码/计数依据 | 最小实验与预期观测 | 什么结果会削弱该假设 |
 | --- | --- | --- | --- |
@@ -225,7 +236,7 @@ BPF 工具正常退出或只打印 `target_pid` 不足以证明采到了目标�
 | adaptive timer/事件或线程抢占延迟 | timer wake late、policy yields/transitions 已输出 | 同样负载比较 busy / adaptive timer / adaptive event；看 CPU、tail、timer late、runqueue，而不是只看 QPS | busy 只加 CPU 不改善时延；迟到和调度等待很低 |
 | 编解码/分配掩盖网络优势 | serialize_cpu 是普通 binary 路径；client callback 有分配，服务端响应需要构造/编码 | app profile + perf hotspots；同业务字节对照 serialize/echo 与 CPU/EVB 调度；保证不是同时改变负载 | 三种 URMA/TCP 相同编解码占比且不构成主要时间，transport 改动有独立收益 |
 | NUMA/内存带宽或 TLB | 实际 huge、绑核/内存位置可核验，但 huge 本身不是瓶颈证据 | 固定 CPU/NUMA，system/strict huge 独立对照；必要时目标 PMU 事件 | 定位相同且相关计数无变化，改变页策略无重复收益 |
-| 首轮短测量或背景干扰 | 只有 1 次短窗口；尚无充分分布 | 相同二进制更长窗口、多次、随机/交错顺序；对照 host pressure 与后台流量 | SEND 劣化在独立重复中稳定，背景干扰无对应变化 |
+| 测量长度或背景干扰 | 后续 3 次短窗口已重现；仍缺长窗口与背景计数 | 相同二进制更长窗口、多次、随机/交错顺序；对照 host pressure 与后台流量 | SEND 劣化在独立重复中稳定，背景干扰无对应变化 |
 
 TX 容量推理不是要求一次容纳所有请求全部分片；实现可以等待 CQE 逐步继续发送。`tx_held_slots` 是内存 lease 占用，也不等于活动 WR/flight 数。只有容量与进度效率实验能判断增加容量是否有效。SEND 数据路径见[pump](../../thrift/transport/urmalab/Core.cpp#L505)，批量参数见[计划生成](../../tools/fbthrift-lab/v2_plans.py#L337)。
 

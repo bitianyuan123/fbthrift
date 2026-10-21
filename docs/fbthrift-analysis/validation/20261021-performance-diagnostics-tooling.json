@@ -41,7 +41,7 @@
     "tools/fbthrift-build/run-server1.sh": "ab9f2fe518f18747f27046e4d5baea3d52e7c6917b1129a9e5fef6a6a410610a"
   },
   "documentation_checks": {
-    "local_links": 176,
+    "local_links": 177,
     "shell_blocks_syntax": 41,
     "errors": []
   },
