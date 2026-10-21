@@ -1,0 +1,281 @@
+# TCP / URMA 性能诊断：观测能力、实验设计与优化依据
+
+本文面向开发者和性能工程师，解释“测到了什么、怎样比较、下一项实验能排除什么”。执行命令见[性能诊断操作指南](19-performance-diagnostics-workflow.md)，环境恢复与功能验收见[双机操作指南](16-two-host-workflow.md)。已经取得的硬件结果见[2026-10-21 结果](18-two-host-results-20261021.md)。
+
+当前工程已经具备 RPC 统计、连接统计、应用阶段采样、URMA 传输计数、进程/系统快照，以及独立的 perf stat、perf record、BPF 采集入口。**冷路径各阶段耗时、与 RPC 测量窗口严格对齐的 URMA 计数、每笔 WR 的 post→CQE 稀疏计时尚未实现。** 本文不会把现有计数解释成这些缺失的计时。
+
+## 1. 先确定问题和实验层次
+
+性能分析按以下顺序进行，每一层保留独立运行目录：
+
+| 层次 | 回答的问题 | 当前入口与输出 | 使用限制 |
+| --- | --- | --- | --- |
+| 无诊断基线 | 同一负载下哪种传输更快，重复是否稳定 | `baseline`；客户端 summary、transport summary、结果表 | 不混入应用采样或外部 profiler 的数值 |
+| 同时长无采样对照 | 诊断工具本身改变了多少性能 | 选择诊断层时先自动执行 `diagnostic-control`，负载点和时长与诊断相同 | 它也包含必要的 RPC 统计与资源采集，不是完全没有测量成本 |
+| 应用采样 | 延迟主要落在排队、编解码、处理还是响应写出 | `app`；request / processor / scheduler samples、server stages | 采样有开销；不同采样器不是同一组请求 |
+| CPU 计数 | 哪端消耗 CPU，指令、切换、缺页等怎样变化 | `perf-stat`；两端 perf 计数及运行比例 | 使用 profiler 自己的窗口；不直接算“每测量 RPC 的 cycles” |
+| CPU 热点 | 哪个线程、函数、调用链消耗在 CPU 上的时间 | `perf-record`；两端 data、self / children / TID 报告 | 栈质量、符号匹配、样本数和丢失情况都影响结论 |
+| 系统调用 | syscall 次数、错误返回及调用经过的墙钟时间 | `bpf-syscalls`；按 TID / syscall ID 聚合 | 不能观察用户态直接投递的全部 URMA 操作 |
+| 调度与等待 | 线程离开 CPU 多久，唤醒后何时运行 | `bpf-offcpu`；offcpu / runqueue 直方图及格式核验 | offcpu 不是全都阻塞；运行队列归因需核验内核字段 |
+
+本轮 `--diagnostic-points 65536:4` 选择请求/响应各 65536 字节、每连接最多 4 笔在途请求；`--diagnostic-points baseline` 选择 `(64,1)、(64,4)、(65536,1)、(65536,4)`。每点都比较 TCP、URMA SEND、WRITE_IMM、READ，连接数为 1。该参数选择 app/perf/BPF 及其无采样对照的负载，**不改变基础功能或 baseline 矩阵**。它不是任意大小/并发数扫描接口；更广扫描使用现有派生计划。见[选点解析](../../tools/fbthrift-lab/v2_plans.py#L23)、[配对生成](../../tools/fbthrift-lab/v2_plans.py#L190)、[对照与诊断计划生成](../../tools/fbthrift-lab/v2_plans.py#L350)。
+
+每轮外部 profiler 只运行一种，应用采样关闭；`app` 才开启应用采样。不要同时开启全部 profiler 后，把结果作为正式吞吐排名。`diagnostic-control` 与诊断层均预热 2 秒、测量 15 秒；外部工具请求采集 10 秒。每个选点每次重复增加 4 组无采样对照。仍需查看实际生成的 plan 和展开后的端点 argv，不能从指南默认值反推旧运行。见[采集隔离与时长](../../tools/fbthrift-lab/v2_plans.py#L242)。
+
+新版分析器从 effective plan 的 profile、应用采样开关、collector 和测量时长派生分组，不仅依赖 suite 名。旧记录缺少这些信息时保留 unknown，不把它当作无采样基线。见[measurement_signature](../../tools/fbthrift-lab/analyze.py#L14)。
+
+## 2. 已实现的观测与源码入口
+
+下表中的“计数”表示次数或字节累计，不表示相应操作已经有耗时分布。
+
+### 2.1 RPC、连接和应用阶段
+
+| 观测 | 记录及启用方式 | 实现入口 | 含义与边界 |
+| --- | --- | --- | --- |
+| RPC 成功、错误、超时、QPS、avg / P99 | 客户端 `record_type=summary`，始终记录；直方图始终累计 | [完成分类](../../thrift/benchmark/transport_lab/client.cpp#L757)、[summary](../../thrift/benchmark/transport_lab/client.cpp#L909) | QPS 用 window 成功数；时延用 cohort 成功请求。P99 是桶上界 |
+| 连接建立、关闭、轮次 | `connection_sample`；每轮每连接 | [连接创建](../../thrift/benchmark/transport_lab/client.cpp#L254)、[连接输出](../../thrift/benchmark/transport_lab/client.cpp#L835) | 建链终点是 transport 建立并构造 Rocket channel；不包含首笔 Rocket SETUP / RPC 的完整成本 |
+| 请求原始样本 | `--sample_every=N`；0 关闭；`--max_samples` 限制容量 | [issue](../../thrift/benchmark/transport_lab/client.cpp#L703)、[输出](../../thrift/benchmark/transport_lab/client.cpp#L893) | start、requestSent、complete、scheduled；含解码与必要结果检查，不能称为纯网卡 RTT |
+| 服务端健康计数及阶段 | `--enable_observer`；`--sample_every` 控制阶段采样 | [Observer](../../thrift/benchmark/transport_lab/server.cpp#L227) | received、admitted、reply、timeout、overload；readEnd→processBegin→processEnd→writeBegin→writeEnd |
+| 编解码采样 | `--profile_every=N`；0 关闭；预分配 contexts / records | [StageProfile](../../thrift/benchmark/transport_lab/StageProfile.h#L19) | preRead→postRead、preWrite→postWrite；另外保留中间区间及线程/root ID |
+| CPU executor 与 EventBase | `--scheduler_sample_every=N`；0 关闭 | [TaskObserver](../../thrift/benchmark/transport_lab/SchedulingProfile.h#L53)、[安装](../../thrift/benchmark/transport_lab/SchedulingProfile.h#L126) | task 等待/执行墙钟、IO loop 忙闲；不替换业务 executor 配置 |
+| 客户端 CPU、切换、缺页 | `resource_window`，`getrusage(RUSAGE_SELF)` | [快照](../../thrift/benchmark/transport_lab/client.cpp#L144)、[输出](../../thrift/benchmark/transport_lab/client.cpp#L973) | 全进程，包括 IO / setup 等线程；保存实际读取起止，不能假定与目标 measureBegin/End 完全一致 |
+| 请求调试正文留存策略 | `server_summary.request_debug_payload` | [统一策略](../../thrift/benchmark/transport_lab/ServerConfig.h#L8)、[输出](../../thrift/benchmark/transport_lab/server.cpp#L274) | lab 对 TCP/URMA 均关闭正文留存，保留请求元数据；避免有限 RX lease 被已完成请求调试缓存长期占用 |
+
+三个容易误读的区间：
+
+1. `postRead→preWrite` 包括处理、调度、响应构造及部分序列化准备，不是纯 handler CPU。当前生成代码在 `preWrite` 之前进行 size pass 和初始输出缓冲分配，因此 `preWrite→postWrite` 也不是完整“响应编码全部成本”。精确边界见[测量参考](../../thrift/benchmark/transport_lab/measurement-reference.md)。
+2. executor 的 task wait 从提交到该 executor 开始，不能覆盖此前全部 RequestPile 排队。task run 是墙钟区间，可能含被抢占时间，不是线程 CPU 时间。
+3. observer 关闭时，零健康计数表示没有启用这项观测；不能据此声称没有错误。真正验收仍看端点退出、client summary、transport/feature validation 和清理结果。
+
+### 2.2 URMA 数据面、内存和进程池
+
+| 观测 | 已输出的主要字段 | 实现入口 | 不应推导的结论 |
+| --- | --- | --- | --- |
+| 实际 transport 与覆盖 | `transport_summary`，客户端关闭前、服务端连接销毁时；server coverage | [客户端捕获](../../thrift/benchmark/transport_lab/client.cpp#L501)、[服务端捕获](../../thrift/benchmark/transport_lab/ServerTransportProfile.h#L22) | 配置写了 URMA 不等于实际使用；缺少服务端记录不能当成 0 字节 |
+| 投递、CQ 与拷贝 | post / send WR / receive post / CQE、batch / signaled / unsignaled、copied bytes、write errors | [统一字段](../../thrift/benchmark/transport_lab/UrmaMetrics.h#L59)、[Core 计数](../../thrift/transport/urmalab/Core.h#L135) | CQE 次数不是 WR 次数；严格模式只约束适配层 staging copy，不能称整个 RPC 没有拷贝 |
+| 轮询与唤醒 | `poll_calls`、`empty_polls`、arm / event、timer wakes / late ns；嵌套 `poll_policy` | [Core progress](../../thrift/transport/urmalab/Core.cpp#L1063)、[Async drive](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L641)、[策略字段](../../thrift/benchmark/transport_lab/UrmaMetrics.h#L113) | 顶层 poll 是 provider poll；嵌套 policy poll 是 Core progress，不能混算；event 不等于硬件 IRQ 数 |
+| 槽位与接收扫描 | `rx_held_slots`、`rx_ready_slots`、`tx_held_slots`、`rx_scan_steps`、release wakes / drains | [接收检查](../../thrift/transport/urmalab/Core.cpp#L1124)、[deliver](../../thrift/transport/urmalab/Core.cpp#L1179) | held 是快照占用，不是峰值时间序列；scan steps 不能直接换算耗时 |
+| WRITE_IMM / READ 协议 | write/read WR 与 bytes、control WR、notification、credit、offer/ack、credit stalls | [指标输出](../../thrift/benchmark/transport_lab/UrmaMetrics.h#L101) | 控制交互不是业务 RPC 数；stalls 次数不是累计等待时长 |
+| 实际内存 | requested/actual mode、logical/mapped bytes、requested/actual hugepage bytes、fallback errno/reason | [内存字段](../../thrift/benchmark/transport_lab/UrmaMetrics.h#L15)、[Arena 分配](../../thrift/transport/urmalab/ArenaMemory.cpp) | `prefer_hugetlb` 是请求；只有 actual `hugetlb` 才是大页样本 |
+| 进程池 | `process_pool_snapshot`：阶段、active connections、TX/RX 占用/高水位、miss、quarantine；native register/import/cache 与 prepared pool | [snapshot](../../thrift/benchmark/transport_lab/TransportConfig.h#L225)、[池指标](../../thrift/transport/urmalab/ProcessMemoryPool.h#L22) | 池开启不等于缓存命中；每连接 summary 可能重复报告同一个整池 allocation，不能逐连接相加 |
+| Native 注册/导入 | 阶段错误、成功注册计数、导入调用与缓存统计 | [注册调用](../../thrift/transport/urmalab/NativeProvider.cpp#L127)、[导入缓存](../../thrift/transport/urmalab/NativeProvider.cpp#L340) | 没有 registration/import 耗时直方图；`importFailures` 也可能含缓存容量/清理失败 |
+
+`Core.registration_calls` 是按成功 prepare 路径估算的逻辑次数（共享池为 0，私有 SEND 为 1，bulk 为 2），不是围绕每个 SDK 函数计数的探针。具体实现见[Core prepare](../../thrift/transport/urmalab/Core.cpp#L254)。分析真实 Native 注册复用时，结合 native pool 统计和实际 mode；不要把两个字段的差异判成漏注册。
+
+### 2.3 采集自身的成本
+
+应用阶段采样会读时钟、获取线程 ID，并对预分配记录池加锁；容量用尽会报告 miss/drop，而不会无限扩容。[StageProfile](../../thrift/benchmark/transport_lab/StageProfile.h#L36) 和 [SchedulingProfile](../../thrift/benchmark/transport_lab/SchedulingProfile.h#L53) 都能看到这些成本。关闭原始样本后，客户端仍有每 RPC 直方图累计、callback 对象分配、必要时钟读取和正确性检查；并非“完全无观测”。见[requestSent](../../thrift/benchmark/transport_lab/client.cpp#L429)、[issue callback 分配](../../thrift/benchmark/transport_lab/client.cpp#L726)、[Histogram](../../thrift/benchmark/transport_lab/Histogram.h#L32)。
+
+URMA Core 多数指标是所属线程上的整数累计；轮询策略本身不进行系统调用、动态分配或读时钟，读时钟在 Async 驱动层。不要未经测量就认定计数器是主要成本。逐包格式化、输出和全栈追踪则应留在独立诊断运行。
+
+## 3. 建链、冷启动、稳态和退役必须分开
+
+```mermaid
+sequenceDiagram
+    participant Main as 进程启动线程
+    participant Setup as setup executor
+    participant IO as EventBase
+    participant Peer as 对端
+    participant Retire as RetirementService 后台线程
+    Main->>Main: 配置 / 模板 / 进程池 / 预热资源
+    Main->>IO: 启动工作线程与连接
+    IO->>Setup: 提交 prepare
+    Setup->>Setup: 内存申请和预触页 / context、队列、注册
+    Setup-->>IO: prepare 完成
+    IO->>Peer: 控制连接和握手
+    IO->>Setup: 导入远端资源 / bind
+    Setup-->>IO: transport ready
+    IO->>Peer: Rocket SETUP + 预热 RPC
+    IO->>Peer: 测量窗口内 RPC
+    IO->>Peer: 停止新请求，排空在途请求
+    IO->>Peer: 优雅关闭 / FIN
+    IO->>Retire: 资源进入退役，等待安全释放
+```
+
+图是职责与阶段关系，不声称客户端/服务端执行次序完全对称。实际 prepare 与 bind 在 setup executor 上完成，再回到 EventBase；客户端 transport 建立还包含控制连接步骤。见[TransportFactory prepare/bind](../../thrift/transport/urma_rpc/TransportFactory.cpp#L195)。
+
+| 成本 | 当前能看到什么 | 如何设计实验 | 当前仍缺什么 |
+| --- | --- | --- | --- |
+| 进程启动、模板、池 prewarm | 进程/host 快照、`after_prewarm` process_pool_snapshot | 每次全新进程，单列启动到 ready；不能用后续连接统计代替 | prewarm 内部分配、注册、队列创建分别耗时 |
+| 首次连接 | connection attempt→ready | 私有/池、首次/同进程后续轮次分开；同一线程数/NUMA/资源预算 | setup 排队、alloc/prefault、create、register、握手、import/bind 子项计时 |
+| 首次请求与预热 | warmup 成功/错误/超时 | 单列首 RPC，控制预热策略；不把预热失败删去后继续声称完整成功 | 首次 Rocket SETUP 与首 RPC 各子步骤计时 |
+| 长连接稳态 | window QPS、cohort 时延、采样、传输累计计数 | 足够长的测量与多次重复；同配置不同诊断层单独运行 | 严格同窗 URMA counter 增量 |
+| 关闭/重连 | per-connection close、shutdown 成功/超时、跨轮 pool snapshot | 固定每连接工作量，比较同进程多轮；另算完整轮次 wall time | FIN、driver retire、最后 RX/TX lease 释放分别耗时 |
+
+关闭成功与注册内存可立即归还不是同一事件。Core 退役需要 provider 确认安全，并等待剩余 lease；后台退役服务可能继续执行。见[retire](../../thrift/transport/urmalab/Core.cpp#L1285)、[退役服务](../../thrift/transport/urmalab/Core.cpp#L1378)。池快照可辅助观察是否归还，当前未在普通 JSON 中完整导出私有 Core 的全局退役队列。因此不能只凭 close 很快声称“资源释放已完成”。
+
+当前 performance baseline 衡量长连接 RPC，不包含建链收益。短连接收益必须同时报告：建链、RPC、关闭、完整轮次 wall time、注册/导入复用和资源峰值。共享池把成本前移到 prewarm 时，不能仅比较后续 connect，然后声称全部启动更快。
+
+## 4. TCP 与三种 URMA 方式怎样公平比较
+
+固定同一组业务参数：方法、请求/响应字节、CPU work、IO / CPU 线程、连接数、每连接 inflight、闭环/开环、编码协议、IOBuf 模式、超时、预热/测量/排空时间、校验策略、应用采样策略。固定同一机器、绑核、NUMA、编译产物、依赖库、CPU 频率策略及后台负载。
+
+三种 URMA 方式各自记录必要的传输资源：slot bytes、TX/RX slots、max parts/writes、CQ 容量、chunk、batch、signal、polling、memory 实际模式、池配置。SEND 与 bulk 对资源的需求不同；公平比较要求业务相同和资源透明，不要求强行使用不满足协议需要的同一 RX 深度。
+
+建议分成四类结果：
+
+1. **应用可获得的总体收益**：当前可用的 TCP 配置对比指定 URMA 配置，明确包含大页/池/轮询选择的综合影响。
+2. **单一传输方式影响**：业务完全相同，三种 URMA mode 保持其他共同参数；各自必要资源差异逐项列出。
+3. **单项优化收益**：同一种 URMA 模式，仅改变 batch、signal、poll、memory 或 pool 中一项。
+4. **容量与可靠性**：连接规模、并发、长时间和关闭回收；不是仅看最高 QPS。
+
+使用 `system` / strict `hugetlb` 做大页对照。`prefer_hugetlb` 可能回退，必须按两端实际内存归类；一端 huge、一端 system 应单独成组。映射大小按实际 `arena_mapped_bytes` 计算资源占用；逻辑注册范围按 logical/registered 字段核对。大页不是每个 message slot 都按大页切分，详见[内存方案](17-memory-allocation.md)。
+
+对池模式，分别保存 `after_prewarm`、每轮连接前、连接关闭后和 worker 销毁后的 snapshot，核对 active、held、register/import 增量和 cache hit。全新进程、同进程重复连接、持续长连接是三种不同测试。不得把进程池“已开启”作为“已复用并获益”的替代证据。
+
+闭环的 offered load 由响应速度决定，适合比较饱和前后的服务能力；开环需同时报告发送计划、generator lag、inflight drop、late drop、成功和超时，避免以低实际发送量制造好看的尾延迟。现有开环实现见[客户端 arrival 调度](../../thrift/benchmark/transport_lab/client.cpp#L663)。
+
+## 5. 指标的分母与窗口
+
+### 5.1 RPC 内部的两个人群
+
+`window` 统计测量开始到结束之间完成的请求，可能包含预热期间发起但在测量窗口内完成的请求；`cohort` 统计测量窗口内发起/接受的请求，允许其在 drain 阶段结束。
+
+- `success_rps = window.success / (window.end_ns - window.begin_ns)`。
+- avg / P99 来自成功 cohort 的 start→complete；error / timeout 另有分布。
+- 业务吞吐按对应窗口成功数 × 请求/响应字节计算，注明单向还是双向。
+- 不把 window QPS 与 cohort latency 强行套入精确 Little 定律校验；边界在途、补发调度、请求分布和样本口径可能不同。
+- 失败项不能混进成功项均值，也不能只保留成功请求的 P99 而隐藏超时率。
+- 不用客户端 P99 减服务端 P99 得到网络 P99；两个分位数不是同一个请求，也不具有可直接相减的关系。
+
+对应实现与字段见[complete 分类](../../thrift/benchmark/transport_lab/client.cpp#L757)、[summary 窗口](../../thrift/benchmark/transport_lab/client.cpp#L936)。
+
+### 5.2 不同来源不能随意相除或相减
+
+| 来源 | 时间/人群 | 可以做 | 不可以做 |
+| --- | --- | --- | --- |
+| RPC window | client 本机 monotonic 目标区间 | 同业务窗口 QPS、成功字节吞吐 | 与远端 monotonic 时间戳相减求单向时延 |
+| client resource window | `getrusage` 实际读取区间、全进程 | CPU 秒 / 实际区间秒 = 平均占用核数；披露和 RPC 窗口偏差 | 假定与目标窗口完全同步、直接当纯 RPC worker CPU |
+| client transport summary | 连接生命周期至 RPC drain 后、transport close 前 | 同一 summary 内 WR、CQE、batch、copy、mode 核查 | lifetime WR / measure cohort.success 得到精确每 RPC WR |
+| server summary / transport | serve 生命周期；连接销毁时捕获 | 服务端覆盖、生命周期字节/错误、最终资源状态 | 用 client 窗口长度作为全部服务端计数的分母 |
+| `/proc` 两次快照 | 明确读取起止，可能跨采样成本 | 同 PID/start_ticks 的增量和实际间隔 | 进程退出缺记录当 0；新 PID 复用接到旧曲线上 |
+| perf / BPF | profiler attach 到停止，两个端点起止也不完全相同 | 同一次采集内 IPC、事件比例、每秒事件、热点 | profiler lifetime cycles / 测量窗口成功 RPC 数 |
+
+runner 在自身计时到预热时长后发起 profiler attach，并不是从应用读取 measureBegin 后同步启用；建链快慢也影响重叠程度。host agent 显式写入 `profiler_lifetime; not_exact_application_measure_window`。见[runner attach](../../tools/fbthrift-lab/run.py#L425)、[host agent](../../tools/fbthrift-lab/host_agent.py#L152)。延长稳态能减少边界相对影响，但不会自动建立严格同窗证据。
+
+平均批量 `send_wrs/post_calls`、signaled 比例、空轮询比例可用于同一连接生命周期的线索；先核对字段包含何种数据/控制 WR、零分母、阶段和采集完整性。多个连接合并应先求分子分母之和，再求比值，不能平均各连接的比例。两端实际内存是进程共享池时尤其不能重复加总。
+
+## 6. 从系统到代码定位瓶颈
+
+### 6.1 CPU、微架构和栈
+
+先看客户端、服务端各自 CPU 占用和各 TID 的分布，再看热点。一个 IO 线程满核与整机 CPU 利用率低可以同时成立；增加 CPU handler 线程也不能自动缓解单 IO 线程的 post/poll/parse 成本。
+
+`perf-stat` 从 task-clock、cycles、instructions、context switches、migrations、faults 开始。IPC 必须来自同一窗口、相同 scope 的 instructions/cycles；更低 IPC 只说明需要进一步检查，不能单独证明内存瓶颈。cache / TLB / stalled-cycle / 内存带宽事件需要目标 CPU 的实际 `perf list` 和厂商定义；不能把 x86 原始编码套到 ARM。事件与分组语法、权限和计数范围见 [perf-list](https://man7.org/linux/man-pages/man1/perf-list.1.html) 与 [perf_event_open](https://man7.org/linux/man-pages/man2/perf_event_open.2.html)。
+
+本轮 `--perf-events` 原样保留事件/组表达式，不会悄悄删掉不支持的事件。检查 `<not supported>`、`<not counted>`、time running / enabled 或 running percent。事件过多发生 multiplex 时，perf 可能缩放值；不要再手工缩放一次，也不要比较严重不同的运行覆盖。精简事件组重新测量通常比堆叠所有事件更有效。[perf-stat 文档](https://www.man7.org/linux/man-pages/man1/perf-stat.1.html)
+
+`profile_report.py` 的小摘要保留事件值、单位、runtime ns、running percent 与 multiplexed 状态，并报告缺失/无法解析；它不把计数归一化成 RPC。collector 同时保存有界 sysfs PMU 清单（设备数和事件文件名数均有上限，遗漏显式记录），只表示目标机公开了这些条目，不证明权限、事件可用或计数覆盖。Uncore/内存控制器事件通常还需要核对其 CPU/设备级 scope，不可自动归属目标 PID。[摘要工具](../../tools/fbthrift-lab/profile_report.py)、[PMU inventory](../../tools/fbthrift-lab/collect.py#L69)
+
+`perf-record` 当前按 PID 采样，默认 99 Hz、`dwarf,8192`，保存时间、CPU、period，生成 self、children 与 TID 报告。self 是函数本体样本，children 包含子调用，不应逐行累加 children 百分比。先检查真实 build ID、符号库、unknown 栈、有效样本与采集错误。DWARF 抓用户栈有成本；改 frame-pointer 方案前必须确保被测二进制和关键依赖保留 frame pointer，不能只改 perf 参数。[采集/解码实现](../../tools/fbthrift-lab/host_agent.py#L169)、[perf-record 文档](https://man7.org/linux/man-pages/man1/perf-record.1.html)
+
+热点优先按职责归类：业务/编解码、IOBuf/分配、Rocket parse/dispatch、URMA post/poll/slot scan、provider、libc、内核网络、调度。没有样本的线程不代表没有工作；只有 3 秒或少量样本时，不据几个百分点决定重构。
+
+### 6.2 内存、NUMA、注册与大页
+
+区分四种量：业务字节、用户态 arena、provider/驱动资源、整个进程/系统内存。arena 大小不能代表 RSS，更不能代表驱动所有锁定内存。
+
+当前 collector 保存 `/proc/PID/{stat,status,io,sched,schedstat}`、线程快照，并按配置间隔保存 smaps_rollup、numa_maps、maps。它们可以观察 CPU/缺页/驻留与 NUMA 分布，但 snapshot 的读取有时间跨度，已退出线程可能缺失。[采集代码](../../tools/fbthrift-lab/collect.py#L138)；字段含义见 [Linux proc 文档](https://docs.kernel.org/filesystems/proc.html)。
+
+system / hugetlb 对照检查：两端 actual mode、映射/逻辑大小、NUMA 归属、faults、TLB 事件（若支持）、CPU、QPS/P99、预热到 ready 的成本。当前 HugeTLB 路径包含显式分配、预触页和清零；这些成本属于冷路径，不能仅凭稳态缺页减少断言总成本更低。失败回退需保留 errno/reason，不能与 strict huge 结果混组。
+
+注册与 import 的 CPU 热点可从采样看到，但热点百分比不是调用次数或单次耗时。在 Native `registerSegment`、create context/JFC、import/bind 前后补低频计时，是后续明确的工程项。注册缓存节约与大页节约也要分别实验，不能一次同时改变。
+
+### 6.3 网络、设备与 IO
+
+系统 `/proc/net/dev`、SNMP/netstat、softirq 和设备统计帮助识别 TCP 重传、丢包、队列及内核 CPU 工作。它们通常共享 host 或 network namespace，包含其他业务；应保存阶段增量并核对背景流量。本轮另补 `/proc/interrupts`，可辅助判断中断在 CPU 上的分布，但不能据累计 IRQ 次数直接推导当前 RPC 的中断成本。Linux 的通用接口、协议与驱动统计口径不同，`/proc/net/dev` 还会合并部分字段，不能把不同来源直接等同。[Linux 网络统计](https://docs.kernel.org/networking/statistics.html)
+
+URMA 的数据面可能不经过普通 socket 网络栈；普通网口计数、TCP syscall 或 softirq 没增加，不能证明 URMA 没有传输。必须结合两端 actual URMA summary、有效收发和特性验证；需要设备带宽/拥塞结论时，再采集目标 URMA 设备/驱动公开计数及其版本定义。现有 raw transport bytes 也不是包含全部链路头部与重传的物理线速。
+
+磁盘方面，lab 业务 payload 来自内存；观察到 IO 时先核对日志、perf.data、core、系统后台任务与换页。进程 `io` 与系统 `diskstats` 是不同范围，本轮系统快照补采 `/proc/diskstats` 用于设备级前后对照。diskstats 大多是累计计数，需处理重启/设备重置；不重复累加同一块盘和它的分区；busy 时间、累计 IO 耗时不能当作每个 RPC 的磁盘等待。[Linux IO 统计](https://docs.kernel.org/admin-guide/iostats.html)
+
+新增 diskstats/interrupts 每文件最多保留 1 MiB，截断明确标记 partial；不存在/权限拒绝也保留状态。host snapshot 的 end 时间在全部读取完成后记录，增量计算需使用实际边界。[系统快照](../../tools/fbthrift-lab/collect.py#L198)
+
+### 6.4 调度、阻塞与异步归因
+
+CPU、内存、IO PSI 表示资源压力造成的停顿；关注同窗口 `total` 增量，并区分 some 与 full。系统 CPU full 没有与 memory/IO full 相同的可用语义，不用该字段推导“所有 CPU 已阻塞”。系统压力不能直接归属某个 RPC。[Linux PSI](https://docs.kernel.org/accounting/psi.html)
+
+`bpf-syscalls` 按 TID / syscall ID 聚合次数、负返回与 enter→exit 墙钟。长 futex/epoll 等可能是正常空闲，也可能是等待关键资源；要与吞吐、线程职责、offcpu 和应用队列一起看。该时间含调度影响，不能直接当内核实际执行 CPU 时间。
+
+`bpf-offcpu` 记录 switch-out→switch-in，保留离开时状态；只有核验目标 `sched_switch` 格式后才区分 runnable/preempt 并生成 runqueue 估计。睡眠到唤醒与唤醒到运行是两段；不能把所有离开 CPU 的时间称为调度器排队。当前脚本是聚合直方图，**没有通用 off-CPU 栈采集**，也没有完整锁竞争对象归因。[格式核验](../../tools/fbthrift-lab/host_agent.py#L256)、[脚本生成](../../tools/fbthrift-lab/host_agent.py#L378)
+
+BPF 工具正常退出或只打印 `target_pid` 不足以证明采到了目标事件。当前入口要求存在相应的实际聚合记录；只有表头、脚本编译信息或没有聚合数据应视为缺少采集证据，而不是“没有 syscall / 没有等待”。[聚合证据核验](../../tools/fbthrift-lab/host_agent.py#L318)
+
+进一步加 uprobe/kprobe 时，先枚举目标实际 probe/符号，限定 PID/TID、采集时间和聚合容量；优先已有稳定 tracepoint。bpftrace 语法与版本有关，当前部署版本和生成脚本应随结果保留。其 tracepoint/用户态探针及聚合用法参见 [bpftrace 官方教程](https://github.com/bpftrace/bpftrace/blob/master/docs/tutorial_one_liners.md?plain=1)。新增探针是专项实验，不能声称现有入口已经自动覆盖所有锁、注册函数或硬件提交。
+
+异步路径尤其要避免以下错误：
+
+- IO 线程调用 post 返回快，只说明提交 CPU 路径快，后续设备/CQ/调度等待不在该调用栈内。
+- `requestSent` / write callback 是各 transport 定义的发送完成边界，不等价于对端应用已经处理。
+- 软件观察到 CQE 的时刻晚于硬件产生 CQE；两者差值可能来自轮询/事件/抢占，现有计数不能分解。
+- processor root ID 可在同进程内关联部分调度记录，不是客户端 sequence 或 Rocket stream ID；不能按样本序号跨机拼成单个请求。
+- read/write 回调、handler、序列化与 transport 生命周期可能跨线程，函数采样的 inclusive 时间不能直接相加为端到端 RTT。
+
+## 7. 64 KiB / C4 SEND 劣化：待验证假设与证伪方法
+
+首轮相同业务下，64 KiB / C4 的 SEND QPS 约为 TCP 的 0.768 倍；64 KiB / C1 的 SEND 却更快。数值来自一次短运行，支持“负载相关”的观察，**没有直接证明某个瓶颈**。详细数值和证据边界见[结果第 3 节](18-two-host-results-20261021.md#3-首轮性能数值)。
+
+先用 `--diagnostic-points 65536:4` 单点四传输复测，再用 `baseline` 诊断选点确认 C1/C4、64B/64KiB 的差异。如下假设按优先级逐个验证：
+
+| 假设 | 现有源码/计数依据 | 最小实验与预期观测 | 什么结果会削弱该假设 |
+| --- | --- | --- | --- |
+| SEND 分片与 TX 容量限制流水线 | chunk=4072，64KiB 仅业务负载就至少 17 个分片；4 笔至少 68 个，当前该点 TX slots=32，Core 的 flight 跟踪也按此容量；真实还含协议和 IOBuf 分段 | 保存实际 WR / post / CQE 与 held；固定 mode/slot/batch，仅将 TX 容量按可承受预算增大，重复测量；看是否吞吐升、排队降 | 调整容量没有可重复收益，held 不高，CPU 热点也不在相关路径 |
+| 批量/选择性 CQE 未达到预期 | 配置 batch16 / signal16 只是上限/策略；批次末尾仍需 signaled | 对比 `(16,16)、(1,16)、(16,1)`，核对实际 batch / post / signal 比例与 CPU；三种 URMA 各做自身对照 | 比例确实显著改变，但 QPS/CPU/尾延迟不随之改善 |
+| 单 EventBase 在 post/poll/扫描耗尽预算 | Core 线性 RX 查找；Async 每 turn 限制 poll 次数和时间 | perf 按 TID 看 Core/Native/MetadataPool 热点；同时看 scan steps、empty polls、time/count budget yields；只改一项 poll budget | 热点在业务 handler/codec 或线程大量 offcpu；scan/poll 占比很低 |
+| adaptive timer/事件或线程抢占延迟 | timer wake late、policy yields/transitions 已输出 | 同样负载比较 busy / adaptive timer / adaptive event；看 CPU、tail、timer late、runqueue，而不是只看 QPS | busy 只加 CPU 不改善时延；迟到和调度等待很低 |
+| 编解码/分配掩盖网络优势 | serialize_cpu 是普通 binary 路径；client callback 有分配，服务端响应需要构造/编码 | app profile + perf hotspots；同业务字节对照 serialize/echo 与 CPU/EVB 调度；保证不是同时改变负载 | 三种 URMA/TCP 相同编解码占比且不构成主要时间，transport 改动有独立收益 |
+| NUMA/内存带宽或 TLB | 实际 huge、绑核/内存位置可核验，但 huge 本身不是瓶颈证据 | 固定 CPU/NUMA，system/strict huge 独立对照；必要时目标 PMU 事件 | 定位相同且相关计数无变化，改变页策略无重复收益 |
+| 首轮短测量或背景干扰 | 只有 1 次短窗口；尚无充分分布 | 相同二进制更长窗口、多次、随机/交错顺序；对照 host pressure 与后台流量 | SEND 劣化在独立重复中稳定，背景干扰无对应变化 |
+
+TX 容量推理不是要求一次容纳所有请求全部分片；实现可以等待 CQE 逐步继续发送。`tx_held_slots` 是内存 lease 占用，也不等于活动 WR/flight 数。只有容量与进度效率实验能判断增加容量是否有效。SEND 数据路径见[pump](../../thrift/transport/urmalab/Core.cpp#L505)，批量参数见[计划生成](../../tools/fbthrift-lab/v2_plans.py#L337)。
+
+不要用“把超时调大”作为性能修复；不要根据高 held 一项释放仍被上层引用的 IOBuf。已修复的请求调试正文留存有独立根因与回归，当前应先确认实际策略字段，再判断是不是同一问题。
+
+## 8. 优化顺序、收益和回归代价
+
+| 优化候选 | 进入条件 | 正向验证 | 必须同时验证 |
+| --- | --- | --- | --- |
+| 减少热路径日志/诊断 | profile 或系统 IO 显示格式化/输出成本 | 相同 workload 关闭可选采样后 CPU/QPS 改善 | 必要错误、实际传输、模式/内存身份和退出结果仍保留 |
+| 调整 batch / signal | post/CQE 成本占比高，实际批量偏小 | 单变量对照减少调用/CQE 且性能改善 | 低负载 tail、批尾完成、TX lease、FIN/关闭安全 |
+| RX/TX/metadata 索引优化 | scan 热点与规模共同增长 | 指令/扫描步数下降，规模扩展改善 | 乱序完成、重用、跨线程 lease release、错误退役；不是只跑 ping |
+| polling / 调度调整 | timer/预算/线程等待已有证据 | 同一资源下延迟或吞吐改善 | busy CPU 成本、公平性、空闲唤醒、停止与超时、有界工作量 |
+| 大页/NUMA | TLB/缺页/位置成本显著 | actual mode 已确认的独立对照 | prewarm 成本、mapped 预算、缺页失败与回退、远端页配置 |
+| 注册/连接池 | 冷路径 register/import 成本或重连压力明显 | 首轮/后续轮次成本降低、真实 cache hit | 完整启动成本、容量耗尽、并发回收、quarantine、长期资源上界 |
+| 编解码/分配 | CPU 栈和 app 阶段一致指向 codec/allocation | 业务相同、减少指令/分配、RPC 指标改善 | 内容/错误语义、IOBuf 所有权、strict staging copy 边界 |
+| handler 线程/CPU work | CPU executor 饱和或排队明显 | task wait/CPU 与吞吐共同改善 | IO 线程是否转为瓶颈、NUMA、过量线程调度和 P99 |
+
+### 发布构建与诊断构建
+
+正式性能使用相同优化等级的二进制；保留可追溯 build ID 和单独符号，不以“Release”标签代替实际 CMake/编译参数。调试构建、ASan/UBSan、全量校验与高频 profile 用于正确性/诊断，不与正式吞吐直接混排。
+
+目前已有运行时开关关闭原始请求、processor、scheduler 和 observer 采样，v2 无诊断基线会设置这些开关。没有实现“Release 自动删除所有计数器/日志”的统一编译开关；也没有证明这样做一定显著提升性能。
+
+若要进一步工程化，优先把高成本可选追踪与必要统计分开：稳定的最终 summary 和错误状态保留；细粒度时钟/trace 采样默认关闭、预分配有界存储、退出后格式化；用同一优化构建比较开启/关闭的测量扰动。只有确认分支/整数累计仍是显著热点后，再考虑编译时裁剪，并维持字段 schema 与“不可用”标识。不能让缺失统计被解释成零错误或零拷贝。
+
+## 9. 当前缺口与最小工程增补计划
+
+以下为**尚未实现**的能力，不属于本轮已有验收：
+
+| 优先级 | 增补内容 | 最小设计 | 为什么需要 |
+| --- | --- | --- | --- |
+| P1 | 冷路径分项计时 | 每连接/每 pool 的 setup 队列等待、alloc/prefault、context/queue、register、hello、import/bind、返回 IO；只在阶段边界读时钟 | 判断建链成本和池收益来自哪里，避免以 connect 总耗时猜注册瓶颈 |
+| P1 | 同窗 URMA 计数 | 在所属 EventBase 采集 begin/end counters，记录实际采集起止；与 client window 显式对应，server 另需协同边界 | 才能可靠计算每测量 RPC WR/post/CQE、每成功字节指令等组合指标 |
+| P1 | SDK 注册语义细分 | 保留旧逻辑字段，新增实际 attempt/success/failure/duration，pool/prepared 分开 | 区别模型计数、缓存命中和实际 SDK 工作 |
+| P2 | post→CQE 稀疏软件时延 | 默认关闭；每连接固定有界采样；记录 post accepted 与 observe CQE；标明 selective-signaling 分组、丢样与覆盖 | 区分提交和观察完成的间隔；它仍不是设备本体或纯链路时延 |
+| P2 | 退役可观测 | 导出既有 pending/quarantine，并增加 submit→driver retire→最后 lease release 时间 | close 成功后是否及时释放、池是否存在资源拖尾 |
+| P2 | 诊断窗口严格同步 | 由应用阶段事件控制或记录 perf enable/disable 的实际对应关系 | 将当前“重叠稳态”提升为可计算每 RPC 开销的同窗采集 |
+
+增加计时前应先用已有工具证明缺口确实阻碍判断。不要先为每个 WR 常开高分辨率时钟、全栈或日志；这会改变正在测的路径。新字段应有开关、容量、丢样、时钟域和人口定义，测试覆盖成功、错误、超时、关闭与复用。
+
+## 10. 每轮结论应怎样写
+
+每项结论附以下信息，足够复核即可，无需默认转移整个结果目录：
+
+1. 运行身份：两端 commit、编译/依赖身份、机器/boot、工作负载、NUMA、实际 mode/pool/memory、采集配置。
+2. 有效性：端点退出、传输/特性验证、清理；profile 是否真正采集、事件是否支持、栈/样本覆盖。
+3. 基线：每点重复次数、各次 QPS/avg/P99、CPU、离散程度；剔除项及理由公开保留。
+4. 线索：哪端哪线程、哪个阶段/函数/计数变化；声明测量窗口和分母。
+5. 假设与实验：每次只改什么、预期怎样、什么观测会反驳。
+6. 结论边界：已证明、支持但未证明、仍缺的证据；未采集字段不是零。
+
+有了基线和一个可验证假设，再选择下一层采样。执行者按[操作指南](19-performance-diagnostics-workflow.md)完成当前步骤即可；无需把本文所有专项实验都当作下一次测试的前置条件。

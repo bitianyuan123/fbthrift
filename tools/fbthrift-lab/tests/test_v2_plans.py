@@ -54,11 +54,58 @@ class PlanTests(unittest.TestCase):
         self.plans = v2_plans.generate(self.base, "unit")
 
     def test_round_counts(self):
-        self.assertEqual(len(self.plans), 14)
+        self.assertEqual(len(self.plans), 15)
         self.assertEqual(len(runner.matrix(self.plans["functional"])), 22)
         self.assertEqual(len(runner.matrix(self.plans["comparison"])), 38)
         self.assertEqual(len(runner.matrix(self.plans["concurrency-small"])), 64)
         self.assertEqual(len(runner.matrix(self.plans["functional-send-large"])), 2)
+        for name in ("diagnostic-control", "app", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
+            self.assertEqual(len(runner.matrix(self.plans[name])), 8)
+            self.assertEqual({(c["payload_bytes"], c["inflight"])
+                              for c in self.plans[name]["cases"]}, {(64, 1)})
+
+    def test_diagnostic_point_parser_rejects_invalid_or_duplicate_loads(self):
+        self.assertEqual(v2_plans.parse_diagnostic_points("baseline"),
+                         ((64, 1), (64, 4), (65536, 1), (65536, 4)))
+        self.assertEqual(v2_plans.parse_diagnostic_points("65536:4, 64:1"), ((65536, 4), (64, 1)))
+        for value in ("", " ", "64", "64:1,", "64:1,64:1", "baseline,64:1",
+                      "64:16", "2097152:1", "64:0", "64:-1", "64:1:4", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                v2_plans.parse_diagnostic_points(value)
+
+    def test_selected_points_preserve_all_other_matrices_and_pair_transports(self):
+        diagnostics = {"diagnostic-control", "app", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"}
+        selected = v2_plans.generate(self.base, "unit", diagnostic_points="65536:4")
+        all_points = v2_plans.generate(self.base, "unit", diagnostic_points="baseline")
+        for name, plan in selected.items():
+            if name not in diagnostics:
+                self.assertEqual(plan, self.plans[name])
+                self.assertEqual(all_points[name], self.plans[name])
+                continue
+            self.assertEqual(len(plan["cases"]), 4)
+            self.assertEqual(len(runner.matrix(all_points[name])), 32)
+            self.assertEqual({(c["transport"], c["transfer_mode"]) for c in plan["cases"]},
+                             {("tcp", "send"), ("urma", "send"),
+                              ("urma", "write_imm"), ("urma", "read")})
+            baseline = [c for c in self.plans["comparison"]["cases"]
+                        if (c["payload_bytes"], c["inflight"]) == (65536, 4)]
+            self.assertEqual(plan["cases"], baseline)
+            self.assertEqual((plan["warmup_ms"], plan["duration_ms"]), (2000, 15000))
+            self.assertIn("--max_request_bytes=65536", plan["server"]["argv"])
+        control = selected["diagnostic-control"]
+        self.assertEqual(control["profile"], {"mode": "none"})
+        self.assertIn("--enable_observer=false", control["server"]["argv"])
+        self.assertIn("--sample_every=0", control["client"]["argv"])
+
+    def test_perf_event_expression_is_preserved_only_for_stat(self):
+        events = "task-clock,{cycles,instructions},context-switches,page-faults"
+        selected = v2_plans.generate(self.base, "unit", perf_events=events)
+        self.assertEqual(selected["perf-stat"]["profile"]["events"], events)
+        for name in selected.keys() - {"perf-stat"}:
+            self.assertEqual(selected[name], self.plans[name])
+        for value in ("", " \t", None):
+            with self.subTest(value=value), self.assertRaises(ValueError):
+                v2_plans.generate(self.base, "unit", perf_events=value)
 
     def test_host_and_library_identity_preserved_and_artifacts_isolated(self):
         self.assertEqual(self.base, self.before)

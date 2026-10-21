@@ -13,6 +13,7 @@
 三份主指南的分工是：**本文负责构建参考**，
 [应用指南](../../thrift/benchmark/transport_lab/README.md)负责负载、指标和瓶颈分析，
 [双机指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)负责实际执行和验收。
+功能已通过、需要定位 TCP/URMA 差异时，使用[性能诊断操作](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)：相同负载的无采样对照、应用采样、perf/BPF 分开执行。
 已通过 TCP 本机测试、准备比较 TCP/URMA 的用户，直接按双机指南继续；不必先做
 本文第 8 步的独立 `native-intro` 教学构建，再为组合入口重编一次。
 

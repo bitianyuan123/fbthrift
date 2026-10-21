@@ -11,6 +11,75 @@ from pathlib import Path
 from collect import dump_json, key_values
 
 
+def measurement_signature(execution):
+    """Derive collection identity from the executed plan, not case labels.
+
+    Missing legacy metadata stays unknown. In particular an old artifact
+    without sampling flags is not evidence of an uninstrumented baseline.
+    """
+    plan = execution.get("effective_plan")
+    if not isinstance(plan, dict):
+        plan = {}
+    profile = plan.get("profile", {"mode": "none"})
+    mode = profile.get("mode", "none") if isinstance(profile, dict) else "unknown"
+    variables = {}
+    for source in (plan.get("variables"), execution.get("parameters")):
+        if isinstance(source, dict):
+            variables.update(source)
+    application = {}
+    for role, names in (
+            ("server", ("enable_observer", "sample_every", "profile_every", "scheduler_sample_every",
+                        "profile_contexts", "profile_records")),
+            ("client", ("sample_every", "max_samples"))):
+        flags = dict.fromkeys(names)
+        endpoint = plan.get(role, {})
+        argv = endpoint.get("argv", []) if isinstance(endpoint, dict) else []
+        if not isinstance(argv, list):
+            argv = []
+        for index, arg in enumerate(argv):
+            if not isinstance(arg, str) or not arg.startswith("--"):
+                continue
+            name, separator, value = arg[2:].partition("=")
+            negated = name == "noenable_observer"
+            if negated:
+                name = "enable_observer"
+            if name not in names:
+                continue
+            if not separator:
+                value = argv[index + 1] if index + 1 < len(argv) else None
+                if value is None or isinstance(value, str) and value.startswith("--"):
+                    value = "true" if name == "enable_observer" else None
+            try:
+                value = value.format_map(variables)
+                if name == "enable_observer":
+                    flags[name] = {"true": True, "false": False, "1": True, "0": False,
+                                   "t": True, "f": False, "yes": True, "no": False}[value.lower()]
+                    if negated:
+                        flags[name] = not flags[name]
+                else:
+                    rate = int(value)
+                    flags[name] = rate if rate >= 0 else None
+            except (AttributeError, KeyError, TypeError, ValueError):
+                flags[name] = None
+        application[role] = flags
+    values = [application["server"][name] for name in (
+        "enable_observer", "sample_every", "profile_every", "scheduler_sample_every")]
+    values.append(application["client"]["sample_every"])
+    if mode in ("perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
+        layer = mode
+    elif mode != "none":
+        layer = "unknown"
+    elif any(value is not None and value > 0 for value in values):
+        layer = "app"
+    elif all(value is not None for value in values):
+        layer = "baseline"
+    else:
+        layer = "unknown"
+    return {"layer": layer, "profile": profile, "application": application,
+            "collector": plan.get("collector"),
+            "workload_window": {key: plan.get(key) for key in ("warmup_ms", "duration_ms")}}
+
+
 def read_jsonl(path):
     records, errors = [], []
     if not Path(path).exists():
@@ -628,6 +697,7 @@ def analyze_run(directory):
         elif feature_validation["status"] not in ("valid", "not_requested"):
             status = feature_validation["status"]
     comparison_parameters = dict(run["parameters"])
+    comparison_parameters["measurement_profile"] = measurement_signature(run)
     if expected_transport == "urma":
         comparison_parameters["observed_arena_memory"] = {
             role: arena_profiles([r for r in raw_records[role]

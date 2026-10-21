@@ -1,0 +1,62 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-21",
+  "scope": "Local Python tooling and read-only collector verification; not target ARM/URMA profiler or bottleneck acceptance",
+  "tests": [
+    {
+      "command": "python3 -B -m unittest discover -s tools/fbthrift-lab/tests -v",
+      "passed": 122,
+      "failed": 0
+    },
+    {
+      "command": "python3 -B tools/fbthrift-build/entry_test.py",
+      "passed": 54,
+      "failed": 0
+    }
+  ],
+  "local_smoke": {
+    "owned_perf_stat_task_clock": "attached to an owned Python workload; tool exit 0, parsed C-locale counter with runtime and running_percent=100",
+    "proc_inventory": "bounded diskstats/interrupts and PMU sysfs enumeration read successfully; no target counter support implied"
+  },
+  "features": [
+    "matching diagnostic loads and uninstrumented control",
+    "collection configuration and workload-window comparison isolation",
+    "bounded stdout report with perf runtime coverage",
+    "real BPF aggregates required for capture presence",
+    "explicit thread enumeration failures",
+    "bounded disk/IRQ/PMU inventory and corrected host snapshot end timestamp"
+  ],
+  "not_implemented": [
+    "SDK cold-path operation latency breakdown",
+    "exact profiler and application-window synchronization",
+    "per-WR software post-to-CQE latency",
+    "same-window URMA transport-counter deltas"
+  ],
+  "source_sha256": {
+    "tools/fbthrift-lab/v2_plans.py": "674ca79e8888235cdda480276f27a228a0ffb536ed2afa3a7b7a9b22a5ba5eef",
+    "tools/fbthrift-lab/analyze.py": "0661464b95f2452da31ba7e8ae04d4a445edd66af5e0ee5c1498eeb334b67320",
+    "tools/fbthrift-lab/collect.py": "9d9f2919101fea8fc74eb3708844725945df92254948fe38bb2c4f4277f6dc66",
+    "tools/fbthrift-lab/host_agent.py": "ef5cc6261751fb4582af0c2298c6e0ffe641525ac9a858a905af405210f0e0fc",
+    "tools/fbthrift-lab/profile_report.py": "80c017a4fcce71d2f1c30a5eb8d84850f19b9ab65a368cf3974467c1b3fe72aa",
+    "tools/fbthrift-build/run-server1.sh": "ab9f2fe518f18747f27046e4d5baea3d52e7c6917b1129a9e5fef6a6a410610a"
+  },
+  "documentation_checks": {
+    "local_links": 176,
+    "shell_blocks_syntax": 41,
+    "errors": []
+  },
+  "plan_only_smoke": {
+    "selected_suites": [
+      "app",
+      "perf-stat"
+    ],
+    "diagnostic_points": "65536:4",
+    "selected_process_pairs": 43,
+    "functional_pairs": 31,
+    "control_pairs": 4,
+    "app_pairs": 4,
+    "perf_stat_pairs": 4,
+    "ssh_executed": false,
+    "hardware_accessed": false
+  }
+}

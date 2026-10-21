@@ -2,6 +2,7 @@
 """Linux /proc readers. Missing data is explicit; clocks never cross hosts."""
 from __future__ import annotations
 
+import bisect
 import hashlib
 import json
 import os
@@ -21,6 +22,66 @@ def read(path):
         return {"status": "not_found"}
     except OSError as exc:
         return {"status": "error", "error": str(exc)}
+
+
+def read_bounded(path, limit_bytes):
+    """Keep a bounded prefix; proc/sysfs stat sizes do not describe their data."""
+    try:
+        with Path(path).open("rb") as stream:
+            data = stream.read(limit_bytes + 1)
+    except PermissionError as exc:
+        return {"status": "permission_denied", "error": str(exc)}
+    except FileNotFoundError:
+        return {"status": "not_found"}
+    except OSError as exc:
+        return {"status": "error", "error": str(exc)}
+    truncated = len(data) > limit_bytes
+    prefix = data[:limit_bytes]
+    return {"status": "partial" if truncated else "valid",
+            "text": prefix.decode(errors="replace"), "limit_bytes": limit_bytes,
+            "included_bytes": len(prefix), "truncated": truncated,
+            "omitted_bytes_at_least": int(truncated)}
+
+
+def directory_names(path, limit, *, directories_only=False):
+    """Count entries while retaining only a bounded, sorted set of names."""
+    names, count = [], 0
+    try:
+        with os.scandir(path) as entries:
+            for entry in entries:
+                if directories_only and not entry.is_dir():
+                    continue
+                count += 1
+                bisect.insort(names, entry.name)
+                if len(names) > limit:
+                    names.pop()
+    except PermissionError as exc:
+        return {"status": "permission_denied", "error": str(exc), "names": []}
+    except FileNotFoundError:
+        return {"status": "not_found", "names": []}
+    except OSError as exc:
+        return {"status": "error", "error": str(exc), "names": []}
+    return {"status": "partial" if count > limit else "valid", "names": names,
+            "entry_count": count, "limit": limit, "omitted_count": count - len(names),
+            "truncated": count > limit}
+
+
+def pmu_inventory(root=Path("/sys/bus/event_source/devices"),
+                  device_limit=64, event_limit=64, value_limit_bytes=512):
+    """Advertised PMUs are inventory, not proof that a counter can be opened."""
+    root = Path(root)
+    listing = directory_names(root, device_limit, directories_only=True)
+    devices = {}
+    for name in listing["names"]:
+        path = root / name
+        devices[name] = {
+            "files": {field: read_bounded(path / field, value_limit_bytes)
+                      for field in ("type", "cpumask", "cpus")},
+            "event_files": directory_names(path / "events", event_limit),
+        }
+    return {"source_directory": str(root), "listing": listing, "devices": devices,
+            "value_limit_bytes": value_limit_bytes,
+            "scope": "sysfs PMU presence and event-file names (including possible scale/unit metadata) only; not proof of perf_event_open permission, usable hardware events, or time_enabled/time_running coverage"}
 
 
 def parse_stat(text):
@@ -86,8 +147,16 @@ def process_snapshot(pid, with_smaps=False):
     threads = {}
     try:
         tids = sorted(base.joinpath("task").iterdir(), key=lambda p: int(p.name))
-    except OSError:
+        thread_enumeration = {"status": "valid", "enumerated_count": len(tids)}
+    except PermissionError as exc:
         tids = []
+        thread_enumeration = {"status": "permission_denied", "error": str(exc)}
+    except FileNotFoundError:
+        tids = []
+        thread_enumeration = {"status": "not_found"}
+    except OSError as exc:
+        tids = []
+        thread_enumeration = {"status": "error", "error": str(exc)}
     for tid in tids:
         threads[tid.name] = {
             "stat": parsed_stat(tid / "stat"),
@@ -104,7 +173,10 @@ def process_snapshot(pid, with_smaps=False):
         "page_size": os.sysconf("SC_PAGE_SIZE"),
         "files": files,
         "threads": threads,
-        "thread_coverage": "enumerated_during_snapshot; exited_threads_may_be_missing",
+        "thread_enumeration": thread_enumeration,
+        "thread_coverage": ("enumerated_during_snapshot; exited_threads_may_be_missing"
+                            if thread_enumeration["status"] == "valid"
+                            else "thread_enumeration_failed; no per-thread coverage"),
     }
 
 
@@ -130,12 +202,16 @@ def host_snapshot():
         "/proc/net/dev", "/proc/net/snmp", "/proc/net/netstat",
         "/proc/pressure/cpu", "/proc/pressure/memory", "/proc/pressure/io",
     )
+    files = {path: read(path) for path in paths}
+    for path in ("/proc/diskstats", "/proc/interrupts"):
+        files[path] = read_bounded(path, 1048576)
+    memory_pages = page_configuration()
     return {
         "record_type": "host_snapshot",
         "monotonic_begin_ns": begin,
         "monotonic_end_ns": time.monotonic_ns(),
-        "files": {path: read(path) for path in paths},
-        "memory_pages": page_configuration(),
+        "files": files,
+        "memory_pages": memory_pages,
         "scope": "host_or_network_namespace_shared_with_other_workloads",
     }
 
@@ -223,6 +299,7 @@ def capabilities():
             perf["status"] = "permission_denied"
     return {
         "perf_task_clock_probe": perf,
+        "pmu_inventory": pmu_inventory(),
         "bpftrace": run_tool(["bpftrace", "--version"]),
         "btf": read("/sys/kernel/btf/vmlinux")["status"] if not Path("/sys/kernel/btf/vmlinux").exists() else "present",
         "bpf_attach_permission": "not_tested_until_requested",

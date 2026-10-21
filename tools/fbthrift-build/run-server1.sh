@@ -20,6 +20,9 @@ import uuid
 
 SCRIPT = pathlib.Path(sys.argv[1]).resolve()
 ROOT = SCRIPT.parents[2]
+sys.path.insert(0, str(ROOT / "tools/fbthrift-lab"))
+from host_agent import bpf_capture_evidence
+from profile_report import perf_stat
 PYTHON = sys.executable
 ACTIVE_OUTPUT = None
 ACTIVE_WORKFLOW = None
@@ -561,10 +564,14 @@ def write_strict_plan(args, output, comparison):
     return path
 
 
-def write_v2_plans(output, comparison):
+def write_v2_plans(output, comparison, diagnostic_points="64:1", perf_events=None):
     destination = output / "v2-plans"
-    run([PYTHON, ROOT / "tools/fbthrift-lab/v2_plans.py",
-         "--base", comparison, "--output", destination])
+    command = [PYTHON, ROOT / "tools/fbthrift-lab/v2_plans.py",
+               "--base", comparison, "--output", destination,
+               "--diagnostic-points", diagnostic_points]
+    if perf_events is not None:
+        command += ["--perf-events", perf_events]
+    run(command)
     index = json.loads((destination / "index.json").read_text())
     for entry in index["plans"].values():
         path = pathlib.Path(entry["path"]).resolve()
@@ -576,7 +583,8 @@ def write_v2_plans(output, comparison):
 
 
 STAGES = ("preflight", "build", "deploy", "run", "analyze")
-SUITES = ("functional", "baseline", "pool", "app", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu")
+DIAGNOSTIC_SUITES = ("app", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu")
+SUITES = ("functional", "baseline", "pool", *DIAGNOSTIC_SUITES)
 
 
 def selection(text, allowed, kind):
@@ -603,7 +611,7 @@ def prepare_workflow(args, output, bin_dir, library):
     # Retain the old regressions as explicitly unselected auxiliary plans.
     write_plan(args, output, bin_dir, library, local=True)
     write_strict_plan(args, output, comparison)
-    v2 = write_v2_plans(output, comparison)
+    v2 = write_v2_plans(output, comparison, args.diagnostic_points, args.perf_events)
     destination = output / "connection-plans"
     run([PYTHON, ROOT / "tools/fbthrift-lab/connection_pool_lab.py", "prepare",
          "--base", comparison, "--output", destination,
@@ -615,7 +623,7 @@ def prepare_workflow(args, output, bin_dir, library):
         "schema_version": 1, "status": "prepared_not_executed",
         "source_root": str(source_root(ROOT)), "project_root": str(ROOT), "artifact_root": str(output),
         "stages_requested": args.stages, "suites_requested": args.suites,
-        "scale": args.scale, "two_host": True,
+        "scale": args.scale, "two_host": True, "diagnostic_points": v2["diagnostic_points"],
         "stage_status": {stage: {"status": "not_executed" if stage in args.stages else "skipped",
                                   "reason": None if stage in args.stages else "not_selected"} for stage in STAGES},
         "plans": [],
@@ -628,7 +636,8 @@ def prepare_workflow(args, output, bin_dir, library):
     ordered = [("v2", "functional", "functional"), ("v3", "functional", "functional"),
                ("v2", "functional-send-large", "functional"), ("v2", "comparison", "baseline")]
     ordered += [("v3", name, "pool") for name in ("active", "churn", "churn-pause", "prepared")]
-    ordered += [("v2", name, name) for name in SUITES if name not in ("functional", "baseline", "pool")]
+    ordered += [("v2", "diagnostic-control", "diagnostic-control")]
+    ordered += [("v2", name, name) for name in DIAGNOSTIC_SUITES]
     seen = {(generation, name) for generation, name, _ in ordered}
     ordered += [("v2", name, "auxiliary") for name in v2["plans"] if ("v2", name) not in seen]
     for generation, name, suite in ordered:
@@ -657,6 +666,8 @@ def prepare_workflow(args, output, bin_dir, library):
         run([PYTHON, ROOT / "tools/fbthrift-lab/run.py", path,
              "--output", output / "unused-validation-target", "--validate-only"])
         selected = suite in args.suites or suite == "functional" and bool(args.suites)
+        if suite == "diagnostic-control":
+            selected = any(mode in args.suites for mode in DIAGNOSTIC_SUITES)
         entry = {
             "id": generation + "-" + name, "suite": suite, "generation": generation,
             "plan": str(path), "plan_relative": str(path.relative_to(output)),
@@ -683,7 +694,7 @@ def prepare_workflow(args, output, bin_dir, library):
 
 def capture_quality(entry):
     """Both endpoints must provide actual capture evidence, not just exit zero."""
-    if entry["suite"] not in SUITES[3:]:
+    if entry["suite"] not in DIAGNOSTIC_SUITES:
         return {"status": "not_requested"}
     results = []
     for path in sorted(pathlib.Path(entry["result_dir"]).glob("*/run.json")):
@@ -706,13 +717,11 @@ def capture_quality(entry):
             event_evidence = None
             if mode == "perf-stat":
                 text = raw.read_text(errors="replace") if nonempty else ""
-                numeric = sum(bool(re.fullmatch(r"[+\-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+\-]?\d+)?", line.split(";", 1)[0].strip().replace(",", "")))
-                              for line in text.splitlines() if ";" in line and not line.startswith("#"))
-                unsupported, uncounted = text.count("<not supported>"), text.count("<not counted>")
-                event_evidence = {"numeric_events": numeric, "not_supported": unsupported, "not_counted": uncounted}
-                sampled = numeric > 0 and unsupported == uncounted == 0
+                event_evidence = perf_stat(text)
+                sampled = event_evidence["status"] == "parsed"
             if nonempty and mode.startswith("bpf"):
-                sampled = "@" in raw.read_text(errors="replace")
+                event_evidence = bpf_capture_evidence(raw.read_text(errors="replace"), mode)
+                sampled = event_evidence["sample_evidence"]
             if mode == "perf-record":
                 decoded = path.parent / role / (role + ".perf-record.script.txt")
                 sampled = decoded.is_file() and any(line.strip() and not line.startswith("#") for line in decoded.read_text(errors="replace").splitlines())
@@ -1007,10 +1016,15 @@ def check_peer(args, output, report):
 
 def main():
     global ACTIVE_OUTPUT, ACTIVE_WORKFLOW
+    from v2_plans import DEFAULT_PERF_EVENTS, checked_perf_events, parse_diagnostic_points
     parser = argparse.ArgumentParser(description="Build and test an isolated fbthrift lab on server1.")
     parser.add_argument("--stages", default="preflight,build,deploy,run,analyze", help="comma-separated preflight,build,deploy,run,analyze; analyze-only is offline")
     parser.add_argument("--suites", default="functional,baseline,pool", help="functional,baseline,pool,app,perf-stat,perf-record,bpf-syscalls,bpf-offcpu or all")
     parser.add_argument("--scale", choices=("quick", "full"), default="quick")
+    parser.add_argument("--diagnostic-points", default="64:1",
+                        help="app/perf/BPF loads: baseline or size:inflight pairs; sizes 64/65536, inflight 1/4")
+    parser.add_argument("--perf-events", default=DEFAULT_PERF_EVENTS,
+                        help="perf-stat event/group expression; unsupported events are not silently removed")
     parser.add_argument("--results", type=pathlib.Path, help="existing workflow output for offline --stages=analyze")
     parser.add_argument("--role", choices=("server", "peer"), default="server")
     parser.add_argument("--output", type=pathlib.Path)
@@ -1057,6 +1071,9 @@ def main():
     try:
         args.stages = selection(args.stages, STAGES, "stages")
         args.suites = selection(args.suites, SUITES, "suites")
+        args.diagnostic_points = ",".join(
+            f"{size}:{inflight}" for size, inflight in parse_diagnostic_points(args.diagnostic_points))
+        args.perf_events = checked_perf_events(args.perf_events)
     except ValueError as error:
         parser.error(str(error))
     if args.preflight_only:

@@ -5,6 +5,7 @@ from __future__ import annotations
 import base64
 import ast
 import hashlib
+import io
 import json
 import math
 import os
@@ -160,7 +161,7 @@ class Agent:
         profile_role = role + "_profiler"
         layout = None
         if mode == "perf-stat":
-            argv = ["perf", "stat", "-x", ";", "-o", str(self.path(prefix + ".txt")),
+            argv = ["perf", "stat", "--no-big-num", "-x", ";", "-o", str(self.path(prefix + ".txt")),
                     "-e", request.get("events", "task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults"),
                     "-p", str(pid), "--", "sleep", str(duration)]
         elif mode == "perf-record":
@@ -181,7 +182,9 @@ class Agent:
         else:
             raise ValueError("unknown profiler")
         try:
-            result = self.request({"op": "start", "role": profile_role, "argv": argv})
+            # Machine-readable counters must not depend on the SSH login locale.
+            result = self.request({"op": "start", "role": profile_role, "argv": argv,
+                                   "env": {"LC_ALL": "C"}})
         except FileNotFoundError as exc:
             return {"status": "not_installed", "error": str(exc)}
         return {"status": "started_not_yet_validated", "argv": argv, **result,
@@ -310,6 +313,66 @@ def sched_switch_layout_from_host():
                     "format": record["text"], "read_attempts": attempts}
     return {"status": "not_collected", "runqueue_attribution": "disabled",
             "reason": "sched_switch format unavailable", "read_attempts": attempts}
+
+
+def bpf_capture_evidence(text, mode):
+    """Recognize positive aggregate data, never bookkeeping map contents."""
+    allowed = {"bpf-syscalls": {"calls", "wall_us"},
+               "bpf-offcpu": {"offcpu_us", "runqueue_us"}}
+    if mode not in allowed:
+        raise ValueError("unknown BPF capture mode")
+    counts = {"calls_nonzero_entries": 0, "wall_us_nonzero_buckets": 0,
+              "offcpu_us_nonzero_buckets": 0, "runqueue_us_nonzero_buckets": 0}
+    header = re.compile(r"^@(calls|wall_us|offcpu_us|runqueue_us)\[([0-9]+(?:,\s*-?[0-9]+)*)\]:\s*(.*?)\s*$")
+    bound = r"(?:-?[0-9]+(?:\.[0-9]+)?[kKMGTPE]?|[-+]?inf)"
+    bucket = re.compile(r"^\s*(?:\[" + bound + r"\]|[\[(]" + bound + r",\s*" +
+                        bound + r"[)\]])\s+([0-9]+)\s+\|[^|]*\|\s*$")
+    recognized, unrecognized, oversized = 0, 0, 0
+    current = None
+    for raw in io.StringIO(text):
+        if len(raw) > 4096:
+            oversized += 1
+            current = None
+            continue
+        line = raw.strip()
+        if not line:
+            continue
+        if line.startswith("@"):
+            current = None
+            match = header.fullmatch(line)
+            if not match:
+                if any(line.startswith("@" + name + "[") for name in allowed[mode]):
+                    unrecognized += 1
+                continue
+            name, keys, value = match.groups()
+            if name not in allowed[mode]:
+                continue
+            if len(keys.split(",")) != (1 if name == "runqueue_us" else 2):
+                unrecognized += 1
+                continue
+            recognized += 1
+            if name == "calls":
+                if re.fullmatch(r"[0-9]+", value):
+                    counts["calls_nonzero_entries"] += bool(value.strip("0"))
+                else:
+                    unrecognized += 1
+            elif value:
+                unrecognized += 1
+            else:
+                current = name
+            continue
+        if current:
+            match = bucket.fullmatch(line)
+            if match:
+                counts[current + "_nonzero_buckets"] += bool(match[1].strip("0"))
+            else:
+                unrecognized += 1
+                current = None
+    sampled = any(counts.values())
+    return {"status": "recorded" if sampled else "empty_aggregate", "sample_evidence": sampled,
+            "counts": counts, "recognized_aggregate_headers": recognized,
+            "unrecognized_aggregate_rows": unrecognized, "oversized_lines": oversized,
+            "scope": "positive recognized aggregate data only; empty or absent records do not prove zero waits, no event loss, or exact application-window coverage"}
 
 
 def bpf_program(mode, pid, duration, tids=(), preempt_mask=None):

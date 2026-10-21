@@ -15,6 +15,37 @@ import run as runner
 
 
 MEMORY_MODES = ("system", "hugetlb", "prefer_hugetlb")
+DIAGNOSTIC_BASELINE_POINTS = ((64, 1), (64, 4), (65536, 1), (65536, 4))
+DEFAULT_PERF_EVENTS = (
+    "task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults,cache-misses")
+
+
+def parse_diagnostic_points(value):
+    """Select paired baseline loads without expanding the other test matrices."""
+    if not isinstance(value, str):
+        raise ValueError("diagnostic-points must be baseline or a size:inflight list")
+    if value.strip() == "baseline":
+        return DIAGNOSTIC_BASELINE_POINTS
+    result = []
+    for item in value.split(","):
+        fields = item.strip().split(":")
+        if len(fields) != 2 or not all(field.strip().isdigit() for field in fields):
+            raise ValueError("diagnostic-points must be baseline or a size:inflight list")
+        point = tuple(map(int, fields))
+        if point not in DIAGNOSTIC_BASELINE_POINTS:
+            raise ValueError("diagnostic points require size 64 or 65536 and inflight 1 or 4")
+        if point in result:
+            raise ValueError("duplicate diagnostic point: " + item.strip())
+        result.append(point)
+    return tuple(result)
+
+
+def checked_perf_events(value):
+    # Leave perf's event/group syntax intact; unsupported events remain an
+    # explicit capture failure rather than a silently changed experiment.
+    if not isinstance(value, str) or not value.strip():
+        raise ValueError("perf-events must not be empty")
+    return value.strip()
 
 
 def check_memory_settings(mode, page_bytes):
@@ -166,7 +197,8 @@ def paired_cases(ports, size, inflight=1, connections=1, **kwargs):
 
 
 def build_plan(base, namespace, name, cases, purpose, *,
-               functional=False, profile="none", strict=True, repeats=2):
+               functional=False, profile="none", strict=True, repeats=2,
+               perf_events=DEFAULT_PERF_EVENTS):
     plan = copy.deepcopy(base)
     plan.update(
         purpose=purpose, expected_transport="{transport}",
@@ -239,18 +271,19 @@ def build_plan(base, namespace, name, cases, purpose, *,
             plan["profile"] = {
                 "mode": profile, "roles": ["server", "client"], "duration_seconds": 10}
             if profile == "perf-stat":
-                plan["profile"]["events"] = (
-                    "task-clock,cycles,instructions,context-switches,"
-                    "cpu-migrations,page-faults,cache-misses")
+                plan["profile"]["events"] = checked_perf_events(perf_events)
             elif profile == "perf-record":
                 plan["profile"].update(
                     frequency=99, call_graph="dwarf,8192", decode=True, per_thread=True)
     return plan
 
 
-def generate(base, namespace, *, memory_mode=None, hugepage_bytes=None):
+def generate(base, namespace, *, memory_mode=None, hugepage_bytes=None,
+             diagnostic_points="64:1", perf_events=DEFAULT_PERF_EVENTS):
     ports = check_base(base)
     memory_mode, hugepage_bytes = memory_settings(base, memory_mode, hugepage_bytes)
+    points = parse_diagnostic_points(diagnostic_points)
+    perf_events = checked_perf_events(perf_events)
     specs = {}
 
     def add(name, cases, purpose, **kwargs):
@@ -314,10 +347,15 @@ def generate(base, namespace, *, memory_mode=None, hugepage_bytes=None):
          for c in (1, 16)
          for count, period in ((-1, -1), (8, -1), (-1, 4), (8, 4))),
         "Optional provider-dependent JFC moderation; fail explicitly if unsupported")
+    add("diagnostic-control", (case for size, inflight in points
+                               for case in paired_cases(ports, size, inflight)),
+        "Uninstrumented control at the selected diagnostic points and matching measurement windows")
+    specs["diagnostic-control"].update(warmup_ms=2000, duration_ms=15000)
     for mode in ("app", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
-        add(mode, paired_cases(ports, 64, 16),
+        add(mode, (case for size, inflight in points
+                   for case in paired_cases(ports, size, inflight)),
             "Separate both-endpoint " + mode + " diagnostic; do not merge with baseline",
-            profile=mode)
+            profile=mode, perf_events=perf_events)
     # Validate all placeholder expansion locally; no host agent is created.
     for plan in specs.values():
         runner.validate_plan(plan)
@@ -341,21 +379,31 @@ def main():
                         help="two-host-plan.json from the deployed entry point")
     parser.add_argument("--output", required=True, type=Path,
                         help="new directory; existing directories are never overwritten")
+    parser.add_argument("--diagnostic-points", default="64:1",
+                        help="app/perf/BPF loads: baseline or size:inflight pairs; sizes 64/65536, inflight 1/4")
+    parser.add_argument("--perf-events", default=DEFAULT_PERF_EVENTS,
+                        help="perf-stat event/group expression; unsupported events are not silently removed")
     memory_arguments(parser)
     args = parser.parse_args()
+    try:
+        points = parse_diagnostic_points(args.diagnostic_points)
+        args.perf_events = checked_perf_events(args.perf_events)
+    except ValueError as error:
+        parser.error(str(error))
     base_path = args.base.resolve()
     base = json.loads(base_path.read_text())
     output = args.output.resolve()
     namespace = "v2-" + uuid.uuid4().hex
     plans = generate(base, namespace, memory_mode=args.urma_memory_mode,
-                     hugepage_bytes=args.urma_hugepage_bytes)
+                     hugepage_bytes=args.urma_hugepage_bytes,
+                     diagnostic_points=args.diagnostic_points, perf_events=args.perf_events)
     output.mkdir(parents=True, exist_ok=False)
     index = {
         "schema_version": 1, "status": "prepared_not_executed",
         "base_plan": str(base_path),
         "base_sha256": hashlib.sha256(base_path.read_bytes()).hexdigest(),
         "generator_sha256": hashlib.sha256(Path(__file__).read_bytes()).hexdigest(),
-        "artifact_namespace": namespace, "plans": {},
+        "artifact_namespace": namespace, "diagnostic_points": points, "plans": {},
         "notes": [
             "No binary, RPC, SSH or profiler was executed during generation.",
             "Default: functional then comparison. Optional plans are not automatically executed.",

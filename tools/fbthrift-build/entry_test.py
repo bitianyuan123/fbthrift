@@ -414,15 +414,17 @@ max_jfr_sge : 1
 
     def test_quick_workflow_contains_all_plans_but_runs_selected_suites(self):
         output = self.root / "quick-plans"
+        events = "task-clock,{cycles,instructions},context-switches,page-faults"
         result = subprocess.run(
             ["bash", str(ENTRY), "--plan-only", "--suites=perf-stat", "--duration-ms=4321",
-             "--warmup-ms=123", "--repeats=3", "--output", str(output)],
+             "--warmup-ms=123", "--repeats=3", "--diagnostic-points=65536:4",
+             "--perf-events", events, "--output", str(output)],
             capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         workflow = json.loads((output / "workflow-index.json").read_text())
         entries = {entry["id"]: entry for entry in workflow["plans"]}
         self.assertEqual([entry["id"] for entry in workflow["plans"][:2]], ["v2-functional", "v3-functional"])
-        for name in ("v2-functional", "v3-functional", "v2-perf-stat"):
+        for name in ("v2-functional", "v3-functional", "v2-diagnostic-control", "v2-perf-stat"):
             self.assertTrue(entries[name]["selected"])
             self.assertEqual(entries[name]["status"], "not_executed")
         self.assertFalse(entries["v2-comparison"]["selected"])
@@ -431,6 +433,18 @@ max_jfr_sge : 1
         self.assertEqual(entries["v2-comparison"]["warmup_ms"], 123)
         self.assertEqual(entries["v2-comparison"]["repeats"], 3)
         self.assertEqual(entries["v2-comparison"]["process_pair_runs"], 48)
+        self.assertEqual(workflow["diagnostic_points"], [[65536, 4]])
+        order = [item["id"] for item in workflow["plans"]]
+        self.assertLess(order.index("v2-diagnostic-control"), order.index("v2-perf-stat"))
+        for name in ("v2-diagnostic-control", "v2-perf-stat"):
+            self.assertEqual(entries[name]["process_pair_runs"], 12)
+            self.assertEqual((entries[name]["warmup_ms"], entries[name]["duration_ms"]), (2000, 15000))
+            plan = json.loads(Path(entries[name]["plan"]).read_text())
+            self.assertEqual({(case["payload_bytes"], case["inflight"]) for case in plan["cases"]}, {(65536, 4)})
+        stat = json.loads(Path(entries["v2-perf-stat"]["plan"]).read_text())
+        self.assertEqual(stat["profile"]["events"], events)
+        self.assertEqual(NAMESPACE["capture_quality"](entries["v2-diagnostic-control"]),
+                         {"status": "not_requested"})
         churn = json.loads(Path(entries["v3-churn"]["plan"]).read_text())
         self.assertEqual({case["connections"] for case in churn["cases"]}, {1, 4})
         self.assertEqual({case["connection_rounds"] for case in churn["cases"]}, {5})
@@ -438,6 +452,32 @@ max_jfr_sge : 1
         self.assertFalse((output / "preflight.json").exists())
         self.assertFalse((output / "results").exists())
         self.assertEqual(workflow["source_root"], str(ENTRY.resolve().parents[2]))
+
+    def test_baseline_points_generate_bounded_diagnostics_without_selecting_them(self):
+        output = self.root / "baseline-points"
+        result = subprocess.run(
+            ["bash", str(ENTRY), "--plan-only", "--suites=baseline", "--diagnostic-points=baseline",
+             "--output", str(output)], capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        workflow = json.loads((output / "workflow-index.json").read_text())
+        entries = {entry["id"]: entry for entry in workflow["plans"]}
+        self.assertEqual(workflow["diagnostic_points"], [[64, 1], [64, 4], [65536, 1], [65536, 4]])
+        self.assertEqual(entries["v2-comparison"]["process_pair_runs"], 16)
+        for name in ("diagnostic-control", *NAMESPACE["DIAGNOSTIC_SUITES"]):
+            self.assertFalse(entries["v2-" + name]["selected"])
+            self.assertEqual(entries["v2-" + name]["process_pair_runs"], 16)
+
+    def test_invalid_diagnostics_are_rejected_before_output_creation(self):
+        for flag, value in (("--diagnostic-points", "64:16"),
+                            ("--diagnostic-points", "64:1,64:1"),
+                            ("--perf-events", ""), ("--perf-events", " \t")):
+            output = self.root / "invalid-diagnostics"
+            with self.subTest(flag=flag, value=value):
+                result = subprocess.run(
+                    ["bash", str(ENTRY), "--plan-only", flag, value, "--output", str(output)],
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertFalse(output.exists())
 
     def test_failed_functional_blocks_later_workload(self):
         output = self.root / "execution"
@@ -460,7 +500,7 @@ max_jfr_sge : 1
         self.assertEqual(NAMESPACE["capture_quality"](entry)["status"], "incomplete")
         for role in ("server", "client"):
             (results / role).mkdir()
-            (results / role / (role + ".perf-stat.txt")).write_text("123;task-clock\n")
+            (results / role / (role + ".perf-stat.txt")).write_text("123;msec;task-clock;123000000;100.00;;\n")
         self.assertEqual(NAMESPACE["capture_quality"](entry)["status"], "recorded")
         execution = json.loads((results / "run.json").read_text())
         execution["profiles"]["client"]["status"] = "permission_denied"
@@ -477,8 +517,34 @@ max_jfr_sge : 1
             (results / role / (role + ".perf-stat.txt")).write_text("<not counted>;;cycles\n<not supported>;;cache-misses\n")
         result = NAMESPACE["capture_quality"]({"suite": "perf-stat", "result_dir": str(results.parent)})
         self.assertEqual(result["status"], "incomplete")
-        self.assertEqual(result["runs"][0]["roles"]["client"]["event_evidence"],
-                         {"numeric_events": 0, "not_supported": 1, "not_counted": 1})
+        evidence = result["runs"][0]["roles"]["client"]["event_evidence"]
+        self.assertEqual(evidence["status"], "incomplete")
+
+    def test_perf_stat_numbers_without_runtime_coverage_are_incomplete(self):
+        results = self.root / "profiles/run-1"
+        results.mkdir(parents=True)
+        (results / "run.json").write_text(json.dumps({"run_id": "run-1", "profiles": {
+            role: {"status": "valid_tool_exit", "returncode": 0} for role in ("server", "client")}}))
+        for role in ("server", "client"):
+            (results / role).mkdir()
+            (results / role / (role + ".perf-stat.txt")).write_text("123;;cycles;;\n")
+        self.assertEqual(NAMESPACE["capture_quality"](
+            {"suite": "perf-stat", "result_dir": str(results.parent)})["status"], "incomplete")
+
+    def test_bpf_internal_maps_do_not_prove_wait_samples(self):
+        results = self.root / "profiles/run-1"
+        results.mkdir(parents=True)
+        (results / "run.json").write_text(json.dumps({"run_id": "run-1", "profiles": {
+            role: {"status": "valid_tool_exit", "returncode": 0} for role in ("server", "client")}}))
+        for role in ("server", "client"):
+            (results / role).mkdir()
+            (results / role / (role + ".bpf-offcpu.txt")).write_text("@owned[10]: 1\n@out[10]: 12345\n")
+        entry = {"suite": "bpf-offcpu", "result_dir": str(results.parent)}
+        self.assertEqual(NAMESPACE["capture_quality"](entry)["status"], "incomplete")
+        for role in ("server", "client"):
+            (results / role / (role + ".bpf-offcpu.txt")).write_text(
+                "@offcpu_us[10, 0]:\n[1, 2)     3 |@@@|\n")
+        self.assertEqual(NAMESPACE["capture_quality"](entry)["status"], "recorded")
 
     def test_results_can_be_relocated_within_recorded_workflow_root(self):
         workflow = {"artifact_root": "/server1/original", "plans": [

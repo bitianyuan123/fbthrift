@@ -9,6 +9,8 @@
 - [双机故障说明](16-two-host-troubleshooting.md)：现场现象、定位依据、修复与恢复入口。
 - [内存分配与大页](17-memory-allocation.md)：大页优先与回退、NUMA 准备、实际分配证据和性能对照。
 - [本轮双机结果](18-two-host-results-20261021.md)：功能复测、首轮 TCP/URMA 性能、大页证据和后续实验。
+- [性能诊断操作](19-performance-diagnostics-workflow.md)：相同负载采集应用阶段、perf/BPF，打印有限结果；当前先定位 64 KiB/C4。
+- [性能诊断参考](20-performance-diagnostics-reference.md)：阶段与系统指标覆盖、证据边界、待补能力和优化实验。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
 2026-10-21 已取得原 Redis 双机环境的原生 URMA 结果：两次功能各 31 项、首轮性能 16 项全部通过，原 2 MiB SEND 失败场景已两次通过。性能中 12 项 URMA 两端实际使用 2 MiB HugeTLB。逐项成绩、传输证据边界及下一步见[本轮双机结果](18-two-host-results-20261021.md)。当前仅为单连接短基线，重复测量、多连接、池性能及长期稳定性仍待验证。

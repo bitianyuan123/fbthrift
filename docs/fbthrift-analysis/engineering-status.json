@@ -426,5 +426,24 @@
       "CPU efficiency and bottleneck attribution",
       "HugeTLB benefit isolated from transport choice"
     ]
+  },
+  "performance_diagnostics": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "reference": "20-performance-diagnostics-reference.md",
+    "validation": "validation/20261021-performance-diagnostics-tooling.json",
+    "status": "local_tooling_verified_target_profiling_pending",
+    "recommended_first_point": "65536:4",
+    "recommended_first_suites": [
+      "app",
+      "perf-stat"
+    ],
+    "automatic_uninstrumented_control": true,
+    "hardware_profile_evidence_observed": false,
+    "unimplemented": [
+      "SDK cold-path operation latency breakdown",
+      "exact profiler and application-window synchronization",
+      "per-WR software post-to-CQE latency",
+      "same-window URMA transport-counter deltas"
+    ]
   }
 }
