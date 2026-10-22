@@ -53,6 +53,7 @@ DOCS = [
     "20-performance-diagnostics-reference.md",
     "21-performance-panorama.md",
     "22-panorama-results-and-optimization.md",
+    "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
 assets.mkdir(exist_ok=True)

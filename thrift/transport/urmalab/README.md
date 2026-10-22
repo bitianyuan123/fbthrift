@@ -1,8 +1,8 @@
 # URMA AsyncTransport：代码、合同与验证边界
 
-本页描述 2026-10-21 的实现。`Core`、`UrmaAsyncTransport` 和 native provider 已支持 SEND/RECV、WRITE_IMM、READ、批量提交、选择性成功 CQE，以及可选的进程级注册池。真实 UB 双机功能和性能尚未验证；FakeProvider 与 SDK ABI shim 的结果不能用作 TCP/URMA 性能比较。
+本页描述 2026-10-21 的实现，验证状态于 2026-10-22 核对。`Core`、`UrmaAsyncTransport` 和 native provider 已支持 SEND/RECV、WRITE_IMM、READ、批量提交、选择性成功 CQE，以及可选的进程级注册池。改前 ARM/UB 双机已有功能、重复基线和 319 次全景执行完成记录；最新槽位管理优化仍待目标机复测。FakeProvider 与 SDK ABI shim 的结果不能用作 TCP/URMA 性能比较。
 
-当前执行入口见 [双机测试与采集](../../../docs/fbthrift-analysis/16-two-host-workflow.md)；进程池、短连接和内存预算见 [第 15 章](../../../docs/fbthrift-analysis/15-process-pool-and-short-connections.md)。旧 `validation/local-20261020.*` 只记录当时版本，不代表当前源码已完成真机验收。
+当前状态见 [工程与性能上下文](../../../docs/fbthrift-analysis/CURRENT_STATE.md)，续测入口见 [全景性能采集](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)；首次环境准备见 [双机操作](../../../docs/fbthrift-analysis/16-two-host-workflow.md)，进程池、短连接和内存预算见 [第 15 章](../../../docs/fbthrift-analysis/15-process-pool-and-short-connections.md)。旧 `validation/local-20261020.*` 只记录当时版本，不代表当前源码已完成真机验收。
 
 ## 1. 当前能力与默认值
 
@@ -18,8 +18,9 @@
 | 注册 IOBuf 与元数据池 | 独占、同 transport factory 的 IOBuf 可以直接引用注册源；borrowed/shared 输入仍复制或 strict 拒绝 |
 | 进程级 context、注册段、remote import cache | 显式使能；TX 全局按需借用，RX/控制区按连接租借固定窗口 |
 | prepared connection pool | 可预备尚未绑定的队列；不能提前 import/bind 未知远端 Jetty |
-| 共享 CQ/JFR/Jetty、动态缩放 RX window、NUMA hugepage slab | 尚未实现；当前 CQ/JFR/Jetty 仍连接独立 |
-| TCP/URMA 性能收益 | 尚未证明；以双机相同业务、并发与 CPU 预算的采集结果为准 |
+| HugeTLB arena | 私有/进程池均已支持显式大页、预触页、预算与回退；实际页型已在部分硬件运行记录中确认 |
+| 共享 CQ/JFR/Jetty、动态缩放 RX window、自动 NUMA 节点策略 | 尚未实现；当前队列仍连接独立，内存遵循进程的 NUMA 策略 |
+| TCP/URMA 性能收益 | 改前双机已取得按负载区分的结果；不能宣布所有负载均获益，最新优化的硬件收益仍待复测 |
 
 实际默认值来自 [Core.h](Core.h)、[PollingPolicy.h](PollingPolicy.h) 和 [TransportConfig.h](../../benchmark/transport_lab/TransportConfig.h)：
 
@@ -203,7 +204,7 @@ JFCE 使用 `urma_wait_jfc(..., timeout=0)` / `urma_ack_jfc()`，不是普通 ev
 
 `Core::registrationCalls` 不是驱动注册次数；`NativePoolSnapshot::registeredBytes` 包含 local 段与导出段的重叠注册长度，也不是物理 RSS。cache miss/failure 还包含容量拒绝；`importCalls` 才是实际 SDK import 调用数。
 
-首轮双机重点验证：
+目标机复测与能力扩展重点验证；已有覆盖见[全景结果](../../../docs/fbthrift-analysis/22-panorama-results-and-optimization.md)：
 
 1. 两端 SDK/运行库/设备能力、CTP/RTP 与 priority，以及批量、选择性 CQE、WRITE/READ 实际行为。
 2. poll-arm-poll、notification moderation、异步事件 ACK、RX 耗尽与 RNR/credit 背压。
@@ -211,7 +212,7 @@ JFCE 使用 `urma_wait_jfc(..., timeout=0)` / `urma_ack_jfc()`，不是普通 ev
 4. 大包 SEND RX lease 预算、WRITE/READ 的源/目标寿命、异常断链和隔离资源上限。
 5. 相同 CPU/NUMA 预算下的 TCP/SEND/WRITE/READ 吞吐、时延拆解、CPU/request、RSS、调度与 syscall/IRQ 证据。
 
-具体命令、计划和证据目录以 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md) 为准。
+当前续测命令、计划和证据目录以 [第 19 章](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md) 为准。
 
 ## Arena allocation policy
 

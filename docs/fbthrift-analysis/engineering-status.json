@@ -1,6 +1,6 @@
 {
-  "schema_version": 4,
-  "updated_date": "2026-10-21",
+  "schema_version": 5,
+  "updated_date": "2026-10-22",
   "timezone": "Asia/Shanghai",
   "status": "panorama_319_completed_78_conditions_hotpath_optimization_pending_hardware_retest",
   "development_branch": "dev/urma-two-host-perf-20261021",
@@ -46,9 +46,7 @@
     "strict_iobuf_serialize_copy": true,
     "configurable_max_parts": true,
     "two_phase_stop_quiesced_shutdown": true,
-    "real_device_validated": false,
     "automatic_size_based_mode_selection": false,
-    "shared_context_cq": false,
     "zero_allocation_entire_rpc_proven": false,
     "copy_scope": "adapter staging counters; ordinary encoding writes and application allocations remain",
     "process_registered_pool": true,
@@ -64,7 +62,6 @@
     "shared_mode_default": false,
     "prepared_connections_default": 0,
     "whole_rpc_zero_allocation": false,
-    "shared_context_cq_note": "Context shared; CQ/JFC remain connection-owned. Historical combined field remains false.",
     "explicit_hugetlb_arena": true,
     "recorded_hugetlb_fallback": true,
     "memory_modes": [
@@ -75,9 +72,12 @@
     "memory_default": "system",
     "workflow_recommended_memory_mode": "prefer_hugetlb",
     "hugetlb_hardware_validated": true,
-    "real_device_validated_scope": "Earlier functional and performance groups and latest319 completions observed; full post-optimization capability/hardware matrix and long stability remain unaccepted.",
     "quick_functional_matrix_hardware_validated": true,
-    "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit."
+    "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit.",
+    "pre_optimization_hardware_execution_observed": true,
+    "post_optimization_hardware_validated": false,
+    "complete_capability_matrix_hardware_validated": false,
+    "hardware_validation_scope": "Earlier ARM/UB functional, repeated baseline and panorama executions observed. The f6725f75c6 hotpath changes and full capability/long stability matrix are not yet hardware accepted."
   },
   "workflow": {
     "default_stages": [
@@ -230,7 +230,8 @@
       "native_load_and_api_shim_tests_passed": 2,
       "native_target_incremental_build": "passed"
     },
-    "hardware_root_cause": "pending failed-case stderr; no capacity threshold or transport protocol change"
+    "hardware_root_cause": "pending failed-case stderr; no capacity threshold or transport protocol change",
+    "record_scope": "Historical diagnostic tooling state after d6490b9aef; the pending stderr note is not a current blocker. Later registration-alignment and RX-retention findings and retests are recorded separately below."
   },
   "registration_alignment_fix_validation": "validation/20261021-write-imm-registration.json",
   "hugetlb_memory_implementation": {
@@ -516,7 +517,8 @@
     "base_commit": "5e52df4fa1",
     "wire_protocol_changed": false,
     "default_polling_changed": false,
-    "hardware_speedup_claimed": false
+    "hardware_speedup_claimed": false,
+    "commit": "f6725f75c6b8eb04872f97f14fcd0e6443228f2e"
   },
   "historical_workflow_validation": "validation/20261021-workflow.json",
   "historical_workflow_test_counts": {
@@ -526,5 +528,45 @@
     "final_binary_invocations": 9,
     "tcp_functional": 15,
     "hardware_free_handshake": 6
+  },
+  "current_context": "CURRENT_STATE.md",
+  "knowledge_review": {
+    "date": "2026-10-22",
+    "performance_code_commit": "f6725f75c6b8eb04872f97f14fcd0e6443228f2e",
+    "scope": "Reconciled source, committed reports, operator logs and validation records; no new hardware execution.",
+    "current_workflow": "19-performance-diagnostics-workflow.md",
+    "historical_record_scope": "previous_*, historical_* and operator_reported_* entries preserve earlier observations and then-current next actions. Current work is defined by next_steps and the latest records.",
+    "schema_change": "Split ambiguous real_device_validated into pre-optimization execution observed, post-optimization validated and full-matrix validated. Removed shared_context_cq; process_context and shared_cq are separate."
+  },
+  "historical_repeated_baseline_1630": {
+    "output": "/home/bty/fbthrift_diag/baseline-WlxbhkFp/run",
+    "source": "../../tmp_log/20261021/1600-002/more.log",
+    "reference": "20-performance-diagnostics-reference.md",
+    "status": "48_baseline_executions_completed_transport_valid",
+    "conditions": 16,
+    "repeats": 3,
+    "warmup_ms": 2000,
+    "duration_ms": 5000,
+    "functional_gate_completed": 31,
+    "method": "serialize_cpu",
+    "connections": 1,
+    "inflight": [
+      1,
+      4
+    ],
+    "payload_bytes": [
+      64,
+      65536
+    ],
+    "polling_mode": "adaptive",
+    "polling_idle_fallback": "timer",
+    "source_identity": "Operator console; target commit/binary hashes not printed. This is independent of the first 3-second baseline and the later 15-second panorama.",
+    "selected_64KiB_C4_aggregate_qps": {
+      "tcp": 13507.07,
+      "send": 10364.33,
+      "write_imm": 37917.2,
+      "read": 34344.47
+    },
+    "interpretation": "SEND slowdown repeated in all three runs. Hotspot attribution, isolated HugeTLB benefit and post-optimization speedup remain unproven."
   }
 }

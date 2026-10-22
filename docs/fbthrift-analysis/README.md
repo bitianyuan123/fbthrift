@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**当前环境直接测试，只读[双机操作指南](16-two-host-workflow.md)。** 它按“保存一次环境 → 构建部署与功能测试 → 性能对照 → 查看结果”给出命令，各步骤可在新终端执行。
+**接续当前性能工作，先读[当前工程与性能状态](CURRENT_STATE.md)，执行[全景采集指南第 1 步](19-performance-diagnostics-workflow.md#1-更新后运行全景采集)。** 首次准备或恢复环境使用[双机操作指南](16-two-host-workflow.md)，按“保存一次环境 → 构建部署与功能测试 → 性能对照 → 查看结果”操作。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -15,7 +15,7 @@
 - [全景结果与优化台账](22-panorama-results-and-optimization.md)：319 次完成、78 条件比较、性能机制、已实施优化及待验证项。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-2026-10-21 最新全景回显 `diag2.log`：31 项功能、54 项池生命周期及 control/app/perf-stat 各 78 项，共 **319 次执行完成**；首个 perf-record 在解码时超时，后续 perf-record 和 BPF 未完成。已取得 78 条件的 QPS/avg/P99，覆盖消息大小、并发、连接数、方法与轮询。具体应用阶段、CPU/内存及热点原件尚需按指南分页读取，不能据此宣称完整瓶颈归因。本轮增加热路径索引/位图优化和采集恢复，修改后的真实双机收益仍待复测。见[全景结果与优化台账](22-panorama-results-and-optimization.md)；较早的单点及重复基线保留在[历史结果](18-two-host-results-20261021.md)。
+2026-10-21 最新全景回显 `diag2.log`：31 项功能、54 项池生命周期及 control/app/perf-stat 各 78 项，共 **319 次执行完成**；首个 perf-record 在解码时超时，后续 perf-record 和 BPF 未完成。已取得 78 条件的 QPS/avg/P99，覆盖消息大小、并发、连接数、方法与轮询。具体应用阶段、CPU/内存及热点原件尚需按指南分页读取，不能据此宣称完整瓶颈归因。本轮增加热路径索引/位图优化和采集恢复，修改后的真实双机收益仍待复测。见[全景结果与优化台账](22-panorama-results-and-optimization.md)；较早首轮和单点见[历史结果](18-two-host-results-20261021.md)，48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。
 
 其余文档按问题查阅，不是额外的前置操作。已有 TCP 本机成果的用户可直接执行操作指南，不必重复 `native-intro` 教学构建。地址、CPU/NUMA、设备/EID 和 SDK 路径已按 Redis 双机记录填入，入口自动核验；TCP/URMA 对照使用同一份 Native 二进制。目标环境是否通过、性能有无收益，须以相应版本的真实双机结果为准。
 

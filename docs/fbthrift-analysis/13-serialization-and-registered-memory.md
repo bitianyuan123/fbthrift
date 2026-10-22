@@ -67,7 +67,7 @@ core.write(leases, completion);
 
 接口与所有权实现在 [ResponseIOBufFactory.h](../../thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h)、[UrmaAsyncTransport.cpp](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)。生成代码到响应序列化的接入见 [HandlerCallback.cpp](../../thrift/lib/cpp2/async/processor/HandlerCallback.cpp) 和 [DefaultPayloadSerializerStrategy.h](../../thrift/lib/cpp2/transport/rocket/payload/DefaultPayloadSerializerStrategy.h)。
 
-池耗尽时报告容量错误或使用已配置的有界排队；不能在热路径注册新内存。大对象的池容量必须包含协议元数据、Rocket frame/headroom 和批量发送时尚未完成的编码输出。2 MiB 业务字段不等于 2 MiB 槽位足够。注册内存预算应逐连接相加，包含独立控制槽、接收窗口和 metadata。
+池耗尽时报告容量错误或使用已配置的有界排队；不能在热路径注册新内存。大对象的池容量必须包含协议元数据、Rocket frame/headroom 和批量发送时尚未完成的编码输出。2 MiB 业务字段不等于 2 MiB 槽位足够。私有 arena 模式按连接累加；[进程池模式](15-process-pool-and-short-connections.md)将共享 arena 计一次，再按实际窗口和队列容量计量，不能按连接重复累加共享映射。两种模式都需计入控制槽、接收窗口、metadata 及 provider/driver 资源；注册字节数也不等于进程 RSS。
 
 ## 13.3 fbthrift 已有的相关能力
 
