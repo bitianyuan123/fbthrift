@@ -2,7 +2,30 @@
 
 本章记录本次源码修改和可复现的测量方法。`PollingPolicy` 已实现并通过独立确定性测试；目标双机上的吞吐、P99、CPU 及硬件通知效果仍需实测。此前第 11 章的 TCP 结果属于原构建，不能归到本章的新实现。普通 `binary`、`IOBuf` 和传输 staging copy 的区别见 [第 13 章](13-serialization-and-registered-memory.md)。
 
-本章 Core/Native 状态按 2026-10-20 20:31（CST）的 [v2 源码与验证清单](../../thrift/transport/urmalab/validation/v2-core-native.json) 更新：56 位 watermark、空轮询 release 通知读取与 RX 扫描修正、20 个 Core 场景。早先独立策略、计划和 shim 编译记录保持各自的时间与 hash；它们不自动证明后来修改过的全部源码。
+历史 Core/Native 清单见 [v2 源码与验证](../../thrift/transport/urmalab/validation/v2-core-native.json)。2026-10-22 根据两端性能日志修正 CQ fd 订阅和通知消费，当前合同见下节；目标性能验收见[最新分析](24-20261022-performance-analysis.md)。早期测试数量仅属于当时版本。
+
+## 12.0 CQ 事件订阅与批量消费（2026-10-22）
+
+旧代码在三种轮询模式下都注册 CQ fd。`cq_arm_calls=0` 并不阻止该 fd 可读后进入 SDK `wait_jfc`。日志的 busy/adaptive 条件仍有百万级 `epoll_pwait/ioctl`；因此不能仅凭策略名称认定已避开通知路径。
+
+```cpp
+// PollingPolicy.h；构造及 attachEventBase 均使用此条件。
+bool usesCqEvents() const noexcept {
+  return mode == PollingMode::Event ||
+      (mode == PollingMode::Adaptive && idleFallback == PollingIdleFallback::Event);
+}
+// 伪代码：其他唤醒源仍按原合同注册。
+if (polling.usesCqEvents()) subscribe(jfce_fd);
+subscribe(rx_lease_release_fd); // CPU worker 释放最后引用后通知 owner
+subscribe(async_error_fd);
+// busy/adaptive(timer) 保持 poll_jfc、预算、公平让出及定时器。
+```
+
+实现见 [PollingPolicy.h](../../thrift/transport/urmalab/PollingPolicy.h) 和 [UrmaAsyncTransport.cpp](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)。event 与 adaptive/event 保留 `arm → poll 再查 → 等待`，避免 arm 与 CQ 到达之间漏唤醒；CQ 通知可合并，不是一通知对应一完成。
+
+`NativeProvider::consumeEvents()` 每次 readiness 回调执行一次 `wait_jfc(jfce, 16, 0, ready)`，按实际返回记录 ACK；同一 JFC 的记录合并为一次计数 ACK。旧实现每次取一条，最多重复 16 次 SDK 调用。剩余记录由 level-triggered fd 下一轮处理；不直接 `read(jfce_fd)`，也不把返回 EINTR 当作已排空。退出时后台 retire 必须再取得空通知队列证据，才能进入可能等待 ACK 的删除操作。
+
+SDK bonding 路径的 `wait_jfc` 内部有 epoll 与 URMA ioctl；`poll_jfc` 读取 CQ 完成是另一条路径。移除非事件模式订阅不等于禁用所有 epoll：Folly、定时器、释放通知及 SDK 内部仍可能使用它。验收同时比较 `cq_event_calls`、实际 syscall、吞吐/P99 和两端 CPU，不能把函数调用数直接称为硬件中断次数。
 
 ## 12.1 datasystem 的实际入口和轮询路径
 

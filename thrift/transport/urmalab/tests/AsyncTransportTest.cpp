@@ -3,6 +3,7 @@
 #include <cstring>
 #include <iostream>
 #include <thread>
+#include <sys/eventfd.h>
 #include <folly/init/Init.h>
 #include "FakeProvider.h"
 #include "UrmaAsyncTransport.h"
@@ -417,6 +418,71 @@ void pollingModesYieldAndDoNotArmWhenPolling() {
   }
 }
 
+void cqFdSubscriptionSurvivesReattach() {
+  for (auto mode : {PollingMode::Event, PollingMode::Busy, PollingMode::Adaptive}) {
+    for (auto fallback : {PollingIdleFallback::Timer, PollingIdleFallback::Event}) {
+      PollingConfig polling;
+      polling.mode = mode;
+      polling.idleFallback = fallback;
+      polling.minSpinNs = 1;
+      polling.activeSpinNs = 1;
+      polling.maxPollsPerTurn = 2;
+      polling.idlePollMinNs = polling.idlePollMaxNs = 10000;
+      Pair pair(Config{8, 8, 1024, 8}, polling);
+      pair.tick();
+      for (unsigned attachment = 0; attachment < 2; ++attachment) {
+        if (attachment) {
+          REQUIRE(pair.left->isDetachable());
+          REQUIRE(pair.right->isDetachable());
+          pair.left->detachEventBase();
+          pair.right->detachEventBase();
+          pair.left->attachEventBase(&pair.evb);
+          pair.right->attachEventBase(&pair.evb);
+        }
+        const auto events = pair.left->counters().cqEventCalls;
+        // Exercise an fd that remains readable independently of arm(). Real
+        // provider readiness need not imply that a CQ notification was armed.
+        REQUIRE(eventfd_write(pair.leftProvider->eventFd(), 1) == 0);
+        pair.tick();
+        if (polling.usesCqEvents())
+          REQUIRE(pair.left->counters().cqEventCalls > events);
+        else
+          REQUIRE(pair.left->counters().cqEventCalls == 0);
+
+        Reader reader;
+        Writer writer;
+        reader.hold = true;
+        pair.right->setReadCB(&reader);
+        pair.left->write(&writer, "lease", 5);
+        const auto deadline =
+            std::chrono::steady_clock::now() + std::chrono::seconds(1);
+        while ((!writer.success || !reader.held) &&
+               std::chrono::steady_clock::now() < deadline)
+          pair.tick();
+        REQUIRE(writer.success == 1 && writer.errors == 0);
+        REQUIRE(reader.bytes == "lease" && reader.held);
+        const auto posts = pair.right->counters().receivePosts;
+        // Disabling CQ notifications must not disable the separate release
+        // eventfd: a CPU thread can return an RX lease while the owner waits.
+        std::thread cpu([&] { reader.held.reset(); });
+        cpu.join();
+        pair.tick();
+        REQUIRE(pair.right->counters().receivePosts == posts + 1);
+        pair.right->setReadCB(nullptr);
+        pair.tick();
+        if (!polling.usesCqEvents()) {
+          REQUIRE(pair.left->counters().cqArmCalls == 0);
+          REQUIRE(pair.right->counters().cqArmCalls == 0);
+          REQUIRE(pair.left->counters().cqEventCalls == 0);
+          REQUIRE(pair.right->counters().cqEventCalls == 0);
+        }
+      }
+      pair.left->closeNow();
+      pair.right->closeNow();
+    }
+  }
+}
+
 void gracefulBulkShutdownCanDestroyFromCallback() {
   for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
     Config config{8, 8, 1024, 8};
@@ -495,7 +561,8 @@ int main(int argc, char** argv) {
   peerFinMissingTxCompletionHasBoundedWait();
   registeredBatchBeyondSixteenNodes();
   pollingModesYieldAndDoNotArmWhenPolling();
+  cqFdSubscriptionSurvivesReattach();
   gracefulBulkShutdownCanDestroyFromCallback();
   abortedConnectionIsNotSuccessfulGracefulShutdown();
-  std::cout << "12 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "13 AsyncTransport scenarios passed (fake provider)\n";
 }

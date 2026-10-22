@@ -40,6 +40,11 @@ int32_t registerErrno = 0, cleanupErrno = 0;
 uint32_t extensionAt = 0, extensionFlags = 0, extensionLength = 0;
 uint64_t maxMessage = 65536;
 uint32_t maxRead = 268435456, maxWrite = 268435456;
+urma_jfc_t* notificationJfc = nullptr;
+uint32_t pendingNotifications = 0;
+uint32_t nullNotificationIndex = UINT32_MAX;
+urma_cr_t completion{};
+bool completionPending = false;
 
 bool check(bool valid) {
   if (!valid)
@@ -117,6 +122,9 @@ void urmalab_shim_reset() {
   extensionAt = extensionFlags = extensionLength = 0;
   maxMessage = 65536;
   maxRead = maxWrite = 268435456;
+  notificationJfc = nullptr; pendingNotifications = 0;
+  nullNotificationIndex = UINT32_MAX;
+  completion = {}; completionPending = false;
 }
 void urmalab_shim_expect(
     uint32_t opcode, uint32_t count, uint32_t signal_mask, uint32_t fence) {
@@ -289,6 +297,10 @@ urma_status_t urma_modify_jfc(urma_jfc_t* j, urma_jfc_attr_t* attr) {
 urma_status_t urma_delete_jfc(urma_jfc_t* j) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_JFC_DELETE_CALLS];
+  if (notificationJfc == j) {
+    check(pendingNotifications == 0);
+    notificationJfc = nullptr;
+  }
   return destroy(j);
 }
 urma_jfr_t* urma_create_jfr(urma_context_t* c, urma_jfr_cfg_t* config) {
@@ -545,9 +557,22 @@ urma_status_t urma_post_jfr_wr(
   stats[SHIM_RECEIVE_WRS] += count;
   return URMA_SUCCESS;
 }
-int urma_poll_jfc(urma_jfc_t*, int, urma_cr_t*) {
+int urma_poll_jfc(urma_jfc_t*, int capacity, urma_cr_t* out) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_POLL_CALLS];
+  if (completionPending && capacity > 0) {
+    out[0].user_ctx = completion.user_ctx;
+    out[0].completion_len = completion.completion_len;
+    out[0].flag.bs.s_r = completion.flag.bs.s_r;
+    out[0].status = completion.status;
+    if (completion.flag.bs.s_r) {
+      out[0].opcode = completion.opcode;
+      if (completion.opcode == URMA_CR_OPC_WRITE_WITH_IMM)
+        out[0].imm_data = completion.imm_data;
+    }
+    completionPending = false;
+    return 1;
+  }
   return 0;
 }
 urma_status_t urma_rearm_jfc(urma_jfc_t*, bool) {
@@ -555,14 +580,52 @@ urma_status_t urma_rearm_jfc(urma_jfc_t*, bool) {
   ++stats[SHIM_ARM_CALLS];
   return URMA_SUCCESS;
 }
-int urma_wait_jfc(urma_jfce_t*, uint32_t, int, urma_jfc_t*[]) {
+int urma_wait_jfc(urma_jfce_t* jfce, uint32_t capacity, int timeout, urma_jfc_t* out[]) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_WAIT_CALLS];
-  return 0;
+  stats[SHIM_LAST_WAIT_CAPACITY] = capacity;
+  check(timeout == 0);
+  if (!notificationJfc || notificationJfc->jfc_cfg.jfce != jfce) return 0;
+  auto n = std::min(capacity, pendingNotifications);
+  for (uint32_t i = 0; i < n; ++i)
+    out[i] = i == nullNotificationIndex ? nullptr : notificationJfc;
+  if (n) nullNotificationIndex = UINT32_MAX;
+  pendingNotifications -= n;
+  return int(n);
 }
-void urma_ack_jfc(urma_jfc_t*[], uint32_t[], uint32_t) {
+void urma_ack_jfc(urma_jfc_t* cq[], uint32_t count[], uint32_t n) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_ACK_CALLS];
+  for (uint32_t i = 0; i < n; ++i) {
+    check(cq[i] == notificationJfc);
+    stats[SHIM_ACKED_EVENTS] += count[i];
+  }
+}
+int32_t urmalab_shim_notify(uint32_t id, uint32_t count) {
+  std::lock_guard guard(mutex);
+  for (auto* jetty : jetties) {
+    if (!jetty || jetty->jetty_id.id != id) continue;
+    notificationJfc = jetty->jetty_cfg.jfs_cfg.jfc;
+    pendingNotifications = count;
+    return 0;
+  }
+  return -1;
+}
+void urmalab_shim_null_notification(uint32_t index) {
+  std::lock_guard guard(mutex);
+  nullNotificationIndex = index;
+}
+void urmalab_shim_completion(uint64_t id, uint32_t bytes, uint32_t receive,
+    uint32_t opcode, uint64_t immediate, uint32_t status) {
+  std::lock_guard guard(mutex);
+  completion = {};
+  completion.user_ctx = id;
+  completion.completion_len = bytes;
+  completion.flag.bs.s_r = receive != 0;
+  completion.opcode = static_cast<urma_cr_opcode_t>(opcode);
+  completion.imm_data = immediate;
+  completion.status = static_cast<urma_cr_status_t>(status);
+  completionPending = true;
 }
 int32_t urmalab_shim_emit_async(uint32_t type, uint32_t id) {
   std::lock_guard guard(mutex);

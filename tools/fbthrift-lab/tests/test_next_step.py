@@ -89,6 +89,20 @@ sys.exit(EXIT)
         self.assertEqual(code, 2)
         self.assertEqual(sum(row['event'] == 'next_step_page' for row in rows), 1)
 
+    def test_new_record_can_print_without_reading_old_failed_decode(self):
+        self.reports()
+        self.args.section = 'record-new'
+        with patch.object(n, 'active_runners', return_value=[]), \
+                patch.object(n, 'pages', return_value=0) as pages:
+            code, _ = self.quiet(n.print_existing, self.args)
+        self.assertEqual(code, 0)
+        self.assertEqual(pages.call_count, 1)
+        command, label, _ = pages.call_args.args
+        self.assertEqual(label, 'record-supplement')
+        self.assertIn(str(self.args.record), command)
+        self.assertNotIn(str(self.args.original / 'results/v2-perf-record'), command)
+        self.assertLess(n.SECTIONS.index('os'), n.SECTIONS.index('record-old'))
+
     def test_pure_budget_stall_doubles_but_read_error_does_not_retry(self):
         self.script('budget.py', '''import sys,json
 budget=int(sys.argv[sys.argv.index('--max-bytes')+1])

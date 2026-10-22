@@ -32,6 +32,15 @@ struct PollingConfig {
   uint64_t idlePollMinNs{10000};
   uint64_t idlePollMaxNs{1000000};
 
+  // A CQ notification fd is not a generic progress source. Pure polling
+  // modes must not subscribe to it: a provider may report fd readiness even
+  // when no CQ event was armed, causing repeated wait/ack syscalls.
+  bool usesCqEvents() const noexcept {
+    return mode == PollingMode::Event ||
+        (mode == PollingMode::Adaptive &&
+         idleFallback == PollingIdleFallback::Event);
+  }
+
   const char* validationError() const noexcept {
     if (mode != PollingMode::Event && mode != PollingMode::Busy &&
         mode != PollingMode::Adaptive)

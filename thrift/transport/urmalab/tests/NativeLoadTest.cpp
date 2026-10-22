@@ -594,6 +594,9 @@ void checkNativeAbi(const char* path) {
   auto failAfter = symbol<decltype(&urmalab_shim_fail_after)>(library, "urmalab_shim_fail_after");
   auto failModeration = symbol<decltype(&urmalab_shim_fail_moderation)>(library, "urmalab_shim_fail_moderation");
   auto limits = symbol<decltype(&urmalab_shim_limits)>(library, "urmalab_shim_limits");
+  auto notify = symbol<decltype(&urmalab_shim_notify)>(library, "urmalab_shim_notify");
+  auto nullNotification = symbol<decltype(&urmalab_shim_null_notification)>(library, "urmalab_shim_null_notification");
+  auto completion = symbol<decltype(&urmalab_shim_completion)>(library, "urmalab_shim_completion");
   for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
     reset();
     Config config{8, 8, 4 * 1024 * 1024, 8}; config.transferMode = mode;
@@ -614,6 +617,38 @@ void checkNativeAbi(const char* path) {
     CHECK(stat(SHIM_MODERATION_CALLS) == 1 && stat(SHIM_MODERATION_MASK) == 3);
     CHECK(stat(SHIM_MODERATION_COUNT) == 8 && stat(SHIM_MODERATION_PERIOD_US) == 16);
     CHECK(stat(SHIM_CONTEXT_OPTION_CALLS) == 1);
+    const auto jettyId = get32(provider->endpoint().data() + 28);
+    CHECK(notify(jettyId, 19) == 0);
+    const auto waitCalls = stat(SHIM_WAIT_CALLS);
+    CHECK(provider->consumeEvents());
+    CHECK(stat(SHIM_WAIT_CALLS) == waitCalls + 1);
+    CHECK(stat(SHIM_LAST_WAIT_CAPACITY) == kPollBatch);
+    CHECK(stat(SHIM_ACK_CALLS) == 1 && stat(SHIM_ACKED_EVENTS) == 16);
+    CHECK(provider->consumeEvents());
+    CHECK(stat(SHIM_ACK_CALLS) == 2 && stat(SHIM_ACKED_EVENTS) == 19);
+    CHECK(provider->consumeEvents());
+    CHECK(stat(SHIM_ACK_CALLS) == 2); // Empty wait must not manufacture an ACK.
+    // A corrupt SDK batch must fail without passing nullptr to the ACK API
+    // or losing the valid notifications surrounding that entry.
+    for (uint32_t invalidIndex : {0u, 1u}) {
+      const auto acknowledged = stat(SHIM_ACKED_EVENTS);
+      CHECK(notify(jettyId, 3) == 0);
+      nullNotification(invalidIndex);
+      CHECK(!provider->consumeEvents());
+      CHECK(stat(SHIM_ACKED_EVENTS) == acknowledged + 2);
+    }
+    Completion decoded[2];
+    completion(91, 23, 1, URMA_CR_OPC_WRITE_WITH_IMM, 173, URMA_CR_SUCCESS);
+    CHECK(provider->poll(decoded, 2) == 1);
+    CHECK(decoded[0].id == 91 && decoded[0].bytes == 23 && decoded[0].receive &&
+          decoded[0].success && decoded[0].kind == WorkKind::WriteImm && decoded[0].immediate == 173);
+    completion(92, 31, 1, URMA_CR_OPC_SEND, 0, URMA_CR_SUCCESS);
+    CHECK(provider->poll(decoded, 2) == 1);
+    CHECK(decoded[0].id == 92 && decoded[0].kind == WorkKind::Send && decoded[0].immediate == 0);
+    completion(93, 17, 0, 0, 0, URMA_CR_SUCCESS);
+    CHECK(provider->poll(decoded, 2) == 1);
+    CHECK(decoded[0].id == 93 && !decoded[0].receive && decoded[0].immediate == 0);
+    CHECK(provider->poll(decoded, 2) == 0);
     ReceiveRequest receive[] = {{1, arena.data() + 128, 64}, {2, arena.data() + 192, 64}};
     CHECK(provider->receiveBatch(receive, 2) == PostResult::Accepted);
     CHECK(stat(SHIM_RECEIVE_POST_CALLS) == 1 && stat(SHIM_RECEIVE_WRS) == 2);
@@ -653,6 +688,9 @@ void checkNativeAbi(const char* path) {
       CHECK(stat(SHIM_UNREGISTER_CALLS) == 0); // Exported window still reachable.
     }
     provider->peerQuiesced();
+    CHECK(notify(jettyId, 19) == 0);
+    CHECK(!provider->retire()); // No delete while unconsumed SDK events remain.
+    CHECK(!provider->retire()); // The short final batch still requires empty proof.
     CHECK(provider->retire());
     CHECK(stat(SHIM_UNREGISTER_CALLS) == stat(SHIM_REGISTER_CALLS));
     CHECK(stat(SHIM_UNIMPORT_SEG_CALLS) == stat(SHIM_IMPORT_SEG_CALLS));
@@ -681,8 +719,8 @@ void checkNativeAbi(const char* path) {
   checkProcessPoolAbi(path, library);
   dlclose(library); // Native sharedApi retains its process-scoped library ref.
   std::cout << "native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, "
-               "READ fence, remote bounds, moderation, cap limits, partial-post and retirement passed "
-               "(no device, DMA, CQ or network simulation)\n";
+               "READ fence, remote bounds, moderation, cap limits, partial-post, batched notification ACK, CQ decoding and retirement passed "
+               "(injected API records; no device, DMA or network simulation)\n";
 }
 } // namespace
 int main(int argc, char** argv) {

@@ -20,7 +20,7 @@ import time
 sys.dont_write_bytecode = True
 TOOLS = Path(__file__).resolve().parent
 LAYERS = ('bpf-syscalls', 'bpf-offcpu')
-SECTIONS = ('identity', 'cpu', 'app', 'transport', 'threads', 'record', 'os')
+SECTIONS = ('identity', 'cpu', 'app', 'transport', 'threads', 'os', 'record-new', 'record-old')
 
 
 def emit(event, **fields):
@@ -138,8 +138,13 @@ def print_existing(args):
             command = report_command('os_terminal.py', args.original / 'results/v2-diagnostic-control', '--limit', '1', '--compact')
             results[section] = pages(command, section, args.max_bytes)
         else:
-            for name, directory in [('record-original', args.original / 'results/v2-perf-record'),
-                                    ('record-supplement', args.record)]:
+            captures = [('record-supplement', args.record),
+                        ('record-original', args.original / 'results/v2-perf-record')]
+            if section == 'record-new':
+                captures = captures[:1]
+            elif section == 'record-old':
+                captures = captures[1:]
+            for name, directory in captures:
                 command = profile_command(args, directory, 'perf-record')
                 results[name] = pages(command, name, args.max_bytes)
     emit('next_step_end', action='print-existing', sections=results,
@@ -449,7 +454,7 @@ def main():
     parser.add_argument('--state', type=Path, default=Path('/home/bty/dev_fbthrift/.fbthrift-lab-results/terminal-next-step.json'))
     parser.add_argument('--capture-tools', type=Path, default=Path('/home/bty/dev_fbthrift/tools/fbthrift-lab'))
     parser.add_argument('--output-parent', type=Path, default=Path('/home/bty/fbthrift_diag'))
-    parser.add_argument('--section', choices=('all', *SECTIONS), default='all', help='print-existing sections')
+    parser.add_argument('--section', choices=('all', 'record', *SECTIONS), default='all', help='print-existing sections; record prints new then old captures')
     parser.add_argument('--max-bytes', type=int, default=32768, help='each terminal page budget, 4096..1048576')
     parser.add_argument('--top', type=int, default=3, help='profile hot symbols per thread (1..50)')
     parser.add_argument('--thread-limit', type=int, default=4, help='profile detailed threads (1..128); system threads retain 16')

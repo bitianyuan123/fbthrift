@@ -48,7 +48,7 @@
       "type": "object",
       "properties": {
         "mode": {"enum": ["none", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"]},
-        "roles": {"type": "array", "uniqueItems": true, "items": {"enum": ["server", "client"]}},
+        "roles": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"enum": ["server", "client"]}},
         "duration_seconds": {"type": "number", "exclusiveMinimum": 0},
         "events": {"type": "string"},
         "frequency": {"type": "integer", "minimum": 1},

@@ -4,8 +4,9 @@
 
 本页只给操作。完整矩阵、分析产物和扩展实验见[全景实验设计](21-performance-panorama.md)，字段、时延边界和工具局限见[分析参考](20-performance-diagnostics-reference.md)。环境恢复及功能验收沿用[双机操作指南](16-two-host-workflow.md)。
 
-**当前依据完整 [1123-001](../../tmp_log/20261022/1123-001)：旧目录 control/app/stat 各 78 项完成，新目录 73 项 record 补采全部完成，最后时间 11:46:40，命令已返回提示符。BPF 没有自动启动。** 新 record 目录是 `/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results`。原五组解码失败仍保留；仅旧首项 server 已有重解码成功证据。本轮不重跑 stat 或 record。
+**当前依据 [1215-002](../../tmp_log/20261022/1215-002) 和 [1310-003](../../tmp_log/20261022/1310-003)：control/app/stat 数值已返回；73 项新 record 已完成，但热点尚未返回；两层 BPF 各 78 轮已退出，服务端聚合齐全，客户端缺 bpftrace，实际没有采到。** 新 record 目录为 `/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results`；BPF 目录为 `/home/bty/fbthrift_diag/terminal-bpf-6w__nw3v/`。当前不再执行旧 `collect-bpf`，也不重跑旧 stat/record。新系统认识及优化原因见[24 章](24-20261022-performance-analysis.md)。
 
+本轮修改了 C++ 和 runner：先用独立工具补打印现有证据；等测试资源空闲再更新两端、构建和执行新版本验收。开发端提交/推送不会自动修改测试机；在活动 checkout 拉取、同步 agent 或替换二进制会影响后续 case。
 测试环境只能回传终端文本。本页以有界终端打印为交付方式，不要求复制 JSONL、perf.data 或压缩包出测试环境。现有文件保留在原机，报告打印具体指标和覆盖信息。
 
 ## 0. 从已完成 stat 和 record 的阶段继续
@@ -42,9 +43,28 @@
 | `LAB_REVIEW` | `/home/bty/fbthrift_diag/review-fTNhvKCJ/report` | 已生成的 control/app/stat 分析；不用再次分析 |
 | `LAB_RECORD` | `/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results` | 新 73 项 record 的 run、两端采样和解码结果 |
 
-当前按 **打印已有 → 补 BPF → 打印 BPF** 顺序操作。三步分别执行，打印返回缺项不阻止下一步；不要再把它们放进遇到返回 2 就退出的统一 `set -e` 块。完整打印会读大量保存文件，安排在负载停止后；采集中只用下方 `status`。
+当前按 **补打印 OS/新 record → 更新构建并复测 → 独立配置对照** 顺序操作。已经返回的 CPU/app/transport/线程及服务端 BPF 不重复整批打印。完整打印安排在负载停止后；采集中只用下方 `status`。
 
-**第一步：一键打印已有证据。** 下面入口默认指向表中的三个实际目录，自动翻页，不需要手工执行 78 次。回传终端文本，不发送文件。
+本轮缺失数值一键打印如下。先执行上面的独立报告工具准备块，保证它包含本轮新增 `record-new` 分节；每节失败仍打印下一节，最终分别回显退出码。默认全量遍历 78 个 control OS、73 个新 record，每条条件完整输出，保留省略与缺失状态。仅文件读取和终端打印，无 RPC、无 perf 重新采样、无原件改写。
+
+```bash
+(
+  cd /home/bty/dev_fbthrift || exit
+  source .fbthrift-lab-results/report-args.sh || exit
+  LAB_PRINT_RC=0
+  for LAB_SECTION in os record-new; do
+    python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-existing --section "$LAB_SECTION"
+    LAB_SECTION_RC=$?
+    printf 'SECTION=%s EXIT=%s\n' "$LAB_SECTION" "$LAB_SECTION_RC"
+    if [ "$LAB_SECTION_RC" -ne 0 ]; then LAB_PRINT_RC=$LAB_SECTION_RC; fi
+  done
+  exit "$LAB_PRINT_RC"
+)
+```
+
+保存并回传完整终端文本。每页子进程最多 300 秒；总时长取决于保存文件和终端速度，不固定承诺几秒。若某页因预算不足，入口自动增大到最多 1 MiB；真实读取错误保留，不通过截掉条件换取退出 0。
+
+**完整打印参考（本轮只需上面的两个缺失节）。** 下面入口默认指向表中的三个实际目录，自动翻页，不需要手工执行 78 次。回传终端文本，不发送文件。
 
 ```bash
 cd /home/bty/dev_fbthrift
@@ -53,7 +73,7 @@ python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-existing
 printf 'PRINT_EXISTING_EXIT=%s\n' "$?"
 ```
 
-打印顺序为 `identity → cpu → app → transport → threads → record → os`。旧五组 record 与新 73 项分开打印，旧失败不会被隐藏。每页带 `scope/end` 或等价记录，条件、端点、单位、观察窗、缺项和省略计数随值打印。默认每页 32 KiB；若一个完整条件或轮次放不下，仅在明确预算不足时自动加倍，最多 1 MiB。解析错误不通过加预算掩盖，游标不前进会停止该节，继续其他节，最后返回非零。
+打印顺序为 `identity → cpu → app → transport → threads → os → record-new → record-old`；OS 与新 record 优先于旧失败解码。旧五组 record 与新 73 项分开打印，旧失败不会被隐藏。每页带 `scope/end` 或等价记录，条件、端点、单位、观察窗、缺项和省略计数随值打印。默认每页 32 KiB；若一个完整条件或轮次放不下，仅在明确预算不足时自动加倍，最多 1 MiB。解析错误不通过加预算掩盖，游标不前进会停止该节，继续其他节，最后返回非零。
 
 | 节 | 默认打印范围 | 取舍与展开 |
 |---|---|---|
@@ -72,7 +92,7 @@ printf 'PRINT_EXISTING_EXIT=%s\n' "$?"
 ```bash
 cd /home/bty/dev_fbthrift
 source .fbthrift-lab-results/report-args.sh
-# 依次将 identity 换为 cpu、app、transport、threads、record、os。
+# 可选 cpu、app、transport、threads、os、record-new、record-old；record 兼容入口依次打印新/旧。
 python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-existing --section identity
 printf 'PRINT_SECTION_EXIT=%s\n' "$?"
 ```
@@ -247,11 +267,11 @@ PY
 
 间隔 15–30 秒重新查看，比较最新 run、阶段、耗时和日志是否推进。进程存在只证明仍在运行；保存文件中的 `running` 不证明进程活着。读取恰逢文件更新时可出现 `unreadable_run_files`，稍后复读，不直接判定文件损坏。没有活进程且有 `exit-status.txt` 时按实际退出码判断；旧启动方式没有该文件时结合原终端退出结果，不能只凭最后一个保存状态补判完成。本次完整日志显示 73 项已结束；这段检查仅适用于将来的活动补采，不能将旧状态当作当前仍在运行。
 
-### 0.4 串行补齐 BPF，不重跑 control/stat/record
+### 0.4 已完成的 BPF 队列与缺项（历史启动块，不再执行）
 
-完整日志最后一条启动的是 `run.py retry-plan.json --indices-file ...`，其 `profile.mode=perf-record`。`--continue-diagnostics` 只续跑这一个计划的后续 case，不会追加 BPF；`profile_report` 打印完后已返回提示符。只有外层完整 workflow 或另外写出的串行命令才会调用后续 suite。
+1123 日志原先仅启动 record；随后 1310 日志已通过外层队列执行两个 BPF 计划，均返回 0，状态 `queue_finished`。但每轮客户端 bpftrace 缺失，旧 runner 错将业务成功当成整体完成。服务端 156 个聚合保留有效；客户端为缺项。本轮 runner 保留工具启动原因并验收实际正值聚合，缺失/空聚合记 `profile_capture`，业务是否成功另存 `workload_status`。
 
-**第二步：一键串行补两层 BPF。** 确认没有另外启动的负载后执行。入口读取原计划，只选择完全未启动的 case；复用活动工程的 runner 和两端现有 agent，不更新 Python、二进制或环境。新报告目录的 recovery 仅生成筛选，BPF 原计划参数必须保持相同。
+下面旧启动块已经执行过，**不要再次启动或删除其状态文件**。旧数据不会被新工具追认成通过；新版本双端 BPF 在第 1 节先检查依赖后重测。只补旧客户端需要保持旧二进制，另建 `profile.roles=["client"]` 计划并以新实验标识执行，不能将不同版本拼成一对；当前优先做本轮修改后的双端验证。
 
 ```bash
 cd /home/bty/dev_fbthrift
@@ -262,7 +282,7 @@ printf 'COLLECT_BPF_EXIT=%s\n' "$?"
 
 顺序是 `bpf-syscalls → bpf-offcpu`，本轮各 78 项。输出进入新建的 `terminal-bpf-*/`；状态保存在 `/home/bty/dev_fbthrift/.fbthrift-lab-results/terminal-next-step.json`，包含原计划/筛选哈希、目录和退出码。已有状态文件时拒绝再次启动；**不要删除状态或换一个状态路径重跑同一队列**。任一层返回非零就停止后续层，已完成项和原件保留，不自动重试。排查后根据已有新结果生成剩余项的新清单；不能只看仍为空的旧 BPF 目录重跑 78 项。
 
-**第三步：采集结束后，一键打印 BPF 实际聚合。** 即使上一条失败也执行此条读取已有结果；未启动、部分完成和失败会显示。打印不会启动负载。
+**已有 BPF 的只读打印参考（1310 已完整返回，无需默认重打）。** 即使上一条失败也执行此条读取已有结果；未启动、部分完成和失败会显示。打印不会启动负载。
 
 ```bash
 cd /home/bty/dev_fbthrift
@@ -288,11 +308,28 @@ python3 -B "$LAB_REPORT_TOOLS/next_step.py" status
 
 这些是前台命令，保持终端连接；不会安装定时任务。中断时入口向本次创建的 runner 发 SIGINT，并最多等待 30 秒；若保存 `possibly_active` 或 `runner_cleanup_timeout`，返回提示符仍不证明 runner 已退出，应按 `status` 继续核对。`collect-bpf` 不自动跨中断恢复：中断后先用 `status` 核对进程及状态，再读已有证据，不能马上重启。完整打印/补采会拒绝本机同用户、已知工具路径下的活动 `run.py`；它不能发现所有其他账户、其他 checkout 或独立启动的负载，操作者仍需保证测试资源空闲。
 
-报告最终 0 只表示读取/遍历完成，2 表示缺项或读取失败；采集 0 表示队列命令完成，逐轮业务、传输和 profiler 状态仍须核对。任意工具错误、空 BPF 聚合、丢失事件和内部 map 都不等于“没有等待”。本轮打印重点是解释已有差异，后续参数优化另立实验，关键结论至少三次重复并保留无采样对照。
+报告最终 0 只表示读取/遍历完成，2 表示缺项或读取失败。历史采集队列 0 未验证客户端 BPF；新 runner 将缺失/空聚合记为诊断失败，即使 `--continue-diagnostics` 继续执行，最终仍非零。逐轮业务、传输、丢失事件和观察窗仍须核对。任意工具错误、空 BPF 聚合、丢失事件和内部 map 都不等于“没有等待”。本轮打印重点是解释已有差异，后续参数优化另立实验，关键结论至少三次重复并保留无采样对照。
 
 ## 1. 需要新一轮全景实验时构建和采集
 
-前提：两机 UB 环境恢复；仓库内 `.fbthrift-lab-results/host-args.sh` 已按[环境配置步骤](16-two-host-workflow.md#1-保存环境配置只做一次)保存。以下完整块可在新终端执行。首次使用新版本包含增量构建和部署，不需清空缓存。
+前提：两机 UB 环境恢复；仓库内 `.fbthrift-lab-results/host-args.sh` 已按[环境配置步骤](16-two-host-workflow.md#1-保存环境配置只做一次)保存。以下完整块可在新终端执行。首次使用新版本包含增量构建和部署，不需清空缓存。先补回第 0.1 节的保存原件、保留采样时 ELF/DSO/build-ID，再替换二进制。
+
+**先修复两端采集能力。** 在 server1 检查本机和 agent1；这一步只读，不启动 benchmark。客户端缺少 bpftrace 时停止完整采集，不能再跑 156 次后才发现缺数据。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  command -v bpftrace
+  bpftrace --version
+  test -r /sys/kernel/btf/vmlinux
+  ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
+    'command -v bpftrace && bpftrace --version && test -r /sys/kernel/btf/vmlinux'
+)
+```
+
+若缺失，在相应机器按系统仓库安装 bpftrace（openEuler 通常为 `dnf install bpftrace`），再重做检查；离线时将匹配该系统的 RPM 及依赖送入安装，不传出文件。版本存在/BTF 可读不保证 tracepoint、权限和运行有效；本轮 runner 会继续验证每端启动/退出和聚合。暂时无法安装时，只运行 `app,perf-stat,perf-record`，明确保留客户端 BPF 缺口，不把空数据解释为零等待。
 
 这轮依次执行 31 项功能、54 项池实验，以及 78 条件 × 6 个采集层，共计划 553 组。每组诊断预热 2 秒、测量 15 秒；只计诊断业务时间约 2 小时 13 分钟，另需构建、建链、关闭和解码时间。首次 `--repeats 1` 用于建立覆盖，关键性能结论随后至少重复 3 次。具体负载、采样率及工具窗口见[全景设计](21-performance-panorama.md)。
 
@@ -464,3 +501,43 @@ python3 -B "$LAB_REPORT_TOOLS/profile_terminal.py" "$BPF_CASE" \
 ```
 
 主命令已经执行 pool；上面的独立块仅在补测或更改池配置后使用。pool 现有套件观察私有资源/进程池、首轮/同进程后续轮、prepared/prewarm、注册/导入与缓存复用、关闭和回收；详情见[池实验说明](16-two-host-reference.md#性能判读与扩展测试)。它目前不是六层 profiler 的完整冷路径套件，也尚未输出 alloc/prefault、create、register、import/bind 的完整分项耗时。先获取全景及池生命周期证据，再按[待补工程项](20-performance-diagnostics-reference.md#9-当前缺口与最小工程增补计划)完善这些明确缺口。
+
+## 4. 本轮优化后的线程与分配器对照
+
+先完成第 1 节新版本构建、部署和功能验收。下面两个实验复用该轮保存的 **无采样 control 计划**，保持双机、NUMA/CPU 集、全局 C/K、方法、报文、轮询、batch/signal 和预热/测量时长；只改表中变量。每条件三次，随机顺序，结果进入独立目录。TCP/URMA 都使用同一版本 benchmark；不把采样层的 QPS 混入成绩。
+
+| 实验 | 条件与变量 | 运行次数；17 秒/轮的业务时间下限 |
+|---|---|---|
+| `io-threads` | K4，64 B/C16、64 B/C64、64 KiB/C16；四传输；`(client_io_threads,server_io_threads)=(1,1),(2,1),(1,2),(2,2)` | 48 条件 × 3 = 144；40 分 48 秒 |
+| `allocator` | K1，64 KiB/C4、2 MiB/C1；四传输；glibc 默认 vs mmap 阈值 8 MiB/trim 阈值 16 MiB | 16 条件 × 3 = 48；13 分 36 秒 |
+
+线程数调整分两端做消融，仍在原 CPU 集内，不新增核预算。增加线程可能引入交接和缓存成本，必须看 K4 吞吐、P99 和 CPU/RPC；K1 连接不能自动拆分到多个 EventBase。
+
+分配实验通过每个业务进程的 `GLIBC_TUNABLES` 设置 `glibc.malloc.mmap_threshold` 与 `glibc.malloc.trim_threshold`；默认组为整个 tunable 字符串为空，不把两个 `MALLOC_*` 的空值误当默认。显式阈值会关闭相应动态调整，阈值不是 RSS 上限，也不保证阈值以下绝不 mmap。测量系统态 CPU、minor fault、RSS/PSS 与吞吐后决定是否采用，不能用“减少缺页”单独判优。[glibc 分配参数语义](https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html)
+
+**一键生成、执行、分析并自动分页打印两个实验。** 每个实验自动打印 CPU、app（未采样则明确为空）、transport、threads、OS 五节；OS 包含已保存的 PSS/NUMA/主机背景及可用性，不能只看 RSS 判定 allocator 代价。 保持前台终端连接；先记录 `TUNING_PATH`，所有文本可由终端日志保存。只读报告和原件留在测试环境。`--execute` 明确启动负载，去掉它则仅生成计划，不访问双机、不执行 workload。输出目录必须不存在；生成后的目录不能原地追加 `--execute`，执行时另用新目录。源计划的每个选中条件必须明确关闭应用和外部采样，否则在创建结果前拒绝。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_NEW_RUN=$(cat .fbthrift-lab-results/latest-profile-run-path.txt)
+  LAB_CONTROL_PLAN="$LAB_NEW_RUN/v2-plans/diagnostic-control.json"
+  test -r "$LAB_CONTROL_PLAN"
+  LAB_TUNING_PARENT=$(mktemp -d /home/bty/fbthrift_diag/tuning-XXXXXXXX)
+  printf 'TUNING_PATH=%s\nCONTROL_PLAN=%s\n' "$LAB_TUNING_PARENT" "$LAB_CONTROL_PLAN"
+  printf '%s\n' "$LAB_TUNING_PARENT" > .fbthrift-lab-results/latest-tuning-path.txt
+  for LAB_KIND in io-threads allocator; do
+    python3 -B tools/fbthrift-lab/tuning_plans.py "$LAB_CONTROL_PLAN" \
+      --kind "$LAB_KIND" --repeats 3 --output "$LAB_TUNING_PARENT/$LAB_KIND" --execute
+  done
+)
+```
+
+不要用旧 10 月 22 日改前计划中的二进制路径误测新结果；第 1 节新工作流的制品身份才是本轮验收对象。可只运行表中一类：将循环替换为所需的单个 `--kind` 命令。总业务时间下限约 **54 分 24 秒**，另加建链、退出、分析与打印。工具不执行构建、部署、全局 malloc 配置或 profiler；需补热点时按第 2 节针对条件另开采样，保持无采样成绩独立。
+
+执行前会拒绝已知工具路径下的活动 runner；它无法发现所有其他账户或独立启动的负载，仍须保证两机空闲。allocator 另做双端只读检查：需 glibc、动态依赖可检查、无继承的 `MALLOC_*`/非空 `GLIBC_TUNABLES`、无 preload/audit 或检测到的替代分配器；失败保存 `allocator-preflight.json` 并在负载前停止。它不能证明未知静态 allocator 未被链接，构建时自定义 malloc 的制品不得用于该 glibc 对照。
+
+`workflow-index.json` 记录执行/分析/打印状态；`results/tuning-*/` 和 `analysis/tuning-*.json` 保留每次轮次，条件含两端线程数或分配策略，不会合并成同一成绩。业务失败立即停止后续轮次，仍尝试分析已经保存的结果并保留非零退出码；外层块因 `set -e` 不会在失败后自动启动第二类实验。中断只通知本次自有子进程，需确认清理完成后再重启新目录，不覆盖旧结果。
+
+验收同时满足：功能/传输/关闭成功、同配置重复无回归、QPS/P99/两端 CPU 有可重复改善、注册/复制/池耗尽计数未恶化。此次把可以验证的配置优化落实为可执行实验；未取得目标收益之前不静默修改所有应用的线程数或 allocator 默认值。

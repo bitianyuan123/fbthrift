@@ -23,7 +23,9 @@ PARAMETERS = (
     'process_pool', 'prepared_connections', 'batch_size', 'signal_every',
     'moderation_count', 'moderation_period_us', 'memory_mode', 'hugepage_bytes',
     'slot_bytes', 'tx_slots', 'rx_slots', 'max_parts', 'max_writes', 'port',
-    'strict_zero_copy', 'warmup_ms', 'duration_ms', 'timeout_ms', 'sample_every')
+    'strict_zero_copy', 'warmup_ms', 'duration_ms', 'timeout_ms', 'sample_every',
+    'client_io_threads', 'server_io_threads', 'allocator_policy',
+    'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables')
 
 
 def scalar_fields(value, keys):
@@ -259,6 +261,11 @@ def run_rows(root, path, run, mode, top, thread_limit, symbol_chars=320):
         yield {'event': 'profile_capture', **role_common,
                'status': 'not_recorded',
                **scalar_fields(metadata, ('status', 'returncode', 'loss_status', 'not_supported', 'not_counted')),
+               'capture_validation': scalar_fields(metadata.get('capture_validation'),
+                                                   ('status', 'reason', 'scope')),
+               **({'start_error': metadata['start_error'][:512],
+                   'start_error_omitted_chars': max(0, len(metadata['start_error']) - 512)}
+                  if isinstance(metadata.get('start_error'), str) else {}),
                'window': 'profiler lifetime; not exact RPC measurement window'}
         stderr, stderr_source = read_text(root, location / (role + '_profiler.stderr'), 65536)
         yield {'event': 'profile_stderr', **role_common, 'source_state': stderr_source,

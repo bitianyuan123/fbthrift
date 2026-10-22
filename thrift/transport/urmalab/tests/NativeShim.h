@@ -2,8 +2,9 @@
 #pragma once
 #include <stdint.h>
 
-// Test-only liburma ABI recorder. No device, DMA, completion or network is
-// simulated. Calls are serialized to allow the process-pool async dispatcher.
+// Test-only liburma ABI recorder. Explicitly injected completion/notification
+// records exercise API decoding; no device, DMA or network is simulated.
+// Calls are serialized to allow the process-pool async dispatcher.
 // Callers must retire every object before reset.
 enum UrmalabShimStat {
   SHIM_VIOLATIONS,
@@ -54,6 +55,8 @@ enum UrmalabShimStat {
   SHIM_ASYNC_ACK_CALLS,
   SHIM_LAST_REMOTE_ADDR,
   SHIM_IMPORT_WAITING,
+  SHIM_LAST_WAIT_CAPACITY,
+  SHIM_ACKED_EVENTS,
   SHIM_LIVE_OBJECTS,
   SHIM_STAT_COUNT
 };
@@ -86,6 +89,14 @@ void urmalab_shim_register_extension(
 // Successful destruction overwrites errno to expose late diagnostic reads.
 void urmalab_shim_cleanup_errno(int32_t error_number);
 void urmalab_shim_fail_async_get(int32_t enabled);
+// Inject a bounded notification count for the Jetty's send CQ.
+int32_t urmalab_shim_notify(uint32_t jetty_id, uint32_t count);
+// Replace one entry of the next nonempty notification batch with nullptr.
+void urmalab_shim_null_notification(uint32_t batch_index);
+// The poll hook deliberately overwrites only opcode-valid fields, like the
+// SDK. In particular SEND does not initialize imm_data.
+void urmalab_shim_completion(uint64_t id, uint32_t bytes, uint32_t receive,
+    uint32_t opcode, uint64_t immediate, uint32_t status);
 #ifdef __cplusplus
 }
 #endif

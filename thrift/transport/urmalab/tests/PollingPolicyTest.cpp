@@ -50,6 +50,19 @@ void eventArmRecheck() {
   REQUIRE(p.afterPoll(302, 0).action == PollingAction::ArmEvent);
 }
 
+void cqEventSubscriptionMatchesPolicy() {
+  for (auto mode : {PollingMode::Event, PollingMode::Busy, PollingMode::Adaptive}) {
+    for (auto fallback : {PollingIdleFallback::Timer, PollingIdleFallback::Event}) {
+      auto config = testConfig(mode);
+      config.idleFallback = fallback;
+      REQUIRE(config.usesCqEvents() ==
+              (mode == PollingMode::Event ||
+               (mode == PollingMode::Adaptive &&
+                fallback == PollingIdleFallback::Event)));
+    }
+  }
+}
+
 void recheckProgressKeepsPendingEvent() {
   PollingPolicy p(testConfig(PollingMode::Event));
   p.beginTurn(100);
@@ -309,6 +322,7 @@ void operator delete[](void* p, std::size_t) noexcept {
 }
 
 int main() {
+  cqEventSubscriptionMatchesPolicy();
   eventArmRecheck();
   recheckProgressKeepsPendingEvent();
   busyCountBudget();
@@ -322,5 +336,5 @@ int main() {
   stopIsTerminal();
   rejectsInvalidConfigs();
   hotMethodsDoNotAllocate();
-  std::puts("PollingPolicyTest: 13 cases passed");
+  std::puts("PollingPolicyTest: 14 cases passed");
 }

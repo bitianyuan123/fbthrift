@@ -476,3 +476,10 @@ Rocket SETUP/RPC，TCP 本地 close 和 URMA 协议关闭回调也不是同一�
 各进程 RSS/PSS/VmHWM、池容量和高水位。缺测不代填零，不平均各轮 P99，
 不把独立进程/主机的单调时间戳相减，也不将两端不同时间的内存峰值相加。
 具体流程和判读见[双机指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)。
+
+## 2026-10-22 性能分析与优化对照入口
+
+- `terminal_log_analysis.py`：离线解析已返回的终端列式证据，按 scope 字典、plan/run/role 保留单位与来源；重复打印去重，不增加实验次数。实际结论见[24 章](../../docs/fbthrift-analysis/24-20261022-performance-analysis.md)。
+- `next_step.py print-existing --section os` / `--section record-new`：只补当前尚未返回的保存证据，自动分页；`record-old` 单独读取旧失败记录。报告退出 0 不等于原采集有效。
+- BPF runner 对实际请求的每端验收工具退出和正值聚合，缺失/空聚合保存 `profile_capture` 失败，业务结果仍另存。`profile.roles` 必须非空且只含不重复的 server/client；明确未请求端是 `not_requested`。
+- `tuning_plans.py CONTROL_PLAN --kind io-threads|allocator --output NEW`：只生成新计划与预算；增加 `--execute` 才启动双机、分析并分页打印。三次重复、固定全局负载、两端配置身份与失败状态均保留。完整执行块、依赖、运行时间及 allocator 对照限制见[指南第 4 节](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#4-本轮优化后的线程与分配器对照)。

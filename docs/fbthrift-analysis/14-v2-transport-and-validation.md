@@ -4,6 +4,8 @@
 
 实现入口：[Core.h](../../thrift/transport/urmalab/Core.h)、[Core.cpp](../../thrift/transport/urmalab/Core.cpp)、[NativeProvider.cpp](../../thrift/transport/urmalab/NativeProvider.cpp)、[UrmaAsyncTransport.cpp](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)。
 
+2026-10-22 在已有批量/预注册合同上增加提交游标、常驻 scratch 和 CQ 通知消费优化，见 14.7；[最新测量](24-20261022-performance-analysis.md)属于改前二进制，不是这些改动的收益验证。
+
 ## 14.1 配置、建链与内存布局
 
 ```cpp
@@ -219,3 +221,34 @@ UB server1 + agent1:
 `rx_scan_steps` 现在统计检查/消费的索引项及二分比较，不统计 vector 移动、全部指令或设备工作。旧版全表扫描与新版索引的该计数可用于解释算法工作量，不能直接换算 CPU 时间。注册、IOBuf 引用、选择性 CQE、READ 源确认、正常关闭及错误隔离仍遵守本章原有合同。
 
 验证覆盖有序与乱序 RX、重叠拒绝、重投未提交重试、跨线程释放、槽/代际复用、过期 CQE、部分分配失败和回调重入；分层结果和待做的目标机对照见[优化台账](22-panorama-results-and-optimization.md)。
+
+## 14.7 提交游标与常驻临时存储（2026-10-22）
+
+观察到单个 EventBase 的高 CPU 和长回复区间后，继续删除 `pump/pumpBulk` 的重复扫描与初始化。算法仍在连接 owner 上执行，保持顺序和确定的容量限制：
+
+```cpp
+// Core，省略校验、信用及错误隔离；示意源码中的状态推进。
+write(...) {
+  op.nextUnsubmittedPart = 0;
+  ++unsubmittedOperations_;
+}
+pump() {
+  for (operation : operations_from(submissionHead_, unsubmittedOperations_)) {
+    for (part : operation.parts_from(operation.nextUnsubmittedPart)) {
+      prepare_into(submissionScratch_); // 连接创建时一次初始化
+      result = post_batch();
+      if (result == Unposted) rollback_prepared_bytes_and_flights();
+      else if (result == Uncertain) fail_without_replay();
+      else advanceSubmission();       // 只跨过全部已被接受的 part
+    }
+  }
+}
+```
+
+此前每次空 poll 后可再次扫描所有尚未完成、但已全部提交的 operation/part。现在提交游标与完成游标分离：等待 CQE 不阻止提交游标前进，失败未提交也不能使它跳过数据。SEND 分片、WRITE、READ offer 共用该不变量；READ 的入站 read WR 不冒充出站 operation 已提交。环复用测试包含多 part、Unposted 恢复和 data CQ 乱序。选择性完成每批读取一次 provider 能力，递减计数替代每 WR 的虚调用/取模，批尾仍强制 signaled。
+
+`Core::submissionScratch_` 与 `NativeProvider::completions_` 在创建对象时初始化；空轮询不再清零整个数组。Native 仅处理 SDK 返回的 `[0,n)` 条目，IMM 仅在接收 WRITE_WITH_IMM 时读取。它不是把未初始化数组交给解析器，也不跳过真实 WR 的必要初始化。成本是每连接常驻固定大小的两个数组；没有按 RPC 新增内存注册、额外控制消息或复制。
+
+`finish()` 遇首个未完成 part 即返回；READ ACK watermark 依据递增 id，在首个超界 part 停止。lease 原子发布、CPU worker 唤醒及 SDK lock_free 标志未削弱：前者关系到丢唤醒，后者还涉及 bonding 内部恢复线程，单一应用 owner 不能证明 SDK 内部无并发。
+
+本轮 CQ 订阅与通知 ACK 合并见[12.0](12-v2-performance-design.md#120-cq-事件订阅与批量消费2026-10-22)。目标验收需要同版两端功能与三次重复性能，尤其检查小包 K4、高并发、大包 SEND、busy/adaptive/event、背压、关闭和资源退役；本地测试不能替代 ARM/UB 实测。

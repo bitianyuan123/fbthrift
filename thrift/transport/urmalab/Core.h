@@ -271,6 +271,7 @@ class Core {
   struct Operation {
     std::vector<Part> parts;
     size_t count{0};
+    size_t nextUnsubmittedPart{0};
     size_t bytes{0};
     WriteCallback callback{nullptr};
     void* context{nullptr};
@@ -279,6 +280,7 @@ class Core {
   void assertOwner() const noexcept;
   void pump() noexcept;
   void pumpBulk() noexcept;
+  void advanceSubmission() noexcept;
   void completeBulk(const Completion&) noexcept;
   void applyWatermark(uint64_t) noexcept;
   uint64_t watermark() const noexcept;
@@ -298,6 +300,9 @@ class Core {
   Config config_;
   std::shared_ptr<Resources> resources_;
   std::vector<Operation> operations_;
+  // Owner-thread scratch. Only pump's used prefix is initialized; an idle
+  // progress call must not clear a maximum-sized batch of WRs.
+  std::array<WorkRequest, kPostBatch> submissionScratch_;
   std::vector<Lease> copyScratch_;
   std::vector<Flight> flights_;
   std::vector<uint32_t> freeFlights_, freeReadRx_, pendingReadOffers_;
@@ -328,6 +333,7 @@ class Core {
   State state_{State::Prepared};
   mutable Counters counters_;
   size_t head_{0}, tail_{0}, count_{0}, buffered_{0};
+  size_t submissionHead_{0}, unsubmittedOperations_{0};
   uint64_t nextId_{1}, nextWrId_{1}, sendOffset_{0}, receiveOffset_{0}, nextReadOffset_{0};
   uint64_t releaseDrained_{0};
   size_t readyCount_{0};

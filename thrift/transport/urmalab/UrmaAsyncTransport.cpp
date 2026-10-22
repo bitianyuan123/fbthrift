@@ -182,7 +182,7 @@ UrmaAsyncTransport::UrmaAsyncTransport(
   for (size_t i = pending_.size(); i > 0; --i)
     freePending_.push_back(i - 1);
   core_->bindOwner();
-  if ((core_->eventFd() >= 0 &&
+  if ((polling_.config().usesCqEvents() && core_->eventFd() >= 0 &&
        !cqWatcher_.registerHandler(
            folly::EventHandler::READ | folly::EventHandler::PERSIST)) ||
       !releaseWatcher_.registerHandler(
@@ -788,7 +788,7 @@ void UrmaAsyncTransport::attachEventBase(folly::EventBase* evb) {
   asyncWatcher_.attachEventBase(evb);
   timerWatcher_.attachEventBase(evb);
   folly::AsyncTimeout::attachEventBase(evb);
-  if ((core_->eventFd() >= 0 &&
+  if ((polling_.config().usesCqEvents() && core_->eventFd() >= 0 &&
        !cqWatcher_.registerHandler(
            folly::EventHandler::READ | folly::EventHandler::PERSIST)) ||
       !releaseWatcher_.registerHandler(

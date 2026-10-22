@@ -22,7 +22,9 @@ GAPS = ['cold SDK allocation/registration/import stage durations',
 CONDITION_FIELDS = ('transport', 'transfer_mode', 'method', 'payload_bytes', 'request_bytes',
                     'response_bytes', 'inflight', 'connections', 'connection_rounds',
                     'load_model', 'rate_rps', 'poll_mode', 'idle_fallback', 'iobuf_mode',
-                    'process_pool', 'prepared_connections', 'batch_size', 'signal_every')
+                    'process_pool', 'prepared_connections', 'batch_size', 'signal_every',
+                    'client_io_threads', 'server_io_threads', 'allocator_policy',
+                    'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables')
 
 
 def canonical(value):

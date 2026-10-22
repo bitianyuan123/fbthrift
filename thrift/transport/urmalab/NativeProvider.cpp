@@ -1024,7 +1024,9 @@ class NativeProvider final : public Provider {
   int poll(Completion* out, size_t count) noexcept override {
     if (shared_ && (route_->fault.load(std::memory_order_acquire) ||
                    shared_->failed.load(std::memory_order_acquire))) return -1;
-    urma_cr_t cr[kPollBatch]{};
+    // The provider writes the returned prefix. Keep cold-initialized storage
+    // so empty polling does not zero a full CQ batch on every iteration.
+    auto* cr = completions_.data();
     count = std::min(count, kPollBatch);
     int n = api_->poll_jfc(jfc_, int(count), cr);
     if (n < 0 || size_t(n) > count)
@@ -1037,7 +1039,8 @@ class NativeProvider final : public Provider {
           cr[i].status == URMA_CR_SUCCESS,
           cr[i].flag.bs.s_r && cr[i].opcode == URMA_CR_OPC_WRITE_WITH_IMM
               ? WorkKind::WriteImm : WorkKind::Send,
-          cr[i].flag.bs.s_r ? cr[i].imm_data : 0};
+          cr[i].flag.bs.s_r && cr[i].opcode == URMA_CR_OPC_WRITE_WITH_IMM
+              ? cr[i].imm_data : 0};
     return n;
   }
   bool arm() noexcept override {
@@ -1046,26 +1049,36 @@ class NativeProvider final : public Provider {
   bool consumeEvents() noexcept override {
     if (!jfce_)
       return false;
-    // Bounded, timeout zero, acknowledge actual event records. JFCE is not an
-    // eventfd; directly read(eventFd) is not a liburma completion contract.
-    for (unsigned i = 0; i < 16; ++i) {
-      urma_jfc_t* ready[1]{};
-      errno = 0;
-      int n = api_->wait_jfc(jfce_, 1, 0, ready);
-      if (n == 0)
-        return errno == 0 || errno == EAGAIN || errno == EINTR || errno == 512;
-      if (n < 0)
-        return errno == EAGAIN || errno == EINTR || errno == 512;
-      if (n != 1)
-        return false;
-      if (!ready[0])
-        return false;
-      uint32_t events[1] = {1};
-      api_->ack_jfc(ready, events, 1);
-      if (ready[0] != jfc_)
-        return false;
+    // One bounded SDK wait per readiness notification. In bonding this is an
+    // epoll_wait plus underlying ioctl(s), not a cheap user-space CQ read.
+    // The level-triggered watcher handles any remaining events next turn.
+    // JFCE is not an eventfd; only liburma may consume its event records.
+    urma_jfc_t* ready[kPollBatch]{};
+    errno = 0;
+    int n = api_->wait_jfc(jfce_, kPollBatch, 0, ready);
+    notificationsDrained_ = n == 0 && (errno == 0 || errno == EAGAIN);
+    if (n <= 0)
+      return (n == 0 && errno == 0) || errno == EAGAIN ||
+          errno == EINTR || errno == 512;
+    if (size_t(n) > kPollBatch) return false;
+    bool own = true;
+    uint32_t events[kPollBatch];
+    for (int i = 0; i < n; ++i) {
+      events[i] = 1;
+      own &= ready[i] == jfc_;
     }
-    return true;
+    if (own) {
+      // All records belong to this connection's single CQ. Avoid repeated
+      // SDK ACK mutex operations for identical JFC pointers.
+      events[0] = uint32_t(n);
+      api_->ack_jfc(ready, events, 1);
+    } else {
+      // Malformed SDK output is fatal, but valid records in the same batch
+      // still need ACKs. Never pass a null first JFC to the SDK dispatcher.
+      for (int i = 0; i < n; ++i)
+        if (ready[i]) api_->ack_jfc(&ready[i], &events[i], 1);
+    }
+    return own;
   }
   int eventFd() const noexcept override { return jfce_ ? jfce_->fd : -1; }
   int asyncFd() const noexcept override {
@@ -1132,6 +1145,9 @@ class NativeProvider final : public Provider {
     }
     if (jfce_ && !consumeEvents())
       return false;
+    // Do not enter a potentially waiting delete until an empty event drain
+    // was observed. A bounded hot-path batch need not empty the SDK queue.
+    if (jfce_ && !notificationsDrained_) return false;
     if (jfc_) {
       urma_cr_t cr[kPollBatch]{};
       int n = api_->poll_jfc(jfc_, int(kPollBatch), cr);
@@ -1201,6 +1217,8 @@ class NativeProvider final : public Provider {
   urma_context_t* context_{nullptr};
   urma_jfce_t* jfce_{nullptr};
   urma_jfc_t* jfc_{nullptr};
+  std::array<urma_cr_t, kPollBatch> completions_{};
+  bool notificationsDrained_{false};
   urma_jfr_t* jfr_{nullptr};
   urma_jetty_t* jetty_{nullptr};
   urma_target_jetty_t* target_{nullptr};

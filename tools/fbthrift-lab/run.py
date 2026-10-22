@@ -226,6 +226,12 @@ def validate_plan(plan):
     profile = plan.get("profile", {})
     if profile.get("mode", "none") not in ("none", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
         raise ValueError("unknown profile.mode")
+    if profile.get("mode", "none") != "none":
+        roles = profile.get("roles", ["server", "client"])
+        if (not isinstance(roles, list) or not roles or
+                any(role not in ("server", "client") for role in roles) or
+                len(set(roles)) != len(roles)):
+            raise ValueError("profile.roles must be a nonempty unique list of server/client")
     budget = profile.get("decode_timeout_seconds", 300)
     if type(budget) not in (int, float) or not math.isfinite(budget) or not 0 < budget <= 3600:
         raise ValueError("profile.decode_timeout_seconds must be finite and in (0, 3600]")
@@ -278,12 +284,13 @@ def wait_ready(host, endpoint, timeout):
     raise TimeoutError("server readiness file not observed: " + ready)
 
 
-def profile_results(host, role, mode):
-    if mode == "none":
+def profile_results(host, role, mode, start=None, requested=True):
+    if mode == "none" or not requested:
         return {"status": "not_requested"}
     state = host.rpc("poll").get(role + "_profiler")
     if not state:
-        return {"status": "not_started"}
+        return {"status": (start or {}).get("status", "not_started"),
+                **({"start_error": start["error"]} if start and "error" in start else {})}
     stderr = host.read(role + "_profiler.stderr", 65536)
     text = stderr.decode(errors="replace") if stderr else ""
     status = "running" if state["returncode"] is None else ("valid_tool_exit" if state["returncode"] == 0 else "failed")
@@ -304,6 +311,41 @@ def profile_results(host, role, mode):
     return result
 
 
+def validate_bpf_capture(run, directory):
+    """Keep business success separate from missing/empty requested diagnostics."""
+    from host_agent import bpf_capture_evidence
+    profile = run.get("effective_plan", {}).get("profile", {})
+    mode = profile.get("mode")
+    if mode not in ("bpf-syscalls", "bpf-offcpu"):
+        return
+    for role in profile.get("roles", ["server", "client"]):
+        metadata = run.setdefault("profiles", {}).setdefault(role, {})
+        reason = None
+        if metadata.get("status") != "valid_tool_exit":
+            reason = "profiler " + str(metadata.get("status", "not_started"))
+        else:
+            source = directory / role / (role + "." + mode + ".txt")
+            try:
+                with source.open("rb") as stream:
+                    content = stream.read(8 * 1024 * 1024 + 1)
+                if len(content) > 8 * 1024 * 1024:
+                    reason = "aggregate exceeds validation read limit"
+                else:
+                    evidence = bpf_capture_evidence(content.decode(errors="replace"), mode)
+                    metadata["aggregate_evidence"] = evidence
+                    if not evidence["sample_evidence"]:
+                        reason = "no positive aggregate evidence"
+                    elif evidence["unrecognized_aggregate_rows"] or evidence["oversized_lines"]:
+                        reason = "aggregate format incomplete"
+            except OSError as error:
+                reason = "aggregate unavailable: " + type(error).__name__
+        metadata["capture_validation"] = {"status": "incomplete" if reason else "recorded",
+                                          "reason": reason,
+                                          "scope": "requested endpoint; not loss or exact-window validation"}
+        if reason:
+            fail_run(run, "profile_capture", role + ": " + reason)
+
+
 def fail_run(run, stage, error):
     """Keep the first cause; later missing evidence must not hide a crash."""
     run["status"] = "failed"
@@ -317,7 +359,7 @@ def diagnostic_failure_only(run):
     failures = run.get("failures", [])
     if run.get("status") != "failed" or not failures or run.get("workload_status") != "completed":
         return False
-    if any(item.get("stage") not in ("profile_decode", "profile_retrieval") for item in failures):
+    if any(item.get("stage") not in ("profile_decode", "profile_retrieval", "profile_capture") for item in failures):
         return False
     for role in ("server", "client"):
         endpoint = run.get(role + "_exit", {})
@@ -603,7 +645,9 @@ def execute(plan, output, repeat, parameters, index):
                 run.setdefault("cleanup_errors", []).append(role + ": " + str(exc))
                 fail_run(run, "cleanup", role + ": " + str(exc))
             try:
-                run["profiles"][role] = profile_results(host, role, mode)
+                run["profiles"][role] = profile_results(
+                    host, role, mode, run.get("profile_start", {}).get(role),
+                    role in profile.get("roles", ["server", "client"]))
             except Exception as exc:
                 run["profiles"][role] = {"status": "collection_error", "error": str(exc)}
                 fail_run(run, "cleanup", role + " profiler metadata: " + str(exc))
@@ -624,6 +668,7 @@ def execute(plan, output, repeat, parameters, index):
             if plan.get("expected_transport") is not None:
                 fail_run(run, "evidence_validation", type(exc).__name__ + ": " + str(exc))
         run["workload_status"] = "completed" if run["status"] == "completed" else "failed"
+        validate_bpf_capture(run, directory)
         dump_json(directory / "run.json", run)
         for role, host in hosts.items():
             if (mode == "perf-record" and profile.get("decode", True)

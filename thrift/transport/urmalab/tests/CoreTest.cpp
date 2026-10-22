@@ -1128,6 +1128,54 @@ void concurrentFactoryTxLeaseClaimsStayExclusive() {
   REQUIRE(!p.left.acquireTx());
 }
 
+void submissionCursorSurvivesBackpressureAndRingReuse() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config config{8, 3, 128, 3};
+    config.transferMode = mode;
+    config.sendChunkBytes = 31;
+    config.batchSize = config.signalEvery = 3;
+    Pair pair(config);
+    pair.leftProvider->reverseCq = true;
+    pair.rightProvider->reverseCq = true;
+    std::string output, expected;
+    pair.right.setReadCallback(readString, noError, &output);
+    for (unsigned round = 0; round < 10; ++round) {
+      Result results[3];
+      pair.leftProvider->blockSend = true;
+      for (unsigned op = 0; op < 3; ++op) {
+        std::array<Lease, 2> parts;
+        for (unsigned part = 0; part < parts.size(); ++part) {
+          parts[part] = pair.left.acquireTx();
+          REQUIRE(parts[part]);
+          const char byte = char('a' + (round + op + part) % 26);
+          const size_t bytes = 77 + part;
+          std::memset(parts[part].mutableData(), byte, bytes);
+          parts[part].resize(bytes);
+          expected.append(bytes, byte);
+        }
+        REQUIRE(pair.left.write(parts.data(), parts.size(), written, &results[op]) == Status::Ok);
+      }
+      pair.left.progress(1); // Entirely unposted batches leave the cursor intact.
+      for (auto& result : results) REQUIRE(result.called == 0);
+      for (unsigned turn = 0; turn < 1000; ++turn) {
+        // Exercise Unposted again after earlier prefixes were accepted.
+        pair.leftProvider->blockSend = turn % 5 == 1;
+        pair.left.progress(1);
+        pair.right.progress(1);
+        if (results[2].called && output.size() == expected.size()) break;
+      }
+      pair.leftProvider->blockSend = false;
+      for (auto& result : results)
+        REQUIRE(result.called == 1 && result.result.status == Status::Ok && result.result.bytes == 155);
+      REQUIRE(output == expected);
+    }
+    REQUIRE(pair.left.counters().appTxBytes == expected.size());
+    REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+    // Restore ordered control CQ delivery for the STOP/QUIESCED handshake.
+    pair.leftProvider->reverseCq = pair.rightProvider->reverseCq = false;
+  }
+}
+
 } // namespace
 int main(int argc, char** argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--rx-scan-cost") {
@@ -1139,6 +1187,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   unpostedReadBatchRestoresOrderedReservations();
+  submissionCursorSurvivesBackpressureAndRingReuse();
   readOffersReusePreparedSession();
   releasesAfterFinalPollDriveBulkProgress();
   receiveReleaseRacingFinalArmIsNeverLost();
@@ -1178,5 +1227,5 @@ int main(int argc, char** argv) {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "39 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "40 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

@@ -456,6 +456,7 @@ Status Core::write(
   auto& op = operations_[tail_];
   assert(!op.active);
   op.count = n;
+  op.nextUnsubmittedPart = 0;
   op.bytes = bytes;
   op.callback = cb;
   op.context = ctx;
@@ -476,6 +477,7 @@ Status Core::write(
   }
   tail_ = (tail_ + 1) % operations_.size();
   ++count_;
+  ++unsubmittedOperations_;
   buffered_ += bytes;
   counters_.peakBufferedBytes =
       std::max<uint64_t>(counters_.peakBufferedBytes, buffered_);
@@ -537,6 +539,20 @@ Status Core::writeCopy(
     }
   return write(leases.data(), required, cb, ctx);
 }
+void Core::advanceSubmission() noexcept {
+  // Advance only after a provider accepted the whole batch. Unposted rolls
+  // back postedBytes; an uncertain prefix fails and is never submitted again.
+  while (unsubmittedOperations_) {
+    auto& op = operations_[submissionHead_];
+    while (op.nextUnsubmittedPart < op.count) {
+      const auto& part = op.parts[op.nextUnsubmittedPart];
+      if (part.postedBytes != part.lease.size()) return;
+      ++op.nextUnsubmittedPart;
+    }
+    submissionHead_ = (submissionHead_ + 1) % operations_.size();
+    --unsubmittedOperations_;
+  }
+}
 void Core::pump() noexcept {
   if (config_.transferMode != TransferMode::Send) { pumpBulk(); return; }
   if (state_ != State::Ready && state_ != State::Draining)
@@ -550,15 +566,17 @@ void Core::pump() noexcept {
   // A provider may reject an entire list when peer receive capacity is
   // insufficient. Never repeatedly submit a list larger than that capacity.
   const auto batchLimit = std::min(config_.batchSize, peerRxSlots_);
-  WorkRequest requests[kPostBatch];
+  auto* requests = submissionScratch_.data();
   Flight* selected[kPostBatch];
   size_t n = 0;
   auto post = [&]() {
     if (!n) return true;
     uint64_t first = requests[0].id;
+    const bool selective = resources_->provider->selectiveCompletions();
+    uint32_t untilSignal = config_.signalEvery;
     for (size_t i = 0; i < n; ++i) {
-      bool signal = !resources_->provider->selectiveCompletions() ||
-          ((i + 1) % config_.signalEvery == 0) || i + 1 == n;
+      bool signal = !selective || --untilSignal == 0 || i + 1 == n;
+      if (signal) untilSignal = config_.signalEvery;
       requests[i].signaled = signal;
       selected[i]->signaled = signal;
       selected[i]->groupFirst = first;
@@ -585,12 +603,14 @@ void Core::pump() noexcept {
     for (size_t i = 0; i < n; ++i) counters_.signaledWrs += requests[i].signaled;
     for (size_t i = 0; i < n; ++i)
       counters_.wireTxBytes += selected[i]->bytes + kWireHeader;
+    advanceSubmission();
     n = 0;
     return true;
   };
-  for (size_t o = 0; o < count_; ++o) {
-    auto& op = operations_[(head_ + o) % operations_.size()];
-    for (size_t p = 0; p < op.count; ++p) {
+  const auto pending = unsubmittedOperations_, firstPending = submissionHead_;
+  for (size_t o = 0; o < pending; ++o) {
+    auto& op = operations_[(firstPending + o) % operations_.size()];
+    for (size_t p = op.nextUnsubmittedPart; p < op.count; ++p) {
       auto& part = op.parts[p];
       while (part.postedBytes < part.lease.size()) {
         if (freeFlights_.empty()) { (void)post(); return; }
@@ -668,7 +688,9 @@ void Core::applyWatermark(uint64_t value) noexcept {
       auto& op = operations_[(head_ + o) % operations_.size()];
       for (size_t p = 0; p < op.count; ++p) {
         auto& part = op.parts[p];
-        if (part.id > value) continue;
+        // IDs increase in stream order; later parts cannot be acknowledged
+        // by this watermark either.
+        if (part.id > value) return;
         if (!part.postedBytes) { fail(Status::ProtocolError); return; }
         if (!part.remoteDone) counters_.wireTxBytes += part.lease.size();
         part.remoteDone = true;
@@ -728,7 +750,7 @@ void Core::pumpBulk() noexcept {
   // A provider may reject an entire list when peer receive capacity is
   // insufficient. Never repeatedly submit a list larger than that capacity.
   const auto batchLimit = std::min(config_.batchSize, peerRxSlots_);
-  WorkRequest requests[kPostBatch];
+  auto* requests = submissionScratch_.data();
   Flight* selected[kPostBatch];
   size_t n = 0;
   auto vacant = [&]() -> size_t {
@@ -737,9 +759,11 @@ void Core::pumpBulk() noexcept {
   auto post = [&]() {
     if (!n) return true;
     uint64_t first = requests[0].id;
+    const bool selective = resources_->provider->selectiveCompletions();
+    uint32_t untilSignal = config_.signalEvery;
     for (size_t i = 0; i < n; ++i) {
-      requests[i].signaled = !resources_->provider->selectiveCompletions() ||
-          (i + 1) % config_.signalEvery == 0 || i + 1 == n;
+      requests[i].signaled = !selective || --untilSignal == 0 || i + 1 == n;
+      if (requests[i].signaled) untilSignal = config_.signalEvery;
       selected[i]->signaled = requests[i].signaled;
       selected[i]->groupFirst = first;
       selected[i]->groupNext = requests[i].signaled ? UINT32_MAX
@@ -792,6 +816,7 @@ void Core::pumpBulk() noexcept {
           counters_.wireTxBytes += requests[i].spans[j].size;
       if (f.kind != WorkKind::Read) advertisedWatermark_ = watermark();
     }
+    advanceSubmission();
     n = 0;
     return true;
   };
@@ -856,9 +881,10 @@ void Core::pumpBulk() noexcept {
     if (!post()) return;
   }
   bool creditBlocked = false;
-  for (size_t o = 0; o < count_ && !creditBlocked; ++o) {
-    auto& op = operations_[(head_ + o) % operations_.size()];
-    for (size_t p = 0; p < op.count; ++p) {
+  const auto pending = unsubmittedOperations_, firstPending = submissionHead_;
+  for (size_t o = 0; o < pending && !creditBlocked; ++o) {
+    auto& op = operations_[(firstPending + o) % operations_.size()];
+    for (size_t p = op.nextUnsubmittedPart; p < op.count; ++p) {
       auto& part = op.parts[p];
       if (part.postedBytes) continue;
       if (part.id > kWatermarkLimit || bulkSequence_ >= kWatermarkLimit) {
@@ -1342,11 +1368,8 @@ void Core::finish() noexcept {
     return;
   while (count_) {
     auto& op = operations_[head_];
-    bool done = true;
     for (size_t i = 0; i < op.count; ++i)
-      done &= op.parts[i].completed && op.parts[i].successful;
-    if (!done)
-      return;
+      if (!op.parts[i].completed || !op.parts[i].successful) return;
     auto cb = op.callback;
     auto ctx = op.context;
     auto bytes = op.bytes;

@@ -89,6 +89,22 @@ class ProfileTerminalTests(unittest.TestCase):
         text = '\n'.join(lines) + '\n'
         return code, [json.loads(line) for line in lines], text
 
+    def test_capture_failure_keeps_validation_reason_and_bounded_start_error(self):
+        directory = self.add_run(mode='bpf-syscalls')
+        path = directory / 'run.json'
+        record = json.loads(path.read_text())
+        record['profiles']['client'] = {
+            'status': 'not_started', 'start_error': 'x' * 900,
+            'capture_validation': {'status': 'incomplete', 'reason': 'not_installed',
+                                   'scope': 'requested endpoint'}}
+        path.write_text(json.dumps(record))
+        _, rows, _ = self.report(mode='bpf-syscalls')
+        capture = next(r for r in rows if r['event'] == 'profile_capture' and r['role'] == 'client')
+        self.assertEqual(capture['capture_validation']['reason'], 'not_installed')
+        self.assertEqual(capture['capture_validation']['status'], 'incomplete')
+        self.assertEqual(len(capture['start_error']), 512)
+        self.assertEqual(capture['start_error_omitted_chars'], 388)
+
     def test_actual_tab_columns_samples_lost_and_distinct_self_cumulative(self):
         parsed = terminal.parse_perf(SELF, 'self')
         self.assertEqual(parsed['status'], 'parsed')
