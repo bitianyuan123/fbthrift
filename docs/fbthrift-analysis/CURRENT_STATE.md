@@ -5,7 +5,9 @@
 10 月 22 日采集/解码修复与本地验证另见[恢复记录](validation/20261022-perf-record-recovery.json)。
 本页是后续工作的项目上下文；新增结果后原地更新，历史测量记录保持原样。
 
-**当前阶段：本轮 control/app/perf-stat 各 78 项完成；record 只补 73 个未执行项，日志已见前 4 项双端解码成功。** [1123-001 核对](23-profile-coverage-and-recovery-20261022.md)的最后时间为 11:22:40.219；这是快照，不是当前进程状态。本轮 `panorama-uh0KtPd9/run` 原计划已确认 319 完成、5 项诊断失败、229 未启动；随后补采另记。旧首项 server 原件重解码也已成功。报告链因指南的 `set -e` 和分析目录混用没有展示系统数值，现已修正；先读已生成的 `review-fTNhvKCJ/report`，保持正常补采，不重跑 stat 或同一 73 项清单。目标 C++ commit 和二进制 SHA256 尚未给出，传输优化收益仍未验收。
+**当前阶段：control/app/perf-stat 各 78 项完成；新目录的 73 项 record 补采全部完成，BPF 尚未启动。** 更新后的 [1123-001](../../tmp_log/20261022/1123-001) 最后时间为 11:46:40.298，已返回提示符；新目录为 `record-missing-r4Wd9RXz/results`。两端共 146 次解码及线程覆盖有效，每端约 0.85–1.11 秒，符号质量仍未评估。原五组解码失败保留，仅旧首项 server 重解码成功已有回显。原计划 319 完成/5 失败/229 未启动是补采前快照，不能当作当前合并完成数。
+
+测试环境只接受文件送入，证据通过终端文本返回。按[第 19 章](19-performance-diagnostics-workflow.md)用独立报告目录运行 `next_step.py print-existing → collect-bpf → print-bpf`：自动遍历已有数值，随后只补两层 BPF，不重跑 stat/record，不替换活动 agent/RPC 制品。数值报告和热点尚未从目标环境返回，不能仅凭采集成功定位瓶颈。目标二进制身份和传输优化收益仍待核对。
 
 ## 1. 证据与入口
 
@@ -17,7 +19,7 @@
 | [本地优化验证](validation/20261021-panorama-optimization.json) | `f6725f75c6` 对应软件测试和源码哈希；不代表硬件收益 |
 | [第 19 章](19-performance-diagnostics-workflow.md) | 当前从第 0 节读取旧数据、重解码和按缺项补采；第 1 节保留新实验入口 |
 | [10 月 22 日解码故障](validation/20261022-perf-record-decode-failure.json) | 当前 case 的业务结果、300 秒超时、addr2line 报错与工具/ELF 检查 |
-| [11:23 采集核对](23-profile-coverage-and-recovery-20261022.md)、[机器证据](validation/20261022-1123-profile-progress.json) | 本轮完整覆盖、78 条件成绩、报告链故障与目标机解码恢复；原日志截止 11:22:40 |
+| [完整终端核对](23-profile-coverage-and-recovery-20261022.md)、[新证据](validation/20261022-terminal-evidence.json) | 日志更新至 11:46:40；73 项 record 完成、无自动 BPF、终端打印与执行边界。旧 11:22 快照单独保留 |
 | [第 16 章](16-two-host-workflow.md) | 首次准备或恢复 Redis 双机环境、构建和功能测试 |
 
 当前文档在本仓库 `docs/fbthrift-analysis/`；工作区同级 `/root/redis_dev/docs/fbthrift-analysis/` 保留早期快照。第 1–9 章是固定源码审计，第 10–11 章主要是早期工程与 x86 本机 TCP，第 12–15 章描述传输演进。旧文中的“未实测”“每连接 arena”“10 个构建目标”不是当前全局状态。
@@ -77,7 +79,7 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 | 最新改前全景 | 31 功能 + 54 池 + 78 control + 78 app + 78 perf-stat = 319 完成 | 计划 553；首个 perf-record 解码失败，后续 233 未运行；诊断预热 2 秒、测量 15 秒、一次 |
 | `f6725f75c6` 后的本地验证 | 本地构建、软件功能、ASan/UBSan 和采集解码验证 | 目标二进制身份未确认，不能据后续回显宣布优化验收 |
 | 10 月 22 日 `panorama-uh0KtPd9` | 功能 31、池 54、control/app/stat 各 78 完成；原 record 5 项业务/传输有效但解码失败 | 原计划 553 项，229 未启动，其中 record 73、两个 BPF 各 78；新 review 已打印完整 78 条件 |
-| 10 月 22 日 record 恢复 | 旧首项 server 原件解码 0.953 秒；73 项补采已见原 index 5–8 四项 completed | 新 8 端点解码 0.949–1.105 秒、TID coverage valid；其余 69 项没有日志后续证据，符号质量尚未评估 |
+| 10 月 22 日 record 恢复 | 旧首项 server 原件解码 0.953 秒；73 项补采 index 5–77 全部 completed | 新 146 端点解码 0.847–1.106 秒、TID coverage valid，730 步有效，无 stderr；符号质量未评估，两个 BPF 各 78 项待执行 |
 
 319 是执行次数，不是独立负载条件数。全景有 78 个成功对照条件，矩阵不是参数的完整笛卡尔积；同一 overview 打印两次也不是重复实验。54 个池实验已执行，但回显未展开注册/import、命中、建链和内存数值，池收益尚未量化。
 
@@ -114,16 +116,18 @@ Folly 分析仍覆盖 EventBase、AsyncTransport/AsyncSocket、IOBuf、executor�
 
 当前默认 summary 先取无栈线程清单，再生成 flat self/累计 children，显式关闭内联展开；full 按需导出单份调用链。每步立即核验，保存耗时/字节/错误，300 秒预算不变；原件和已完成证据不因后续超时清空。离线解码、阶段进度、缺项清单、原计划索引补采和新分析/旧原件分离读取已补齐。只有业务、传输、清理和原件有效的诊断失败允许续跑，原失败记录保持原样。
 
-同一份本地 C++ TCP perf 原件上，旧解码在 60 秒内未完成；summary 约 1.2 秒、full 且无 inline 约 1.6 秒，两个采样 TID 都覆盖。目标机现已回传旧首项 server summary 成功（935 样本、16 TID），及四个补采 case 的双端成功；只证明这九个端点的解码/线程覆盖，不证明所有旧失败已恢复或符号回溯完全正确。展示粒度不同，不能称为旧全部内联信息的等价加速，更不代表 ARM/UB RPC 性能收益。部分旧 integration 临时日志已不存在，结构化验证与哈希仍在；新解码验证原件另行保存。
+同一份本地 C++ TCP perf 原件上，旧解码在 60 秒内未完成；summary 约 1.2 秒、full 且无 inline 约 1.6 秒，两个采样 TID 都覆盖。目标机现已回传旧首项 server summary 成功（935 样本、16 TID），及全部 73 个补采 case 的双端成功；只证明这 147 个端点的解码/线程覆盖，不证明所有旧失败已恢复或符号回溯完全正确。展示粒度不同，不能称为旧全部内联信息的等价加速，更不代表 ARM/UB RPC 性能收益。部分旧 integration 临时日志已不存在，结构化验证与哈希仍在；新解码验证原件另行保存。
 
-`1123-001` 中没有阶段/PMU/proc 数值不是分页截断：首份 overview 因缺 BPF 返回 2，`set -e` 使后续报告未执行；后续手动命令又读了没有新 analysis 的原目录。指南已区分 review 和原件路径，工具新增全条件文件导出及逐线程明细。导出完成不代表内部缺值已补齐；主机网络/IRQ/I/O 差分、设备计数仍不在此摘要范围内。
+旧回显没有阶段/PMU/proc 数值：首份 overview 因缺 BPF 返回 2，`set -e` 使后续报告未执行；后续命令又读了没有新 analysis 的原目录。新 record 状态报告另有打印预算限制，73 项只打印 1 项，不等于采集只有 1 项。新终端工具自动分页，打印实际 CPU/阶段/传输/线程、perf 符号、BPF 聚合与 OS 差分；保留缺项和省略。内存/网络/磁盘/IRQ 是保存窗口内的观察，不等于独占设备计数或逐 RPC 归因。
+
+本次新增独立报告和 BPF 队列入口，不修改 C++、runner、agent 或采集器。一般更新工程仍可能影响每个新 case 启动的 agent；指南用独立 checkout 避免混版，打印安排在采集间隙。`collect-bpf` 只使用原采集工具与原计划，失败停止，状态存在时拒绝重复运行。
 
 ## 7. 下一步与验收口径
 
-1. 按第 19 章 0.1 直接读已有 `review-fTNhvKCJ/report`，以 `panorama-uh0KtPd9/run` 为原件根，导出全部条件 stat/app/proc/transport 和线程明细；无需重跑或再次分析。核对实际二进制与 SDK 身份。
-2. 保持正常的 73 项 record 补采，检查新 capture 的日志和运行记录，不把旧索引当活性证明；不能重复执行同一清单。按 0.2 完成原五组两端原件重解码，按 0.4 随后单独补 BPF。保留原失败，补采和离线解码分别记账，不自动提升验收状态。
-3. 用逐 TID CPU、阶段时间、实际 WR/CQE/空 poll、self/children 与等待证据验证 SEND 大包、多连接、轮询和编解码假设；对收益与回归条件至少重复三次，检查尾延迟、CPU、内存和寿命。新 C++ 改动或环境变化才按第 19 章第 1 节建立新对照与功能门禁。
-4. 补观测：SDK alloc/prefault/create/register/import/bind 分项、严格应用/外部工具同窗、同窗传输计数增量、稀疏 post→CQE、设备计数。已有 app profiling 不能给出完整逐 RPC、逐 WR 时延分解；共享 CQ、动态传输选择、NUMA/IRQ 改动仍是独立实验。
+1. 独立准备报告工具，用 `next_step.py print-existing` 自动打印身份、全条件 control/app/stat/transport/线程、record 热点、OS 原件数值；终端文本回传，既有分析和原件不改写。输出较长可按 `--section` 分节，不只返回末尾状态。
+2. `collect-bpf` 串行补 syscall/offcpu 各 78 项，至少 44 分 12 秒业务时间；结束后 `print-bpf` 打印真实聚合，失败也保留并打印已有证据。没有自动 BPF 队列，不重复 73 项 record；旧五组原件按需在原采样端离线解码。
+3. 用 TID CPU/调度、阶段、实际 WR/CQE/空 poll、self/children、等待和主机背景验证 SEND 大包、多连接、轮询和编解码假设。核对制品/库身份，重点条件展开更多线程、函数及必要调用链；重要收益与回归至少三次重复。
+4. 仍需补观测：SDK alloc/prefault/create/register/import/bind 分项、严格应用/外部工具同窗、同窗传输计数增量、稀疏 post→CQE、设备计数。现有采集不能给出完整逐 RPC/WR 时延分解，新增终端报告也不会产生未采到的数据。
 
 统计约束：C 是客户端总在途上限，K 是连接数；QPS 按完成窗口，时延按请求 cohort；P99 是桶上界。请求间调度间隙影响 QPS，但不进入任一请求 RTT。跨机 monotonic 时间不能直接相减；各阶段总体 P99 不能相加；10 秒外部 profiler 不能直接除以 15 秒 RPC 数。不同实际内存类型、采样层、方法、版本和机器的数据分别比较。
 

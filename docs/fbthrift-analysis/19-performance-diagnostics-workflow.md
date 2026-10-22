@@ -4,92 +4,105 @@
 
 本页只给操作。完整矩阵、分析产物和扩展实验见[全景实验设计](21-performance-panorama.md)，字段、时延边界和工具局限见[分析参考](20-performance-diagnostics-reference.md)。环境恢复及功能验收沿用[双机操作指南](16-two-host-workflow.md)。
 
-**当前从第 0.1 节读取已有数值，正在正常推进的 record 补采继续运行。** [10 月 22 日回显](../../tmp_log/20261022/1123-001)确认本轮 78 项 stat 已完成；5 项旧 record 有原件待重解码，73 项未执行条件已进入补采。日志截至 **11:22:40** 已显示其中 4 项完成、两端解码有效，这只是当时的快照，不能写成 73 项或全景全部完成。不要为修正报告路径而停止、重启这轮健康补采，也不重新跑 stat。第 1 节保留给新的实验。旧目录 `panorama-NKshIoFd/run` 是改前证据，其 319 项完成情况见[结果分析](22-panorama-results-and-optimization.md)，不能当作本轮计数。
+**当前依据完整 [1123-001](../../tmp_log/20261022/1123-001)：旧目录 control/app/stat 各 78 项完成，新目录 73 项 record 补采全部完成，最后时间 11:46:40，命令已返回提示符。BPF 没有自动启动。** 新 record 目录是 `/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results`。原五组解码失败仍保留；仅旧首项 server 已有重解码成功证据。本轮不重跑 stat 或 record。
 
-## 0. 从已完成 perf-stat 的阶段继续
+测试环境只能回传终端文本。本页以有界终端打印为交付方式，不要求复制 JSONL、perf.data 或压缩包出测试环境。现有文件保留在原机，报告打印具体指标和覆盖信息。
 
-读取已有 review 和查看补采进度可以立即执行。离线重解码、新建补采或重新分析，等当前采集退出后再执行，避免竞争测量资源。原工作流中断后遗留的 `status=running` 只是保存状态，不证明进程仍在运行；实际活性按第 0.3 节核对。所有新分析、解码和补采使用新目录，原始 `run.json`、采样文件和失败状态保留。本次只更新 Python 工具与文档，无需重建 RPC 二进制。
+## 0. 从已完成 stat 和 record 的阶段继续
 
-### 0.1 先读取已采完的 stat、应用与系统数据
+### 0.1 更新边界与终端报告准备
 
-当前分析已经写在 `/home/bty/fbthrift_diag/review-fTNhvKCJ/report`，原件在 `/home/bty/fbthrift_diag/panorama-uh0KtPd9/run`，无需再次分析或采样。此前指南有两个操作错误：`overview` 报告缺项返回 2，在 `set -e` 下提前结束，后面的 system/stat 未执行；第 2 节又把读取目录指回没有新分析的原始目录，所以显示 0 conditions。下面明确区分两个目录，并保留、显示 overview 返回码；只有 0/2 继续读取数值，其他异常退出。
+如果另外启动的采集还在运行，先让它结束，不在活动目录执行 `git pull`、同步全部 Python、构建或替换二进制。`run.py` 的已载入模块不会热重载，但每个新 case 都重新启动两端 `host_agent.py`；后续 suite 也会启动新的 runner，更新这些文件会混用版本。报告还会消耗 CPU、内存及文件 I/O，完整原件扫描安排在采集间隙。
 
-```bash
-(
-  set -euo pipefail
-  cd /home/bty/dev_fbthrift
-  git pull --ff-only
-  LAB_RESULT=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run
-  LAB_REVIEW=/home/bty/fbthrift_diag/review-fTNhvKCJ/report
-  test -f "$LAB_REVIEW/workflow-index.json"
-  test -d "$LAB_REVIEW/analysis"
-  printf '%s\n' "$LAB_REVIEW" > .fbthrift-lab-results/latest-profile-review-path.txt
-  printf '%s\n' "$LAB_RESULT" > .fbthrift-lab-results/latest-profile-artifact-path.txt
-  LAB_OVERVIEW_RC=0
-  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_REVIEW" || LAB_OVERVIEW_RC=$?
-  printf 'OVERVIEW_EXIT=%s\n' "$LAB_OVERVIEW_RC"
-  case "$LAB_OVERVIEW_RC" in 0|2) ;; *) exit "$LAB_OVERVIEW_RC" ;; esac
-  LAB_EXPORT_PARENT=$(mktemp -d /home/bty/fbthrift_diag/system-review-XXXXXXXX)
-  printf 'SYSTEM_REPORT=%s\n' "$LAB_EXPORT_PARENT/system-all.jsonl"
-  LAB_EXPORT_RC=0
-  python3 -B tools/fbthrift-lab/system_report.py "$LAB_REVIEW" \
-    --artifact-root "$LAB_RESULT" --section all \
-    --output "$LAB_EXPORT_PARENT/system-all.jsonl" || LAB_EXPORT_RC=$?
-  printf 'SYSTEM_EXPORT_EXIT=%s\n' "$LAB_EXPORT_RC"
-  LAB_PROFILE_RC=0
-  python3 -B tools/fbthrift-lab/profile_report.py \
-    "$LAB_RESULT/results/v2-perf-stat" --limit 4 || LAB_PROFILE_RC=$?
-  printf 'PROFILE_REPORT_EXIT=%s\n' "$LAB_PROFILE_RC"
-  if [ "$LAB_EXPORT_RC" -ne 0 ]; then exit "$LAB_EXPORT_RC"; fi
-  exit "$LAB_PROFILE_RC"
-)
-```
+上一提交 `5af4716a1e` 仅改 `system_report.py`、测试和文档，没有改 runner、agent、采集器或 RPC 二进制。因此不能说它会改变正在执行的传输；但也不应据此推广为“采集中更新工程都无影响”。开发端推送本身不更新测试机。已经更新报告文件无需停止或重跑已完成的采集。
 
-`system-all.jsonl` 一次保存全部已有条件的数值，可回传或直接审阅；终端只打印有界的导出摘要。输出文件必须不存在，`mktemp` 只创建父目录。`--artifact-root` 指定 stat 原件根目录；分析仍从 `LAB_REVIEW/analysis` 读取，不传时会错误地在 review 下寻找原件。需要终端查看 1–2 条件时，去掉 `--output`，加 `--offset 0 --limit 2`。overview 的 2 表示报告仍有缺口，继续导出数值不等于全景通过。
-
-仅当原始结果新增且需要重建分析时，等采集结束后执行下面的可选块，再按第 2 节读取。它只生成新分析，不采样、不复制原件；两个路径一起保存，避免混用。
+**下面只准备独立的报告目录，活动采集目录及 agent1 都不更新。** 本轮完整日志已返回提示符；若还有另起的负载，等它退出再执行。报告工具使用现有 Python 3 和标准库，无需构建 fbthrift/Folly、IDL 或 benchmark。clone 需要可达 bty；离线环境也可将同版 `tools/fbthrift-lab` 整个目录送入独立位置，不能只拷贝入口而漏掉其导入模块。
 
 ```bash
 (
   set -euo pipefail
   cd /home/bty/dev_fbthrift
-  LAB_RESULT=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run
-  LAB_REVIEW_PARENT=$(mktemp -d /home/bty/fbthrift_diag/review-XXXXXXXX)
-  LAB_REVIEW="$LAB_REVIEW_PARENT/report"
-  bash tools/fbthrift-build/run-server1.sh \
-    --stages analyze --results "$LAB_RESULT" --output "$LAB_REVIEW"
-  printf '%s\n' "$LAB_REVIEW" > .fbthrift-lab-results/latest-profile-review-path.txt
-  printf '%s\n' "$LAB_RESULT" > .fbthrift-lab-results/latest-profile-artifact-path.txt
-  printf 'REVIEW_PATH=%s\nARTIFACT_ROOT=%s\n' "$LAB_REVIEW" "$LAB_RESULT"
+  mkdir -p /home/bty/fbthrift_diag .fbthrift-lab-results
+  LAB_REPORT_PARENT=$(mktemp -d /home/bty/fbthrift_diag/report-tools-XXXXXXXX)
+  git clone --depth 1 --single-branch --branch dev/urma-two-host-perf-20261021 \
+    git@gitcode.com:m0_55516326/fbthrift.git "$LAB_REPORT_PARENT/repo"
+  LAB_REPORT_TOOLS="$LAB_REPORT_PARENT/repo/tools/fbthrift-lab"
+  printf 'export LAB_REPORT_TOOLS=%q\n' "$LAB_REPORT_TOOLS" \
+    > .fbthrift-lab-results/report-args.sh
+  printf 'REPORT_TOOLS=%s\n' "$LAB_REPORT_TOOLS"
+  git -C "$LAB_REPORT_PARENT/repo" rev-parse HEAD
 )
 ```
 
-先用完整导出的 stat/app/proc 数值填写下表，再确定具体函数或等待机制。当前回显的 overview 给出了覆盖和部分业务成绩，尚未展示这些完整系统数值，不能据此给出新的瓶颈占比。
+现有三个目录分别承担不同用途：
 
-| 问题 | 先读已有证据 | record / BPF 要补什么 |
+| 名称 | 路径 | 内容 |
 |---|---|---|
-| 64 KiB、2 MiB SEND 开销是否随分片增大 | 双端 user/system CPU、指令/周期、实际 WR/CQE/批量、业务字节 | 按 TID 查看 post/poll、RX 重投、Core、IOBuf 的 self 与累计成本 |
-| K1→K4 或高并发为何吞吐下降 | 各 TID CPU、调度等待、切换、应用 executor/EVB 排队、在途上限 | EventBase 推进路径；必要时 off-CPU/runqueue 与 syscall，区分睡眠和待调度 |
-| busy/adaptive/event 的收益是否用 CPU 换来 | 同条件 QPS/尾延迟、task-clock、双端 CPU、poll/空 poll 计数 | 轮询占用的 on-CPU 路径；事件模式的 wait/唤醒时间另用 BPF |
-| CPU/EVB、string/IOBuf 方法为何不同 | processor 编解码阶段、executor 等待与运行、分配/缺页及内存 | 编码、解码、IOBuf 链、拷贝、分配与线程交接函数 |
+| `LAB_ORIGINAL` | `/home/bty/fbthrift_diag/panorama-uh0KtPd9/run` | 旧 control/app/stat、五组旧 record 原件、原计划 |
+| `LAB_REVIEW` | `/home/bty/fbthrift_diag/review-fTNhvKCJ/report` | 已生成的 control/app/stat 分析；不用再次分析 |
+| `LAB_RECORD` | `/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results` | 新 73 项 record 的 run、两端采样和解码结果 |
 
-perf 事件的 running percent、not-counted/not-supported 与两端符号覆盖都需保留；10 秒 perf 不除以 15 秒请求数。URMA 的 socket 流量小不证明设备带宽空闲，通用 cache 事件不等于 DRAM 带宽，off-CPU 也不等于网络等待。具体字段和边界见[参考](20-performance-diagnostics-reference.md)。
+当前按 **打印已有 → 补 BPF → 打印 BPF** 顺序操作。三步分别执行，打印返回缺项不阻止下一步；不要再把它们放进遇到返回 2 就退出的统一 `set -e` 块。完整打印会读大量保存文件，安排在负载停止后；采集中只用下方 `status`。
 
-### 0.2 只修复已有 perf.data 的解码
+**第一步：一键打印已有证据。** 下面入口默认指向表中的三个实际目录，自动翻页，不需要手工执行 78 次。回传终端文本，不发送文件。
+
+```bash
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/report-args.sh
+python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-existing
+printf 'PRINT_EXISTING_EXIT=%s\n' "$?"
+```
+
+打印顺序为 `identity → cpu → app → transport → threads → record → os`。旧五组 record 与新 73 项分开打印，旧失败不会被隐藏。每页带 `scope/end` 或等价记录，条件、端点、单位、观察窗、缺项和省略计数随值打印。默认每页 32 KiB；若一个完整条件或轮次放不下，仅在明确预算不足时自动加倍，最多 1 MiB。解析错误不通过加预算掩盖，游标不前进会停止该节，继续其他节，最后返回非零。
+
+| 节 | 默认打印范围 | 取舍与展开 |
+|---|---|---|
+| identity | 两端采集时的机器、kernel、制品 SHA256、仓库 HEAD/diff hash、工具版本分组 | 最多 16 组；HEAD 不证明编译 commit，库路径不证明库内容一致 |
+| cpu | 全部已有条件的 QPS、时延、CPU 和 perf 事件原值/单位/可用性 | 仅合法窗口计算 CPU/RPC，不拿 10 秒计数除以 15 秒请求数 |
+| app | 阶段均值、P99、数量及覆盖 | 总体阶段 P99 不相加，不伪造逐请求关联 |
+| transport | 实际 WR/CQE/批量、轮询、拷贝、内存与寿命计数 | 保留计数窗口与缺项，不当作硬件 IRQ 或同窗每 RPC 成本 |
+| threads | 逐 TID 生命周期，默认 CPU 排名前 16，保留总数和省略量 | 第 2 节按重点条件增加明细；不同线程观察窗可不同 |
+| record | 全部轮次、TID self 样本权重简表；默认前 4 TID、每 TID 前 3 符号 | self 权重选线程，不能按小 TID 优先；children 不相加。函数名默认最多 320 字符，截断可展开 |
+| os | 无采样 control 的 CPU、RSS/PSS/HugeTLB、NUMA、缺页/回收、I/O、网络、IRQ、PSI | 主机背景与进程分开；IRQ/磁盘前 16，原件缺失/截断与不合法差分明确保留 |
+
+一键 OS 输出使用字典和列式行压缩重复字段，保留全部数值、窗口、单位和状态；可用底层工具的详细模式按需查看。
+
+一次完整输出可能达到数 MB，超过终端回滚长度。可打开终端的文本日志功能，或依次执行下列**分节自动翻页**，每节结束后复制终端文本；这是相同证据的分段打印，不重新采集。不要只复制最后几行。已经完成的节无需重复打印。
+
+```bash
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/report-args.sh
+# 依次将 identity 换为 cpu、app、transport、threads、record、os。
+python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-existing --section identity
+printf 'PRINT_SECTION_EXIT=%s\n' "$?"
+```
+
+默认输出用于覆盖全部条件并筛选重点；热点明细按上限截取，不表示其他线程或函数没有成本。对重点条件使用第 2 节提高 `--top`、`--thread-limit`、`--symbol-chars`。完整调用链仍在 perf.data 中，必要时按 0.2 离线展开，无需重跑 RPC。
+
+| 要解释的差异 | 先读哪些数值 | 后续核对 |
+|---|---|---|
+| SEND 大包与 WRITE/READ | 两端 CPU、字节、WR/CQE、编解码、拷贝及批量 | 具体 TID 的 Core/IOBuf/post/poll 热点 |
+| K1→K4、高并发 | 线程 CPU/待调度、executor wait/run、EVB busy/idle | off-CPU/runqueue 与 syscall，而非只猜 futex |
+| busy/adaptive/event | CPU 成本、空 poll、唤醒、QPS/尾延迟 | on-CPU 路径、事件等待及调度 |
+| 内存与系统压力 | RSS/PSS/HugeTLB、缺页、进程 I/O、NUMA 页分布 | 主机 CPU/网络/PSI 作为背景，不全部归因 RPC |
+
+10 秒 perf 不能直接除以 15 秒 RPC 成功数；阶段总体 P99 不相加，跨机 monotonic 时间不相减。此轮采样能支持分层定位，但冷路径分项、设备端口/拥塞计数、严格同窗传输增量和逐 WR 时延仍有明确缺口。
+
+### 0.2 旧五组失败的按需离线恢复（不重跑 RPC）
 
 本次 `0000-b9d4354ffb` 的 218,644 次测量请求全部成功，两端退出 0，传输与特性验收有效。服务端 `children` 解码耗尽共用的 300 秒预算，`script` 未执行；这是采样后的报告失败。旧实现虽已减少为五条命令，self/children 仍输出零阈值、不限行调用树，随后 script 再展开栈，未解决重复解析的问题。[原始回显摘录与解码清单](validation/20261022-perf-record-decode-failure.json)
 
-下面重读已经回收的服务端原件，无需再次运行 benchmark。保留采样时的二进制、DSO 和 build-ID 缓存，先完成解码再替换被测二进制。
+下面是单端恢复示例；该首项 server 已有成功记录，无需默认再跑。其余旧失败端点需要时按相同方式换实际路径，无需再次运行 benchmark。保留采样时的二进制、DSO 和 build-ID 缓存，先完成解码再替换被测二进制。
 
 ```bash
 (
   set -euo pipefail
   cd /home/bty/dev_fbthrift
-  git pull --ff-only
+  source .fbthrift-lab-results/report-args.sh
   LAB_CASE=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/results/v2-perf-record/0000-b9d4354ffb
   LAB_DECODE_PARENT=$(mktemp -d /home/bty/fbthrift_diag/redecode-XXXXXXXX)
   printf 'DECODE_PATH=%s\n' "$LAB_DECODE_PARENT/server"
-  python3 -B tools/fbthrift-lab/decode_profile.py \
+  python3 -B "$LAB_REPORT_TOOLS/decode_profile.py" \
     "$LAB_CASE/server/server.perf-record.data" \
     --role server --output "$LAB_DECODE_PARENT/server"
 )
@@ -99,11 +112,11 @@ perf 事件的 running percent、not-counted/not-supported 与两端符号覆盖
 
 默认 `summary` 先读无栈线程清单，再生成平面 self/children 报告，关闭内联函数展开；采样频率、DWARF 栈和原始 `.data` 保持原样。需要调用链文本时，在同一命令中增加 `--detail full` 并换一个新输出目录；需要内联函数展开时再显式加 `--inline`。完整调用链可能更慢，按实际需求选择，不在每一条件默认重复导出。详细语义见[分析参考第 11 节](20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)。
 
-客户端原件应在 **agent1** 使用该机采样时的二进制和 DSO 解码：更新该机同一分支的 Python 工具，把输入换为本轮 agent 目录下 `client.perf-record.data`、角色换为 `client`，输出也使用新目录。其原始目录保存在该轮 `client-host.json` 的 `artifact_dir` 字段。不要在 server1 缺少客户端符号库的环境中把“命令退出 0”当作符号正确。
+客户端原件应在 **agent1** 使用该机采样时的二进制和 DSO 解码：将同版 Python 工具送入独立目录，使用该目录的 decode_profile.py，把输入换为本轮 agent 目录下 `client.perf-record.data`、角色换为 `client`，输出也使用新目录。其原始目录保存在该轮 `client-host.json` 的 `artifact_dir` 字段。不要在 server1 缺少客户端符号库的环境中把“命令退出 0”当作符号正确。
 
-### 0.3 生成未执行项清单，再单独补 record
+### 0.3 历史补 record 操作参考（本轮已完成，不执行）
 
-下面的第一块只读原结果并生成筛选计划，不启动负载。必须使用本轮保存的原计划，保留端点、线程、连接、并发、负载时长、采样频率和设备参数。已生成 plan.json 的结果目录优先使用该文件；尚未启动的层可用 `--plan` 指定本轮 `v2-plans/<layer>.json`。
+**本节是已完成的 73 项补采所用机制，保留供将来恢复使用。当前直接到 0.4，不执行本节启动块。** 下面的第一块只读原结果并生成筛选计划，不启动负载。必须使用本轮保存的原计划，保留端点、线程、连接、并发、负载时长、采样频率和设备参数。已生成 plan.json 的结果目录优先使用该文件；尚未启动的层可用 `--plan` 指定本轮 `v2-plans/<layer>.json`。
 
 ```bash
 (
@@ -120,7 +133,7 @@ perf 事件的 running percent、not-counted/not-supported 与两端符号覆盖
 
 `recovery.json` 区分已采集、需要重解码、未执行和需要人工检查。只有**完全没有 run 记录**的原计划项会进入 `retry-indices.json`；采到原件但解码失败的项走 0.2，业务失败、原件缺失、collector 失败不会被悄悄重跑或算成通过。坏 JSON、重复记录、运行中的项和计划不匹配会阻止生成补采清单。返回的实际数量才是本次待办数，不写死“剩余 77 项”。
 
-下面是**尚未启动补采时**的启动块；本次日志已有 4 项成功，当前这一轮继续运行，不重复执行。新开补采前确认 0.2 两端解码可用，二进制/SDK/设备配置仍与原轮次一致，再同步两端 Python 工具。此处不复制或重建 RPC 二进制，使用原计划的 matrix index 和 repeat，不追加功能、control、app 或 stat。
+下面是**尚未启动补采时**的启动块；本次完整日志已有 73 项成功，不重复执行。新开补采前确认 0.2 两端解码可用，二进制/SDK/设备配置仍与原轮次一致，再同步两端 Python 工具。此处不复制或重建 RPC 二进制，使用原计划的 matrix index 和 repeat，不追加功能、control、app 或 stat。
 
 ```bash
 (
@@ -232,15 +245,50 @@ PY
 )
 ```
 
-间隔 15–30 秒重新查看，比较最新 run、阶段、耗时和日志是否推进。进程存在只证明仍在运行；保存文件中的 `running` 不证明进程活着。读取恰逢文件更新时可出现 `unreadable_run_files`，稍后复读，不直接判定文件损坏。没有活进程且有 `exit-status.txt` 时按实际退出码判断；旧启动方式没有该文件时结合原终端退出结果，不能只凭最后一个保存状态补判完成。当前日志显示解码约 1 秒并连续完成，继续等待即可，不因这次报告修正停掉重跑。
+间隔 15–30 秒重新查看，比较最新 run、阶段、耗时和日志是否推进。进程存在只证明仍在运行；保存文件中的 `running` 不证明进程活着。读取恰逢文件更新时可出现 `unreadable_run_files`，稍后复读，不直接判定文件损坏。没有活进程且有 `exit-status.txt` 时按实际退出码判断；旧启动方式没有该文件时结合原终端退出结果，不能只凭最后一个保存状态补判完成。本次完整日志显示 73 项已结束；这段检查仅适用于将来的活动补采，不能将旧状态当作当前仍在运行。
 
-### 0.4 BPF 单独补采，随后收敛到具体瓶颈
+### 0.4 串行补齐 BPF，不重跑 control/stat/record
 
-先看 0.1 的覆盖，已经完成的 BPF 不重复。对 syscall 或等待仍缺证据的层，复用 0.3 的两个块，把路径 `v2-perf-record` 改为 `v2-bpf-syscalls` 或 `v2-bpf-offcpu`；若该结果目录从未创建，在生成清单时增加 `--plan "$LAB_RESULT/v2-plans/bpf-syscalls.json"` 或相应 offcpu 文件。每层使用独立的 recovery/capture 新目录，分别运行，不与 record 同时采集。
+完整日志最后一条启动的是 `run.py retry-plan.json --indices-file ...`，其 `profile.mode=perf-record`。`--continue-diagnostics` 只续跑这一个计划的后续 case，不会追加 BPF；`profile_report` 打印完后已返回提示符。只有外层完整 workflow 或另外写出的串行命令才会调用后续 suite。
 
-syscall 用于查看 futex/epoll/ioctl/read/write 等调用及其墙钟；off-CPU 用于切出到切入的等待，只有 `runqueue_attribution=enabled` 时再读其 runqueue 分解。内部 map、空聚合、权限失败都不算“没有等待”。先补原计划缺口；进一步改批量、轮询、线程数、NUMA 或 WRITE/READ 参数时另立实验，保留相同无采样对照并重复至少三次。
+**第二步：一键串行补两层 BPF。** 确认没有另外启动的负载后执行。入口读取原计划，只选择完全未启动的 case；复用活动工程的 runner 和两端现有 agent，不更新 Python、二进制或环境。新报告目录的 recovery 仅生成筛选，BPF 原计划参数必须保持相同。
 
-这个顺序沿用旧 fbthrift 指南及 Redis 的已验证做法：stat/proc 找线程，应用 PROF 找阶段，record 找 on-CPU 调用路径，BPF 找等待；已有原件优先原机解码。Redis 中小 WR 更快但 CPU/CQE 增加的案例说明，不能仅凭 QPS 或热点百分比决定参数；线程总 CPU 和同条件业务完成量也要一起读。[历史依据与本次验证](validation/20261022-perf-record-recovery.json)
+```bash
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/report-args.sh
+python3 -B "$LAB_REPORT_TOOLS/next_step.py" collect-bpf
+printf 'COLLECT_BPF_EXIT=%s\n' "$?"
+```
+
+顺序是 `bpf-syscalls → bpf-offcpu`，本轮各 78 项。输出进入新建的 `terminal-bpf-*/`；状态保存在 `/home/bty/dev_fbthrift/.fbthrift-lab-results/terminal-next-step.json`，包含原计划/筛选哈希、目录和退出码。已有状态文件时拒绝再次启动；**不要删除状态或换一个状态路径重跑同一队列**。任一层返回非零就停止后续层，已完成项和原件保留，不自动重试。排查后根据已有新结果生成剩余项的新清单；不能只看仍为空的旧 BPF 目录重跑 78 项。
+
+**第三步：采集结束后，一键打印 BPF 实际聚合。** 即使上一条失败也执行此条读取已有结果；未启动、部分完成和失败会显示。打印不会启动负载。
+
+```bash
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/report-args.sh
+python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-bpf
+printf 'PRINT_BPF_EXIT=%s\n' "$?"
+```
+
+### 0.5 执行周期、状态和退出
+
+| 命令 | 启动与生命周期 | 时长与退出 |
+|---|---|---|
+| `print-existing` | 在负载停止后读旧 control/app/stat、旧五组和新 73 项 record、control OS 原件；自动分页至末项 | 文件读取和终端输出决定时长，无固定总超时；每页子命令最多 300 秒。只打印，不创建导出文件或启动 RPC |
+| `collect-bpf` | 新状态 → syscall 筛选/采集 → offcpu 筛选/采集 → `queue_finished`；同一时间一个 case | 156 × (2 秒预热 + 15 秒测量) = **44 分 12 秒下限**，另加建链、BPF 启动/收尾/回收。采集器窗口为 10 秒，不能替代业务时长 |
+| `print-bpf` | 读取状态定位两层原目录/补采目录，打印真实聚合及缺项 | 无新负载，输出完即退出；失败队列也可读取。等 runner 退出再打印 |
+| `status` | 读取状态及本机同用户、指定工具路径下的 runner 进程 | 可在另一个终端随时执行；进程存在不是采集成功，保存的 running 不是活性证明 |
+
+```bash
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/report-args.sh
+python3 -B "$LAB_REPORT_TOOLS/next_step.py" status
+```
+
+这些是前台命令，保持终端连接；不会安装定时任务。中断时入口向本次创建的 runner 发 SIGINT，并最多等待 30 秒；若保存 `possibly_active` 或 `runner_cleanup_timeout`，返回提示符仍不证明 runner 已退出，应按 `status` 继续核对。`collect-bpf` 不自动跨中断恢复：中断后先用 `status` 核对进程及状态，再读已有证据，不能马上重启。完整打印/补采会拒绝本机同用户、已知工具路径下的活动 `run.py`；它不能发现所有其他账户、其他 checkout 或独立启动的负载，操作者仍需保证测试资源空闲。
+
+报告最终 0 只表示读取/遍历完成，2 表示缺项或读取失败；采集 0 表示队列命令完成，逐轮业务、传输和 profiler 状态仍须核对。任意工具错误、空 BPF 聚合、丢失事件和内部 map 都不等于“没有等待”。本轮打印重点是解释已有差异，后续参数优化另立实验，关键结论至少三次重复并保留无采样对照。
 
 ## 1. 需要新一轮全景实验时构建和采集
 
@@ -301,52 +349,62 @@ perf-record 流程先停止并回收两端业务结果及原始采样，再解�
 
 同版已构建部署、只补采或重复时，使用同一完整块，跳过两处 `git pull`，把阶段改成 `preflight,run,analyze`。每次保留 `mktemp`。实际内存按两端 `memory_mode` 判读；`prefer_hugetlb` 的回退结果单独归类。程序不修改系统权限、IRQ、大页或其他服务配置。
 
-## 2. 先看全景覆盖，再看原始证据
+## 2. 通过终端读取热点、等待和 OS 原件
 
-以下命令在完成第 0.1 节后可直接在新终端执行：`LAB_REVIEW` 是分析目录，`LAB_RESULT` 是原件根目录，二者可以不同。新全景实验的第 1 节则把二者保存为同一个目录。不要只读 `latest-profile-run-path.txt` 后把旧原件目录当作新的分析目录。
+第 0.1 的 `print-existing` 和 0.4 的 `print-bpf` 已自动遍历各节；本节用于重点条件展开或按游标恢复终端打印。分析按业务条件、采集层和端点关联，原目录、新 record 与 BPF 各用实际路径，不能把新目录误认为包含旧 stat，也不能用旧 workflow 的 `running` 判定新补采活性。
 
-```bash
-(
-  set -euo pipefail
-  cd /home/bty/dev_fbthrift
-  LAB_REVIEW=$(cat .fbthrift-lab-results/latest-profile-review-path.txt)
-  LAB_RESULT=$(cat .fbthrift-lab-results/latest-profile-artifact-path.txt)
-  test -d "$LAB_REVIEW/analysis"
-  printf 'REVIEW_PATH=%s\nARTIFACT_ROOT=%s\n' "$LAB_REVIEW" "$LAB_RESULT"
-  LAB_OVERVIEW_RC=0
-  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_REVIEW" || LAB_OVERVIEW_RC=$?
-  printf 'OVERVIEW_EXIT=%s\n' "$LAB_OVERVIEW_RC"
-  case "$LAB_OVERVIEW_RC" in 0|2) ;; *) exit "$LAB_OVERVIEW_RC" ;; esac
-  LAB_EXPORT_PARENT=$(mktemp -d /home/bty/fbthrift_diag/system-review-XXXXXXXX)
-  printf 'SYSTEM_REPORT=%s\n' "$LAB_EXPORT_PARENT/system-all.jsonl"
-  LAB_EXPORT_RC=0
-  python3 -B tools/fbthrift-lab/system_report.py "$LAB_REVIEW" \
-    --artifact-root "$LAB_RESULT" --section all \
-    --output "$LAB_EXPORT_PARENT/system-all.jsonl" || LAB_EXPORT_RC=$?
-  printf 'SYSTEM_EXPORT_EXIT=%s\n' "$LAB_EXPORT_RC"
-  LAB_PROFILE_RC=0
-  python3 -B tools/fbthrift-lab/profile_report.py "$LAB_RESULT" --limit 8 || LAB_PROFILE_RC=$?
-  printf 'PROFILE_REPORT_EXIT=%s\n' "$LAB_PROFILE_RC"
-  if [ "$LAB_EXPORT_RC" -ne 0 ]; then exit "$LAB_EXPORT_RC"; fi
-  exit "$LAB_PROFILE_RC"
-)
-```
-
-`overview_report.py` 查看全局无采样对照和各层完成/缺口，返回 2 保留缺口状态。`system-all.jsonl` 保存当前 review 全部条件的应用阶段、CPU/内存、perf 事件和传输数值，可直接回传审阅；不必手动翻 39 页，也无需上传 perf.data 或原始完整 JSONL。终端 `export_summary.export_complete` 只表示导出读完，并不表示全部采集成功；导出模式不要再加 `--limit`、`--max-bytes` 或非零 offset。`profile_report.py` 仍从原件根目录读取有限诊断样例，默认最多 24 KiB；显示的遗漏量不等于未采集。查看单个条件时，把它的输入改为 `$LAB_RESULT/results/<suite>/<run_id>`。
-
-如果只想在终端核对少量条件，使用分页模式。下面显示前 2 条件，默认最多 64 KiB；下一页使用末行 `next_offset`，直到为 `null`：
+### 2.1 record：实际函数与 TID
 
 ```bash
 cd /home/bty/dev_fbthrift
-LAB_REVIEW=$(cat .fbthrift-lab-results/latest-profile-review-path.txt)
-LAB_RESULT=$(cat .fbthrift-lab-results/latest-profile-artifact-path.txt)
-python3 -B tools/fbthrift-lab/system_report.py "$LAB_REVIEW" \
-  --artifact-root "$LAB_RESULT" --section all --offset 0 --limit 2
+source .fbthrift-lab-results/report-args.sh
+python3 -B "$LAB_REPORT_TOOLS/profile_terminal.py" \
+  /home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results \
+  --mode perf-record --offset 0 --limit 2 --top 5 --thread-limit 4 --max-bytes 32768
 ```
 
-下一页只改 offset；也可将 `--section` 改为 `app`、`cpu`、`process` 或 `transport`。超预算时保留当前条件，不能把未打印的条件当作完成。复核其他轮次时同时核对其分析根和原件根；若分析与原件在同一目录，二者填同一路径。报告只提取已有数值，不改原始数据；缺失字段不填零。导出也保留线程数量及截断说明，必要时调整 `--thread-limit`。
+该工具打印 self/children 的实际函数行、任务 TID、原百分比和样本列，同时保留 decode/coverage/缺符号状态。原 `profile_report.py` 主要打印状态及路径，完整日志中其 24 KiB 预算只容纳 1 项、遗漏 72 项，不能用这个计数判断采集只完成一项。底层命令按末行 `next_offset` 翻页；一键入口已自动遍历全部轮次。需要展开具体轮次时，目录改为对应 `<run_id>`，例如 `--top 20 --thread-limit 32 --symbol-chars 4096 --max-bytes 1048576`。top 截取有省略量，热点百分比不是线程占用 CPU 的百分比，self 与 children 不能相加；默认 summary 没有导出完整调用链。
 
-| 要看什么 | 位置（analysis 在 `LAB_REVIEW`，results 在 `LAB_RESULT`） | 判读要点 |
+原五组失败按 0.2 分别重解码，结果另记；已证实的旧首项 server 输出位于 `/home/bty/fbthrift_diag/redecode-9vu1slhI/server`。不能把新 73 项完成等同原 78 项解码全部验收。
+
+### 2.2 OS：内存、I/O、主机背景
+
+```bash
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/report-args.sh
+python3 -B "$LAB_REPORT_TOOLS/os_terminal.py" \
+  /home/bty/fbthrift_diag/panorama-uh0KtPd9/run/results/v2-diagnostic-control \
+  --offset 0 --limit 2 --max-bytes 32768
+```
+
+先打印无采样对照层，按游标遍历；需要排查某个采样器扰动时，再把目录换成对应 app/stat/record 单轮目录。报告读取既有 `proc.jsonl`，不读取当前机器 `/proc` 作为历史测量。CPU tick、进程 I/O 增量、RSS/PSS/HugeTLB、NUMA 页数、网络和 PSI 等以实际可用字段为准；进程身份、主机身份、时钟或计数回退会阻止不合法差分。各端时间窗分别保存，主机共享计数不能全部分摊给 RPC；未实现或缺测项明确列出。
+
+### 2.3 BPF：先执行缺层，再打印真实聚合
+
+按第 0.4 节 `print-bpf` 读取状态中的目录并自动打印。需要展开某轮时，将下列目录替换为 `status` 打印的 `results_directory/<run_id>`；syscall 层使用 `--mode bpf-syscalls`。
+
+```bash
+cd /home/bty/dev_fbthrift
+source .fbthrift-lab-results/report-args.sh
+# BPF_CASE 必须指向实际已采集的某一轮目录。
+python3 -B "$LAB_REPORT_TOOLS/profile_terminal.py" "$BPF_CASE" \
+  --mode bpf-offcpu --top 20 --thread-limit 32 --max-bytes 1048576
+```
+
+报告输出 TID/syscall ID/次数/耗时或等待直方图的实际聚合；AArch64 syscall ID 不套用 x86 名称。直方图桶是微秒，不能据桶宽伪造精确总耗时，runqueue 与 off-CPU 不相加。BPF 线程选择按次数而非占用时长，报告保留选择依据；需要确定特定工作线程时再展开。空聚合、工具错误、格式不支持或读取截断均保留，不能解释为没有等待。外部工具没有采到的调用路径不能由应用总时延反推。
+
+### 2.4 完成分析需要的终端内容
+
+| 顺序 | 应回传的终端内容 | 覆盖检查 |
+|---|---|---|
+| 1 | `print-existing` 的 identity/cpu/app/transport/threads 各页 | 每节遍历全部已有条件；保留 end、缺项和省略 |
+| 2 | `print-existing` 的 record 各页，必要时按 2.1 展开 | 73 新轮与五组旧原件恢复分别记账；符号及样本质量 |
+| 3 | `print-existing` 的 OS 对照页 | 进程/主机、各自观察窗、计数回退和缺测 |
+| 4 | `print-bpf` 各页，必要时按 2.3 展开 | 非空聚合、真实单位、覆盖/丢失/错误 |
+
+每页的 scope 和 end 一起复制。先取得全条件简表，再对 SEND 大包、高并发多连接、轮询差异等条件展开函数/线程，不把少数样例写成全局结论。工具打印的是保存证据，退出码 0 不代表符号、测量或硬件验收全部通过。
+
+| 要看什么 | 位置（analysis 在 `LAB_REVIEW`，旧 results 在 `LAB_ORIGINAL`，新采集用各自目录） | 判读要点 |
 |---|---|---|
 | 全部计划、业务结果和采集完整性 | `workflow-index.json`、`status.json` | 分清计划数、完成数、业务失败与采集缺口 |
 | 无采样全局成绩 | `analysis/v2-diagnostic-control.json` | 每种条件的 QPS、avg/P99、有效性；各传输横向比较 |

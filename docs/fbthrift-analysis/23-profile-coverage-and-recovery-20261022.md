@@ -1,9 +1,11 @@
 # 2026-10-22：采集覆盖、报告缺口与 record 恢复
 
-证据为 [1123-001](../../tmp_log/20261022/1123-001)，日志最后一个阶段完成时间是
+本页第 1–5 节依据 `de3e246b80` 提交中的 [1123-001](../../tmp_log/20261022/1123-001) 初次快照，当时日志最后一个阶段完成时间是
 `2026-10-22 11:22:40.219 +08:00`。这是操作者回传的执行快照，不能据此判断现在的进程是否仍在运行。
 日志共 282 行、181 条可解析 JSON；第一份 overview 完整打印了 78 条件，`omitted_records=0`。
 逐条件数值、原行号、文件哈希和解码结果保存在[结构化证据](validation/20261022-1123-profile-progress.json)。
+
+**完整日志后续更新到 `153fad8810`，73 项补采已全部完成，BPF 没有自动启动。最新状态见第 6 节；第 1–5 节保留当时判断，不再作为实时待办。**
 
 ## 1. 采了哪些，报告展示了哪些
 
@@ -115,10 +117,38 @@ URMA 这些条件双端实际内存均为 `hugetlb / 2 MiB`；C 为客户端总�
 再把 CPU 消耗映射到 self/children 符号，等待映射到 BPF。
 目前没有这些数值，不能宣布某个锁、futex、内存拷贝、CQ 或 NUMA 已经是瓶颈。
 
-## 5. 接下来按什么顺序做
+## 5. 11:22 快照时的后续计划（最新操作见第 6 节）
 
 1. 保持正常的 record 补采；只读检查新 capture 目录的进度，完成后保存最终结果。
-2. 按[指南 0.1](19-performance-diagnostics-workflow.md#01-先读取已采完的-stat应用与系统数据)读取已经生成的 review，导出全部条件的 app/stat/proc/transport 数值。无需重跑负载或重新分析。
+2. 按[指南 0.1](19-performance-diagnostics-workflow.md#01-更新边界与终端报告准备)读取已经生成的 review，导出全部条件的 app/stat/proc/transport 数值。无需重跑负载或重新分析。
 3. 完成原五组两端原件的离线解码并核对热点符号；与补采分别记账，保留原失败。
 4. record 完成后单独补 BPF 两层，避免诊断负载互相干扰；根据上面的两组条件先读 CPU 与等待，再决定参数或代码实验。
 5. 对拟接受的优化建立相同条件的至少三重复测量，核对目标制品、QPS、CPU、内存和尾时延。10 秒 perf 不能直接除以 15 秒 RPC 完成数，各阶段 P99 也不能相加。
+
+## 6. 完整日志更新与终端交付
+
+更新后的 `1123-001` 有 1,183 行、1,081 条可解析 JSON。新目录明确为
+`/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results`；原 index 5–77 共 73 项全部 completed，
+146 次端点解码及 TID coverage 均 valid，730 个解码步骤无 stderr。
+解码耗时最小 0.847 秒、中位数 1.001 秒、最大 1.106 秒。
+最后一项在 **11:46:40.298 +08:00** 完成，报告随后结束并返回提示符。
+这些解码均 `symbol_quality=not_assessed`，仍不能据此验收符号或回溯质量。
+
+这条 `run.py` 命令只运行保存的 record 计划，不追加 BPF。
+`--continue-diagnostics` 只控制同一计划的后续 case。
+后面的 `profile_report` 输出 `diagnostic_runs=73 / printed_runs=1 / omitted_runs=72`，
+是 24 KiB 终端预算仅容纳一份详细状态，不是缺了 72 项采集。
+原五组失败与新 73 项分别记账，两层 BPF 各 78 项仍需另行启动。
+[本次完整日志证据](validation/20261022-terminal-evidence.json)
+
+测试环境只能回传终端文本，因此之前建议回传 `system-all.jsonl` 不再适用。
+第 19 章改用独立目录中的终端报告工具：按完整条件/run 自动翻页，打印数值、单位、
+窗口、线程与函数排名、等待桶和 OS 增量，保留各页游标、错误和省略量。
+具体执行顺序是打印已有数据、串行补 BPF、打印 BPF；不重新运行 control/app/stat/record。
+
+运行中更新需要区分文件：`5af4716a1e` 没有改 runner/agent/collector/C++，不会热替换既有进程；
+但每个新 case 会重新读取 agent 脚本，后续 suite 会启动新 runner，不能一般性保证任意更新无影响。
+新报告从独立 checkout 执行，活动工程和 agent1 不更新；完整扫描及重解码安排在测量间隙。
+
+
+本轮终端执行入口已收敛为 `next_step.py print-existing → collect-bpf → print-bpf`，详见[指南 0.1–0.5](19-performance-diagnostics-workflow.md#0-从已完成-stat-和-record-的阶段继续)。默认自动翻页，原 record 失败与新补采分开；状态文件防止同一 BPF 队列重复执行。采集原工具和制品不更新，报告另放独立目录。每页回传具体数值、单位、观察窗和缺项，报告完成不等于未采到的信息已补齐。

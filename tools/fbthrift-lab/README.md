@@ -98,6 +98,36 @@ python3 tools/fbthrift-lab/run.py "$RUN/v2-plans/concurrency-small.json" \
 
 在同一制品功能已通过、两端资源和设备能力满足之后执行。该命令不会再次构建或部署。修改 JSON 应另存新文件，保留实际输入、身份记录和新输出目录。
 
+## 文件不能回传时的终端入口
+
+当前双机结果的完整执行块见[第 19 章](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#0-从已完成-stat-和-record-的阶段继续)。该章用独立 checkout 更新报告工具，保留活动采集工具及制品。无需构建或第三方 Python 包；只需 Python 3.9+。
+
+```bash
+# 具体默认目录绑定 2026-10-22 本轮；其他轮次必须显式改参数。
+python3 tools/fbthrift-lab/next_step.py print-existing
+python3 tools/fbthrift-lab/next_step.py collect-bpf
+python3 tools/fbthrift-lab/next_step.py print-bpf
+# 另一个终端可只读查看队列/进程，不执行完整扫描：
+python3 tools/fbthrift-lab/next_step.py status
+```
+
+按顺序分别执行，打印有缺项时不要用外层 `set -e` 跳过后续步骤。`print-existing` 自动遍历 identity/cpu/app/transport/threads、旧 record 和新补采 record、control OS；`--section` 可按节打印。`print-bpf` 从状态文件定位两层新旧原件，失败和未启动状态仍保留。终端输出的是实际指标，不只给文件路径。较多条件可能产生数 MB 文本，应启用终端文本日志或逐节复制，不能只回传末尾摘要。
+
+`collect-bpf` 使用原计划和 `--capture-tools` 下的旧 runner，按未启动项选择，先 syscall 后 offcpu，任一非零停止；不更新 agent、不部署、不改制品、不重跑 stat/record。状态文件必须不存在，已存在则拒绝，避免误重复采样。输出/状态是采集运行记录，留在测试环境；打印动作不写导出文件。156 项的 2 秒预热加 15 秒测量至少 44 分 12 秒，加上工具和收尾时间。不创建常驻任务，也不自动恢复；中断时向本次 runner 发 SIGINT 并最多等待 30 秒，若记录 `possibly_active`/`runner_cleanup_timeout`，返回提示符仍不证明 runner 已停。先查 `status`，不能删除状态重来。
+
+参数 `--original`、`--review`、`--record` 分别指定原工作流、既有分析和 record 补采；`--state`、`--capture-tools`、`--output-parent` 指定 BPF 队列状态、原采集工具、输出父目录。打印默认每页 32 KiB；完整条件放不下且没有读取错误时自动加倍至 1 MiB，不能前进则报告错误并继续其他节。完整扫描和补采拒绝本机同用户、已知工具路径的活动 runner；其他用户或 checkout 的负载需操作者检查。
+
+底层打印工具可单独使用，按末行 `next_offset` 续页；它们不启动 perf、BPF 或 RPC：
+
+| 工具 | 输入与输出 | 默认取舍 |
+|---|---|---|
+| `system_terminal.py REVIEW --artifact-root ORIGINAL --section cpu` | 全条件 CPU/PMU、阶段、传输、线程，节名也可用 app/transport/threads | 实际字段/单位、窗口与缺项；线程前 16，附总数及省略 |
+| `profile_terminal.py LAYER --mode perf-record` | 实际 self/children 符号、TID、样本权重、decode 质量 | 底层 top5/thread4，一键 top3/thread4；同事件 self 份额选线程，非 children 累加 |
+| `profile_terminal.py LAYER --mode bpf-syscalls` 或 `bpf-offcpu` | syscall 次数/错误和微秒直方图、offcpu/runqueue | 次数排序不冒充时间；数值 syscall ID 不套用别的架构 |
+| `os_terminal.py CONTROL_LAYER` | 保存的 proc 快照：CPU、内存、NUMA、vmstat、网络、I/O、IRQ、PSI | 每指标真实窗口；计数回退/身份变化/截断拒绝差分；磁盘/IRQ 前 16 |
+
+`--top`、`--thread-limit`、`--symbol-chars` 可展开重点 record/BPF 轮次，最大分别 50/128/4096。缺值不补零，省略不算零成本。`next_step.py` 返回 0 只说明打印/队列命令完成，原业务/传输/诊断失败不因此通过；库路径或仓库 HEAD 也不证明实际库哈希/编译 commit。
+
 ## 已有 perf.data 的解码
 
 解码失败时先重用原件，不重新运行负载。在采样端、保留原始二进制和 DSO 的环境执行：
@@ -114,7 +144,7 @@ python3 tools/fbthrift-lab/decode_profile.py \
 返回 0/2 分别表示报告覆盖完整/不完整，符号和 unwind 质量单独检查。
 工具保留输入 SHA256、工具身份和每步诊断，不修改旧 run.json 或失败记录。
 线上自动解码对应 `profile.detail/inline/decode_timeout_seconds`，默认 `summary/false/300`。
-已知 addr2line 故障及本轮具体恢复命令见[诊断参考](../../docs/fbthrift-analysis/20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)和[操作指南](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#02-只修复已有-perfdata-的解码)。
+已知 addr2line 故障及本轮具体恢复命令见[诊断参考](../../docs/fbthrift-analysis/20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)和[操作指南](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#02-旧五组失败的按需离线恢复不重跑-rpc)。
 
 ## 原计划未执行项补采
 

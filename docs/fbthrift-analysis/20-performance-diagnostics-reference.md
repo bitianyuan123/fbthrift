@@ -351,7 +351,7 @@ fi
 
 ## 12. 已完成 stat 后的补采合同
 
-本次用户确认 perf-stat 全部采完；当前应读取已有 control/app/stat/proc 原件，补 record/BPF 的缺口。[操作指南第 0 节](19-performance-diagnostics-workflow.md#0-从已完成-perf-stat-的阶段继续)给出完整块。`run-server1.sh --suites perf-record` 仍会追加功能和 control；它用于新实验，不能当作精确补采命令。
+更新后的完整日志已确认 stat 与 73 项 record 补采完成；当前读取 control/app/stat/proc/record，补两层 BPF。原五组失败仍按原件离线恢复，不重新跑同一 record 清单。[操作指南第 0 节](19-performance-diagnostics-workflow.md#0-从已完成-stat-和-record-的阶段继续)给出完整块。`run-server1.sh --suites perf-record` 仍会追加功能和 control；它用于新实验，不能当作精确补采命令。
 
 `profile_recovery.py` 只读某一层原始结果和原计划，按 `(matrix_index, repeat_index, parameters)` 匹配执行证据。只将没有任何 run 记录/目录的项写入 `retry-indices.json`；原件齐全的解码失败列为 `redecode_existing`，业务/清理/collector 失败或原件缺失列为 `review_required`。记录损坏、不匹配、重复或仍在运行会拒绝生成筛选结果。补采只改变报告展示配置，不改变事件、频率、DWARF 栈大小、负载、端点或用户的解码预算。
 
@@ -384,3 +384,23 @@ Redis 的采集经验用于选择工具和验证统计口径，不将 Redis 数�
 应用阶段覆盖不足、线程省略等仍保留在记录中；报告不会补零或把原失败改为通过。
 整机网络/IRQ/I/O 差分、设备端口计数、record 热点和 BPF 聚合不在该报告输出范围。
 现有采集代码有主机及进程快照，不等于每份目标原件已完整或可全部归因给 RPC；须继续核对实际文件与时间窗。
+
+
+## 14. 终端数值证据与分析边界
+
+完整日志更新至 11:46:40，73 项补采/146 端点解码均有效，直接 record runner 没有自动启动 BPF。[现场证据](validation/20261022-terminal-evidence.json)保留旧快照、最新完成数和命令行。环境只允许文件进入，证据必须通过终端打印返回；第 13 节的文件导出不是当前交付步骤。
+
+[`next_step.py`](../../tools/fbthrift-lab/next_step.py) 将已有数值打印、仅补 BPF、打印 BPF 分为三个前台操作。报告工具在独立目录，原 runner/agent/二进制保持原版。BPF 恢复根据原计划和已有记录筛选，计划参数和哈希校验，不会把旧失败重标为完成；新状态文件避免同一入口重复执行。完整扫描会消耗资源，应在采集间隙进行。实际命令、目录、时长和失败后操作见[第 19 章](19-performance-diagnostics-workflow.md#0-从已完成-stat-和-record-的阶段继续)。
+
+| 来源 | 终端中应保留的证据 | 不能推出什么 |
+|---|---|---|
+| capture-time host metadata | role/机器/kernel、binary SHA256、源码 HEAD/dirty/diff、perf/BPF 版本，身份组总数/省略 | 源码 HEAD 不是编译 commit；ldd 路径不是库内容一致性 |
+| [`system_terminal.py`](../../tools/fbthrift-lab/system_terminal.py) | 全条件业务、窗口、进程 CPU、PMU count/unit/runtime/fraction/status、阶段覆盖、传输计数、TID 生命周期 | 不混合 10 秒 profiler 和 15 秒 RPC 分母，不补缺测为零 |
+| [`profile_terminal.py`](../../tools/fbthrift-lab/profile_terminal.py) | self/children 的实际符号行及事件、TID self 份额；BPF calls/errors/微秒直方图 | children 不相加；self 份额不是线程 wall-clock CPU%；BPF 桶不能恢复精确总时长 |
+| [`os_terminal.py`](../../tools/fbthrift-lab/os_terminal.py) | CPU tick、RSS/PSS/HugeTLB、NUMA 各页大小、缺页/回收/swap、进程 I/O、netdev/Tcp/TcpExt、磁盘/IRQ、PSI | 主机共享计数不能全部归因 RPC；netdev 不能代替 UB 设备端口流量；sector 不擅自换算物理页 |
+
+OS 指标分别附采样窗。按主机/boot、PID/start_ticks 和时钟身份分段；缺身份、途中计数回退、文件截断和设备身份变化阻止差分。退出后的主机样本不延长进程观察窗。CPU guest 计数与 user/nice 存在重叠，不能全部相加；RSS 和 HugeTLB 也按各自定义列出，不伪造总物理占用。
+
+终端输出遍历全部条件；默认 record 每端选 self 份额最高的 4 个 TID、每 TID 前 3 个符号，另给全 TID 份额。BPF 按调用数/直方图样本数选线程，不作为等待总时长排名。磁盘/IRQ 各前 16；所有截取均保留省略数。重点条件再增加明细和函数名长度，必要时从原 perf.data 离线输出完整调用链。报告页只有在完整条件/轮次能放下时才前进，不输出半条再跳过。
+
+这些证据可支持全条件筛选及按线程/阶段/传输/OS 交叉验证；仍不能替代未采集的 SDK 冷路径分项、严格同窗每 RPC/WR 时延和设备计数。新工具本地验证证明可读取和保留口径，目标数值返回后才能判定瓶颈排序。优化收益需要相同制品/环境和无采样对照的重复实验。

@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+import hashlib
+import json
+from pathlib import Path
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import profile_terminal as terminal
+
+
+SELF = """# Total Lost Samples: 3
+# Samples: 20  of event 'cpu-clock'
+# Overhead\tSamples\tPid:Command\tShared Object\tSymbol
+10.00%\t2\t101:ThriftIO0\tserver\t[.] folly::EventBase::loopMain(int)
+25.00%\t5\t101:ThriftIO0\tlibc.so\t[.] 0x00001234
+15.00%\t3\t102:ThriftSrv.N0\tserver\t[.] serialize_request()
+"""
+CHILDREN = """# Total Lost Samples: 3
+# Samples: 20  of event 'cpu-clock'
+# Children\tSelf\tSamples\tPid:Command\tShared Object\tSymbol
+60.00%\t10.00%\t2\t101:ThriftIO0\tserver\t[.] folly::EventBase::loopMain(int)
+40.00%\t15.00%\t3\t102:ThriftSrv.N0\tserver\t[.] serialize_request()
+"""
+SYSCALLS = """Attaching 3 probes...
+target_pid=100
+@owned[101]: 1
+@calls[101, 202]: 9
+@errors[101, 202]: 2
+@wall_us[101, 202]:
+[0] 3 |@@@|
+[2, 4) 4 |@@@@|
+[1K, 2K) 2 |@@|
+@calls[101, 999999]: 1
+@wall_us[101, 999999]:
+[1] 1 |@|
+"""
+OFFCPU = """target_pid=100
+runqueue_attribution=enabled preempt_mask=256
+@offcpu_us[101, 1]:
+[4, 8) 2 |@@|
+@runqueue_us[101]:
+[0] 1 |@|
+[8, 16) 0 | |
+"""
+
+
+class ProfileTerminalTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+
+    def add_run(self, ident='0000-case', mode='perf-record', parent=None):
+        directory = (parent or self.root) / ident
+        directory.mkdir(parents=True)
+        value = {'run_id': ident, 'repeat_index': 2, 'status': 'failed',
+                 'workload_status': 'completed', 'parameters': {
+                     'transport': 'urma', 'transfer_mode': 'send', 'method': 'serialize_cpu',
+                     'payload_bytes': 65536, 'inflight': 4, 'connections': 1},
+                 'effective_plan': {'profile': {'mode': mode}},
+                 'profiles': {role: {'status': 'valid_tool_exit', 'returncode': 0}
+                              for role in ('server', 'client')}}
+        (directory / 'run.json').write_text(json.dumps(value))
+        for role in ('server', 'client'):
+            out = directory / role
+            out.mkdir()
+            (out / (role + '_profiler.stderr')).write_text('tool diagnostic\n')
+            if mode == 'perf-record':
+                (out / (role + '.perf-record.data')).write_bytes(b'raw-preserved')
+                (out / (role + '.perf-record.self.txt')).write_text(SELF)
+                (out / (role + '.perf-record.children.txt')).write_text(CHILDREN)
+                (out / (role + '.perf-record.decode.json')).write_text(json.dumps({
+                    'status': 'valid', 'detail': 'summary', 'inline': False,
+                    'representation': {'callchains': 'raw_only'},
+                    'thread_coverage': {'status': 'valid', 'sample_count': 20,
+                                        'sampled_tids': [101, 102], 'reported_tids': [101, 102]},
+                    'symbol_quality': {'status': 'not_assessed'}}))
+            else:
+                (out / (role + '.' + mode + '.txt')).write_text(
+                    SYSCALLS if mode == 'bpf-syscalls' else OFFCPU)
+        return directory
+
+    def report(self, directory=None, mode='perf-record', **kwargs):
+        lines = []
+        code = terminal.print_report(directory or self.root, mode, output=lines.append, **kwargs)
+        text = '\n'.join(lines) + '\n'
+        return code, [json.loads(line) for line in lines], text
+
+    def test_actual_tab_columns_samples_lost_and_distinct_self_cumulative(self):
+        parsed = terminal.parse_perf(SELF, 'self')
+        self.assertEqual(parsed['status'], 'parsed')
+        self.assertEqual(parsed['metadata'], {'lost_samples_as_reported': 3,
+                                             'samples_as_reported': '20', 'event': 'cpu-clock'})
+        self.assertEqual(parsed['rows'][1]['percent_by_original_column'], {'Overhead': 25})
+        self.assertTrue(parsed['rows'][1]['unresolved_address'])
+        parsed = terminal.parse_perf(CHILDREN, 'children')
+        self.assertEqual(parsed['rows'][0]['percent_by_original_column'], {'Children': 60, 'Self': 10})
+
+    def test_actual_command_pid_variant_and_legacy_tree_rows(self):
+        text = SELF.replace('Pid:Command', 'Command:Pid').replace('101:ThriftIO0', 'ThriftIO0:101').replace(
+            '102:ThriftSrv.N0', 'ThriftSrv.N0:102') + '            |--legacy callgraph drawing\n'
+        parsed = terminal.parse_perf(text, 'self')
+        self.assertEqual(parsed['status'], 'parsed')
+        self.assertEqual(parsed['rows'][0]['tid'], 101)
+        self.assertEqual(parsed['ignored_non_table_lines'], 1)
+
+    def test_unsupported_and_malformed_perf_does_not_become_zero(self):
+        self.assertEqual(terminal.parse_perf('unknown format\n', 'self')['status'], 'unsupported')
+        parsed = terminal.parse_perf(SELF + '99%\tbad\t101:worker\tserver\t[.] broken\n', 'self')
+        self.assertEqual(parsed['status'], 'partial_unsupported')
+        self.assertEqual(parsed['invalid_rows'], 1)
+        mixed = terminal.parse_perf(SELF + SELF.replace("'cpu-clock'", "'cycles'"), 'self')
+        self.assertEqual(mixed['status'], 'unsupported_multiple_events')
+        self.assertEqual(mixed['rows'], [])
+
+    def test_syscalls_keep_numeric_id_count_errors_and_original_microsecond_buckets(self):
+        data = terminal.parse_bpf(SYSCALLS, 'bpf-syscalls')
+        self.assertEqual(data['status'], 'parsed')
+        first, second = data['rows']
+        self.assertEqual((first['tid'], first['syscall_id'], first['calls'], first['errors']), (101, 202, 9, 2))
+        self.assertEqual(first['histograms']['wall_us'][-1], {'bucket': '[1K, 2K)', 'count': 2, 'unit': 'us'})
+        self.assertEqual(second['syscall_id'], 999999)
+        self.assertNotIn('errors', second)
+        self.assertIn('not_collected', data['total_duration_ns'])
+        self.assertNotIn('futex', json.dumps(data))
+
+    def test_offcpu_keeps_raw_state_and_runqueue_as_separate_maps(self):
+        data = terminal.parse_bpf(OFFCPU, 'bpf-offcpu')
+        self.assertEqual(data['metadata']['runqueue_attribution'], 'enabled')
+        self.assertEqual(data['rows'][0]['raw_prev_state'], 1)
+        self.assertEqual([row['kind'] for row in data['rows']], ['offcpu_us', 'runqueue_us'])
+        self.assertEqual(data['rows'][1]['histograms']['runqueue_us'][1]['count'], 0)
+
+    def test_empty_bookkeeping_invalid_duplicate_and_unknown_bpf_formats(self):
+        for text in ('', '@owned[101]: 1\n', '@errors[101, 202]: 2\n', '@calls[101, 202]: 0\n'):
+            self.assertEqual(terminal.parse_bpf(text, 'bpf-syscalls')['status'], 'empty_aggregate')
+        for text in ('@calls[101]: 1\n', '@calls[101, 202]: -1\n',
+                     '@wall_us[101, 202]:\n[bad] 2 |@@|\n', '@total_ns[101, 202]: 17\n'):
+            self.assertEqual(terminal.parse_bpf(text, 'bpf-syscalls')['status'], 'unsupported')
+        data = terminal.parse_bpf('@calls[101, 202]: 1\n@calls[101, 202]: 2\n', 'bpf-syscalls')
+        self.assertEqual(data['status'], 'partial_unsupported')
+        self.assertEqual(data['rows'][0]['calls'], 1)
+
+    def test_terminal_prints_real_top_symbols_per_tid_not_only_metadata(self):
+        self.add_run()
+        code, rows, text = self.report(top=1, thread_limit=1)
+        self.assertEqual(code, 0)
+        symbols = [row for row in rows if row['event'] == 'perf_symbol']
+        self.assertEqual(len(symbols), 4)  # self and children for both endpoints.
+        self.assertEqual(symbols[0]['percent_by_original_column']['Overhead'], 25)
+        self.assertEqual(symbols[1]['percent_by_original_column'], {'Children': 60, 'Self': 10})
+        self.assertEqual(rows[1]['parameters']['payload_bytes'], 65536)
+        self.assertEqual(rows[1]['status'], 'failed')
+        self.assertEqual(rows[1]['repeat_index'], 2)
+        self.assertIn('raw_only', text)
+        self.assertLess(len(text.encode()), 32768)
+        self.assertTrue(all(len(line.encode()) < 4096 for line in text.splitlines()))
+        selections = [row for row in rows if row['event'] == 'profile_thread_selection']
+        self.assertTrue(all(row['omitted_tids'] == 1 for row in selections))
+
+    def test_terminal_prints_actual_bpf_counts_and_bucket_rows(self):
+        self.add_run(mode='bpf-syscalls')
+        code, rows, _ = self.report(mode='bpf-syscalls', top=1)
+        self.assertEqual(code, 0)
+        counts = [row for row in rows if row['event'] == 'bpf_aggregate']
+        self.assertEqual(counts[0]['calls'], 9)
+        self.assertEqual(counts[0]['errors'], 2)
+        buckets = [row for row in rows if row['event'] == 'bpf_bucket']
+        self.assertEqual(len(buckets), 6)
+        self.assertEqual(buckets[2]['bucket'], '[1K, 2K)')
+
+    def test_paging_layer_workflow_and_single_run(self):
+        layer = self.root / 'results/v2-perf-record'
+        first = self.add_run('0000-a', parent=layer)
+        self.add_run('0001-b', parent=layer)
+        code, rows, _ = self.report(limit=1, top=1)
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[-1]['next_offset'], 1)
+        _, rows, _ = self.report(directory=layer, offset=1, limit=1, top=1)
+        self.assertEqual(rows[1]['run_id'], '0001-b')
+        self.assertIsNone(rows[-1]['next_offset'])
+        _, rows, _ = self.report(directory=first, top=1)
+        self.assertEqual(rows[0]['matching_runs'], 1)
+
+    def test_oversized_first_run_is_not_partially_printed_and_keeps_cursor(self):
+        self.add_run()
+        code, rows, text = self.report(max_bytes=4096)
+        self.assertEqual(code, 2)
+        self.assertEqual(rows[0]['event'], 'profile_scope')
+        self.assertEqual(rows[-1]['event'], 'profile_end')
+        self.assertEqual(rows[-1]['next_offset'], 0)
+        self.assertEqual(rows[-1]['completed_run_records'], 0)
+        self.assertEqual([row['event'] for row in rows], ['profile_scope', 'profile_end'])
+        self.assertEqual(rows[-1]['budget_blocked_run_offset'], 0)
+        self.assertEqual(rows[-1]['stop_reason'], 'next_complete_run_exceeds_remaining_budget')
+        self.assertEqual(rows[-1]['read_errors'], 0)
+        self.assertIsNone(rows[-1]['partial_run_offset'])
+        self.assertLessEqual(len(text.encode()), 4096)
+
+    def test_first_run_fits_second_does_not_and_next_page_does_not_repeat(self):
+        self.add_run('0000-first')
+        self.add_run('0001-second')
+        _, _, one_page = self.report(limit=1, top=1)
+        budget = len(one_page.encode()) + 1536
+        code, rows, text = self.report(limit=2, top=1, max_bytes=budget)
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[-1]['completed_run_records'], 1)
+        self.assertEqual(rows[-1]['next_offset'], 1)
+        self.assertEqual(rows[-1]['budget_blocked_run_offset'], 1)
+        self.assertEqual(rows[-1]['stop_reason'], 'next_complete_run_exceeds_remaining_budget')
+        self.assertEqual({row['run_id'] for row in rows if 'run_id' in row}, {'0000-first'})
+        self.assertLessEqual(len(text.encode()), budget)
+        code, rows, _ = self.report(offset=1, limit=2, top=1, max_bytes=budget)
+        self.assertEqual(code, 0)
+        self.assertEqual({row['run_id'] for row in rows if 'run_id' in row}, {'0001-second'})
+        self.assertIsNone(rows[-1]['next_offset'])
+
+    def test_perf_thread_ranking_uses_self_leaf_share_and_prints_all_tids(self):
+        directory = self.add_run()
+        for role in ('server', 'client'):
+            path = directory / role / (role + '.perf-record.self.txt')
+            path.write_text(SELF.replace('102:', '999:').replace('15.00%', '45.00%'))
+        code, rows, _ = self.report(top=1, thread_limit=1)
+        self.assertEqual(code, 0)
+        selections = [row for row in rows if row['event'] == 'profile_thread_selection']
+        self.assertTrue(all(row['tids'] == [999] for row in selections))
+        shares = [row for row in rows if row['event'] == 'perf_tid_share' and row['role'] == 'server']
+        self.assertEqual([(row['tid'], row['self_overhead_percent_sum']) for row in shares],
+                         [(999, 45), (101, 35), (102, None)])
+        self.assertEqual(sum(row['selected_for_symbols'] for row in shares), 1)
+
+    def test_missing_self_explicit_fallback_never_uses_children_sum(self):
+        directory = self.add_run()
+        (directory / 'server/server.perf-record.self.txt').unlink()
+        (directory / 'server/server.perf-record.children.txt').write_text(
+            CHILDREN.replace('102:', '999:').replace('40.00%', '99.00%'))
+        _, rows, _ = self.report(top=1, thread_limit=1)
+        selection = next(row for row in rows if row['event'] == 'profile_thread_selection' and row['role'] == 'server')
+        self.assertEqual(selection['tids'], [101])
+        self.assertIn('fallback', selection['ordering'])
+        self.assertTrue(all(row['self_overhead_percent_sum'] is None for row in rows
+                            if row['event'] == 'perf_tid_share' and row['role'] == 'server'))
+
+    def test_cross_report_events_remain_separate_and_rank_only_self_event(self):
+        directory = self.add_run()
+        (directory / 'server/server.perf-record.children.txt').write_text(
+            CHILDREN.replace("'cpu-clock'", "'cycles'").replace('40.00%', '99.00%'))
+        _, rows, _ = self.report(top=1, thread_limit=1)
+        selection = next(row for row in rows if row['event'] == 'profile_thread_selection' and row['role'] == 'server')
+        self.assertTrue(selection['report_event_mismatch'])
+        self.assertEqual(selection['ranking_event'], 'cpu-clock')
+        self.assertEqual(selection['tids'], [101])
+        symbols = [row for row in rows if row['event'] == 'perf_symbol' and row['role'] == 'server']
+        self.assertEqual([row['event_name'] for row in symbols], ['cpu-clock', 'cycles'])
+
+    def test_bpf_threads_rank_by_counts_with_all_tid_counts_and_no_time_sum(self):
+        directory = self.add_run(mode='bpf-syscalls')
+        (directory / 'server/server.bpf-syscalls.txt').write_text(SYSCALLS + '@calls[999, 1]: 30\n')
+        _, rows, _ = self.report(mode='bpf-syscalls', thread_limit=1)
+        selection = next(row for row in rows if row['event'] == 'profile_thread_selection' and row['role'] == 'server')
+        self.assertEqual(selection['tids'], [999])
+        self.assertEqual(selection['ranking_keys'], ['calls'])
+        counts = [row for row in rows if row['event'] == 'bpf_tid_counts' and row['role'] == 'server']
+        self.assertEqual([(row['tid'], row['calls']) for row in counts], [(999, 30), (101, 10)])
+        directory = self.add_run(ident='offcpu', mode='bpf-offcpu')
+        (directory / 'server/server.bpf-offcpu.txt').write_text(
+            OFFCPU + '@offcpu_us[999, 1]:\n[1] 3 |@@@|\n@runqueue_us[101]:\n[1] 9 |@@@|\n')
+        # Duplicate runqueue is rejected, not silently added; offcpu counts rank independently.
+        _, rows, _ = self.report(mode='bpf-offcpu', thread_limit=1)
+        selection = next(row for row in rows if row['event'] == 'profile_thread_selection' and row['role'] == 'server')
+        self.assertEqual(selection['tids'], [999])
+        counts = [row for row in rows if row['event'] == 'bpf_tid_counts' and row['role'] == 'server']
+        self.assertEqual(counts[0]['offcpu_us_samples'], 3)
+        self.assertEqual(counts[1]['offcpu_us_samples'], 2)
+        self.assertEqual(counts[1]['runqueue_us_samples'], 1)
+
+    def test_long_symbol_preserved_for_configurable_display(self):
+        symbol = '[.] folly::Function<' + 'template_argument, ' * 100 + '>::operator()'
+        text = SELF.replace('[.] 0x00001234', symbol)
+        self.assertEqual(terminal.parse_perf(text, 'self')['rows'][1]['symbol'], symbol)
+        directory = self.add_run()
+        (directory / 'server/server.perf-record.self.txt').write_text(text)
+        _, rows, _ = self.report(top=1, thread_limit=1)
+        row = next(row for row in rows if row['event'] == 'perf_symbol' and row['role'] == 'server')
+        self.assertTrue(row['symbol_truncated'])
+        self.assertEqual(len(row['symbol']), 320)
+        self.assertEqual(row['symbol_original_chars'], len(symbol))
+        _, rows, _ = self.report(top=1, thread_limit=1, symbol_chars=4096)
+        row = next(row for row in rows if row['event'] == 'perf_symbol' and row['role'] == 'server')
+        self.assertFalse(row['symbol_truncated'])
+        self.assertEqual(row['symbol'], symbol)
+
+    def test_file_read_limit_partial_line_missing_and_symlink_outside(self):
+        path = self.root / 'text'
+        path.write_bytes(b'first\nsecond-long-row\n')
+        text, source = terminal.read_text(self.root, path, 12)
+        self.assertEqual(text, 'first')
+        self.assertTrue(source['truncated'])
+        self.assertEqual(terminal.read_text(self.root, self.root / 'missing', 12)[1]['status'], 'missing')
+        with tempfile.TemporaryDirectory() as external:
+            secret = Path(external) / 'text'
+            secret.write_text('SECRET')
+            path.unlink(); path.symlink_to(secret)
+            text, source = terminal.read_text(self.root, path, 12)
+            self.assertEqual(source['status'], 'read_error')
+            self.assertEqual(text, '')
+
+    def test_bad_json_schema_source_truncation_and_absent_reports_are_visible(self):
+        directory = self.add_run()
+        (directory / 'server/server.perf-record.self.txt').unlink()
+        with mock.patch.object(terminal, 'REPORT_LIMIT', 256):
+            _, rows, _ = self.report(top=1)
+        tables = [row for row in rows if row['event'] == 'perf_table']
+        self.assertEqual(tables[0]['source_state']['status'], 'missing')
+        self.assertTrue(any(row['source_state'].get('truncated') for row in tables))
+        (directory / 'run.json').write_text('{broken')
+        code, rows, _ = self.report()
+        self.assertEqual(code, 2)
+        self.assertEqual(rows[-1]['read_errors'], 1)
+        (directory / 'run.json').write_text('{"effective_plan":{"profile":[]}}')
+        code, rows, _ = self.report()
+        self.assertEqual(code, 2)
+        self.assertEqual(rows[-1]['error_examples'][0]['status'], 'invalid_profile_schema')
+
+    def test_reports_do_not_write_or_modify_input_tree(self):
+        self.add_run()
+        def identity():
+            return {str(p.relative_to(self.root)): hashlib.sha256(p.read_bytes()).hexdigest()
+                    for p in self.root.rglob('*') if p.is_file()}
+        before = identity()
+        self.report(top=2)
+        self.assertEqual(identity(), before)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**接续当前性能工作，先读[当前工程与性能状态](CURRENT_STATE.md)，按[采集指南第 0 节](19-performance-diagnostics-workflow.md#0-从已完成-perf-stat-的阶段继续)读取已有数值并核对正在进行的补采。** 当前不重跑已完成的 stat 或同一补采清单。首次准备或恢复环境使用[双机操作指南](16-two-host-workflow.md)，按“保存一次环境 → 构建部署与功能测试 → 性能对照 → 查看结果”操作。
+**接续当前性能工作，先读[当前工程与性能状态](CURRENT_STATE.md)，按[采集指南第 0 节](19-performance-diagnostics-workflow.md#0-从已完成-stat-和-record-的阶段继续)通过终端打印已有数值，随后只补两层 BPF。** 73 项 record 补采已完成，没有自动 BPF 队列；当前不重跑 stat/record。首次准备或恢复环境使用[双机操作指南](16-two-host-workflow.md)，按“保存一次环境 → 构建部署与功能测试 → 性能对照 → 查看结果”操作。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -16,7 +16,7 @@
 - [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md)：本轮完整计数、报告路径/退出码故障、目标机解码成功和剩余缺口。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-2026-10-22 `1123-001` 确认本轮 `panorama-uh0KtPd9` 原计划 **319 完成、5 项 record 解码失败、229 未启动**；control/app/stat 各 78 项已完成。随后 73 项 record 补采已见前 4 项完成、双端解码约 1 秒，旧首项 server 原件也已重解码成功。日志截止 11:22:40，不能据此声称全部完成或现在仍在运行。此前系统数值未打印是指南退出码和分析目录混用的问题；现可从已有 review 一次导出全部条件及逐线程数值。[本轮核对与性能现象](23-profile-coverage-and-recovery-20261022.md)
+2026-10-22 完整 `1123-001` 更新至 **11:46:40**：旧 control/app/stat 各 78 项完成，新 73 项 record 全部完成，146 端点解码及 TID coverage 有效；原五组失败保留。该 direct runner 没有自动追加 BPF。当前用独立报告工具自动打印已有数值，再只补两层 BPF，最后打印聚合；证据只能通过终端文本回传。目标二进制身份、热点数值和传输优化收益仍待核对。[本轮核对与性能现象](23-profile-coverage-and-recovery-20261022.md)
 
 2026-10-21 的 `diag2.log`、[全景结果与优化台账](22-panorama-results-and-optimization.md)保留旧批次 319 完成、首个 record 失败的证据；48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。新旧成绩不混合，目标二进制身份、稳定收益和系统瓶颈仍需核对。
 
