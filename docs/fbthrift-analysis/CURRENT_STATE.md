@@ -125,7 +125,7 @@ SEND 大包慢于 TCP 是旧批次现象，不能再写成当前结论。新数�
 ## 7. 下一步与验收口径
 
 1. 用独立报告目录执行 `print-existing --section os` 和 `--section record-new`，补回尚未返回的原件数值。CPU/app/transport/线程和服务端 BPF 已返回，不重复整批打印。
-2. 空闲期按第 19 章检查并安装两端 BPF 依赖，更新、增量构建和部署本轮源码。先功能，再以新目录采集 control/app/stat/record/BPF；这是新版本验收，不覆盖旧失败。
+2. 空闲期按第 19 章检查并安装两端 BPF 依赖，更新、增量构建和部署本轮源码。先功能，再以新目录采集 control/app/stat/record/BPF；这是新版本验收，不覆盖旧失败。完成后 `next_step.py print-workflow --workflow RESULT` 按该目录选中计划一键打印全部数值，可用 `--section` 分节回传。
 3. `tuning_plans.py` 从保存的 control 派生两端 I/O 线程 1/2 对照和 glibc 阈值对照，三次重复；全局 C/K、CPU 集和其他负载保持不变。比较 QPS/P99/CPU/缺页及 RSS/PSS 后再决定默认配置。
 4. 仍缺 SDK alloc/prefault/create/register/import/bind 分项、严格同窗外部工具与传输增量、稀疏 post→CQE、设备计数。现有证据不能给出逐 RPC/WR 完整因果分解；其优先级及未实施原因见 24 章。
 

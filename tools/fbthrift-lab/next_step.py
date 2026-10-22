@@ -119,6 +119,8 @@ def profile_command(args, directory, mode):
 
 
 def print_existing(args):
+    if args.section not in ('all', 'record', *SECTIONS):
+        raise ValueError('section is supported only by print-workflow')
     if active_runners(args.capture_tools):
         raise ValueError('an owned run.py is active; wait and inspect status before reading all raw evidence')
     selected = SECTIONS if args.section == 'all' else (args.section,)
@@ -152,11 +154,12 @@ def print_existing(args):
     return 2 if any(results.values()) else 0
 
 
-def identities(args):
+def identities(args, roots=None):
     """Bounded capture-time host/binary/source fingerprints, never compile identity."""
-    roots = [(name, args.original / 'results' / ('v2-' + name))
-             for name in ('diagnostic-control', 'app', 'perf-stat')]
-    roots.append(('record-supplement', args.record))
+    if roots is None:
+        roots = [(name, args.original / 'results' / ('v2-' + name))
+                 for name in ('diagnostic-control', 'app', 'perf-stat')]
+        roots.append(('record-supplement', args.record))
     groups, total, missing, errors, missing_layers = {}, 0, 0, 0, []
     for layer, root in roots:
         runs = sorted(root.glob('*/run.json')) if root.is_dir() else []
@@ -224,6 +227,81 @@ def identities(args):
          read_host_records=sum(group['records'] for group in groups.values()), missing_host_records=missing,
          read_errors=errors, missing_layers=missing_layers)
     return 2 if missing or errors or missing_layers else 0
+
+
+def print_workflow(args):
+    if active_runners(args.capture_tools):
+        raise ValueError('an owned run.py is active; wait before reading workflow evidence')
+    if args.workflow is None:
+        raise ValueError('--workflow is required for print-workflow')
+    root = args.workflow.resolve()
+    index = load(root / 'workflow-index.json')
+    if index.get('schema_version') != 1 or not isinstance(index.get('plans'), list):
+        raise ValueError('unsupported workflow-index schema')
+    suites = ('diagnostic-control', 'app', 'perf-stat', 'perf-record', *LAYERS)
+    selected = {suite: [] for suite in suites}
+    seen, paths = set(), set()
+    for entry in index['plans']:
+        if not isinstance(entry, dict) or type(entry.get('selected')) is not bool:
+            raise ValueError('invalid workflow plan selection')
+        if not entry['selected'] or entry.get('suite') not in selected:
+            continue
+        ident = entry.get('id')
+        if not isinstance(ident, str) or ident in ('', '.', '..') or '/' in ident or ident in seen:
+            raise ValueError('invalid or duplicate selected plan id')
+        relative = entry.get('result_relative')
+        if not isinstance(relative, str) or not relative or Path(relative).is_absolute():
+            raise ValueError('selected plan requires result_relative')
+        location = (root / relative).resolve()
+        if location == root or not location.is_relative_to(root) or location in paths:
+            raise ValueError('invalid or duplicate selected result path')
+        seen.add(ident); paths.add(location)
+        selected[entry['suite']].append((ident, location))
+    section = 'record' if args.section == 'record-new' else args.section
+    choices = ('identity', 'cpu', 'app', 'transport', 'threads', 'os', 'record', *LAYERS)
+    if section not in ('all', *choices):
+        raise ValueError('print-workflow has one record layer; record-old is not applicable')
+    requested = choices if section == 'all' else (section,)
+    needed = set()
+    for value in requested:
+        needed.update(suites[:4] if value == 'identity' else suites[:3] if value in
+                      ('cpu', 'app', 'transport', 'threads') else
+                      ('diagnostic-control',) if value == 'os' else
+                      ('perf-record',) if value == 'record' else (value,))
+    results, available = {}, {suite: [] for suite in suites}
+    emit('next_step_scope', action='print-workflow', workflow=str(root),
+         scope='Selected workflow-index layers only; no legacy state, collection, revalidation or campaign merging. '
+               'Identity covers selected control/app/stat/record only; BPF identity is not inferred.')
+    for suite in suites:
+        if suite not in needed:
+            continue
+        if not selected[suite]:
+            emit('next_step_not_selected', section=suite, reason='not_selected_in_workflow_index')
+        for ident, location in selected[suite]:
+            if not location.is_dir() or not any(location.glob('*/run.json')):
+                results[ident] = 2
+                emit('next_step_missing', section=ident, reason='selected_layer_has_no_saved_run_evidence',
+                     directory=str(location))
+            else:
+                available[suite].append((ident, location))
+    for value in requested:
+        if value == 'identity':
+            roots = [item for suite in suites[:4] for item in available[suite]]
+            if roots:
+                results[value] = identities(args, roots=roots)
+        elif value in ('cpu', 'app', 'transport', 'threads'):
+            if any(selected[suite] for suite in suites[:3]):
+                results[value] = pages(report_command('system_terminal.py', root,
+                    '--section', value), value, args.max_bytes)
+        else:
+            suite = 'diagnostic-control' if value == 'os' else 'perf-record' if value == 'record' else value
+            for ident, location in available[suite]:
+                command = (report_command('os_terminal.py', location, '--limit', '1', '--compact')
+                           if value == 'os' else profile_command(args, location, suite))
+                results[value + ':' + ident] = pages(command, value + ':' + ident, args.max_bytes)
+    emit('next_step_end', action='print-workflow', workflow=str(root), sections=results,
+         scope='Exit codes describe saved-evidence printing; unselected layers are not failures.')
+    return 2 if any(results.values()) else 0
 
 
 def active_runners(capture_tools, proc=Path('/proc')):
@@ -447,14 +525,15 @@ def status(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('action', choices=('print-existing', 'collect-bpf', 'print-bpf', 'status'))
+    parser.add_argument('action', choices=('print-existing', 'print-workflow', 'collect-bpf', 'print-bpf', 'status'))
+    parser.add_argument('--workflow', type=Path, help='new workflow directory containing workflow-index.json')
     parser.add_argument('--original', type=Path, default=Path('/home/bty/fbthrift_diag/panorama-uh0KtPd9/run'))
     parser.add_argument('--review', type=Path, default=Path('/home/bty/fbthrift_diag/review-fTNhvKCJ/report'))
     parser.add_argument('--record', type=Path, default=Path('/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results'))
     parser.add_argument('--state', type=Path, default=Path('/home/bty/dev_fbthrift/.fbthrift-lab-results/terminal-next-step.json'))
     parser.add_argument('--capture-tools', type=Path, default=Path('/home/bty/dev_fbthrift/tools/fbthrift-lab'))
     parser.add_argument('--output-parent', type=Path, default=Path('/home/bty/fbthrift_diag'))
-    parser.add_argument('--section', choices=('all', 'record', *SECTIONS), default='all', help='print-existing sections; record prints new then old captures')
+    parser.add_argument('--section', choices=('all', 'record', *SECTIONS, *LAYERS), default='all', help='report section; BPF sections apply to print-workflow')
     parser.add_argument('--max-bytes', type=int, default=32768, help='each terminal page budget, 4096..1048576')
     parser.add_argument('--top', type=int, default=3, help='profile hot symbols per thread (1..50)')
     parser.add_argument('--thread-limit', type=int, default=4, help='profile detailed threads (1..128); system threads retain 16')
@@ -467,7 +546,7 @@ def main():
     if args.symbol_chars is not None and not 1 <= args.symbol_chars <= 4096:
         parser.error('symbol-chars requires 1..4096')
     try:
-        return {'print-existing': print_existing, 'collect-bpf': collect_bpf,
+        return {'print-existing': print_existing, 'print-workflow': print_workflow, 'collect-bpf': collect_bpf,
                 'print-bpf': print_bpf, 'status': status}[args.action](args)
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
         emit('next_step_error', action=args.action, error=type(error).__name__ + ': ' + str(error)[:300])

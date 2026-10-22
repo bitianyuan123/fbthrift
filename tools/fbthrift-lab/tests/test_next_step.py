@@ -38,6 +38,61 @@ class NextStepTests(unittest.TestCase):
     def script(self, name, text):
         (self.tools / name).write_text(text)
 
+    def workflow(self, suites):
+        root=self.root/'new-workflow';root.mkdir()
+        self.args.workflow=root
+        entries=[]
+        for suite in suites:
+            ident='custom-'+suite
+            relative='saved/'+suite
+            entries.append({'id':ident,'suite':suite,'selected':True,'result_relative':relative})
+            directory=root/relative/'0000-example';directory.mkdir(parents=True)
+            (directory/'run.json').write_text('{}')
+            for side in ('server','client'):
+                (directory/(side+'-host.json')).write_text(json.dumps({'metadata':{'hostname':'fixture'}}))
+        (root/'workflow-index.json').write_text(json.dumps({'schema_version':1,'plans':entries}))
+        return root
+
+    def test_new_workflow_routes_actual_paths_and_never_reads_legacy_state(self):
+        root=self.workflow(('diagnostic-control','app','perf-stat','perf-record',*n.LAYERS))
+        self.args.state.write_text('invalid legacy state must not be read')
+        before={str(p):p.read_bytes() for p in root.rglob('*') if p.is_file()}
+        with patch.object(n,'active_runners',return_value=[]), patch.object(n,'pages',return_value=0) as pages, \
+                patch.object(n,'read_state',side_effect=AssertionError('legacy state read')):
+            code,rows=self.quiet(n.print_workflow,self.args)
+        self.assertEqual(code,0)
+        self.assertEqual(pages.call_count,8) # four system, OS, record, two BPF
+        profiles=[c.args[0] for c in pages.call_args_list if 'profile_terminal.py' in c.args[0][2]]
+        self.assertEqual(len(profiles),3)
+        self.assertEqual(sum('--mode' in c and c[c.index('--mode')+1]=='perf-record' for c in profiles),1)
+        self.assertTrue(all(str(root/'saved') in ' '.join(c) for c in profiles))
+        self.assertEqual(before,{str(p):p.read_bytes() for p in root.rglob('*') if p.is_file()})
+        self.assertEqual(rows[-1]['action'],'print-workflow')
+
+    def test_workflow_missing_selected_layer_continues_and_unselected_is_not_failure(self):
+        root=self.workflow(('diagnostic-control','perf-record'))
+        (root/'saved/perf-record/0000-example/run.json').unlink()
+        with patch.object(n,'active_runners',return_value=[]), patch.object(n,'pages',return_value=0) as pages:
+            code,rows=self.quiet(n.print_workflow,self.args)
+        self.assertEqual(code,2)
+        self.assertEqual(pages.call_count,5) # valid control system and OS still print
+        self.assertTrue(any(r['event']=='next_step_missing' and r['section']=='custom-perf-record' for r in rows))
+        self.assertTrue(any(r['event']=='next_step_not_selected' and r['section']=='bpf-offcpu' for r in rows))
+        self.args.section='os'
+        with patch.object(n,'active_runners',return_value=[]), patch.object(n,'pages',return_value=0) as pages:
+            code,_=self.quiet(n.print_workflow,self.args)
+        self.assertEqual(code,0);self.assertEqual(pages.call_count,1)
+
+    def test_workflow_section_and_active_capture_guard(self):
+        root=self.workflow(('perf-record',))
+        self.args.section='record-new'
+        with patch.object(n,'active_runners',return_value=[]), patch.object(n,'pages',return_value=0) as pages:
+            code,_=self.quiet(n.print_workflow,self.args)
+        self.assertEqual(code,0);self.assertEqual(pages.call_count,1)
+        self.assertIn(str(root/'saved/perf-record'),pages.call_args.args[0])
+        with patch.object(n,'active_runners',return_value=[{'pid':1}]), self.assertRaisesRegex(ValueError,'active'):
+            n.print_workflow(self.args)
+
     def reports(self):
         self.script('system_terminal.py', '''import sys,json
 section=sys.argv[sys.argv.index('--section')+1]

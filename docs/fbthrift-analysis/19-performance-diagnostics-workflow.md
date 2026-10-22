@@ -9,6 +9,17 @@
 本轮修改了 C++ 和 runner：先用独立工具补打印现有证据；等测试资源空闲再更新两端、构建和执行新版本验收。开发端提交/推送不会自动修改测试机；在活动 checkout 拉取、同步 agent 或替换二进制会影响后续 case。
 测试环境只能回传终端文本。本页以有界终端打印为交付方式，不要求复制 JSONL、perf.data 或压缩包出测试环境。现有文件保留在原机，报告打印具体指标和覆盖信息。
 
+本次继续执行顺序如下；表中“打印”只读保存文件，不启动 RPC。所有产物留在测试环境，回传完整终端文本及末尾退出状态。
+
+| 顺序 | 执行位置 | 工作及时间 |
+|---|---|---|
+| A | 0.1 | 独立更新报告工具，只补打印旧 OS 与新 73 项 record；受读取/终端速度影响，无新负载 |
+| B | 1 | 补齐两端 bpftrace，空闲期更新、增量构建、部署；31 功能 + 54 池 + 78 条件×6 层，诊断业务时间至少 2 小时 12 分 36 秒 |
+| C | 1.1 | `print-workflow` 自动打印 B 产生的新目录：身份、CPU、阶段、传输、线程、OS、record、两层 BPF；成功或失败都读已有证据 |
+| D | 4 | I/O 线程及 glibc 分配阈值各三次重复，自动分析/打印五节；业务时间至少 54 分 24 秒 |
+
+B+D 的业务时间下限合计 **3 小时 7 分钟**；另加构建、功能/池、启动/排空、采集器与报告耗时。第一次保持 B 的 78 条件覆盖；D 是重点配置对照，不将它冒充全部 78 条件三重复。没有测到的客户端 BPF 必须补齐，新旧版本分开分析。
+
 ## 0. 从已完成 stat 和 record 的阶段继续
 
 ### 0.1 更新边界与终端报告准备
@@ -385,6 +396,26 @@ perf-record 流程先停止并回收两端业务结果及原始采样，再解�
 `{cycles,instructions}` 必须整体加引号。事件支持性由两端实际 PMU 决定；不要把 `not supported`、`not counted` 当成零，也不要先套用其他架构的原始事件码。入口原样保留事件表达式，未支持项不会被悄悄删除。[perf 事件与分组说明](https://man7.org/linux/man-pages/man1/perf-list.1.html)
 
 同版已构建部署、只补采或重复时，使用同一完整块，跳过两处 `git pull`，把阶段改成 `preflight,run,analyze`。每次保留 `mktemp`。实际内存按两端 `memory_mode` 判读；`prefer_hugetlb` 的回退结果单独归类。程序不修改系统权限、IRQ、大页或其他服务配置。
+
+### 1.1 新工作流结束后一键打印完整数值
+
+第 1 节已把新目录保存到 `latest-profile-run-path.txt`。无论采集全部成功还是部分失败，都执行下面只读块；运行中不扫描全量原件。这个入口读取**新目录自身的** `workflow-index.json`，不使用第 0 节的旧路径或旧 BPF 状态，因此不会把旧实验重复打印为新结果。
+
+```bash
+(
+  cd /home/bty/dev_fbthrift || exit
+  LAB_NEW_RUN=$(cat .fbthrift-lab-results/latest-profile-run-path.txt) || exit
+  printf 'PRINT_WORKFLOW=%s\n' "$LAB_NEW_RUN"
+  python3 -B tools/fbthrift-lab/next_step.py print-workflow --workflow "$LAB_NEW_RUN"
+  LAB_PRINT_RC=$?
+  printf 'PRINT_WORKFLOW_EXIT=%s\n' "$LAB_PRINT_RC"
+  exit "$LAB_PRINT_RC"
+)
+```
+
+输出包括选中计划的身份/覆盖、control/app/stat 的逐条件数值、control OS、record 热点和 BPF 聚合，自动分页至末项。未选层明确打印 `not_selected`；选中但没有结果、分析失败或读取错误保留缺项并返回非零，仍尝试其他节。0 只证明打印完整，不代替功能/采集验收。默认 top4 TID、每 TID top3 符号并保留省略量；重点条件再按第 2 节展开，不把缺符号或截取外内容当作零成本。
+
+输出可能有数 MB。终端应开启文本日志，回传各节完整内容，不能只贴 `completed` 或最后几行。可使用同一命令的 `--section` 分节打印，依次为 `identity`、`cpu`、`app`、`transport`、`threads`、`os`、`record`、`bpf-syscalls`、`bpf-offcpu`；已返回的节无需重复。每页子命令最多 300 秒，预算不足时自动扩至 1 MiB，原件错误不会以截断隐藏。若某节仍不足以定位热点，可加 `--top 20 --thread-limit 32 --symbol-chars 4096` 展开保存的 profiler 结果，无需重跑负载。
 
 ## 2. 通过终端读取热点、等待和 OS 原件
 

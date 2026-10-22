@@ -483,3 +483,5 @@ Rocket SETUP/RPC，TCP 本地 close 和 URMA 协议关闭回调也不是同一�
 - `next_step.py print-existing --section os` / `--section record-new`：只补当前尚未返回的保存证据，自动分页；`record-old` 单独读取旧失败记录。报告退出 0 不等于原采集有效。
 - BPF runner 对实际请求的每端验收工具退出和正值聚合，缺失/空聚合保存 `profile_capture` 失败，业务结果仍另存。`profile.roles` 必须非空且只含不重复的 server/client；明确未请求端是 `not_requested`。
 - `tuning_plans.py CONTROL_PLAN --kind io-threads|allocator --output NEW`：只生成新计划与预算；增加 `--execute` 才启动双机、分析并分页打印。三次重复、固定全局负载、两端配置身份与失败状态均保留。完整执行块、依赖、运行时间及 allocator 对照限制见[指南第 4 节](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#4-本轮优化后的线程与分配器对照)。
+
+新完整工作流结束后执行 `next_step.py print-workflow --workflow RESULT`，按该目录自身的选中计划自动打印全部数值及缺项；不使用旧 `terminal-next-step.json`。可以按 `--section cpu|app|transport|threads|os|record|bpf-syscalls|bpf-offcpu|identity` 分节回传。详见[指南 1.1](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#11-新工作流结束后一键打印完整数值)。

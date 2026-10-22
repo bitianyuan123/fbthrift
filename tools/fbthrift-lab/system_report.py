@@ -206,6 +206,21 @@ def stat_evidence(path):
 
 def run_evidence(root, plan, run, section, thread_limit=16):
     roles = {}
+    result_relative = 'results/' + plan
+    if section in ('all', 'cpu') and (plan == 'v2-perf-stat' or
+            run.get('comparison_parameters', {}).get('measurement_profile', {}).get('layer') == 'perf-stat'):
+        index_path = local_path(root, 'workflow-index.json')
+        if index_path.exists():
+            matches = [entry for entry in load(index_path).get('plans', [])
+                       if entry.get('id') == plan]
+            if len(matches) > 1:
+                raise ValueError('duplicate workflow plan id')
+            if matches and 'result_relative' in matches[0]:
+                result_relative = matches[0]['result_relative']
+                if (not isinstance(result_relative, str) or not result_relative or
+                        Path(result_relative).is_absolute()):
+                    raise ValueError('invalid workflow result_relative')
+                local_path(root, result_relative)  # Reject paths outside the artifact root.
     for side in ('client', 'server'):
         source = (run.get('roles') or {}).get(side, {})
         value = {'parse_error_count': len(source.get('parse_errors') or [])}
@@ -225,7 +240,7 @@ def run_evidence(root, plan, run, section, thread_limit=16):
                 if '/' in ident or ident in ('', '.', '..'):
                     raise ValueError('invalid run id')
                 value['perf_stat'] = stat_evidence(local_path(
-                    root, 'results/' + plan + '/' + ident + '/' + side + '/' + side + '.perf-stat.txt'))
+                    root, result_relative + '/' + ident + '/' + side + '/' + side + '.perf-stat.txt'))
         if section in ('all', 'process', 'cpu'):
             value['process'] = process_evidence((run.get('processes') or {}).get(side, {}), thread_limit)
         if section in ('all', 'transport'):

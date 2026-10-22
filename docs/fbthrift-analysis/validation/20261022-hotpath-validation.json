@@ -15,17 +15,19 @@
     "thrift/transport/urmalab/tests/NativeShim.cpp": "b2c74153c63cd951e450d08d2539afe8c5565e94b64c2df2f9be23af44155df0",
     "thrift/transport/urmalab/tests/NativeShim.h": "14d94056e7c08d68b627203b8910b5a3c40b15312f0a72a2834148f07550c270",
     "thrift/transport/urmalab/tests/PollingPolicyTest.cpp": "e1bf8efb481b4acb65cb25f05edcde52d9d0db50f20e23855ed6216fa35278c5",
-    "tools/fbthrift-lab/next_step.py": "88b6d4b4226600d1bbae47e68fc5fe627d388f7d34cad27e13fbe805c886a503",
+    "tools/fbthrift-lab/next_step.py": "50472075b1c59970b72b531a3ecaf145b97e04d6543f38bee6ba6b52c65ef22f",
     "tools/fbthrift-lab/overview_report.py": "06bfd55c544599c4981d19247ff1a682a89c802be83c8282300f8f57ac5c8374",
     "tools/fbthrift-lab/profile_terminal.py": "bb52a6cfca25d3abfef949ba26c82c3e51e99e2bcede5f45287ab28203487001",
     "tools/fbthrift-lab/run.py": "ae7ba533d1d6576955490da4601d5dd6fd55f577e99809dee3b518bd9740052a",
-    "tools/fbthrift-lab/tests/test_next_step.py": "c65ec4b10e09c3ea4344493047e5456ff2839bf9718e667e6412195c650487a3",
+    "tools/fbthrift-lab/tests/test_next_step.py": "30972b9e2bf65846e43ed9cc5f180beb048767b1b11623e0c232fcb2267594ad",
     "tools/fbthrift-lab/tests/test_profile_terminal.py": "5cbeae4e4a6fe72f202d5f7c80ab81c72731ba2c868b817a8747df2ab0ab7a31",
     "tools/fbthrift-lab/terminal_log_analysis.py": "4baa4da876097270eebc2edfbb0e1e3dc41de09474756f56b738e18da0597057",
     "tools/fbthrift-lab/tests/test_bpf_capture_validation.py": "06de7599d4a69cfc3f004069662d34ba19920485e7f4492e3d2ee83d2efdb227",
     "tools/fbthrift-lab/tests/test_terminal_log_analysis.py": "7ea4df7f156b1963575801d044bbc8346128f1be84c50aa85e19948554e98bd1",
     "tools/fbthrift-lab/tests/test_tuning_plans.py": "0094db3d372bdd850f236e3b3758c850ec826b6a95c9db81e6b0c4be500ca704",
-    "tools/fbthrift-lab/tuning_plans.py": "f1dbbfaa86a5f24b9b35df76a494e25e2140e695a04ae5130ef134f976ff915c"
+    "tools/fbthrift-lab/tuning_plans.py": "f1dbbfaa86a5f24b9b35df76a494e25e2140e695a04ae5130ef134f976ff915c",
+    "tools/fbthrift-lab/system_report.py": "1e0a580d8a16acd3e9c176084a5af6b7ca8437fff16d2ba04cb0c2b71e45a730",
+    "tools/fbthrift-lab/tests/test_system_report.py": "7fa362704bd9ed490f0ba26f92b387070313abd9d8fa13ee973db3e8ece40280"
   },
   "build": {
     "status": "passed",
@@ -116,8 +118,8 @@
     "evidence": "/root/redis_dev/.build-fbthrift-lab/integrated-20261022/handshake-functional/result.json"
   },
   "python_tooling": {
-    "passed": 309,
-    "log": "/tmp/fbthrift-20261022-python-tests-release.log"
+    "passed": 313,
+    "log": "/tmp/fbthrift-20261022-python-tests-final-workflow.log"
   },
   "deployment_entry": {
     "passed": 61,
@@ -266,5 +268,41 @@
     "scope": "bash syntax and local file destinations; not target command execution",
     "evidence": "/tmp/fbthrift-20261022-doc-checks.json"
   },
-  "tuning_plan_validation": "../../../../.build-fbthrift-lab/tuning-plan-validation-rqugciti/validation.json"
+  "tuning_plan_validation": "../../../../.build-fbthrift-lab/tuning-plan-validation-rqugciti/validation.json",
+  "reporting_extension": {
+    "git_base": "446d17fd8e",
+    "feature": "print-workflow --workflow DIR with selected-plan paths and section pagination",
+    "target_workload_executed": false,
+    "saved_tcp_readonly": {
+      "returncode": 0,
+      "bytes": 217839,
+      "input_files": 50,
+      "inputs_unchanged": true,
+      "not_selected": [
+        "app",
+        "perf-stat",
+        "perf-record",
+        "bpf-syscalls",
+        "bpf-offcpu"
+      ],
+      "end": {
+        "event": "next_step_end",
+        "action": "print-workflow",
+        "workflow": "/root/redis_dev/.build-fbthrift-lab/integrated-20261022/tuning-tcp-baseline",
+        "sections": {
+          "identity": 0,
+          "cpu": 0,
+          "app": 0,
+          "transport": 0,
+          "threads": 0,
+          "os:tuning-io-threads": 0
+        },
+        "scope": "Exit codes describe saved-evidence printing; unselected layers are not failures."
+      },
+      "scope": "Saved local TCP evidence only; no new capture, workload, SSH or legacy state read"
+    },
+    "doc_checks": 101,
+    "doc_check_log": "/tmp/fbthrift-20261022-doc-checks-workflow.json",
+    "evidence": "/root/redis_dev/.build-fbthrift-lab/integrated-20261022/print-workflow-tcp.log"
+  }
 }

@@ -188,6 +188,21 @@ class SystemReportTests(unittest.TestCase):
         self.assertEqual(value['status'], 'parsed')
         self.assertNotIn('/some/old', value['source'])
 
+    def test_raw_perf_path_uses_nonstandard_result_relative(self):
+        self.add('perf-stat', [run('perf-stat')])
+        self.plans[0]['result_relative'] = 'saved/custom-stat'
+        (self.root / 'workflow-index.json').write_text(json.dumps({'schema_version':1,'plans':self.plans}))
+        for side in ('server', 'client'):
+            path = self.root / 'saved/custom-stat/case' / side / (side + '.perf-stat.txt')
+            path.parent.mkdir(parents=True)
+            path.write_text('1;msec;task-clock;1000000;100;;\n')
+        code, rows, _ = self.report(section='cpu')
+        self.assertEqual(code, 0)
+        for side in ('server', 'client'):
+            value = rows[1]['runs'][0]['roles'][side]['perf_stat']
+            self.assertEqual(value['status'], 'parsed')
+            self.assertIn('/saved/custom-stat/', value['source'])
+
     def test_explicit_artifact_root_reads_old_raw_with_new_analysis(self):
         value = run('perf-stat', status='failed')
         value['source_directory'] = '/untrusted/embedded/path'

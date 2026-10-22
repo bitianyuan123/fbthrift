@@ -111,7 +111,7 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "python_tooling": 309,
+    "python_tooling": 313,
     "deployment_entry": 61,
     "cpp_transport_test_programs": 7,
     "additional_cpp_test_programs": 4,
@@ -120,7 +120,7 @@
     "standalone_asan_ubsan_test_programs": 7,
     "tcp_functional": 15,
     "hardware_free_handshake": 6,
-    "scope": "Current309 lab tests,61 deployment tests,combined build and11 C++ programs with native ABI shim,15 TCP checks,6 no-hardware handshake checks; standalone Core/Native and independent adapter ASAN/UBSAN passed; four real local TCP thread configurations run/analyze/print plus saved OS print. No target performance acceptance.",
+    "scope": "Current313 lab tests,61 deployment tests,combined build and11 C++ programs with native ABI shim,15 TCP checks,6 no-hardware handshake checks; standalone Core/Native and independent adapter ASAN/UBSAN passed; four real local TCP thread configurations run/analyze/print plus saved OS print. No target performance acceptance. New workflow printer verified against saved TCP evidence:50 input hashes unchanged;101 extension documentation checks passed.",
     "reporting_guide_checks": 268,
     "saved_tcp_export_validation": "validation/20261022-1123-profile-progress.json",
     "terminal_evidence_validation": "validation/20261022-terminal-evidence.json",
@@ -141,6 +141,7 @@
     "Do not rerun old BPF queue; server156 aggregates already returned, client156 missing because tool absent",
     "After idle, retain old symbols, update both endpoints and incrementally build/deploy new C++/runner; functional gate before new control/profiling",
     "Check/install bpftrace and BTF on both endpoints before full new campaign; missing capability must not become completed diagnosis",
+    "After new campaign exits, print-workflow reads its own selected plans and actual result_relative paths; paginate all metrics/OS/record/BPF via terminal; unselected and missing remain distinct",
     "Run explicit IO-thread and allocator experiments with three randomized repeats via tuning_plans.py --execute; do not change global defaults before QPS/P99/CPU/RSS validation",
     "Expand saved hotspots and OS before NUMA/IRQ/allocator attribution; implement separately designed cold-stage/sampled post-CQE/strict-window/device metrics as needed"
   ],
@@ -713,7 +714,8 @@
       "record-new"
     ],
     "do_not_restart": "old collect-bpf state/queue",
-    "new_work": "after idle update/build/deploy; check bpftrace on both endpoints then new-version validation"
+    "new_work": "after idle update/build/deploy; check bpftrace on both endpoints then new-version validation",
+    "new_full_workflow_report": "next_step.py print-workflow --workflow RESULT [--section SECTION]; selected plans only; no old state dependency"
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
