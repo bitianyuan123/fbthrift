@@ -562,7 +562,62 @@ void uncertainBatchRetainsAllSources() {
   REQUIRE(p.left.counters().uncertainPosts == 1);
   auto calls = p.leftProvider->batchCalls;
   p.left.progress();
-  REQUIRE(p.leftProvider->batchCalls == calls && p.left.retainedWriteBytes() != 0);
+  REQUIRE(p.leftProvider->batchCalls == calls && p.left.retainedWriteBytes() == 4 * 128);
+  p.leftProvider->failRetire = true;
+  REQUIRE(!p.left.retire() && p.left.retainedWriteBytes() == 4 * 128);
+  p.leftProvider->failRetire = false;
+  REQUIRE(p.left.retire() && p.left.retainedWriteBytes() == 0);
+}
+void retainedWriteAccountingTracksOwnershipAndReentrancy() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config config{8, 16, 64, 2};
+    config.transferMode = mode;
+    config.signalEvery = 1;
+    Pair p(config);
+    std::string output;
+    p.right.setReadCallback(readString, noError, &output);
+    struct Context {
+      Core* core;
+      Result first, nested;
+    } context{&p.left};
+    for (unsigned round = 0; round < 5; ++round) {
+      context.first = {}; context.nested = {};
+      auto applicationLease = p.left.acquireTx();
+      REQUIRE(applicationLease && p.left.retainedWriteBytes() == 0);
+      std::array<Lease, 3> parts;
+      for (auto& part : parts) {
+        part = p.left.acquireTx(); part.resize(1);
+        *part.mutableData() = std::byte{'a'};
+      }
+      p.leftProvider->blockSend = true;
+      REQUIRE(p.left.write(parts.data(), parts.size(),
+          [](void* pointer, WriteResult result) noexcept {
+            auto& c = *static_cast<Context*>(pointer);
+            written(&c.first, result);
+            // This operation's leases must be uncharged before dispatching
+            // callbacks, including callbacks which reuse the operation ring.
+            REQUIRE(c.core->retainedWriteBytes() == 0);
+            copy(*c.core, "b", c.nested);
+            REQUIRE(c.core->retainedWriteBytes() == 128);
+          }, &context) == Status::Ok);
+      REQUIRE(p.left.retainedWriteBytes() == 3 * 128);
+      applicationLease.reset(); // Factory-held leases are not Core-owned writes.
+      p.left.progress(1);
+      REQUIRE(p.left.retainedWriteBytes() == 3 * 128 && !context.first.called);
+      p.leftProvider->blockSend = false;
+      p.left.progress(1);
+      REQUIRE(p.left.retainedWriteBytes() == 3 * 128 && !context.first.called);
+      for (unsigned turn = 0; turn < 100 && !context.nested.called; ++turn) {
+        p.left.progress(1); p.right.progress(1);
+      }
+      REQUIRE(context.first.called == 1 && context.nested.called == 1);
+      REQUIRE(context.first.result.status == Status::Ok &&
+              context.nested.result.status == Status::Ok);
+      p.right.progress();
+      REQUIRE(p.left.retainedWriteBytes() == 0);
+      REQUIRE(output.size() == (round + 1) * 4);
+    }
+  }
 }
 void largeRegisteredSendUsesSmallRxSlots() {
   Config c{16, 1024, 4 * 1024 * 1024, 8};
@@ -800,6 +855,42 @@ void bulkOverlappingOffsetsAreProtocolErrors() {
     left.close(); right.close();
     REQUIRE(!left.retire() && !right.retire());
     // Fake DMA is synchronous and stopped; explicit test proof permits cleanup.
+    l->peerQuiesced(); r->peerQuiesced();
+    REQUIRE(left.retire() && right.retire());
+  }
+}
+void queuedReadOffersRejectEitherNeighborAndPermitAdjacency() {
+  struct Range { uint64_t offset; uint32_t bytes; bool overlaps; };
+  for (const auto range : {Range{23, 2, true}, Range{40, 9, true},
+                          Range{16, 8, true}, Range{24, 24, false}}) {
+    auto lp = std::make_unique<FakeProvider>(), rp = std::make_unique<FakeProvider>();
+    auto* l = lp.get(); auto* r = rp.get(); l->pair(r); r->pair(l);
+    Config config{8, 8, 64, 8}; config.transferMode = TransferMode::Read;
+    Core left(config, std::move(lp)), right(config, std::move(rp));
+    const auto le = left.endpoint(), re = right.endpoint();
+    REQUIRE(left.connect(re) && right.connect(le));
+    bool error = false;
+    right.setReadCallback(nullptr, [](void* context, Status status) noexcept {
+      REQUIRE(status == Status::ProtocolError);
+      *static_cast<bool*>(context) = true;
+    }, &error);
+    std::array<std::byte, 48> header{};
+    put32(header.data(), 0x55425231);
+    put64(header.data() + 16, 3);
+    put64(header.data() + 40, get64(le.data() + 64));
+    unsigned source = 0;
+    for (const auto next : {Range{48, 8, false}, Range{16, 8, false}, range}) {
+      put32(header.data() + 4, next.bytes);
+      put64(header.data() + 8, next.offset);
+      put64(header.data() + 24, source * get64(le.data() + 120) + kWireHeader);
+      put64(header.data() + 32, ++source);
+      r->inject(header);
+      right.progress(1);
+    }
+    REQUIRE(error == range.overlaps);
+    REQUIRE(right.state() == (range.overlaps ? State::Failed : State::Ready));
+    REQUIRE(right.counters().readWrs == 0); // Gap before offset 16 keeps all offers queued.
+    left.close(); right.close();
     l->peerQuiesced(); r->peerQuiesced();
     REQUIRE(left.retire() && right.retire());
   }
@@ -1186,6 +1277,8 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  retainedWriteAccountingTracksOwnershipAndReentrancy();
+  queuedReadOffersRejectEitherNeighborAndPermitAdjacency();
   unpostedReadBatchRestoresOrderedReservations();
   submissionCursorSurvivesBackpressureAndRingReuse();
   readOffersReusePreparedSession();
@@ -1227,5 +1320,5 @@ int main(int argc, char** argv) {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "40 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "42 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

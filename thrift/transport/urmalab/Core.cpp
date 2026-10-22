@@ -457,6 +457,7 @@ Status Core::write(
   assert(!op.active);
   op.count = n;
   op.nextUnsubmittedPart = 0;
+  op.nextIncompletePart = 0;
   op.bytes = bytes;
   op.callback = cb;
   op.context = ctx;
@@ -477,6 +478,7 @@ Status Core::write(
   }
   tail_ = (tail_ + 1) % operations_.size();
   ++count_;
+  retainedWriteSlots_ += n;
   ++unsubmittedOperations_;
   buffered_ += bytes;
   counters_.peakBufferedBytes =
@@ -1026,13 +1028,7 @@ void Core::completeBulk(const Completion& c) noexcept {
   if (c.kind != WorkKind::WriteImm) counters_.wireRxBytes += c.bytes;
   if ((c.kind == WorkKind::WriteImm || type == 3) && bytes) {
     if (overlapsRx(offset, bytes)) { fail(Status::ProtocolError); return; }
-    for (const auto slot : pendingReadOffers_) {
-      const auto& offer = readOffers_[slot];
-      ++counters_.rxScanSteps;
-      if (offset < offer.streamOffset + offer.bytes && offer.streamOffset < offset + bytes) {
-        fail(Status::ProtocolError); return;
-      }
-    }
+    if (overlapsReadOffer(offset, bytes)) { fail(Status::ProtocolError); return; }
   }
   if (c.kind == WorkKind::WriteImm) {
     if (type || !bytes || c.bytes > kWireHeader + config_.slotBytes || offset < receiveOffset_ ||
@@ -1103,6 +1099,27 @@ void Core::queueReadOffer(uint32_t slot) noexcept {
       });
   assert(pendingReadOffers_.size() < config_.rxSlots);
   pendingReadOffers_.insert(position, slot);
+}
+bool Core::overlapsReadOffer(uint64_t offset, uint32_t bytes) noexcept {
+  // Queued offers have positive lengths and are already disjoint. Only the
+  // predecessor and successor of this start offset can overlap the new range.
+  const auto position = std::lower_bound(
+      pendingReadOffers_.begin(), pendingReadOffers_.end(), offset,
+      [&](uint32_t slot, uint64_t value) {
+        ++counters_.rxScanSteps;
+        return readOffers_[slot].streamOffset < value;
+      });
+  if (position != pendingReadOffers_.end()) {
+    ++counters_.rxScanSteps;
+    const auto& next = readOffers_[*position];
+    if (next.streamOffset < offset + bytes) return true;
+  }
+  if (position != pendingReadOffers_.begin()) {
+    ++counters_.rxScanSteps;
+    const auto& previous = readOffers_[*std::prev(position)];
+    if (offset < previous.streamOffset + previous.bytes) return true;
+  }
+  return false;
 }
 void Core::queueRepost(uint32_t slot) noexcept {
   if (!repostQueued_[slot]) {
@@ -1368,8 +1385,13 @@ void Core::finish() noexcept {
     return;
   while (count_) {
     auto& op = operations_[head_];
-    for (size_t i = 0; i < op.count; ++i)
-      if (!op.parts[i].completed || !op.parts[i].successful) return;
+    // Completion is monotonic, even when CQEs arrive out of order. A later
+    // progress call need not revisit the prefix already known to be complete.
+    while (op.nextIncompletePart < op.count) {
+      const auto& part = op.parts[op.nextIncompletePart];
+      if (!part.completed || !part.successful) return;
+      ++op.nextIncompletePart;
+    }
     auto cb = op.callback;
     auto ctx = op.context;
     auto bytes = op.bytes;
@@ -1377,6 +1399,8 @@ void Core::finish() noexcept {
       resources_->txSafe[op.parts[i].lease.slot_].store(true, std::memory_order_release);
       op.parts[i].lease.reset();
     }
+    assert(retainedWriteSlots_ >= op.count);
+    retainedWriteSlots_ -= op.count;
     op.active = false;
     op.callback = nullptr;
     head_ = (head_ + 1) % operations_.size();
@@ -1460,6 +1484,7 @@ bool Core::retire() noexcept {
     op.active = false;
   }
   count_ = 0;
+  retainedWriteSlots_ = 0;
   finLease_.reset();
   state_ = State::Retired;
   return true;
@@ -1482,12 +1507,7 @@ MemoryAllocationInfo Core::memoryInfo() const noexcept {
   return resources_->pool ? resources_->pool->memoryInfo() : resources_->memory.info();
 }
 size_t Core::retainedWriteBytes() const noexcept {
-  size_t n = finLease_ ? resources_->stride : 0;
-  for (const auto& op : operations_)
-    for (const auto& p : op.parts)
-      if (p.lease)
-        n += resources_->stride;
-  return n;
+  return (retainedWriteSlots_ + size_t(bool(finLease_))) * resources_->stride;
 }
 void Core::consumeReleaseEvents() noexcept {
   // Capture before draining: a later publication remains visible next time,

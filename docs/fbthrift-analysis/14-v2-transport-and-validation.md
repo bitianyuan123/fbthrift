@@ -252,3 +252,59 @@ pump() {
 `finish()` 遇首个未完成 part 即返回；READ ACK watermark 依据递增 id，在首个超界 part 停止。lease 原子发布、CPU worker 唤醒及 SDK lock_free 标志未削弱：前者关系到丢唤醒，后者还涉及 bonding 内部恢复线程，单一应用 owner 不能证明 SDK 内部无并发。
 
 本轮 CQ 订阅与通知 ACK 合并见[12.0](12-v2-performance-design.md#120-cq-事件订阅与批量消费2026-10-22)。目标验收需要同版两端功能与三次重复性能，尤其检查小包 K4、高并发、大包 SEND、busy/adaptive/event、背压、关闭和资源退役；本地测试不能替代 ARM/UB 实测。
+
+## 14.8 根据 1356 热点消除扫描与重复推进
+
+[1356 日志](../../tmp_log/20261022/1356-004)中，64 B/C64/K4 的服务端
+`Core::retainedWriteBytes()` self 分别为 SEND 32.22%、WRITE 35.89%、READ 30.68%。
+旧 getter 每次遍历 `maxWrites × maxParts` 个 lease，基础配置为 64×32，
+上述 C64 实验实际扩为 128×272；成本与当前实际在途数量无关。
+[Core 源码](../../thrift/transport/urmalab/Core.cpp)现在维护 owner 线程计数：
+
+```cpp
+// 伪代码：字节数是被 Core 持有的注册槽容量，不是尚未发送的 payload。
+write(parts) { take_leases(parts); retainedWriteSlots_ += parts.size(); }
+finish(op) {
+  advance(op.nextIncompletePart); // 仅跨过 completed && successful
+  if (!all_completed(op)) return;
+  release_leases(op);
+  retainedWriteSlots_ -= op.count;
+  callback();                    // 扣除先于回调；回调可能再次 write
+}
+retainedWriteBytes() {
+  return (retainedWriteSlots_ + bool(finLease_)) * stride;
+}
+// close/fail 不清计数；成功 retire 才释放不确定 DMA 并清零。
+```
+
+`nextIncompletePart` 与提交游标独立。完成标记单调，但 CQE 可以乱序；遇到第一个未完成或失败 part
+立即停止，下一次不用从 0 再扫。READ 的 pending offer 按 stream offset 排序且互不相交，
+新范围只需 `lower_bound` 和前后相邻区间检查；已有溢出、重复、跨界校验保留，区间端点相接合法。
+插入有序数组仍可能移动元素，不声称所有 READ 操作都成为 O(log N)。
+
+[适配器](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)合并 drive 内的本地推进请求：
+
+```cpp
+scheduleProgress() {
+  if (driving_) progressRequested_ = true;
+  else runInLoop(this);
+}
+drive() {
+  cancel_already_queued_callback();
+  do {
+    progressRequested_ = false;   // 即将 progress，消费此前请求
+    core.progress();             // 回调可重新置 true
+    if (must_arm_event()) { arm(); continue; } // arm 后必须重查
+  } while (polling_budget_allows());
+  updateBufferState();           // 回调也可能写入
+  if (yield || progressRequested_) runInLoop_next_turn();
+}
+```
+
+不能直接写 `if (driving_) return`：最后一次空 poll 或 BufferCallback 内的写入可能得到
+`Unposted`，既没有已投递 WR，也没有将来的 CQE。必须保留下一轮重试。新测试故意删除 pending
+标记会确定失败，覆盖这一漏推进路径。`writeChain()` 还将链长、节点数、注册归属校验合为一次遍历。
+
+本轮不增加 post/控制消息、内存注册或 payload 复制，线协议与默认轮询策略不变。
+软件验证和可复现 getter 微基准见[验证记录](validation/20261022-os-record-optimization.json)；
+目标 ARM/UB 当前不可用，性能收益未测。[25 章](25-20261022-os-record-analysis.md)记录测量依据与未优化原因。

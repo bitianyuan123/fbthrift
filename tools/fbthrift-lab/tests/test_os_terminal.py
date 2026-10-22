@@ -9,6 +9,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import os_terminal as report
+import collect
 
 
 def source(text):
@@ -73,6 +74,44 @@ class OsTerminalTests(unittest.TestCase):
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = Path(self.tmp.name)
+
+    def test_sparse_and_raw_irqs_have_identical_deltas_resets_and_identity_checks(self):
+        texts = ['CPU0 CPU1\n1: 100 0 queue\n2: 0 0 idle\n3: 1 2 old\n',
+                 'CPU0 CPU1\n1: 0 200 queue\n2: 0 20 idle\n3: 2 3 new\n']
+        results = []
+        for sparse in (False, True):
+            rows = [snapshot(time=100), snapshot(time=200, counter=20)]
+            for row, text in zip(rows, texts):
+                path = self.root / 'interrupts'
+                path.write_text(text)
+                row['host']['files']['/proc/interrupts'] = collect.read_interrupts(path) if sparse else source(text)
+            path = self.save(rows, name='sparse' if sparse else 'raw')
+            results.append(report.run_report(path, self.root)['segments'][0]['irqs'])
+        self.assertEqual(results[0], results[1])
+        metrics = {row['name']: row['metrics']['interrupts'] for row in results[1]['records']}
+        self.assertEqual(metrics['1']['status'], 'counter_decreased')
+        self.assertEqual(metrics['2']['delta'], 20)
+        self.assertEqual(metrics['3']['status'], 'device_identity_changed')
+
+    def test_sparse_invalid_or_partial_capture_never_produces_device_observations(self):
+        path = self.root / 'interrupts'
+        path.write_text('CPU0 CPU1\n1: 1 0 valid\n2: 0 1 valid\n')
+        good = collect.read_interrupts(path)
+        bad_records = []
+        for field, value in (('status', 'partial'), ('truncated', True),
+                             ('representation', 'unknown'), ('cpu_columns', ['CPU0', 'CPU0'])):
+            bad_records.append(dict(good, **{field: value}))
+        for counts in ([[2, 1]], [[0, -1]], [[0, 1], [0, 2]], [[True, 1]], [[0, 0]], 'bad'):
+            bad = json.loads(json.dumps(good))
+            bad['rows'][1]['counts'] = counts
+            bad_records.append(bad)
+        for index, bad in enumerate(bad_records):
+            row = snapshot()
+            row['host']['files']['/proc/interrupts'] = bad
+            saved = self.save([row], name=f'bad-{index}')
+            result = report.run_report(saved, self.root)['segments'][0]
+            self.assertEqual(result['irqs']['records_total_observed'], 0)
+
 
     def save(self, rows, name='0000-abc', workflow=False):
         directory = self.root / ('results/layer' if workflow else '') / name

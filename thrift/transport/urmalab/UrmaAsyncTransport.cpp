@@ -365,7 +365,20 @@ void UrmaAsyncTransport::writeChain(
     rejectInput(Status::Invalid);
     return;
   }
-  size_t bytes = input ? input->computeChainDataLength() : 0;
+  size_t bytes = 0;
+  bool registered = true;
+  size_t count = 0;
+  auto* node = input.get();
+  if (node) {
+    do {
+      bytes += node->length();
+      if (node->length()) {
+        ++count;
+        registered &= metadata_->owns(*node);
+      }
+      node = node->next();
+    } while (node != input.get());
+  }
   if (!bytes) {
     if (release)
       release->releaseIOBuf(std::move(input));
@@ -375,16 +388,6 @@ void UrmaAsyncTransport::writeChain(
       cb->writeSuccess();
     return;
   }
-  bool registered = true;
-  size_t count = 0;
-  auto* node = input.get();
-  do {
-    if (node->length()) {
-      ++count;
-      registered &= metadata_->owns(*node);
-    }
-    node = node->next();
-  } while (node != input.get());
   registered &= release == nullptr;
   if (!registered && strictZeroCopy_) {
     rejectInput(Status::Invalid);
@@ -634,7 +637,14 @@ void UrmaAsyncTransport::scheduleProgress() {
   if (core_->state() == State::Ready || core_->state() == State::Draining) {
     polling_.onWakeup(PollingWakeup::LocalWork, monotonicNs());
     cancelPollTimer();
-    eventBase_->runInLoop(this);
+    if (driving_) {
+      // Core/read/write/buffer callbacks can enqueue more work while progress
+      // is on the stack. A following Core::progress consumes the request;
+      // otherwise drive() must retain one next-turn retry before sleeping.
+      progressRequested_ = true;
+    } else {
+      eventBase_->runInLoop(this);
+    }
   }
   if (core_->bufferedBytes() && sendTimeout_ && !isScheduled())
     scheduleTimeout(sendTimeout_, {});
@@ -645,6 +655,9 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
     return;
   assertOwner();
   driving_ = true;
+  // An fd callback can run before an already queued local-work callback.
+  // This drive consumes that work as well; do not run a second empty turn.
+  cancelLoopCallback();
   const auto before = core_->counters().sendCqes;
   const auto now = monotonicNs();
   if (notification == 1) {
@@ -668,6 +681,7 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
   polling_.beginTurn(now);
   bool yield = false;
   while (core_->state() == State::Ready || core_->state() == State::Draining) {
+    progressRequested_ = false;
     const auto done = core_->progress(64);
     // A SEND peer FIN can arrive before our response TX CQE. The Core stops
     // new sends and retains DMA leases while waiting for that completion.
@@ -691,7 +705,7 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
       // this turn's normal budget. A CQE may race with the arm operation.
       continue;
     }
-    if (decision.action == PollingAction::Yield) {
+    if (decision.action == PollingAction::Yield || progressRequested_) {
       cancelPollTimer();
       yield = true;
     } else if (decision.action == PollingAction::Timer) {
@@ -704,7 +718,10 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
     scheduleTimeout(sendTimeout_, {});
   updateBufferState();
   driving_ = false;
-  if (yield) {
+  // onEgressBufferCleared() may submit a write after the last Core::progress,
+  // including a provider-unposted write that cannot generate a CQ wakeup.
+  if (yield || progressRequested_) {
+    cancelPollTimer();
     eventBase_->runInLoop(this, false);
   }
   if (core_->state() == State::Closed || core_->state() == State::Failed) {

@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**当前先读[状态](CURRENT_STATE.md)与[10 月 22 日系统性能分析](24-20261022-performance-analysis.md)。** 78 条件 control/app/stat 已有数值，两个 BPF 的服务端数据齐全、客户端缺工具；新 record 热点和 OS 明细尚未返回。按[采集指南](19-performance-diagnostics-workflow.md)先补打印这两个节，然后更新两端并验证本轮 CQ/提交路径优化。旧 BPF 队列已经结束，不再次启动。首次准备环境使用[双机操作指南](16-two-host-workflow.md)。
+**当前先读[状态](CURRENT_STATE.md)与[OS/record 完整分析](25-20261022-os-record-analysis.md)。** 1356 已补齐 78 条件 OS 和 73 项 record，联合前批 CPU/阶段/BPF，确认小包 URMA 扫描热点、大包 TCP 复制/缺页路径及 HugeTLB 内存记账。源码优化与采集修复已落地、本地验证通过；目标环境暂不可用，新版本硬件收益尚未验收。[采集指南](19-performance-diagnostics-workflow.md)已转为环境恢复后的功能、对照采集及终端打印，不要求重复旧采集。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -14,10 +14,11 @@
 - [全景性能实验设计](21-performance-panorama.md)：78条件、六层采集、池生命周期、全局分析交付及下一阶段扩展。
 - [全景结果与优化台账](22-panorama-results-and-optimization.md)：319 次完成、78 条件比较、性能机制、已实施优化及待验证项。
 - [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md)：本轮完整计数、报告路径/退出码故障、目标机解码成功和剩余缺口。
-- [最新性能分析与优化](24-20261022-performance-analysis.md)：时延、CPU/线程、内存、BPF、已实现优化和未启用原因。
+- [CPU/阶段/BPF 分析](24-20261022-performance-analysis.md)：1215/1310 的数值与当时实现。
+- [最新 OS/record 系统分析](25-20261022-os-record-analysis.md)：结合三份日志重建瓶颈，列出代码修改、未优化原因与验收。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-最新 [1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)支持当前吞吐、CPU/阶段、事件循环系统调用与缺页分析；[24 章](24-20261022-performance-analysis.md)同时记录缺失客户端 BPF、尚未返回的 OS/record，以及新源码未经过目标机复测的边界。历史采集状态按对应时间阅读。
+[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；客户端 BPF、IRQ、PSI、libc 未解析地址及逐 WR 同窗时延仍有限制，25 章逐项说明。
 
 2026-10-21 的 `diag2.log`、[全景结果与优化台账](22-panorama-results-and-optimization.md)保留旧批次 319 完成、首个 record 失败的证据；48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。新旧成绩不混合，目标二进制身份、稳定收益和系统瓶颈仍需核对。
 

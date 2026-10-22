@@ -212,6 +212,6 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   ShutdownCallback shutdownCallback_{nullptr};
   void* shutdownContext_{nullptr};
   bool strictZeroCopy_{false}, failed_{false}, aborted_{false}, buffered_{false},
-      driving_{false};
+      driving_{false}, progressRequested_{false};
 };
 } // namespace apache::thrift::urmalab

@@ -1,12 +1,12 @@
 {
-  "schema_version": 7,
+  "schema_version": 8,
   "updated_date": "2026-10-22",
   "timezone": "Asia/Shanghai",
-  "status": "new_logs_analyzed_server_bpf_complete_client_bpf_missing_hotpath_fixes_local_validation_target_pending",
+  "status": "1356_os_record_analyzed_five_hotpath_optimizations_and_sparse_irq_capture_locally_validated_target_unavailable",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "16-two-host-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261022-hotpath-validation.json",
+  "validation": "validation/20261022-os-record-optimization.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -32,7 +32,8 @@
     "runtime_entry": "/usr/lib64/liburma.so",
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
-    "manual_inventory_required": false
+    "manual_inventory_required": false,
+    "current_availability": "temporarily_unavailable_per_user_20261022; no new connection attempted this turn"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -111,39 +112,38 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "python_tooling": 313,
-    "deployment_entry": 61,
+    "python_tooling": 324,
+    "build_deployment_tooling": 98,
     "cpp_transport_test_programs": 7,
     "additional_cpp_test_programs": 4,
-    "core_scenarios": 40,
-    "adapter_scenarios": 13,
+    "core_scenarios": 42,
+    "adapter_scenarios": 15,
     "standalone_asan_ubsan_test_programs": 7,
+    "adapter_asan_ubsan": true,
     "tcp_functional": 15,
     "hardware_free_handshake": 6,
-    "scope": "Current313 lab tests,61 deployment tests,combined build and11 C++ programs with native ABI shim,15 TCP checks,6 no-hardware handshake checks; standalone Core/Native and independent adapter ASAN/UBSAN passed; four real local TCP thread configurations run/analyze/print plus saved OS print. No target performance acceptance. New workflow printer verified against saved TCP evidence:50 input hashes unchanged;101 extension documentation checks passed.",
-    "reporting_guide_checks": 268,
-    "saved_tcp_export_validation": "validation/20261022-1123-profile-progress.json",
-    "terminal_evidence_validation": "validation/20261022-terminal-evidence.json",
-    "local_tuning_tcp_conditions": 4,
-    "hotpath_validation": "validation/20261022-hotpath-validation.json"
+    "collector_tcp_runs": 1,
+    "evidence_parser_tests": 7,
+    "hotpath_validation": "validation/20261022-os-record-optimization.json",
+    "scope": "Local software validation only; target ARM/UB unavailable; detailed logs/hashes and sanitizer startup caveat in validation",
+    "documentation_checks": 281
   },
   "hardware_execution": {
     "performed": true,
     "executor": "operator on server1 / agent1",
-    "evidence": "evidence/20261022-performance-summary.json",
-    "acceptance": "Control/app/stat numeric evidence and server-only BPF returned; client BPF absent, new73 record hotspots and OS detail still missing; this does not validate new hotpath fixes",
+    "evidence": "evidence/20261022-os-record-summary.json",
+    "acceptance": "Historical control/app/stat plus156 OS segments and146 new-record endpoints returned; clientBPF absent, IRQ partial, PSI absent, unknown libc addresses remain. No new optimization target acceptance.",
     "development_host_execution": false,
     "development_host_access_note": "Previous direct SSH attempts timed out; this review uses operator console evidence.",
     "historical_panorama_evidence": "validation/20261021-panorama-diag2.json"
   },
   "next_steps": [
-    "Read existing OS and record-new only via independent report tools; terminal text, no raw file export",
-    "Do not rerun old BPF queue; server156 aggregates already returned, client156 missing because tool absent",
-    "After idle, retain old symbols, update both endpoints and incrementally build/deploy new C++/runner; functional gate before new control/profiling",
-    "Check/install bpftrace and BTF on both endpoints before full new campaign; missing capability must not become completed diagnosis",
-    "After new campaign exits, print-workflow reads its own selected plans and actual result_relative paths; paginate all metrics/OS/record/BPF via terminal; unselected and missing remain distinct",
-    "Run explicit IO-thread and allocator experiments with three randomized repeats via tuning_plans.py --execute; do not change global defaults before QPS/P99/CPU/RSS validation",
-    "Expand saved hotspots and OS before NUMA/IRQ/allocator attribution; implement separately designed cold-stage/sampled post-CQE/strict-window/device metrics as needed"
+    "OS/new-record already returned completely in1356; do not repeat old matrix or whole-page printing",
+    "While target unavailable finish source work/local validation; no hardware speedup claim",
+    "When target restored verify both endpoint bpftrace and preserve old ELF/DSO/build IDs, update/build/deploy same new source, functional then fresh control/app/stat/record/BPF directory",
+    "Validate64B C16/C64 K1/K4 getter and EVB costs;64KiB C4 WRITE/READ;2MiB C1 TCP copies/faults and URMA HugeTLB separately",
+    "Use tuning_plans.py three-repeat IO-thread and glibc-threshold comparisons; verify memory/latency/CPU before default changes",
+    "Print actual new workflow via next_step.py print-workflow; fresh IRQ capture uses sparse perCPU format, old partial data cannot be repaired; matching libc debug symbols and UB counters remain missing"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -195,7 +195,8 @@
   "latest_operator_run": {
     "sources": [
       "../../tmp_log/20261022/1215-002",
-      "../../tmp_log/20261022/1310-003"
+      "../../tmp_log/20261022/1310-003",
+      "../../tmp_log/20261022/1356-004"
     ],
     "evidence": "evidence/20261022-performance-summary.json",
     "original": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -204,7 +205,7 @@
     "control_app_stat_unique_runs": 234,
     "business_conditions": 78,
     "record_supplement_runs_completed": 73,
-    "record_supplement_numeric_hotspots_returned": false,
+    "record_supplement_numeric_hotspots_returned": true,
     "bpf_runs_by_layer": {
       "bpf-syscalls": 78,
       "bpf-offcpu": 78
@@ -215,14 +216,20 @@
       "client_reason": "bpftrace not installed"
     },
     "queue_status": "queue_finished; old runner exit0 is not proof of both-endpoint BPF acceptance",
-    "os_detail_returned": false,
+    "os_detail_returned": true,
     "old_failed_record_runs_preserved": 5,
     "old_server_redecode_successes_printed": 5,
     "binary_sha256": {
       "server": "f21f3a512d1d80a28b681e71e41ff7b89ecd6ef5d063ed9c83afee1f5a163932",
       "client": "fa7e9a1557db8074d9868079f148ff36001182b2cca744f0a23ef09da650abeb"
     },
-    "identity_scope": "Old234 and new73 record endpoint binary hashes each consistent; source HEAD does not establish compiled commit; no post-fix target results"
+    "identity_scope": "Old234 and new73 record endpoint binary hashes each consistent; source HEAD does not establish compiled commit; no post-fix target results",
+    "additional_evidence": "evidence/20261022-os-record-summary.json",
+    "os_control_segments": 156,
+    "record_supplement_decoded_endpoints": 146,
+    "irq_detail": "all_old_captures_partial",
+    "psi": "not_found",
+    "target_post_optimization_run": false
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -372,7 +379,7 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "24-20261022-performance-analysis.md",
+  "latest_results_report": "25-20261022-os-record-analysis.md",
   "latest_hardware_validation": "validation/20261022-terminal-evidence.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
@@ -415,7 +422,7 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "report": "24-20261022-performance-analysis.md",
+    "report": "25-20261022-os-record-analysis.md",
     "evidence": "evidence/20261022-performance-summary.json",
     "repeats_per_condition": 1,
     "findings": [
@@ -423,9 +430,14 @@
       "64B C16 K1 to K4 URMA QPS drops36-45percent; CPU rises; single EVB and reply progression prioritized",
       "busy/adaptive timer had cq_event callbacks despite zero arm; millions of server epoll/ioctl in independent BPF windows",
       "TCP2MiB server minor faults4712271 and system CPU8.51s in17.041s proc observation",
-      "Executor wait/run and EVB busy/write intervals have distinct populations; not an additive per-RPC trace"
+      "Executor wait/run and EVB busy/write intervals have distinct populations; not an additive per-RPC trace",
+      "64B C64K4 retainedWriteBytes self30.68-35.89percent; actual128x272 preallocatedpart scan perquery replaced byO1 counter",
+      "TCP2MiB copy_to_user/pagehandling onCPU; no observed swap/directreclaim/allocstall; no evidence of wholehost memory exhaustion",
+      "URMA2MiB perendpoint Private_Hugetlb70MiB SEND/130MiB WRITE READ independent of VmRSS/PSS",
+      "Old IRQ1MiB truncation repaired for future capture; missing PSI and clientBPF remain unavailable notzero"
     ],
-    "target_optimization_gains_verified": false
+    "target_optimization_gains_verified": false,
+    "additional_evidence": "evidence/20261022-os-record-summary.json"
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
@@ -548,7 +560,7 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "24-20261022-performance-analysis.md",
+    "current_report": "25-20261022-os-record-analysis.md",
     "source": "terminal logs plus current source and local software tests",
     "target_evidence_only_via_terminal": true
   },
@@ -557,13 +569,17 @@
     "basis": [
       "1215-002",
       "1310-003",
-      "SDK/source inspection"
+      "SDK/source inspection",
+      "1356-004"
     ],
     "obsolete_current_claims": [
       "BPF not started",
       "target binary hashes unknown",
       "current2MiB SEND slower than TCP",
-      "queue exit0 implies client BPF captured"
+      "queue exit0 implies client BPF captured",
+      "OS/record numeric evidence still missing",
+      "ordinary RSS equals URMA total physical memory",
+      "report-tool d866 revision proves benchmark contains446 hotpath fixes"
     ],
     "boundary": "Historical original files preserved; source HEAD is not compiled identity; hardware gains await retest"
   },
@@ -709,13 +725,14 @@
   },
   "terminal_evidence_workflow": {
     "guide": "19-performance-diagnostics-workflow.md",
-    "remaining_readonly_sections": [
+    "remaining_readonly_sections": [],
+    "do_not_restart": "old collect-bpf state/queue",
+    "new_work": "Target temporarily unavailable; new-source local implementation validated. Followguide19 afterrestore; old data preserved.",
+    "new_full_workflow_report": "next_step.py print-workflow --workflow RESULT [--section SECTION]; selected plans only; no old state dependency",
+    "completed_readonly_sections_in_1356": [
       "os",
       "record-new"
-    ],
-    "do_not_restart": "old collect-bpf state/queue",
-    "new_work": "after idle update/build/deploy; check bpftrace on both endpoints then new-version validation",
-    "new_full_workflow_report": "next_step.py print-workflow --workflow RESULT [--section SECTION]; selected plans only; no old state dependency"
+    ]
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -909,8 +926,58 @@
     "not_enabled": {
       "sdk_lock_free": "bonding recovery thread concurrency not proven",
       "weaker_lease_atomic": "would require a new no-lost-wakeup proof",
-      "remove_progress_reschedule": "callbacks may enqueue new Unposted work; pending generation design needed",
+      "remove_progress_reschedule": "superseded in1356 change: explicit pending-request state preserves Unposted retry and callback reentry; not naive suppression",
       "shared_cq": "requires demux/credits/recovery ownership change, no isolated per-CQ cost measurement yet"
     }
+  },
+  "previous_validation_before_1356": "validation/20261022-hotpath-validation.json",
+  "historical_local_validation_before_1356": {
+    "python_tooling": 313,
+    "deployment_entry": 61,
+    "cpp_transport_test_programs": 7,
+    "additional_cpp_test_programs": 4,
+    "core_scenarios": 40,
+    "adapter_scenarios": 13,
+    "standalone_asan_ubsan_test_programs": 7,
+    "tcp_functional": 15,
+    "hardware_free_handshake": 6,
+    "scope": "Current313 lab tests,61 deployment tests,combined build and11 C++ programs with native ABI shim,15 TCP checks,6 no-hardware handshake checks; standalone Core/Native and independent adapter ASAN/UBSAN passed; four real local TCP thread configurations run/analyze/print plus saved OS print. No target performance acceptance. New workflow printer verified against saved TCP evidence:50 input hashes unchanged;101 extension documentation checks passed.",
+    "reporting_guide_checks": 268,
+    "saved_tcp_export_validation": "validation/20261022-1123-profile-progress.json",
+    "terminal_evidence_validation": "validation/20261022-terminal-evidence.json",
+    "local_tuning_tcp_conditions": 4,
+    "hotpath_validation": "validation/20261022-hotpath-validation.json"
+  },
+  "historical_next_steps_before_1356": [
+    "Read existing OS and record-new only via independent report tools; terminal text, no raw file export",
+    "Do not rerun old BPF queue; server156 aggregates already returned, client156 missing because tool absent",
+    "After idle, retain old symbols, update both endpoints and incrementally build/deploy new C++/runner; functional gate before new control/profiling",
+    "Check/install bpftrace and BTF on both endpoints before full new campaign; missing capability must not become completed diagnosis",
+    "After new campaign exits, print-workflow reads its own selected plans and actual result_relative paths; paginate all metrics/OS/record/BPF via terminal; unselected and missing remain distinct",
+    "Run explicit IO-thread and allocator experiments with three randomized repeats via tuning_plans.py --execute; do not change global defaults before QPS/P99/CPU/RSS validation",
+    "Expand saved hotspots and OS before NUMA/IRQ/allocator attribution; implement separately designed cold-stage/sampled post-CQE/strict-window/device metrics as needed"
+  ],
+  "os_record_optimization_20261022": {
+    "implementation": "complete",
+    "local_validation": "validation/20261022-os-record-optimization.json",
+    "target_functional": "not_run",
+    "target_performance": "not_run",
+    "changes": [
+      "O1 retained registration-slot query; close/fail retain DMA until successful retirement",
+      "monotonic completed-part cursor",
+      "READ overlap lower_bound and two neighbors",
+      "coalesced reentrant progress with final-turn pending retry",
+      "one-pass IOBuf length/count/registered-ownership check",
+      "bounded sparse perCPU IRQ collection plus backward-compatible OS reader"
+    ],
+    "not_enabled": {
+      "sdk_lock_free": "bonding failback worker deletes Jetty and cleans CQ concurrently with owner poll; CQlock contract still needed",
+      "lease_metadata_atomics": "cross-worker last-reference release and owner wakeup order must remain",
+      "shared_core_cq_scratch": "callback reentry could overwrite unfinished outer progress CQEs",
+      "allocator_global_default": "unresolved allocation caller/lifetime; target tradeoff RSS vsfaults unmeasured; explicitAB alreadyprovided",
+      "shared_cq": "requires crossconnection demux/recovery and separate evidence",
+      "string_zero_copy": "normal string materialization is benchmark/APIcontract; changing handler is notsameworkload optimization"
+    },
+    "report": "25-20261022-os-record-analysis.md"
   }
 }

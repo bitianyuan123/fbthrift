@@ -51,8 +51,13 @@ class CollectorInventoryTests(unittest.TestCase):
                 self.assertEqual(clock.call_count, 1)
                 return {"scope": "shared page pools"}
 
+            def interrupts():
+                self.assertEqual(clock.call_count, 1)
+                return {"status": "not_found"}
+
             with mock.patch("collect.read", side_effect=read), \
                     mock.patch("collect.read_bounded", side_effect=bounded), \
+                    mock.patch("collect.read_interrupts", side_effect=interrupts), \
                     mock.patch("collect.page_configuration", side_effect=pages):
                 result = collect.host_snapshot()
         self.assertEqual(result["monotonic_begin_ns"], 100)
@@ -62,6 +67,47 @@ class CollectorInventoryTests(unittest.TestCase):
         self.assertIn("/proc/softirqs", result["files"])
         self.assertIn("/proc/net/dev", result["files"])
         self.assertEqual(result["scope"], "host_or_network_namespace_shared_with_other_workloads")
+
+    def test_large_interrupt_matrix_is_complete_and_zero_elision_is_exact(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'interrupts'
+            # More than the old 1 MiB prefix, mostly zero per-CPU fields.
+            cpus = 512
+            lines = [' '.join(f'CPU{i}' for i in range(cpus))]
+            for irq in range(256):
+                counts = [0] * cpus
+                counts[irq] = irq + 1
+                lines.append(f'{irq}: ' + ' '.join(f'{n:10d}' for n in counts) + ' driver queue')
+            lines.append('ERR: 7')
+            path.write_text('\n'.join(lines) + '\n')
+            result = collect.read_interrupts(path)
+            self.assertGreater(path.stat().st_size, 1048576)
+            self.assertEqual(result['status'], 'valid')
+            self.assertEqual(result['raw_bytes_read'], path.stat().st_size)
+            self.assertEqual(result['scalar_counters'], {'ERR': 7})
+            self.assertEqual(result['cpu_columns'], [f'CPU{i}' for i in range(cpus)])
+            self.assertEqual(len(result['rows']), 256)
+            for irq, row in enumerate(result['rows']):
+                self.assertEqual(row, {'name': str(irq), 'label': 'driver queue', 'counts': [[irq, irq + 1]]})
+            self.assertLess(len(json.dumps(result)), path.stat().st_size // 20)
+
+    def test_interrupt_bounds_and_bad_data_never_become_complete(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'interrupts'
+            text = 'CPU0 CPU1\n7: 0 2 device\n8: 3 4 device\n'
+            for limits in ({'limit_bytes': 12}, {'line_limit': 5}, {'cpu_limit': 1},
+                           {'row_limit': 1}, {'nonzero_limit': 1}):
+                path.write_text(text)
+                self.assertEqual(collect.read_interrupts(path, **limits)['status'], 'partial')
+            for bad in ('', 'CPU0 CPU0\n', 'CPU0 CPU1\n1: 2 bad\n',
+                        'CPU0\n1: 2 a\n1: 3 a\n', 'not a header\n'):
+                path.write_text(bad)
+                self.assertEqual(collect.read_interrupts(path)['status'], 'partial')
+            with self.assertRaises(ValueError):
+                collect.read_interrupts(path, row_limit=0)
+            self.assertEqual(collect.read_interrupts(path.parent / 'missing')['status'], 'not_found')
+        with mock.patch('collect.Path.open', side_effect=PermissionError('restricted')):
+            self.assertEqual(collect.read_interrupts()['status'], 'permission_denied')
 
     def test_bounded_reads_report_truncation_without_trusting_stat_size(self):
         with tempfile.TemporaryDirectory() as temp:

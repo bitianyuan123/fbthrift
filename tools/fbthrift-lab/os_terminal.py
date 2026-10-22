@@ -346,6 +346,10 @@ class Segment:
                         {key: (int(parts[3 + column]), unit) for key, (column, unit) in fields.items()})
 
     def interrupts(self, files, timestamp):
+        saved = files.get('/proc/interrupts', {})
+        if isinstance(saved, dict) and 'representation' in saved:
+            self.sparse_interrupts(saved, timestamp)
+            return
         text = file_text(files, '/proc/interrupts', self.availability)
         if text is None:
             return
@@ -365,6 +369,49 @@ class Segment:
             self.device('irq', name.strip(), identity, timestamp,
                         {'interrupts': (sum(int(value) for value in values[:len(cpus)]), 'interrupts')},
                         tuple(int(value) for value in values[:len(cpus)]))
+
+    def sparse_interrupts(self, saved, timestamp):
+        status = saved.get('status', 'not_sampled')
+        self.availability['/proc/interrupts:' + str(status)] += 1
+        if status != 'valid' or saved.get('truncated'):
+            return
+        cpus, rows = saved.get('cpu_columns'), saved.get('rows')
+        if (saved.get('representation') != 'interrupts_sparse_v1'
+                or not isinstance(cpus, list) or not 0 < len(cpus) <= 4096
+                or any(not isinstance(cpu, str) or not re.fullmatch(r'CPU[0-9]+', cpu) for cpu in cpus)
+                or len(set(cpus)) != len(cpus) or not isinstance(rows, list) or len(rows) > 16384):
+            self.availability['interrupts:invalid_sparse_capture'] += 1
+            return
+        # Validate the complete capture before producing any device observations.
+        names, count = set(), 0
+        for row in rows:
+            if (not isinstance(row, dict) or not isinstance(row.get('name'), str)
+                    or not row['name'] or row['name'] in names
+                    or not isinstance(row.get('label'), str) or not isinstance(row.get('counts'), list)):
+                self.availability['interrupts:invalid_sparse_capture'] += 1
+                return
+            names.add(row['name'])
+            previous = -1
+            for pair in row['counts']:
+                if (not isinstance(pair, list) or len(pair) != 2
+                        or type(pair[0]) is not int or not previous < pair[0] < len(cpus)
+                        or type(pair[1]) is not int or pair[1] <= 0):
+                    self.availability['interrupts:invalid_sparse_capture'] += 1
+                    return
+                previous = pair[0]
+                count += 1
+                if count > 262144:
+                    self.availability['interrupts:invalid_sparse_capture'] += 1
+                    return
+        for row in rows:
+            components = [0] * len(cpus)
+            for index, value in row['counts']:
+                components[index] = value
+            self.device('irq', row['name'], {'cpu_columns': cpus, 'label': row['label']}, timestamp,
+                        {'interrupts': (sum(components), 'interrupts')}, tuple(components))
+        scalars = saved.get('scalar_counters', {})
+        if isinstance(scalars, dict):
+            self.availability['interrupts:non_per_cpu_scalar_rows'] += len(scalars)
 
     def report(self):
         verified = self.identity['host_id'] is not None and self.identity['btime'] is not None

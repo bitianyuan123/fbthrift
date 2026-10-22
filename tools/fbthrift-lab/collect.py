@@ -7,6 +7,7 @@ import hashlib
 import json
 import os
 import platform
+import re
 import shutil
 import subprocess
 import time
@@ -41,6 +42,87 @@ def read_bounded(path, limit_bytes):
             "text": prefix.decode(errors="replace"), "limit_bytes": limit_bytes,
             "included_bytes": len(prefix), "truncated": truncated,
             "omitted_bytes_at_least": int(truncated)}
+
+
+def read_interrupts(path="/proc/interrupts", *, limit_bytes=16 * 1024 * 1024,
+                    line_limit=256 * 1024, cpu_limit=4096, row_limit=16384,
+                    nonzero_limit=262144):
+    """Read all bounded IRQ rows, storing only verified nonzero CPU counters.
+
+    Sparse storage preserves each CPU (including zeros) and reset detection;
+    summing on capture would hide a reset on one CPU behind another's increase.
+    A partial capture is retained for diagnosis, never accepted as a full delta.
+    """
+    limits = (limit_bytes, line_limit, cpu_limit, row_limit, nonzero_limit)
+    if any(type(value) is not int or value < 1 for value in limits):
+        raise ValueError("interrupt capture limits must be positive integers")
+    result = {"status": "valid", "representation": "interrupts_sparse_v1",
+              "cpu_columns": [], "rows": [], "scalar_counters": {},
+              "zero_elision": "absent CPU indices have verified zero counts",
+              "raw_bytes_read": 0, "nonzero_counters": 0, "truncated": False,
+              "limits": dict(zip(("bytes", "line", "cpus", "rows", "nonzero"), limits))}
+
+    def incomplete(reason, truncated=False):
+        result.update(status="partial", reason=reason, truncated=truncated)
+        return result
+
+    try:
+        with Path(path).open("rb") as stream:
+            names = set()
+            first = True
+            while True:
+                line = stream.readline(min(line_limit, limit_bytes - result["raw_bytes_read"]) + 1)
+                if not line:
+                    break
+                result["raw_bytes_read"] += len(line)
+                if result["raw_bytes_read"] > limit_bytes or len(line) > line_limit:
+                    return incomplete("byte_or_line_limit", True)
+                fields = line.decode("utf-8", errors="strict").split()
+                if first:
+                    first = False
+                    if (not fields or len(fields) > cpu_limit or len(set(fields)) != len(fields)
+                            or not all(re.fullmatch(r"CPU[0-9]+", value) for value in fields)):
+                        return incomplete("invalid_or_oversized_cpu_header")
+                    result["cpu_columns"] = fields
+                    continue
+                if not fields:
+                    continue
+                name, sep, tail = line.decode("utf-8").partition(":")
+                name, values = name.strip(), tail.split()
+                if not sep or not name or name in names:
+                    return incomplete("invalid_or_duplicate_irq_row")
+                names.add(name)
+                if name in ("ERR", "MIS") and len(values) == 1 and values[0].isdigit():
+                    result["scalar_counters"][name] = int(values[0])
+                    continue
+                count = len(result["cpu_columns"])
+                if len(values) < count:
+                    return incomplete("malformed_per_cpu_counts")
+                if len(result["rows"]) >= row_limit:
+                    return incomplete("row_limit", True)
+                nonzero = []
+                for index, value in enumerate(values[:count]):
+                    if value == "0":
+                        continue
+                    if not value.isdigit():
+                        return incomplete("malformed_per_cpu_counts")
+                    number = int(value)
+                    if number:
+                        nonzero.append([index, number])
+                if result["nonzero_counters"] + len(nonzero) > nonzero_limit:
+                    return incomplete("nonzero_counter_limit", True)
+                result["nonzero_counters"] += len(nonzero)
+                result["rows"].append({"name": name, "label": " ".join(values[count:]),
+                                       "counts": nonzero})
+            if first:
+                return incomplete("missing_cpu_header")
+    except PermissionError as exc:
+        result.update(status="permission_denied", error=str(exc))
+    except FileNotFoundError:
+        result.update(status="not_found")
+    except (OSError, UnicodeError, ValueError) as exc:
+        result.update(status="error", error=str(exc))
+    return result
 
 
 def directory_names(path, limit, *, directories_only=False):
@@ -203,8 +285,8 @@ def host_snapshot():
         "/proc/pressure/cpu", "/proc/pressure/memory", "/proc/pressure/io",
     )
     files = {path: read(path) for path in paths}
-    for path in ("/proc/diskstats", "/proc/interrupts"):
-        files[path] = read_bounded(path, 1048576)
+    files["/proc/diskstats"] = read_bounded("/proc/diskstats", 1048576)
+    files["/proc/interrupts"] = read_interrupts()
     memory_pages = page_configuration()
     return {
         "record_type": "host_snapshot",

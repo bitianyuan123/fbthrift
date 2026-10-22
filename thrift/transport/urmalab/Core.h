@@ -272,6 +272,7 @@ class Core {
     std::vector<Part> parts;
     size_t count{0};
     size_t nextUnsubmittedPart{0};
+    size_t nextIncompletePart{0};
     size_t bytes{0};
     WriteCallback callback{nullptr};
     void* context{nullptr};
@@ -295,6 +296,7 @@ class Core {
   void queueRepost(uint32_t) noexcept;
   void queueReadOffer(uint32_t) noexcept;
   bool overlapsRx(uint64_t offset, uint32_t bytes) noexcept;
+  bool overlapsReadOffer(uint64_t offset, uint32_t bytes) noexcept;
   void insertRx(uint32_t slot) noexcept;
   void removeRx(uint32_t slot) noexcept;
   Config config_;
@@ -333,6 +335,9 @@ class Core {
   State state_{State::Prepared};
   mutable Counters counters_;
   size_t head_{0}, tail_{0}, count_{0}, buffered_{0};
+  // Leases owned by operations, including cancelled/uncertain DMA until
+  // successful retirement. Owner-thread only; FIN is accounted separately.
+  size_t retainedWriteSlots_{0};
   size_t submissionHead_{0}, unsubmittedOperations_{0};
   uint64_t nextId_{1}, nextWrId_{1}, sendOffset_{0}, receiveOffset_{0}, nextReadOffset_{0};
   uint64_t releaseDrained_{0};

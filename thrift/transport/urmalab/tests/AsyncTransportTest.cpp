@@ -548,6 +548,110 @@ void abortedConnectionIsNotSuccessfulGracefulShutdown() {
   pair.right->closeNow();
 }
 
+void reentrantWorkSurvivesLastEmptyPoll() {
+  for (auto mode : {PollingMode::Event, PollingMode::Adaptive}) {
+    PollingConfig polling;
+    polling.mode = mode;
+    polling.activeSpinNs = polling.minSpinNs = 1;
+    Pair pair(Config{8, 8, 1024, 8}, polling);
+    Reader reader;
+    Writer writer;
+    pair.right->setReadCB(&reader);
+    pair.tick();
+    struct Work {
+      Pair* pair;
+      Writer* writer;
+      unsigned calls{0};
+      static void submit(void* context) noexcept {
+        auto& work = *static_cast<Work*>(context);
+        ++work.calls;
+        // This operation cannot produce a CQE until a later progress call.
+        // The hook returns an empty CQ poll after the callback, precisely at
+        // the event/timer sleep boundary. Dropping scheduleProgress while
+        // driving would leave an armed event mode asleep forever.
+        work.pair->leftProvider->blockSend = true;
+        work.pair->left->write(work.writer, "retry", 5);
+        work.pair->leftProvider->blockSend = false;
+      }
+    } work{&pair, &writer};
+    pair.leftProvider->emptyPollHook = Work::submit;
+    pair.leftProvider->emptyPollContext = &work;
+    pair.left->setReadCB(nullptr);
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    while ((writer.success != 1 || reader.bytes != "retry") &&
+           std::chrono::steady_clock::now() < deadline) {
+      pair.tick();
+      std::this_thread::sleep_for(std::chrono::microseconds(10));
+    }
+    REQUIRE(work.calls == 1);
+    REQUIRE(writer.success == 1 && writer.errors == 0);
+    REQUIRE(reader.bytes == "retry");
+    pair.left->closeNow();
+    pair.right->closeNow();
+  }
+}
+
+void readWriteAndBufferCallbacksCanSubmitWork() {
+  Pair pair;
+  Reader received;
+  Writer second, third, response;
+  struct Responder : Reader {
+    Pair* pair{nullptr};
+    Writer* writer{nullptr};
+    void readBufferAvailable(std::unique_ptr<folly::IOBuf> b) noexcept override {
+      Reader::readBufferAvailable(std::move(b));
+      if (bytes == "first") {
+        pair->rightProvider->blockSend = true;
+        pair->right->write(writer, "reply", 5);
+        pair->rightProvider->blockSend = false;
+      }
+    }
+  } responder;
+  responder.pair = &pair;
+  responder.writer = &response;
+  pair.left->setReadCB(&received);
+  pair.right->setReadCB(&responder);
+  struct ChainedWriter : Writer {
+    Pair* pair{nullptr};
+    Writer* next{nullptr};
+    void writeSuccess() noexcept override {
+      Writer::writeSuccess();
+      pair->leftProvider->blockSend = true;
+      pair->left->write(next, "second", 6);
+      pair->leftProvider->blockSend = false;
+    }
+  } first;
+  first.pair = &pair;
+  first.next = &second;
+  struct BufferObserver : folly::AsyncTransport::BufferCallback {
+    Pair* pair{nullptr};
+    Writer* writer{nullptr};
+    unsigned clears{0};
+    void onEgressBuffered() override {}
+    void onEgressBufferCleared() override {
+      if (++clears == 2) {
+        pair->leftProvider->blockSend = true;
+        pair->left->write(writer, "third", 5);
+        pair->leftProvider->blockSend = false;
+      }
+    }
+  } observer;
+  observer.pair = &pair;
+  observer.writer = &third;
+  pair.left->setBufferCallback(&observer);
+  pair.left->write(&first, "first", 5);
+  pair.tick();
+  REQUIRE(first.success == 1 && second.success == 1 && third.success == 1);
+  REQUIRE(!first.errors && !second.errors && !third.errors);
+  REQUIRE(response.success == 1 && !response.errors);
+  REQUIRE(responder.bytes == "firstsecondthird" && received.bytes == "reply");
+  REQUIRE(observer.clears == 3);
+  pair.left->setBufferCallback(nullptr);
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+
 } // namespace
 int main(int argc, char** argv) {
   folly::Init init(&argc, &argv);
@@ -564,5 +668,7 @@ int main(int argc, char** argv) {
   cqFdSubscriptionSurvivesReattach();
   gracefulBulkShutdownCanDestroyFromCallback();
   abortedConnectionIsNotSuccessfulGracefulShutdown();
-  std::cout << "13 AsyncTransport scenarios passed (fake provider)\n";
+  reentrantWorkSurvivesLastEmptyPoll();
+  readWriteAndBufferCallbacksCanSubmitWork();
+  std::cout << "15 AsyncTransport scenarios passed (fake provider)\n";
 }
