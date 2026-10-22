@@ -54,7 +54,10 @@
         "frequency": {"type": "integer", "minimum": 1},
         "call_graph": {"type": "string"},
         "decode": {"type": "boolean"},
-        "per_thread": {"type": "boolean"}
+        "per_thread": {"type": "boolean"},
+        "decode_timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "maximum": 3600, "default": 300},
+        "detail": {"enum": ["summary", "full"], "default": "summary"},
+        "inline": {"type": "boolean", "default": false}
       }
     },
     "server": {"$ref": "#/$defs/endpoint"},

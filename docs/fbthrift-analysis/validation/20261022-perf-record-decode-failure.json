@@ -1,0 +1,198 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-22",
+  "timezone": "Asia/Shanghai",
+  "evidence_source": "Operator pasted console_result and server decode.json in this task; original files not fetched by development host",
+  "run_id": "0000-b9d4354ffb",
+  "result_file": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/results/v2-perf-record/0000-b9d4354ffb/run.json",
+  "observed_binary_commit": null,
+  "observed_binary_sha256": null,
+  "console_extract": {
+    "status": "failed",
+    "error": "server: perf-record decode is incomplete",
+    "failure_stage": "profile_decode",
+    "parameters": {
+      "transport": "urma",
+      "method": "serialize_cpu",
+      "payload_bytes": 65536,
+      "inflight": 4,
+      "connections": 1,
+      "transfer_mode": "send",
+      "poll_mode": "event",
+      "idle_fallback": "event",
+      "iobuf_mode": "serialize_copy",
+      "batch_size": 16,
+      "signal_every": 16,
+      "memory_mode": "prefer_hugetlb"
+    },
+    "client_measure_summary": {
+      "attempt": 218644,
+      "success": 218644,
+      "error": 0,
+      "timeout": 0,
+      "cancelled": 0,
+      "window_begin_ns": 136275861929532,
+      "window_end_ns": 136290861929532,
+      "warmup_success": 28600,
+      "transport_shutdown_success": 1
+    },
+    "server_returncode": 0,
+    "client_returncode": 0,
+    "server_forced_kill": false,
+    "client_forced_kill": false,
+    "transport_validation": "valid",
+    "urma_feature_validation": "valid"
+  },
+  "operator_server_decode_manifest": {
+    "status": "incomplete",
+    "timeout_seconds": 300.0,
+    "header": {
+      "status": "valid",
+      "returncode": 0,
+      "argv": [
+        "perf",
+        "script",
+        "-i",
+        "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/agents/v2-77647219c8be41c5a0603a8d156827f5/perf-record/0000-b9d4354ffb-server/server.perf-record.data",
+        "--header-only"
+      ]
+    },
+    "buildids": {
+      "status": "valid",
+      "returncode": 0,
+      "argv": [
+        "perf",
+        "buildid-list",
+        "-i",
+        "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/agents/v2-77647219c8be41c5a0603a8d156827f5/perf-record/0000-b9d4354ffb-server/server.perf-record.data"
+      ]
+    },
+    "self": {
+      "status": "valid",
+      "returncode": 0,
+      "argv": [
+        "perf",
+        "report",
+        "-i",
+        "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/agents/v2-77647219c8be41c5a0603a8d156827f5/perf-record/0000-b9d4354ffb-server/server.perf-record.data",
+        "--stdio",
+        "--no-children",
+        "--show-nr-samples",
+        "--percent-limit",
+        "0",
+        "--sort",
+        "pid,dso,symbol",
+        "--call-graph",
+        "graph,0,0,callee",
+        "--field-separator",
+        "\t"
+      ]
+    },
+    "children": {
+      "status": "timeout",
+      "argv": [
+        "perf",
+        "report",
+        "-i",
+        "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/agents/v2-77647219c8be41c5a0603a8d156827f5/perf-record/0000-b9d4354ffb-server/server.perf-record.data",
+        "--stdio",
+        "--children",
+        "--show-nr-samples",
+        "--percent-limit",
+        "0",
+        "--sort",
+        "pid,dso,symbol",
+        "--call-graph",
+        "graph,0,0,caller",
+        "--field-separator",
+        "\t"
+      ]
+    },
+    "script": {
+      "status": "budget_exhausted",
+      "argv": [
+        "perf",
+        "script",
+        "-i",
+        "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/agents/v2-77647219c8be41c5a0603a8d156827f5/perf-record/0000-b9d4354ffb-server/server.perf-record.data",
+        "--header",
+        "-F",
+        "comm,pid,tid,cpu,time,event,period,ip,sym,dso"
+      ]
+    },
+    "thread_coverage": {
+      "status": "incomplete",
+      "requested": true,
+      "sampled_tids": [],
+      "inventory_complete": false,
+      "reported_tids": [],
+      "report_inventory": {
+        "self": {
+          "tids": [],
+          "complete": false,
+          "missing_sampled_tids": []
+        },
+        "children": {
+          "tids": [],
+          "complete": false,
+          "missing_sampled_tids": []
+        }
+      },
+      "omitted_due_to_limit": 0,
+      "representation": "self/children reports grouped by command and task TID (perf sort pid)",
+      "reports": {
+        "self": "server.perf-record.self.txt",
+        "children": "server.perf-record.children.txt"
+      },
+      "note": "sampled TIDs come from perf script; no samples for a thread does not prove zero work"
+    },
+    "elapsed_seconds": 300.00916580000194
+  },
+  "conclusions": [
+    "Business and transport passed independently; diagnostics failed.",
+    "The children step timed out on the remaining shared 300-second budget; script never started.",
+    "The old implementation delayed all inventory checks until after heavyweight reports; even completed self evidence was not parsed before deadline.",
+    "No per-step timing or stderr is in the pasted manifest: the time spent in self versus children and the cost within DWARF/inline/output are not determined.",
+    "Fixed five commands still included repeated unlimited callgraph output; reducing command count alone did not bound work.",
+    "This is a sampled run, not an uninstrumented performance baseline; target source/binary identity and remaining campaign progress were not provided.",
+    "The operator subsequently provided repeated addr2line first-record warnings for the captured server build ID; this narrows failure to perf/addr2line source/inline resolution. Tool versions, ELF integrity and addr2line latency/protocol are not yet inspected. The warning alone does not prove a corrupt cache or wrong URMA binary.",
+    "Tool output confirms an AArch64 ELF with debug_info and the expected build ID. perf has libdw DWARF unwind enabled and libbfd disabled; libunwind OFF alone is not a missing-unwind defect. GNU addr2line 2.41 is found. These checks exclude missing/wrong-architecture/wrong-build-ID cache entries but do not establish every debug section is intact or explain first-response latency/protocol failures."
+  ],
+  "operator_buildids_text": "56113f5324ef4f64b67e6ee0aa07cce74c7eeb65 [kernel.kallsyms]\nce52352dcaea644de951199477335a2c17d9aa89 /lib/modules/6.6.0-159.4.2.153.20260624.9e7b708a0357.oe2403sp4.aarch64/kernel/drivers/ub/urma/uburma/uburma.ko.xz\n832221c032f87c3feaccdeb2815ea195d93fee57 /home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_server\n4a8f7478a171bcba5f72b4ba351e27f75677cc32 /usr/lib64/urma/liburma-udma.so\nc8957a87e739e7d80b07e137e88d8313242cd484 /usr/lib64/urma/liburma_ubagg.so.0.0.3\n5ed038dbfec78c4bb23db0bb29f4304bd9245cc4 /usr/lib64/liburma_common.so.0.0.1\n64c5678bd0728c33830eba1f2132bfd7bcf02237 /usr/lib64/liburma.so.0.0.3\n041aeb1c3f154c04129943cb9434d262a3120115 /usr/lib64/libc.so.6\nfcd99028f72a491d74d2b56f87be1a0b5d8abd4a /usr/lib64/libstdc++.so.6.0.30\n8a53c7b4498bc1a8e670b80806b446f342fda8b1 /usr/lib/ld-linux-aarch64.so.1\n6d5c23d9f48ae8a11aaef56559c81858a5a17d73 [vdso]\n",
+  "observed_server_elf_build_id": "832221c032f87c3feaccdeb2815ea195d93fee57",
+  "operator_children_stderr_tail": {
+    "line": "addr2line /root/.debug/.build-id/83/2221c032f87c3feaccdeb2815ea195d93fee57/elf: could not read first record",
+    "repetitions_in_pasted_tail": 20,
+    "total_file_count": null
+  },
+  "operator_symbol_environment": {
+    "perf_version": "6.6.0-159.4.2.153.20260624.9e7b708a0357.oe2403sp4.aarch64",
+    "perf_build_options": {
+      "dwarf": true,
+      "libbfd": false,
+      "debuginfod": false,
+      "libelf": true,
+      "libunwind": false,
+      "libdw-dwarf-unwind": true,
+      "bpf": true
+    },
+    "addr2line_path": "/usr/bin/addr2line",
+    "addr2line_version": "GNU Binutils 2.41",
+    "cached_elf": {
+      "format": "ELF 64-bit LSB pie executable",
+      "architecture": "ARM aarch64",
+      "build_id": "832221c032f87c3feaccdeb2815ea195d93fee57",
+      "debug_info": true,
+      "stripped": false,
+      "readelf_build_id_matches_capture": true
+    },
+    "scope": "Operator pasted file/readelf/tool-version output; no independent target inspection or full ELF/debug section integrity check."
+  },
+  "operator_campaign_progress": {
+    "perf_stat": "all collection completed according to operator",
+    "perf_record": "slow with decode failures",
+    "completed_case_count": null,
+    "bpf_progress": null,
+    "scope": "Current campaign counts and numeric stat/app/proc evidence still require saved overview and reports."
+  }
+}

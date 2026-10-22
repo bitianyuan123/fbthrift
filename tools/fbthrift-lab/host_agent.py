@@ -19,6 +19,280 @@ from pathlib import Path
 from collect import capabilities, dump_json, host_snapshot, metadata, process_snapshot, process_start, read
 
 
+def _decode_stderr_tail(path, limit=4096):
+    if not path.is_file():
+        return ""
+    with path.open("rb") as stream:
+        stream.seek(max(0, path.stat().st_size - limit))
+        return stream.read(limit).decode("utf-8", errors="replace")
+
+
+def _decode_symbol_warnings(tail, stderr_bytes):
+    # This is evidence classification, not a cache-corruption diagnosis. Keep
+    # the full stderr artifact and state the limited scan scope explicitly.
+    pattern = re.compile(
+        r"addr2line.*(?:could not|failed|error|timeout|timed out)|"
+        r"(?:failed|error|unable).*\b(?:unwind|dwarf|debuginfo)\b|"
+        r"\b(?:libunwind|libdw)\b.*(?:failed|error)", re.IGNORECASE)
+    warnings = [line for line in tail.splitlines() if pattern.search(line)]
+    return {"status": "warning" if warnings else "not_observed_in_checked_tail",
+            "checked_scope": "last_4096_stderr_bytes", "stderr_truncated": stderr_bytes > 4096,
+            "warning_lines_in_checked_tail": len(warnings),
+            "examples": [line[:512] for line in warnings[-8:]]}
+
+
+def _decode_inventory(path, command_status, deadline):
+    tids, samples, invalid = set(), 0, 0
+    reasons = [] if command_status == "valid" else ["inventory_command_" + command_status]
+    if not path.is_file():
+        return {"tids": [], "samples": 0, "complete": False,
+                "invalid_lines": 0, "reason_codes": reasons + ["inventory_missing"]}
+    with path.open(errors="replace") as stream:
+        for line in stream:
+            if time.monotonic() >= deadline:
+                reasons.append("inventory_verification_deadline")
+                break
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            match = re.fullmatch(r"(\d+)\s*/\s*(\d+)", line)
+            if match:
+                samples += 1
+                tids.add(int(match.group(2)))
+            else:
+                invalid += 1
+    if invalid:
+        reasons.append("inventory_format_unrecognized")
+    if not samples:
+        reasons.append("inventory_no_samples")
+    return {"tids": sorted(tids), "samples": samples, "invalid_lines": invalid,
+            "complete": not reasons, "reason_codes": reasons}
+
+
+def _decode_report_inventory(path, command_status, sampled_tids, deadline):
+    tids, rows, column, pid_first = set(), 0, None, True
+    reasons = [] if command_status == "valid" else ["report_command_" + command_status]
+    if not path.is_file():
+        return {"tids": [], "rows": 0, "complete": False,
+                "missing_sampled_tids": list(sampled_tids),
+                "reason_codes": reasons + ["report_missing"]}
+    with path.open(errors="replace") as stream:
+        for line in stream:
+            if time.monotonic() >= deadline:
+                reasons.append("report_verification_deadline")
+                break
+            fields = [field.strip() for field in line.split("\t")]
+            if line.startswith("#"):
+                for index, field in enumerate(fields):
+                    key = field.lstrip("# ").lower()
+                    if key in ("pid:command", "command:pid"):
+                        column, pid_first = index, key == "pid:command"
+            elif column is not None and len(fields) > column:
+                match = re.search(r"^(\d+):" if pid_first else r":(\d+)$", fields[column])
+                if match:
+                    rows += 1
+                    tids.add(int(match.group(1)))
+    if column is None:
+        reasons.append("report_header_unrecognized")
+    missing = sorted(set(sampled_tids) - tids)
+    if missing:
+        reasons.append("report_sampled_tids_missing")
+    return {"tids": sorted(tids), "rows": rows,
+            "complete": not reasons, "missing_sampled_tids": missing,
+            "reason_codes": reasons}
+
+
+def decode_perf_file(raw, output_dir, role, timeout_seconds=300,
+                     per_thread=True, detail="summary", inline=False):
+    """Decode saved perf data without requiring a running Agent or workload.
+
+    Summary preserves sample TIDs and flat self/cumulative histograms; callchains
+    remain in the input data. Full additionally emits one symbolized stack script.
+    Neither a successful process exit nor TID coverage certifies symbol quality.
+    Existing decoded artifacts are never overwritten.
+    """
+    if not re.fullmatch(r"[A-Za-z0-9_-]+", role):
+        raise ValueError("role must be a simple identifier")
+    budget = float(timeout_seconds)
+    if isinstance(timeout_seconds, bool) or not math.isfinite(budget) or not 0 < budget <= 3600:
+        raise ValueError("decode timeout_seconds must be finite and in (0, 3600]")
+    if detail not in ("summary", "full") or type(inline) is not bool:
+        raise ValueError("decode detail must be summary or full; inline must be boolean")
+    raw, output_dir = Path(raw).resolve(), Path(output_dir).resolve()
+    if not raw.is_file():
+        return {"status": "not_collected", "reason_codes": ["input_missing"],
+                "input": str(raw)}
+    output_dir.mkdir(parents=True, exist_ok=True)
+    prefix = role + ".perf-record."
+    names = ("header", "buildids", "self", "children", "script", "inventory")
+    outputs = [output_dir / (prefix + name + suffix)
+               for name in names for suffix in (".txt", ".stderr")]
+    manifest = output_dir / (prefix + "decode.json")
+    manifest_temp = manifest.with_suffix(".json.tmp")
+    if manifest.exists() or manifest_temp.exists() or any(path.exists() for path in outputs):
+        raise FileExistsError("decode output already exists; use a new output directory")
+
+    started = time.monotonic()
+    deadline = started + budget
+    # Retain time for parsing the last completed/partial report and writing the
+    # manifest. Commands cannot consume the verification reserve.
+    reserve = min(1.0, budget * .05)
+    inline_option = "--inline" if inline else "--no-inline"
+    inventory_name = "script" if detail == "summary" else "inventory"
+    commands = {
+        inventory_name: ["perf", "script", "-i", str(raw), "-G", "-F", "pid,tid"],
+        "header": ["perf", "script", "-i", str(raw), "--header-only"],
+        "buildids": ["perf", "buildid-list", "-i", str(raw)],
+        "self": ["perf", "report", "-i", str(raw), "--stdio", "--no-children",
+                 "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol",
+                 "--call-graph", "none", inline_option, "--field-separator", "\t"],
+        "children": ["perf", "report", "-i", str(raw), "--stdio", "--children",
+                     "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol",
+                     "--call-graph", "none", inline_option, "--field-separator", "\t"],
+    }
+    if detail == "full":
+        commands["script"] = ["perf", "script", "-i", str(raw), "--header", inline_option,
+                              "-F", "comm,pid,tid,cpu,time,event,period,ip,sym,dso"]
+    results = {
+        "schema_version": 2, "status": "decoding", "active_step": None,
+        "timeout_seconds": budget, "verification_reserve_seconds": reserve,
+        "detail": detail, "inline": inline, "input": str(raw),
+        "input_bytes": raw.stat().st_size, "output_directory": str(output_dir),
+        "step_order": list(commands),
+        "representation": {
+            "self": "flat leaf-symbol histogram grouped by sampled task TID",
+            "children": "flat cumulative-symbol histogram grouped by sampled task TID",
+            "script": "pid/tid sample inventory" if detail == "summary" else "symbolized sample callchains",
+            "callchains": "raw_only" if detail == "summary" else "raw_and_script",
+            "inline_expansion": inline,
+        },
+        "symbol_quality": {"status": "not_assessed",
+                           "note": "Decode and sampled-TID coverage do not verify symbols or unwind fidelity."},
+        "reason_codes": [],
+    }
+    inventory = {"tids": [], "samples": 0, "complete": False,
+                 "invalid_lines": 0, "reason_codes": ["inventory_not_run"]}
+    reports = {name: {"tids": [], "rows": 0, "complete": False,
+                      "missing_sampled_tids": [], "reason_codes": ["report_not_run"]}
+               for name in ("self", "children")}
+
+    def publish():
+        tids = set(inventory["tids"])
+        covered = set(reports["self"]["tids"]) & set(reports["children"]["tids"])
+        reasons = list(inventory["reason_codes"])
+        for name, item in reports.items():
+            reasons.extend(name + ":" + reason for reason in item["reason_codes"])
+        valid = inventory["complete"] and all(item["complete"] for item in reports.values())
+        results["thread_coverage"] = {
+            "status": "valid" if valid else "incomplete", "requested": per_thread,
+            "sampled_tids": sorted(tids), "sample_count": inventory["samples"],
+            "inventory_complete": inventory["complete"],
+            "inventory_file": prefix + inventory_name + ".txt",
+            "inventory": inventory, "reported_tids": sorted(tids & covered),
+            "report_inventory": reports, "omitted_due_to_limit": 0,
+            "reason_codes": reasons,
+            "representation": "self/children flat reports grouped by command and task TID (perf sort pid)",
+            "reports": {name: prefix + name + ".txt" for name in reports},
+            "note": "All sampled TIDs are checked; coverage does not certify callchains or symbols.",
+        }
+        warnings = {name: results[name]["symbolization_warnings"]
+                    for name in commands if name in results and
+                    results[name].get("symbolization_warnings", {}).get("status") == "warning"}
+        results["symbol_quality"] = {
+            "status": "warning" if warnings else "not_assessed",
+            "warning_steps": warnings,
+            "checked_scope": "last_4096_stderr_bytes_per_step",
+            "note": "Decode/TID coverage is separate from symbol or unwind quality. "
+                    "Warnings do not establish cache corruption; absent warnings do not prove fidelity.",
+        }
+        results["elapsed_seconds"] = time.monotonic() - started
+        # Offline progress readers can inspect this while a command is running.
+        # Replace atomically so they never observe a half-written JSON object.
+        dump_json(manifest_temp, results)
+        os.replace(manifest_temp, manifest)
+
+    def run_step(name, argv):
+        output = output_dir / (prefix + name + ".txt")
+        errors = output_dir / (prefix + name + ".stderr")
+        item = {"status": "running", "argv": argv, "returncode": None,
+                "elapsed_seconds": 0, "stdout_bytes": 0, "stderr_bytes": 0,
+                "stderr_tail": "", "reason_code": None}
+        results[name] = item
+        results["active_step"] = name
+        publish()
+        step_started = time.monotonic()
+        remaining = deadline - step_started - reserve
+        process = None
+        try:
+            if remaining <= 0:
+                item.update(status="budget_exhausted", reason_code="decode_budget_exhausted")
+                return
+            with output.open("xb") as stdout, errors.open("xb") as stderr:
+                process = subprocess.Popen(argv, stdout=stdout, stderr=stderr,
+                    start_new_session=True, env={**os.environ, "LC_ALL": "C"})
+                process.wait(timeout=remaining)
+                item.update(status="valid" if process.returncode == 0 else "failed",
+                            returncode=process.returncode,
+                            reason_code=None if process.returncode == 0 else "perf_exit_nonzero")
+        except subprocess.TimeoutExpired:
+            item.update(status="timeout", reason_code="decode_step_timeout")
+        except OSError as exc:
+            item.update(status="failed", reason_code="decode_command_os_error",
+                        error=type(exc).__name__ + ": " + str(exc))
+        except BaseException as exc:
+            item.update(status="interrupted", reason_code="decode_interrupted",
+                        error=type(exc).__name__)
+            raise
+        finally:
+            if process is not None and process.poll() is None:
+                # This also runs for Ctrl-C in the offline decoder. Symbolizer
+                # children share our freshly-created group and must not survive.
+                try:
+                    os.killpg(process.pid, signal.SIGKILL)
+                except ProcessLookupError:
+                    pass
+                process.wait(timeout=5)
+            if process is not None:
+                item["returncode"] = process.returncode
+            item["elapsed_seconds"] = time.monotonic() - step_started
+            item["stdout_bytes"] = output.stat().st_size if output.is_file() else 0
+            item["stderr_bytes"] = errors.stat().st_size if errors.is_file() else 0
+            item["stderr_tail"] = _decode_stderr_tail(errors)
+            item["stderr_tail_truncated"] = item["stderr_bytes"] > 4096
+            item["symbolization_warnings"] = _decode_symbol_warnings(
+                item["stderr_tail"], item["stderr_bytes"])
+            results["active_step"] = None
+            publish()
+
+    try:
+        publish()
+        for name, argv in commands.items():
+            run_step(name, argv)
+            # Validate each completed artifact now, before a later DWARF pass
+            # can consume the budget. Never recompute completed coverage later.
+            if name == inventory_name:
+                inventory = _decode_inventory(
+                    output_dir / (prefix + name + ".txt"), results[name]["status"], deadline)
+            elif name in reports:
+                reports[name] = _decode_report_inventory(
+                    output_dir / (prefix + name + ".txt"), results[name]["status"],
+                    inventory["tids"], deadline)
+            publish()
+        results["reason_codes"] = [
+            name + ":" + item["reason_code"] for name in commands
+            if (item := results[name]).get("reason_code")]
+        results["reason_codes"].extend(results["thread_coverage"]["reason_codes"])
+        results["status"] = "valid" if not results["reason_codes"] else "incomplete"
+    except BaseException as exc:
+        results["status"] = "interrupted"
+        results["active_step"] = None
+        results["reason_codes"] = ["decode_interrupted:" + type(exc).__name__]
+        raise
+    finally:
+        publish()
+    return results
+
+
 class Agent:
     def __init__(self):
         self.children = {}
@@ -194,118 +468,12 @@ class Agent:
 
     def decode_profile(self, request):
         role = request["role"]
-        budget = float(request.get("timeout_seconds", 300))
-        if not math.isfinite(budget) or not 0 < budget <= 3600:
-            raise ValueError("decode timeout_seconds must be finite and in (0, 3600]")
-        started = time.monotonic()
-        deadline = started + budget
-        path = self.path(role + ".perf-record.data")
-        if not path.exists():
-            return {"status": "not_collected"}
-        commands = {
-            "header": ["perf", "script", "-i", str(path), "--header-only"],
-            "buildids": ["perf", "buildid-list", "-i", str(path)],
-            "self": ["perf", "report", "-i", str(path), "--stdio", "--no-children",
-                     "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol",
-                     "--call-graph", "graph,0,0,callee", "--field-separator", "\t"],
-            "children": ["perf", "report", "-i", str(path), "--stdio", "--children",
-                         "--show-nr-samples", "--percent-limit", "0", "--sort", "pid,dso,symbol",
-                         "--call-graph", "graph,0,0,caller", "--field-separator", "\t"],
-            "script": ["perf", "script", "-i", str(path), "--header",
-                       "-F", "comm,pid,tid,cpu,time,event,period,ip,sym,dso"],
-        }
-        results = {"status": "decoding", "timeout_seconds": budget}
-        manifest = self.path(role + ".perf-record.decode.json")
-        for name, argv in commands.items():
-            remaining = deadline - time.monotonic()
-            if remaining <= 0:
-                results[name] = {"status": "budget_exhausted", "argv": argv}
-                dump_json(manifest, results)
-                continue
-            output = self.path(role + ".perf-record." + name + ".txt")
-            errors = self.path(role + ".perf-record." + name + ".stderr")
-            with output.open("wb") as stdout, errors.open("wb") as stderr:
-                process = None
-                try:
-                    process = subprocess.Popen(argv, stdout=stdout, stderr=stderr,
-                                               start_new_session=True, env={**os.environ, "LC_ALL": "C"})
-                    process.wait(timeout=remaining)
-                    results[name] = {"status": "valid" if process.returncode == 0 else "failed",
-                                     "returncode": process.returncode, "argv": argv}
-                except subprocess.TimeoutExpired:
-                    results[name] = {"status": "timeout", "argv": argv}
-                except OSError as exc:
-                    results[name] = {"status": "failed", "argv": argv,
-                                     "error": type(exc).__name__ + ": " + str(exc)}
-                finally:
-                    if process is not None and process.poll() is None:
-                        # perf may own symbolizer subprocesses. Keep a timed-out
-                        # decode from leaving them running after the RPC returns.
-                        try:
-                            os.killpg(process.pid, signal.SIGKILL)
-                        except ProcessLookupError:
-                            pass
-                        process.wait(timeout=5)
-            dump_json(manifest, results)
-        # Read TIDs from samples, not only final /proc: a worker may exit before decode.
-        tids = set()
-        script = self.path(role + ".perf-record.script.txt")
-        inventory_complete = results["script"]["status"] == "valid"
-        if script.exists():
-            with script.open(errors="replace") as stream:
-                for line in stream:
-                    if time.monotonic() >= deadline:
-                        inventory_complete = False
-                        break
-                    match = re.search(r"\s(\d+)/(\d+)\s+\[", line)
-                    if match:
-                        tids.add(int(match.group(2)))
-        # perf's `pid` sort key is command + task TID, not process aggregation.
-        # The two reports above already retain every thread and every symbol
-        # (zero symbol/callgraph thresholds, unlimited callgraph rows).
-        # Re-decoding the same data once per TID was both
-        # redundant and unbounded in thread count (and silently capped at 256).
-        reports_valid = all(results[name]["status"] == "valid" for name in ("self", "children"))
-        reported = {}
-        for name in ("self", "children"):
-            report_tids = set()
-            column, pid_first, complete = None, True, results[name]["status"] == "valid"
-            report = self.path(f"{role}.perf-record.{name}.txt")
-            if report.is_file():
-                with report.open(errors="replace") as stream:
-                    for line in stream:
-                        if time.monotonic() >= deadline:
-                            complete = False
-                            break
-                        fields = [field.strip() for field in line.split("\t")]
-                        if line.startswith("#"):
-                            for index, field in enumerate(fields):
-                                key = field.lstrip("# ").lower()
-                                if key in ("pid:command", "command:pid"):
-                                    column, pid_first = index, key == "pid:command"
-                        elif column is not None and len(fields) > column:
-                            match = re.search(r"^(\d+):" if pid_first else r":(\d+)$", fields[column])
-                            if match:
-                                report_tids.add(int(match.group(1)))
-            reported[name] = {"tids": sorted(report_tids), "complete": complete and column is not None,
-                              "missing_sampled_tids": sorted(tids - report_tids)}
-        present_in_both = set(reported["self"]["tids"]) & set(reported["children"]["tids"])
-        coverage_valid = inventory_complete and reports_valid and bool(tids) and all(
-            item["complete"] and not item["missing_sampled_tids"] for item in reported.values())
-        results["thread_coverage"] = {
-            "status": "valid" if coverage_valid else "incomplete",
-            "requested": request.get("per_thread", True),
-            "sampled_tids": sorted(tids), "inventory_complete": inventory_complete,
-            "reported_tids": sorted(tids & present_in_both), "report_inventory": reported,
-            "omitted_due_to_limit": 0,
-            "representation": "self/children reports grouped by command and task TID (perf sort pid)",
-            "reports": {name: f"{role}.perf-record.{name}.txt" for name in ("self", "children")},
-            "note": "sampled TIDs come from perf script; no samples for a thread does not prove zero work"}
-        results["status"] = "valid" if coverage_valid and all(
-            results[name]["status"] == "valid" for name in commands) else "incomplete"
-        results["elapsed_seconds"] = time.monotonic() - started
-        dump_json(manifest, results)
-        return results
+        return decode_perf_file(
+            self.path(role + ".perf-record.data"), self.root, role,
+            timeout_seconds=request.get("timeout_seconds", 300),
+            per_thread=request.get("per_thread", True),
+            detail=request.get("detail", "summary"),
+            inline=request.get("inline", False))
 
     def close(self):
         for role in reversed(list(self.children)):

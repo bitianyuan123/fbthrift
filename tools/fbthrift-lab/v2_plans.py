@@ -388,7 +388,8 @@ def build_plan(base, namespace, name, cases, purpose, *,
                 plan["profile"]["events"] = checked_perf_events(perf_events)
             elif profile == "perf-record":
                 plan["profile"].update(
-                    frequency=99, call_graph="dwarf,8192", decode=True, per_thread=True)
+                    frequency=99, call_graph="dwarf,8192", decode=True, per_thread=True,
+                    decode_timeout_seconds=300, detail="summary", inline=False)
     return plan
 
 

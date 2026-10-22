@@ -10,10 +10,83 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from host_agent import Agent
-from profile_report import main, perf_stat, profile_role
+from profile_report import decode_summary, main, perf_stat, profile_role, read_decode_summary
 
 
 class ProfileReportTests(unittest.TestCase):
+    def test_decode_failure_summary_keeps_cost_reason_and_coverage_without_unbounded_output(self):
+        manifest = {"status": "incomplete", "elapsed_seconds": 300.1,
+                    "detail": "summary", "inline": False,
+                    "children": {"status": "timeout", "returncode": None,
+                                 "elapsed_seconds": 299.8, "reason_code": "timeout",
+                                 "stderr_tail": "x" * 9000, "stdout_bytes": 99},
+                    "script": {"status": "valid", "returncode": 0, "elapsed_seconds": .2},
+                    "thread_coverage": {"status": "incomplete", "inventory_complete": True,
+                        "sampled_tids": list(range(100)), "reported_tids": [1],
+                        "reason_codes": ["missing_report_tids"],
+                        "report_inventory": {"children": {"missing_sampled_tids": list(range(100))}}}}
+        result = decode_summary(manifest)
+        self.assertEqual(result["failed_steps"], ["children"])
+        self.assertEqual(result["elapsed_seconds"], 300.1)
+        self.assertEqual(result["steps"]["children"]["elapsed_seconds"], 299.8)
+        self.assertEqual(result["steps"]["children"]["stderr_tail_omitted_chars"], 7976)
+        self.assertEqual(result["thread_coverage"]["sampled_tids_count"], 100)
+        self.assertEqual(result["thread_coverage"]["sampled_tids_omitted"], 68)
+        self.assertEqual(result["representation"], "pid_tid_inventory_without_callchains")
+        self.assertLess(len(json.dumps(result)), 4096)
+        self.assertEqual(decode_summary({"status": "valid"})["representation"], "unknown")
+
+    def test_decode_manifest_read_distinguishes_absent_invalid_oversized_and_failed(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "decode.json"
+            self.assertEqual(read_decode_summary(path)["artifact_status"], "missing")
+            for contents in ("{broken", "[]", b"\xff"):
+                path.write_bytes(contents.encode() if isinstance(contents, str) else contents)
+                self.assertEqual(read_decode_summary(path)["artifact_status"], "invalid")
+            path.write_text("x" * 20)
+            with mock.patch("profile_decode_summary.DECODE_MANIFEST_LIMIT_BYTES", 10):
+                self.assertEqual(read_decode_summary(path)["artifact_status"], "oversized")
+            path.write_text(json.dumps({"status": "incomplete", "detail": "full",
+                                        "self": {"status": "failed", "returncode": 1}}))
+            result = read_decode_summary(path)
+            self.assertEqual(result["artifact_status"], "recorded")
+            self.assertEqual(result["status"], "incomplete")
+            self.assertEqual(result["representation"], "script_with_callchains")
+
+    def test_zero_exit_symbol_warning_is_visible_and_not_a_quality_pass(self):
+        warning = {"status": "warning", "checked_scope": "last4096stderrbytes",
+                   "stderr_truncated": True, "warning_lines_in_checked_tail": 1,
+                   "examples": ["addr2line could not read first record " + "x" * 1000] * 8}
+        result = decode_summary({"status": "valid", "children": {
+            "status": "valid", "returncode": 0, "symbolization_warnings": warning},
+            "symbol_quality": {"status": "warning", "warning_steps": {"children": warning}}})
+        self.assertEqual(result["status"], "valid")
+        self.assertEqual(result["symbol_quality"]["status"], "warning")
+        self.assertTrue(result["steps"]["children"]["symbolization_warnings"]["stderr_truncated"])
+        self.assertEqual(len(result["symbol_quality"]["warning_steps"]["children"]["examples"]), 2)
+        self.assertEqual(result["symbol_quality"]["warning_steps"]["children"]["omitted_examples"], 6)
+        self.assertEqual(decode_summary({"status": "valid"})["symbol_quality"]["status"], "not_recorded")
+        represented = decode_summary({"status": "valid", "detail": "summary", "representation": {
+            "script": "pid/tid sample inventory", "callchains": "raw_only", "inline_expansion": False}})
+        self.assertEqual(represented["representation"]["callchains"], "raw_only")
+
+    def test_profile_report_reads_decode_artifact_and_preserves_independent_runner_error(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "server").mkdir()
+            execution = {"effective_plan": {"profile": {"decode": False}},
+                         "profiles": {"server": {"status": "valid_tool_exit",
+                            "decode": {"status": "error", "error": "RPC timeout"}}}}
+            result = profile_role(root, "server", "perf-record", execution)
+            self.assertEqual(result["decode"]["artifact_status"], "missing")
+            self.assertFalse(result["decode_requested"])
+            self.assertEqual(result["runner_decode"]["error"], "RPC timeout")
+            (root / "server/server.perf-record.decode.json").write_text(
+                json.dumps({"status": "incomplete", "children": {"status": "timeout"}}))
+            result = profile_role(root, "server", "perf-record", execution)
+            self.assertEqual(result["decode"]["artifact_status"], "recorded")
+            self.assertEqual(result["decode"]["failed_steps"], ["children"])
+
     def test_counts_running_fraction_and_missing_are_distinct(self):
         value = perf_stat("# comment\n100.50;msec;task-clock;100500000;100.00;;\n"
                           "12000;;cycles;90000000;75.00;;\n"

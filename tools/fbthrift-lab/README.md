@@ -98,6 +98,47 @@ python3 tools/fbthrift-lab/run.py "$RUN/v2-plans/concurrency-small.json" \
 
 在同一制品功能已通过、两端资源和设备能力满足之后执行。该命令不会再次构建或部署。修改 JSON 应另存新文件，保留实际输入、身份记录和新输出目录。
 
+## 已有 perf.data 的解码
+
+解码失败时先重用原件，不重新运行负载。在采样端、保留原始二进制和 DSO 的环境执行：
+
+```bash
+python3 tools/fbthrift-lab/decode_profile.py \
+  /absolute/path/server.perf-record.data \
+  --role server --output /tmp/fbthrift-perf-redecode-001
+```
+
+输出目录必须不存在。默认 `summary` 生成无栈采样线程清单、flat self 和累计 children，
+不展开内联函数；原始调用链保留在 `.data`。`--detail full` 另导出一份采样调用链，
+`--inline` 显式增加内联展开；两种模式都受 `--timeout-seconds` 总预算约束。
+返回 0/2 分别表示报告覆盖完整/不完整，符号和 unwind 质量单独检查。
+工具保留输入 SHA256、工具身份和每步诊断，不修改旧 run.json 或失败记录。
+线上自动解码对应 `profile.detail/inline/decode_timeout_seconds`，默认 `summary/false/300`。
+已知 addr2line 故障及本轮具体恢复命令见[诊断参考](../../docs/fbthrift-analysis/20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)和[操作指南](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#02-只修复已有-perfdata-的解码)。
+
+## 原计划未执行项补采
+
+原工作流停止后，先生成清单；这一步没有新负载：
+
+```bash
+python3 tools/fbthrift-lab/profile_recovery.py /absolute/path/results/v2-perf-record \
+  --output /tmp/fbthrift-recovery-001
+```
+
+已有原件的解码失败列为 `redecode_existing`，业务/清理/采集失败或缺原件列为
+`review_required`，只有没有任何执行记录的项进入 `retry-indices.json`。
+未启动的层可用 `--plan` 指定原始保存计划。检查清单及原件后，非空索引才执行：
+
+```bash
+python3 tools/fbthrift-lab/run.py /tmp/fbthrift-recovery-001/retry-plan.json \
+  --indices-file /tmp/fbthrift-recovery-001/retry-indices.json \
+  --continue-diagnostics --output /tmp/fbthrift-missing-001
+```
+
+筛选保留原计划顺序、index、repeat；新目录保留原计划、选择哈希和单独分析。
+它不自动合并多轮结果、不修复旧 status，也不增加功能/control/stat。
+双端工具更新、已有 stat 分析和 BPF 补采见上述操作指南第 0 节。
+
 ## 数据与分母
 
 每轮目录：
@@ -278,12 +319,13 @@ CPU/EVB 方法与轮询/唤醒策略，完整矩阵见[全景设计](../../docs/
 ```json
 {"profile": {"mode": "perf-record", "frequency": 99,
              "call_graph": "dwarf,8192", "duration_seconds": 10,
-             "decode": true, "per_thread": true, "decode_timeout_seconds": 300}}
+             "decode": true, "per_thread": true, "decode_timeout_seconds": 300,
+             "detail": "summary", "inline": false}}
 ```
 
 采样在 runner 观察到 warmup 时间结束后启动，附着和工具初始化有延迟，
 采样窗口不等于应用 measure 窗口。不能把 perf 的 CPU 值直接除以应用成功数。
-perf record 在原机执行固定五次解码，默认总预算 300 秒（`profile.decode_timeout_seconds` 可设大于 0、至多 3600 秒），self/children 按 pid,dso,symbol 一次保留全部有样本 TID，并用 script 样本清单核验覆盖；不再逐 TID 重读整个文件。先回收业务与原始采样，再解码；超时保留不完整状态与原始文件。
+perf record 默认在原机先读无栈 TID 清单，再生成 header/build IDs、flat self/累计 children；summary 共五条命令，full 额外导出一份带调用链的 script。默认关闭内联展开，总预算 300 秒（`profile.decode_timeout_seconds` 可设大于 0、至多 3600 秒）。每份报告完成即核验线程覆盖；先回收业务与原始采样，再解码，超时保留不完整状态、原件和已核验结果。详细恢复用法见上文。
 没有某线程的样本不等于它没有成本。`self` 与 `children` 是两种归属方式，
 不可相加；PMU sample count 不是函数调用次数。
 

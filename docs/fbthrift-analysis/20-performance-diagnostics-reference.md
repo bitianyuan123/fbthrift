@@ -153,7 +153,7 @@ sequenceDiagram
 | `/proc` 两次快照 | 明确读取起止，可能跨采样成本 | 同 PID/start_ticks 的增量和实际间隔 | 进程退出缺记录当 0；新 PID 复用接到旧曲线上 |
 | perf / BPF | profiler attach 到停止，两个端点起止也不完全相同 | 同一次采集内 IPC、事件比例、每秒事件、热点 | profiler lifetime cycles / 测量窗口成功 RPC 数 |
 
-runner 在自身计时到预热时长后发起 profiler attach，并不是从应用读取 measureBegin 后同步启用；建链快慢也影响重叠程度。host agent 显式写入 `profiler_lifetime; not_exact_application_measure_window`。见[runner attach](../../tools/fbthrift-lab/run.py#L425)、[host agent](../../tools/fbthrift-lab/host_agent.py#L152)。延长稳态能减少边界相对影响，但不会自动建立严格同窗证据。
+runner 在自身计时到预热时长后发起 profiler attach，并不是从应用读取 measureBegin 后同步启用；建链快慢也影响重叠程度。host agent 显式写入 `profiler_lifetime; not_exact_application_measure_window`。见[runner attach](../../tools/fbthrift-lab/run.py#L553)、[host agent](../../tools/fbthrift-lab/host_agent.py#L426)。延长稳态能减少边界相对影响，但不会自动建立严格同窗证据。
 
 平均批量 `send_wrs/post_calls`、signaled 比例、空轮询比例可用于同一连接生命周期的线索；先核对字段包含何种数据/控制 WR、零分母、阶段和采集完整性。多个连接合并应先求分子分母之和，再求比值，不能平均各连接的比例。两端实际内存是进程共享池时尤其不能重复加总。
 
@@ -169,7 +169,7 @@ runner 在自身计时到预热时长后发起 profiler attach，并不是从应
 
 `profile_report.py` 的小摘要保留事件值、单位、runtime ns、running percent 与 multiplexed 状态，并报告缺失/无法解析；它不把计数归一化成 RPC。collector 同时保存有界 sysfs PMU 清单（设备数和事件文件名数均有上限，遗漏显式记录），只表示目标机公开了这些条目，不证明权限、事件可用或计数覆盖。Uncore/内存控制器事件通常还需要核对其 CPU/设备级 scope，不可自动归属目标 PID。[摘要工具](../../tools/fbthrift-lab/profile_report.py)、[PMU inventory](../../tools/fbthrift-lab/collect.py#L69)
 
-`perf-record` 当前按 PID 采样，默认 99 Hz、`dwarf,8192`，保存时间、CPU、period，生成 self、children 与 TID 报告。self 是函数本体样本，children 包含子调用，不应逐行累加 children 百分比。先检查真实 build ID、符号库、unknown 栈、有效样本与采集错误。DWARF 抓用户栈有成本；改 frame-pointer 方案前必须确保被测二进制和关键依赖保留 frame pointer，不能只改 perf 参数。[采集/解码实现](../../tools/fbthrift-lab/host_agent.py#L169)、[perf-record 文档](https://man7.org/linux/man-pages/man1/perf-record.1.html)
+`perf-record` 当前按 PID 采样，默认 99 Hz、`dwarf,8192`，保存时间、CPU、period，生成 self、children 与 TID 报告。self 是函数本体样本，children 包含子调用，不应逐行累加 children 百分比。先检查真实 build ID、符号库、unknown 栈、有效样本与采集错误。DWARF 抓用户栈有成本；改 frame-pointer 方案前必须确保被测二进制和关键依赖保留 frame pointer，不能只改 perf 参数。[采集/解码实现](../../tools/fbthrift-lab/host_agent.py#L441)、[perf-record 文档](https://man7.org/linux/man-pages/man1/perf-record.1.html)
 
 热点优先按职责归类：业务/编解码、IOBuf/分配、Rocket parse/dispatch、URMA post/poll/slot scan、provider、libc、内核网络、调度。没有样本的线程不代表没有工作；只有 3 秒或少量样本时，不据几个百分点决定重构。
 
@@ -199,9 +199,9 @@ CPU、内存、IO PSI 表示资源压力造成的停顿；关注同窗口 `total
 
 `bpf-syscalls` 按 TID / syscall ID 聚合次数、负返回与 enter→exit 墙钟。长 futex/epoll 等可能是正常空闲，也可能是等待关键资源；要与吞吐、线程职责、offcpu 和应用队列一起看。该时间含调度影响，不能直接当内核实际执行 CPU 时间。
 
-`bpf-offcpu` 记录 switch-out→switch-in，保留离开时状态；只有核验目标 `sched_switch` 格式后才区分 runnable/preempt 并生成 runqueue 估计。睡眠到唤醒与唤醒到运行是两段；不能把所有离开 CPU 的时间称为调度器排队。当前脚本是聚合直方图，**没有通用 off-CPU 栈采集**，也没有完整锁竞争对象归因。[格式核验](../../tools/fbthrift-lab/host_agent.py#L256)、[脚本生成](../../tools/fbthrift-lab/host_agent.py#L378)
+`bpf-offcpu` 记录 switch-out→switch-in，保留离开时状态；只有核验目标 `sched_switch` 格式后才区分 runnable/preempt 并生成 runqueue 估计。睡眠到唤醒与唤醒到运行是两段；不能把所有离开 CPU 的时间称为调度器排队。当前脚本是聚合直方图，**没有通用 off-CPU 栈采集**，也没有完整锁竞争对象归因。[格式核验](../../tools/fbthrift-lab/host_agent.py#L486)、[脚本生成](../../tools/fbthrift-lab/host_agent.py#L608)
 
-BPF 工具正常退出或只打印 `target_pid` 不足以证明采到了目标事件。当前入口要求存在相应的实际聚合记录；只有表头、脚本编译信息或没有聚合数据应视为缺少采集证据，而不是“没有 syscall / 没有等待”。[聚合证据核验](../../tools/fbthrift-lab/host_agent.py#L318)
+BPF 工具正常退出或只打印 `target_pid` 不足以证明采到了目标事件。当前入口要求存在相应的实际聚合记录；只有表头、脚本编译信息或没有聚合数据应视为缺少采集证据，而不是“没有 syscall / 没有等待”。[聚合证据核验](../../tools/fbthrift-lab/host_agent.py#L548)
 
 进一步加 uprobe/kprobe 时，先枚举目标实际 probe/符号，限定 PID/TID、采集时间和聚合容量；优先已有稳定 tracepoint。bpftrace 语法与版本有关，当前部署版本和生成脚本应随结果保留。其 tracepoint/用户态探针及聚合用法参见 [bpftrace 官方教程](https://github.com/bpftrace/bpftrace/blob/master/docs/tutorial_one_liners.md?plain=1)。新增探针是专项实验，不能声称现有入口已经自动覆盖所有锁、注册函数或硬件提交。
 
@@ -299,8 +299,64 @@ TX 容量推理不是要求一次容纳所有请求全部分片；实现可以�
 
 当前流程在两端停止后，先回收原始文件并把端点退出状态、验收与 `artifact_retrieval` 写入 `run.json`，再解码。读取文件先落 `.part`，完整后替换，失败不会覆盖已有完整证据。每端 `profile.decode_timeout_seconds` 默认 300 秒、上限 3600 秒；RPC 等待另留 60 秒余量。超时的解码进程组会被停止，后续指令不能消费此前迟到的 RPC 回应。
 
-解析固定生成 header、build IDs、self、children、script。self/children 按 `pid,dso,symbol` 分组，保留所有采样线程及符号，不再生成最多 256 份单线程重复报告。`*.decode.json` 记录采样 TID 清单、报告位置、实际用时、预算和完整性；没有样本的线程不等于没有工作。原始 `.data` 始终保留，便于在目标机进一步查询。
+10 月 22 日的第二次故障说明“固定五条命令”还不够：`panorama-uh0KtPd9` 首项业务有效，但 self/children 仍输出零阈值、不限行调用树，children 用尽共用的 300 秒预算，script 没有启动。线程清单和报告核验放在全部命令之后，连已完成的 self 都未核验。随后收到的 children stderr 末 20 行均为 `addr2line ... could not read first record`，路径对应采样服务端 Build ID `832221c032f87c3feaccdeb2815ea195d93fee57`。[本次现场证据](validation/20261022-perf-record-decode-failure.json)
+
+当前解码配置与执行顺序如下；完整源码是 [decode_perf_file()](../../tools/fbthrift-lab/host_agent.py)，伪代码中的核验会立刻完成，不等后面的重解析结束：
+
+```python
+profile = dict(mode="perf-record", frequency=99, call_graph="dwarf,8192",
+               decode=True, decode_timeout_seconds=300,
+               detail="summary", inline=False, per_thread=True)
+
+# 每端先保全 .data、业务 JSONL、退出状态；全部负载已停止。
+script = perf_script(hide_call_graph=True, fields="pid,tid")
+sampled_tids = validate_inventory(script)  # 先取得线程集合，不做 DWARF/符号展开
+header = perf_header()
+buildids = perf_buildid_list()
+self_report = perf_report(children=False, call_graph="none", inline=False)
+validate_report_tids(self_report, sampled_tids)
+children_report = perf_report(children=True, call_graph="none", inline=False)
+validate_report_tids(children_report, sampled_tids)
+```
+
+self/children 仍按 `pid,dso,symbol` 分组，零百分比阈值保留有样本的线程和符号，但不再逐符号打印调用树。self 是本体热点；children 仍做调用链累计，因此仍需要 DWARF 展开。关闭 inline 指关闭内联函数的源码级展开，不等于关闭物理调用链回溯。children 百分比不能相加解释为总 CPU。summary 的 `script.txt` 是无栈 PID/TID 清单；调用链原件始终保存在 `.data`。[perf report 选项](https://man7.org/linux/man-pages/man1/perf-report.1.html)
+
+`detail="full"` 先生成独立 `inventory.txt`，再执行上述平面报告，最后只生成一份带符号的完整采样调用链 `script.txt`。它使用采集文件中已有的用户栈，不改变采样频率或重新执行 RPC。`inline=True` 是额外的内联展开选择，会显式传 `--inline`；默认 `--no-inline`。full 也受总预算限制。这里的“完整”指请求导出采样中已有的链，不保证 8192 字节用户栈没有截断、每帧都可展开或依赖符号齐全。
+
+`*.decode.json` 记录 `detail/inline/representation`、步骤顺序、每步用时、输出字节、返回码、失败原因及有界 stderr。总预算中留出核验时间；后续 children/full 超时不会清空已经完成的线程清单和 self 核验。`thread_coverage` 仅证明采样 TID 在报告中出现；`symbol_quality` 单独标记已观测到的解析警告，没有告警仍是 `not_assessed`。没有样本的线程不等于没有工作。
+
+上游 perf 在读取 addr2line 子进程第一条响应失败时会输出上述 warning；原因可能在读取等待、子进程失败或工具/输出格式，不能仅凭这句话判断缓存 ELF 损坏。[perf 源码](https://raw.githubusercontent.com/torvalds/linux/v6.6/tools/perf/util/srcline.c) 操作者后续检查确认：perf 是该机发行版的 6.6 构建，`libdw-dwarf-unwind=on`、`libbfd=OFF`、`libunwind=OFF`；使用 `/usr/bin/addr2line`，GNU Binutils 2.41。缓存是带 debug_info、未 strip 的 AArch64 ELF，file/readelf 都给出与采样一致的 Build ID。因此不能把 libunwind 关闭解释成没有 DWARF 回溯，也不能再把“缓存不存在/架构不符/Build ID 不同”列为本例已成立的原因。仍需核对地址解析响应时间、具体调试节和工具交互。检查命令保留如下：
+
+```bash
+LAB_ELF=/root/.debug/.build-id/83/2221c032f87c3feaccdeb2815ea195d93fee57/elf
+perf version --build-options
+command -v addr2line
+addr2line --version
+file -L "$LAB_ELF"
+readelf -n "$LAB_ELF" | sed -n '/Build ID/p'
+readelf -SW "$LAB_ELF" | grep -E 'debug_info|debug_line|symtab'
+LAB_ADDR=$(nm -n --defined-only "$LAB_ELF" | awk '$3=="main" {address="0x"$1} END {print address}')
+if [ -n "$LAB_ADDR" ]; then
+  time timeout 10 addr2line -e "$LAB_ELF" -a -i -f "$LAB_ADDR"
+fi
+```
+
+最后一项只验证 `main` 的一次地址解析及耗时，不代表所有采样地址或 perf 的持续请求协议都正确。若 ELF 的 Build ID 不符、文件缺失或读取失败，先保留证据并恢复对应版本；若独立 addr2line 正常但 perf 内联仍报错，再核对该机 perf/binutils 组合。不要未经检查删除整个 build-ID 缓存、重编二进制或用屏蔽 warning 代替修复。
+
+已有 `.data` 用 [decode_profile.py](../../tools/fbthrift-lab/decode_profile.py) 在新目录重解码，命令见[操作指南第 0.2 节](19-performance-diagnostics-workflow.md#02-只修复已有-perfdata-的解码)。输出包含输入文件和解码器哈希，原始 run.json 和失败状态保持不变；重解码成功不等于原采样运行成为无采样基线。控制端对原件回收、解码和报告回收输出阶段开始/结束和 15 秒进度；两端解码目前仍按顺序执行，进度记录可区分文件传输与解析等待。
 
 `workload_status=completed` 表示业务证据独立完成；整体 `status=failed` 仍可能来自 `profile_decode` / `profile_retrieval`。只有两端退出成功、原始证据已回收、传输/特性验收通过且没有业务/清理错误时，显式 `--continue-diagnostics` 才能继续其他组；最终工作流仍报告诊断不完整。正式性能分析不会把这些失败的采样运行自动补成有效基线。
 
 这次改造缩短解码工作量并保全证据，不改变 profiled RPC 的工作负载，也不能用“解码更快”作为 URMA 数据路径性能提升。
+
+## 12. 已完成 stat 后的补采合同
+
+本次用户确认 perf-stat 全部采完；当前应读取已有 control/app/stat/proc 原件，补 record/BPF 的缺口。[操作指南第 0 节](19-performance-diagnostics-workflow.md#0-从已完成-perf-stat-的阶段继续)给出完整块。`run-server1.sh --suites perf-record` 仍会追加功能和 control；它用于新实验，不能当作精确补采命令。
+
+`profile_recovery.py` 只读某一层原始结果和原计划，按 `(matrix_index, repeat_index, parameters)` 匹配执行证据。只将没有任何 run 记录/目录的项写入 `retry-indices.json`；原件齐全的解码失败列为 `redecode_existing`，业务/清理/collector 失败或原件缺失列为 `review_required`。记录损坏、不匹配、重复或仍在运行会拒绝生成筛选结果。补采只改变报告展示配置，不改变事件、频率、DWARF 栈大小、负载、端点或用户的解码预算。
+
+`run.py --indices-file` 保留原 matrix 顺序、repeat 和 index，保存筛选来源及哈希，在新目录执行；它不会推断索引是否安全，须使用已核对的 recovery 清单。空、重复、非整数或越界索引被拒绝，不会解释成“全部”。工具目前不自动合并原结果、离线重解码和多个补采批次；不能反复使用旧清单而把重复执行称为新缺口。
+
+重新分析旧 workflow 时，analysis-only 在新目录写报告而不复制原件；`system_report --artifact-root OLD_RUN` 明确分开分析目录和原件目录。原始 `.data` 与新解码 manifest、原 run 与补采 selection 都要保留关联。具体实现见 [profile_recovery.py](../../tools/fbthrift-lab/profile_recovery.py)、[run.py](../../tools/fbthrift-lab/run.py)、[system_report.py](../../tools/fbthrift-lab/system_report.py)。
+
+Redis 的采集经验用于选择工具和验证统计口径，不将 Redis 数字迁移为 fbthrift 的性能结论：stat/proc 先判断哪个线程运行/等待，应用 PROF 给阶段，record 补 on-CPU 路径，BPF 补系统调用/睡眠/调度；已有原件优先离线解码，已取得页统计时只补缺少的 VMA 关联。历史提交、来源路径和本地回归见[工程验证](validation/20261022-perf-record-recovery.json)。

@@ -15,6 +15,7 @@ import re
 
 from analyze import measurement_signature
 from host_agent import bpf_capture_evidence
+from profile_decode_summary import decode_summary, read_decode_summary
 
 
 def number(text):
@@ -122,7 +123,15 @@ def profile_role(directory, role, mode, execution):
         if mode == "perf-record":
             report["hotspots"] = str(root / (role + ".perf-record.self.txt"))
             report["callers"] = str(root / (role + ".perf-record.children.txt"))
-            report["thread_coverage"] = str(root / (role + ".perf-record.decode.json"))
+            manifest = root / (role + ".perf-record.decode.json")
+            report["thread_coverage"] = str(manifest)  # Legacy source-path field.
+            report["decode"] = read_decode_summary(manifest)
+            if "decode" in metadata:
+                # A missing/corrupt artifact never becomes "recorded" through
+                # this independent runner copy, but its error is still useful.
+                report["runner_decode"] = decode_summary(metadata["decode"])
+            requested = execution.get("effective_plan", {}).get("profile", {})
+            report["decode_requested"] = requested.get("decode", True)
     return report
 
 

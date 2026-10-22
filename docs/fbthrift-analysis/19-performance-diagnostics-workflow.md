@@ -1,12 +1,129 @@
 # TCP / URMA 性能画像：操作指南
 
-本页用于当前 **server1 / agent1**，所有命令在 **server1** 执行。目标是先认识整体负载：比较 TCP、URMA SEND、WRITE_IMM、READ 在不同消息大小、在途请求、连接数、方法和轮询方式下的表现，同时收集应用、CPU、内存、调度、网络与 IO 证据。**全景画像是默认第一轮；单点诊断用于后续验证假设。**
+本页用于当前 **server1 / agent1**，除明确标注外，所有命令在 **server1** 执行。比较 TCP、URMA SEND、WRITE_IMM、READ 的负载和系统开销；当前已进入读取现有结果、修复 record 解码、补齐缺项的阶段。
 
 本页只给操作。完整矩阵、分析产物和扩展实验见[全景实验设计](21-performance-panorama.md)，字段、时延边界和工具局限见[分析参考](20-performance-diagnostics-reference.md)。环境恢复及功能验收沿用[双机操作指南](16-two-host-workflow.md)。
 
-**收到 `diag2.log` 后的下一步：更新代码，执行下方第 1 步完整块，再执行第 2 步查看结果。** 本轮修复 perf 解码超时并修改传输热路径，所以需要重新构建部署和功能门禁；命令已包含这些阶段。旧目录 `panorama-NKshIoFd/run` 保留作为改前证据，不能向其中续写新版本结果。改前的 319 项完成情况、78 条件性能和未采到的部分见[结果分析](22-panorama-results-and-optimization.md)。
+**当前从第 0 节继续：操作者已确认 perf-stat 全部采完，record 进展慢且解码失败。** 先读取本轮结果和原件，再补没有执行过的条件；不重新跑已经完成的 stat。第 1 节保留给需要重新构建部署、采集新负载的实验。旧目录 `panorama-NKshIoFd/run` 是改前证据；其 319 项完成情况和 78 条件成绩见[结果分析](22-panorama-results-and-optimization.md)，不能当作本轮计数。
 
-## 1. 更新后运行全景采集
+## 0. 从已完成 perf-stat 的阶段继续
+
+以下恢复操作在原工作流停止、对应 RPC 和采样器退出后执行，避免新旧实验重叠。若原工作流被中断，中断项按不完整保留。所有新分析、解码和补采都使用新目录，原始 `run.json`、采样文件、失败状态保持原样。本次补丁只改 Python 工具与文档，不要求重新构建 RPC 二进制。
+
+### 0.1 先读取已采完的 stat、应用与系统数据
+
+更新工具后，重新分析已有目录。这个块不连接测试机、不构建、不启动负载；新 review 目录只放分析结果，原始数据仍在 `LAB_RESULT`。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  git pull --ff-only
+  LAB_RESULT=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run
+  LAB_REVIEW_PARENT=$(mktemp -d /home/bty/fbthrift_diag/review-XXXXXXXX)
+  LAB_REVIEW="$LAB_REVIEW_PARENT/report"
+  printf '%s\n' "$LAB_REVIEW" > .fbthrift-lab-results/latest-profile-review-path.txt
+  bash tools/fbthrift-build/run-server1.sh \
+    --stages analyze --results "$LAB_RESULT" --output "$LAB_REVIEW"
+  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_REVIEW"
+  python3 -B tools/fbthrift-lab/system_report.py "$LAB_REVIEW" \
+    --artifact-root "$LAB_RESULT" --section all --offset 0 --limit 2
+  python3 -B tools/fbthrift-lab/profile_report.py \
+    "$LAB_RESULT/results/v2-perf-stat" --limit 4
+)
+```
+
+`--artifact-root` 指定 stat 原件所在的旧目录；不传时工具只在 review 下查找，会显示 missing。`system_report` 最后给出 `next_offset`，后续只改变 offset，读完所有条件。`overview` 核对本轮各层的执行数与缺口；不能由“stat 完成”推断 app/BPF、78 个 record 或池实验也完成。分析成功仅表示报告已生成，不把旧失败轮次改成有效成绩。
+
+先用已有数据填写下表，再确定具体函数或等待机制。当前只收到完成状态与解码故障，没有本轮完整 stat/app/proc 数值，尚不能给出新的瓶颈占比。
+
+| 问题 | 先读已有证据 | record / BPF 要补什么 |
+|---|---|---|
+| 64 KiB、2 MiB SEND 开销是否随分片增大 | 双端 user/system CPU、指令/周期、实际 WR/CQE/批量、业务字节 | 按 TID 查看 post/poll、RX 重投、Core、IOBuf 的 self 与累计成本 |
+| K1→K4 或高并发为何吞吐下降 | 各 TID CPU、调度等待、切换、应用 executor/EVB 排队、在途上限 | EventBase 推进路径；必要时 off-CPU/runqueue 与 syscall，区分睡眠和待调度 |
+| busy/adaptive/event 的收益是否用 CPU 换来 | 同条件 QPS/尾延迟、task-clock、双端 CPU、poll/空 poll 计数 | 轮询占用的 on-CPU 路径；事件模式的 wait/唤醒时间另用 BPF |
+| CPU/EVB、string/IOBuf 方法为何不同 | processor 编解码阶段、executor 等待与运行、分配/缺页及内存 | 编码、解码、IOBuf 链、拷贝、分配与线程交接函数 |
+
+perf 事件的 running percent、not-counted/not-supported 与两端符号覆盖都需保留；10 秒 perf 不除以 15 秒请求数。URMA 的 socket 流量小不证明设备带宽空闲，通用 cache 事件不等于 DRAM 带宽，off-CPU 也不等于网络等待。具体字段和边界见[参考](20-performance-diagnostics-reference.md)。
+
+### 0.2 只修复已有 perf.data 的解码
+
+本次 `0000-b9d4354ffb` 的 218,644 次测量请求全部成功，两端退出 0，传输与特性验收有效。服务端 `children` 解码耗尽共用的 300 秒预算，`script` 未执行；这是采样后的报告失败。旧实现虽已减少为五条命令，self/children 仍输出零阈值、不限行调用树，随后 script 再展开栈，未解决重复解析的问题。[原始回显摘录与解码清单](validation/20261022-perf-record-decode-failure.json)
+
+下面重读已经回收的服务端原件，无需再次运行 benchmark。保留采样时的二进制、DSO 和 build-ID 缓存，先完成解码再替换被测二进制。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  git pull --ff-only
+  LAB_CASE=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run/results/v2-perf-record/0000-b9d4354ffb
+  LAB_DECODE_PARENT=$(mktemp -d /home/bty/fbthrift_diag/redecode-XXXXXXXX)
+  printf 'DECODE_PATH=%s\n' "$LAB_DECODE_PARENT/server"
+  python3 -B tools/fbthrift-lab/decode_profile.py \
+    "$LAB_CASE/server/server.perf-record.data" \
+    --role server --output "$LAB_DECODE_PARENT/server"
+)
+```
+
+输出包括逐步骤状态、用时和覆盖检查；`decode-source.json` 保存输入 SHA256、解码器 SHA256、工具版本及原件是否保持不变。原来的 `run.json`、失败记录和 `.data` 不会被改写。返回 0 表示本次报告与采样线程覆盖完成；返回 2 表示仍不完整，按输出中的失败步骤及 stderr 定位，不增加 RPC 超时。符号缺失、unknown 和栈截断仍需单独检查。
+
+默认 `summary` 先读无栈线程清单，再生成平面 self/children 报告，关闭内联函数展开；采样频率、DWARF 栈和原始 `.data` 保持原样。需要调用链文本时，在同一命令中增加 `--detail full` 并换一个新输出目录；需要内联函数展开时再显式加 `--inline`。完整调用链可能更慢，按实际需求选择，不在每一条件默认重复导出。详细语义见[分析参考第 11 节](20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)。
+
+客户端原件应在 **agent1** 使用该机采样时的二进制和 DSO 解码：更新该机同一分支的 Python 工具，把输入换为本轮 agent 目录下 `client.perf-record.data`、角色换为 `client`，输出也使用新目录。其原始目录保存在该轮 `client-host.json` 的 `artifact_dir` 字段。不要在 server1 缺少客户端符号库的环境中把“命令退出 0”当作符号正确。
+
+### 0.3 生成未执行项清单，再单独补 record
+
+下面的第一块只读原结果并生成筛选计划，不启动负载。必须使用本轮保存的原计划，保留端点、线程、连接、并发、负载时长、采样频率和设备参数。已生成 plan.json 的结果目录优先使用该文件；尚未启动的层可用 `--plan` 指定本轮 `v2-plans/<layer>.json`。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_RESULT=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run
+  LAB_RECOVERY_PARENT=$(mktemp -d /home/bty/fbthrift_diag/record-recovery-XXXXXXXX)
+  LAB_RECOVERY="$LAB_RECOVERY_PARENT/selection"
+  python3 -B tools/fbthrift-lab/profile_recovery.py \
+    "$LAB_RESULT/results/v2-perf-record" --output "$LAB_RECOVERY"
+  printf '%s\n' "$LAB_RECOVERY" > .fbthrift-lab-results/latest-record-recovery-path.txt
+)
+```
+
+`recovery.json` 区分已采集、需要重解码、未执行和需要人工检查。只有**完全没有 run 记录**的原计划项会进入 `retry-indices.json`；采到原件但解码失败的项走 0.2，业务失败、原件缺失、collector 失败不会被悄悄重跑或算成通过。坏 JSON、重复记录、运行中的项和计划不匹配会阻止生成补采清单。返回的实际数量才是本次待办数，不写死“剩余 77 项”。
+
+确认 0.2 两端解码可用、当前安装的二进制/SDK/设备配置仍与本轮一致后执行第二块。同步两端 Python 采集工具；此处不复制或重建 RPC 二进制。补采使用原计划的 matrix index 和 repeat，不追加功能、control、app 或 stat。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  scp tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_RECOVERY=$(cat .fbthrift-lab-results/latest-record-recovery-path.txt)
+  python3 -B tools/fbthrift-lab/run.py "$LAB_RECOVERY/retry-plan.json" \
+    --indices-file "$LAB_RECOVERY/retry-indices.json" \
+    --validate-only --output "$LAB_RECOVERY/not-created"
+  LAB_CAPTURE_PARENT=$(mktemp -d /home/bty/fbthrift_diag/record-missing-XXXXXXXX)
+  python3 -B tools/fbthrift-lab/run.py "$LAB_RECOVERY/retry-plan.json" \
+    --indices-file "$LAB_RECOVERY/retry-indices.json" \
+    --continue-diagnostics --output "$LAB_CAPTURE_PARENT/results"
+  python3 -B tools/fbthrift-lab/profile_report.py "$LAB_CAPTURE_PARENT/results" --limit 4
+)
+```
+
+若 `retry-indices.json` 是空数组，未执行项为 0，跳过第二块；runner 拒绝空数组，避免意外变成全量执行。新目录中 `selection.json` 保存筛选文件哈希和原始 index，`analysis.json` 是补采本身的分析。控制端结果进入新 `--output`；两端 agent 原件仍在原计划配置的 `artifact_root` 下新增带新 UUID 的独立目录，不覆盖旧 case。`recovery.json.artifact_location_scope` 明确记录这个范围。
+
+旧 review 不会自动纳入补采或离线解码结果；工具也拒绝把带 `selection.json` 的补采目录再次当作原始全计划。核对完成度时同时查看原 recovery、补采结果和重解码 manifest，不反复执行同一旧清单。原有失败状态继续保留。
+
+### 0.4 BPF 单独补采，随后收敛到具体瓶颈
+
+先看 0.1 的覆盖，已经完成的 BPF 不重复。对 syscall 或等待仍缺证据的层，复用 0.3 的两个块，把路径 `v2-perf-record` 改为 `v2-bpf-syscalls` 或 `v2-bpf-offcpu`；若该结果目录从未创建，在生成清单时增加 `--plan "$LAB_RESULT/v2-plans/bpf-syscalls.json"` 或相应 offcpu 文件。每层使用独立的 recovery/capture 新目录，分别运行，不与 record 同时采集。
+
+syscall 用于查看 futex/epoll/ioctl/read/write 等调用及其墙钟；off-CPU 用于切出到切入的等待，只有 `runqueue_attribution=enabled` 时再读其 runqueue 分解。内部 map、空聚合、权限失败都不算“没有等待”。先补原计划缺口；进一步改批量、轮询、线程数、NUMA 或 WRITE/READ 参数时另立实验，保留相同无采样对照并重复至少三次。
+
+这个顺序沿用旧 fbthrift 指南及 Redis 的已验证做法：stat/proc 找线程，应用 PROF 找阶段，record 找 on-CPU 调用路径，BPF 找等待；已有原件优先原机解码。Redis 中小 WR 更快但 CPU/CQE 增加的案例说明，不能仅凭 QPS 或热点百分比决定参数；线程总 CPU 和同条件业务完成量也要一起读。[历史依据与本次验证](validation/20261022-perf-record-recovery.json)
+
+## 1. 需要新一轮全景实验时构建和采集
 
 前提：两机 UB 环境恢复；仓库内 `.fbthrift-lab-results/host-args.sh` 已按[环境配置步骤](16-two-host-workflow.md#1-保存环境配置只做一次)保存。以下完整块可在新终端执行。首次使用新版本包含增量构建和部署，不需清空缓存。
 
@@ -49,7 +166,7 @@
 
 `--continue-diagnostics` 只允许在业务和清理正常、诊断采集不完整时继续其他诊断层，保留失败状态，最终不会报告全部通过。业务错误、传输验收失败或清理失败仍停止。这样某个 PMU/BPF 不可用时不会丢掉其他层的全局画像；空结果仍是缺口，不是“零开销”。
 
-新的 perf-record 流程先停止并回收两端业务结果及原始采样，再解析报告。每端解码默认总预算 300 秒；self/children 报告一次保留所有有样本的线程，不再为每个线程重复解码整个文件。解码失败记录为诊断不完整，满足业务、传输和清理条件时按上述参数继续后续项；无需手动增加应用超时。详细字段见[诊断参考](20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)。
+perf-record 流程先停止并回收两端业务结果及原始采样，再解析报告。每端解码默认总预算 300 秒，使用第 0 步说明的 `summary`；运行中会显示原件回收、解码、报告回收阶段及耗时。解码失败记录为诊断不完整，满足业务、传输和清理条件时按上述参数继续后续项；无需手动增加应用超时。已有原件优先单独解码，不重跑整套全景。详细字段见[诊断参考](20-performance-diagnostics-reference.md#11-perf-record-解码与故障恢复)。
 
 `{cycles,instructions}` 必须整体加引号。事件支持性由两端实际 PMU 决定；不要把 `not supported`、`not counted` 当成零，也不要先套用其他架构的原始事件码。入口原样保留事件表达式，未支持项不会被悄悄删除。[perf 事件与分组说明](https://man7.org/linux/man-pages/man1/perf-list.1.html)
 
@@ -87,7 +204,7 @@ python3 -B tools/fbthrift-lab/system_report.py "$LAB_RESULT" \
 | 采样扰动和其他运行分析 | `analysis/v2-perf-stat.json`、`v2-perf-record.json` 等 | 同条件对照采样前后的 QPS、时延和 CPU，不能混成一组正式成绩 |
 | RPC 和 URMA 计数 | `results/v2-*/<run_id>/client/client.jsonl`、`server/server.jsonl` | 请求和实际传输、WR/CQE/批量、槽位、内存及关闭；注意计数时间窗 |
 | CPU 与微架构基础计数 | 每端 `*.perf-stat.txt` | 值、单位、runtime、running percent、是否支持及复用 |
-| CPU 热点和调用栈 | 每端 `*.perf-record.self.txt`、`*.children.txt`、`*.script.txt`、`*.decode.json`、`*.data` | 按端/线程分析，检查符号、丢样、unknown 和工具告警 |
+| CPU 热点和调用栈 | 每端 `*.perf-record.self.txt`、`*.children.txt`、`*.script.txt`、`*.decode.json`、`*.data` | summary 的 script 只含无栈线程清单；full 才导出调用链。按端/线程分析，检查符号、丢样、unknown 和工具告警 |
 | syscall、阻塞与调度等待 | 每端 `*.bpf-syscalls.txt`、`*.bpf-offcpu.txt`、`*_profiler.stderr` | 实际聚合、错误、off-CPU/runqueue；内部 map 不算完成证据 |
 | 进程/线程和整机 | 每组 `proc.jsonl` | RSS/PSS/HugeTLB、NUMA、CPU、调度、缺页、I/O、网络、IRQ、PSI |
 | 环境和采集能力 | 每组 `server-host.json`、`client-host.json` | 制品/库、CPU/NUMA；外部 profiler 轮有 PMU 清单，清单不代表事件已可用 |
@@ -102,7 +219,8 @@ python3 -B tools/fbthrift-lab/system_report.py "$LAB_RESULT" \
 
 | 目的 | 修改参数 |
 |---|---|
-| 同一全景负载补某个工具 | 保持 `--diagnostic-points overview`，`--suites` 只选该层 |
+| 原计划未执行项补采 | 用第 0.3 节生成 index 清单；已采 record 原件按第 0.2 节重解码 |
+| 新实验只选择某个工具 | 保持 `--diagnostic-points overview`，`--suites` 只选该层；入口仍会追加功能门禁和 control |
 | 建立全景重复和波动范围 | 保持全部套件与 overview，把 `--repeats` 改成 `3`；资源及运行时间约按比例增加 |
 | 对某个已有基线点验证假设 | `--diagnostic-points 64:1`、`65536:4` 或 `baseline`，保留需要的层及自动对照 |
 | 单独补测冷/暖连接和资源池 | 主命令已经包含 pool；仅补测时用下方命令，生命周期和稳态仍分别分析 |

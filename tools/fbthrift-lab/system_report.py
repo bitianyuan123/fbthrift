@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Page through saved global application, process, transport and perf evidence.
 
-Read-only: this consumes one workflow's analysis files and perf-stat text. It
-does not run profilers, connect to hosts, write files, or decide hardware PASS.
+Read-only: this consumes one workflow's analysis files and perf-stat text from
+that workflow or an explicitly supplied artifact root. It does not run profilers,
+connect to hosts, write files, or decide hardware PASS.
 """
 from __future__ import annotations
 
@@ -248,8 +249,13 @@ def grouped_runs(root):
     return workflow, groups, issues
 
 
-def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output=print):
+def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output=print,
+                 artifact_root=None):
     root = root.resolve()
+    # Offline reanalysis writes fresh analysis without copying the raw results.
+    # Only an explicit caller option changes the raw root; never follow paths
+    # embedded in workflow metadata or individual analysis records.
+    artifact_root = root if artifact_root is None else Path(artifact_root).resolve()
     used, printed, errors = 0, 0, []
     def emit(value):
         nonlocal used
@@ -262,6 +268,7 @@ def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output
         workflow, groups, issues = grouped_runs(root)
         identities = sorted(groups)
         emit({'event': 'system_scope', 'workflow': str(root), 'workflow_status': workflow.get('status'),
+              'artifact_root': str(artifact_root),
               'section': section, 'offset': offset, 'conditions': len(identities),
               'scope': 'read-only saved numeric evidence; no hardware PASS or causal claim; '
                        'ns stage intervals may overlap; perf/proc/transport windows differ from RPC window; '
@@ -276,7 +283,8 @@ def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output
                           'business': pick(runs[0][1].get('parameters', {}), CONDITION_FIELDS),
                           'actual_memory': json.loads(identity).get('observed_arena_memory'),
                           'pairing_issues': sorted({v[2] for v in runs if v[2]}),
-                          'runs': [run_evidence(root, plan, run, section) for plan, run, _ in runs]}
+                          'runs': [run_evidence(artifact_root, plan, run, section)
+                                   for plan, run, _ in runs]}
                 if not emit(record):
                     errors.append('condition_exceeds_remaining_stdout_budget; choose section or increase max-bytes')
                     break
@@ -306,6 +314,9 @@ def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
+    parser.add_argument('--artifact-root', type=Path,
+                        help='read perf-stat originals from this root/results/<plan>/<run>/<role>; '
+                             'analysis remains under directory/analysis (default: directory)')
     parser.add_argument('--offset', type=int, default=0)
     parser.add_argument('--limit', type=int, default=2)
     parser.add_argument('--section', choices=('all', 'app', 'cpu', 'process', 'transport'), default='all')
@@ -313,7 +324,8 @@ def main():
     args = parser.parse_args()
     if args.offset < 0 or not 1 <= args.limit <= 100 or not 2048 <= args.max_bytes <= 1048576:
         parser.error('offset >= 0; limit 1..100; max-bytes 2048..1048576')
-    return print_report(args.directory, args.offset, args.limit, args.max_bytes, args.section)
+    return print_report(args.directory, args.offset, args.limit, args.max_bytes, args.section,
+                        artifact_root=args.artifact_root)
 
 
 if __name__ == '__main__':

@@ -67,6 +67,17 @@ class PlanTests(unittest.TestCase):
             self.assertEqual({(c["payload_bytes"], c["inflight"])
                               for c in self.plans[name]["cases"]}, {(64, 1)})
 
+    def test_perf_record_decode_policy_is_explicit_without_changing_capture(self):
+        profile = self.plans["perf-record"]["profile"]
+        self.assertEqual((profile["frequency"], profile["call_graph"], profile["duration_seconds"]),
+                         (99, "dwarf,8192", 10))
+        self.assertEqual((profile["decode_timeout_seconds"], profile["detail"], profile["inline"]),
+                         (300, "summary", False))
+        schema = json.loads((Path(__file__).resolve().parents[1] / "plan.schema.json").read_text())
+        properties = schema["properties"]["profile"]["properties"]
+        self.assertEqual(properties["detail"]["enum"], ["summary", "full"])
+        self.assertEqual(properties["decode_timeout_seconds"]["maximum"], 3600)
+
     def test_diagnostic_point_parser_rejects_invalid_or_duplicate_loads(self):
         self.assertEqual(v2_plans.parse_diagnostic_points("baseline"),
                          ((64, 1), (64, 4), (65536, 1), (65536, 4)))

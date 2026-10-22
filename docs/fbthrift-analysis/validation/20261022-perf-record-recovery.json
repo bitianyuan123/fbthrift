@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-22",
+  "timezone": "Asia/Shanghai",
+  "base_commit": "dbdadf6e97e4a1930a6a183e9391f9c59040481a",
+  "branch": "dev/urma-two-host-perf-20261021",
+  "target_evidence": "20261022-perf-record-decode-failure.json",
+  "target_state": "Operator confirms current perf-stat complete; record decode failures; counts and numeric stat/app/proc data not yet read by developer.",
+  "changes": [
+    "summary inventory-first/flat self/flat cumulative children/no inline; optional full single script",
+    "per-step budget, timing, bytes, errors, prior coverage preservation, separate symbol quality",
+    "offline re-decode into new directory with raw/code identity and interrupt cleanup",
+    "raw/decode/report retrieval progress and bounded console/report diagnostics",
+    "read existing review analysis with explicit original artifact root",
+    "strict missing-only original matrix selection and index execution; no automatic resume/merge"
+  ],
+  "local_validation": {
+    "machine": "x86_64",
+    "lab_unit_tests": {
+      "passed": 200,
+      "elapsed_seconds": 9.182,
+      "log": "/root/redis_dev/fbthrift/.fbthrift-lab-results/perf-record-recovery-validation-20261022-zc2Db1Ox/lab-tests.log",
+      "sha256": "23cd335847b7b75d4eb7ac1b1e7e00a4716eb98a8473c6702b6ec5e41a767db2"
+    },
+    "entry_tests": {
+      "passed": 61,
+      "elapsed_seconds": 11.357,
+      "log": "/root/redis_dev/fbthrift/.fbthrift-lab-results/perf-record-recovery-validation-20261022-zc2Db1Ox/entry-tests.log",
+      "sha256": "d81809ae08e6432d70b1900a5386647cf2be38e3d48859f9165478056b91c902"
+    },
+    "recovery_metadata_followup_tests": {
+      "passed": 10,
+      "log": "/tmp/fbthrift-profile-recovery-tests-20261022.log",
+      "sha256": "120c673bfde56d4200f3dc2b67252d376346e6943f5c953070333fd33812447c"
+    },
+    "real_perf": {
+      "source_directory": "/root/redis_dev/fbthrift/.fbthrift-lab-results/local-perf-decode-20261022-mfd1jqns",
+      "comparison_sha256": "f7840cbb18b2b6c3cdda14156d719b7fa93fcb9bcacf41941f2e5fc741bf0e20",
+      "input_sha256": "4665a85db11145bf97aa94b01be415de4cb9dd7bdb273155525539ac625cb981",
+      "input_bytes": 5741750,
+      "samples": 664,
+      "sampled_tids": [
+        201020,
+        201021
+      ],
+      "business": {
+        "transport": "tcp",
+        "load_model": "closed_loop",
+        "method": "serialize_cpu",
+        "io_threads": 1,
+        "connections": 1,
+        "inflight": 4,
+        "request_bytes": 65536,
+        "response_bytes": 65536,
+        "warmup_ms": 1000,
+        "duration_ms": 5000,
+        "verify_payload": false,
+        "attempt": 105061,
+        "success": 105061,
+        "error": 0,
+        "timeout": 0,
+        "cancelled": 0
+      },
+      "old_decoder": {
+        "commit": "dbdadf6e97e4a1930a6a183e9391f9c59040481a",
+        "status": "incomplete",
+        "elapsed_seconds": 60.00578353799938,
+        "failed_step": "children"
+      },
+      "new_summary": {
+        "status": "valid",
+        "elapsed_seconds": 1.1880814349997308,
+        "inline": false
+      },
+      "new_full_first_run": {
+        "status": "valid",
+        "elapsed_seconds": 1.6237714099997902,
+        "inline": false,
+        "validation": {
+          "full_script_sample_headers": 664,
+          "full_script_frame_rows": 17060,
+          "example_frames": [
+            "ffffffff9750c815 _raw_spin_unlock_irq ([kernel.kallsyms])",
+            "ffffffff96cb8772 eventfd_write ([kernel.kallsyms])",
+            "ffffffff96c41db8 vfs_write ([kernel.kallsyms])"
+          ],
+          "cumulative_vs_self_examples": [
+            {
+              "children": "59.04%",
+              "self": "0.15%",
+              "task": "201020:ThriftIO0",
+              "dso": "fbthrift_transport_lab_server",
+              "symbol": "[.] folly::EventBase::loopMain(int, folly::EventBase::LoopOptions)"
+            },
+            {
+              "children": "58.89%",
+              "self": "0.00%",
+              "task": "201020:ThriftIO0",
+              "dso": "fbthrift_transport_lab_server",
+              "symbol": "[.] folly::EventBase::loopBody(int, folly::EventBase::LoopOptions)"
+            },
+            {
+              "children": "58.28%",
+              "self": "0.00%",
+              "task": "201020:ThriftIO0",
+              "dso": "fbthrift_transport_lab_server",
+              "symbol": "[.] folly::EventBase::loopForever()"
+            }
+          ]
+        }
+      },
+      "final_full_cli": {
+        "directory": "/root/redis_dev/fbthrift/.fbthrift-lab-results/perf-record-recovery-validation-20261022-zc2Db1Ox/full-final-source",
+        "status": "valid",
+        "input_stat_unchanged": true,
+        "elapsed_seconds": 1.6260054770000352,
+        "decode_elapsed_seconds": 1.604314320999947,
+        "sample_count": 664,
+        "manifest_sha256": "2753658a5d2e8905185ec640eb13d19b936cc7455b9e79d8159e09d856674380",
+        "identity_sha256": "4ade26f065b05bc618dc2b714fa314d663083ec0bcff690f205debb59c3a3a3b",
+        "decoder_sha256": {
+          "decode_profile.py": "4a9957e8a341597dd1cefa285c2447a732f2166d0b9708f26001a42df4db84ef",
+          "host_agent.py": "a35d5a272a47dcaa25ebeeead9ec375004dea7a671385677969db4b4028f0db9",
+          "profile_decode_summary.py": "8d52be0c3ad2d3de1e2c649282c792b54cb0286dcd1d18849288a0f521eff72f",
+          "collect.py": "9d9f2919101fea8fc74eb3708844725945df92254948fe38bb2c4f4277f6dc66"
+        }
+      },
+      "scope": "Local x86 TCP software cpu-clock99Hz dwarf8192 only. New representations disable inline expansion, so not an equivalent-all-inline speedup. Not target ARM/URMA performance and not symbol/unwind correctness proof."
+    }
+  },
+  "sources": {
+    "fbthrift_history": [
+      {
+        "commit": "7089c1d8d6",
+        "path": "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+        "finding": "app/stat first, inspect existing profiles and then select CPU stacks or waits"
+      },
+      {
+        "commit": "2ec9e613c9",
+        "path": "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+        "finding": "expanded overview campaign"
+      },
+      {
+        "commit": "f6725f75c6",
+        "path": "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+        "finding": "whole build/deploy/retest instruction accompanied C++ hotpath change; not the default for this Python-only recovery"
+      }
+    ],
+    "redis": {
+      "workspace": "/root/redis_dev/redis",
+      "head": "d06076e7ac125b41bf938220af15cf0238be37af",
+      "read_scope": "current worktree files; hashes below identify actual inspected content",
+      "files": {
+        "docs/urma/operations/profiling.md": "caa36b8357275bdab03dbe2655947d84e15903d05479c4f7407b86515c5b6343",
+        "docs/urma/operations/layered-measurements.md": "90e60f8d308098aca318dea6e9cb97507b9403d074c231fd1fe4914272d265d5",
+        "docs/urma/performance/analysis.md": "c58a0dc1b0fb643296a22daf182c0554ee0f47be5dba917b600a40eab6b7070c",
+        "tools/urma/profile_continue.py": "b99a915ad4a75ba307e31f395c10ffe80905938d9275cd3c914a864aa3e625fa"
+      },
+      "applied_principles": [
+        "stat/proc identify threads before choosing record or waits tracing",
+        "existing perf.data is decoded on its original machine before recollecting",
+        "capture validity, symbols, windows and benchmark status are separate",
+        "read existing page/CPU/WR evidence and target only the missing mechanism; do not repeat all completed workloads"
+      ]
+    }
+  },
+  "source_sha256": {
+    "tools/fbthrift-lab/decode_profile.py": "4a9957e8a341597dd1cefa285c2447a732f2166d0b9708f26001a42df4db84ef",
+    "tools/fbthrift-lab/host_agent.py": "a35d5a272a47dcaa25ebeeead9ec375004dea7a671385677969db4b4028f0db9",
+    "tools/fbthrift-lab/plan.schema.json": "624596673d90c480550b2d0458d99d0a3adc1792d7da0ca7659ca3a5682cbbcf",
+    "tools/fbthrift-lab/profile_decode_summary.py": "8d52be0c3ad2d3de1e2c649282c792b54cb0286dcd1d18849288a0f521eff72f",
+    "tools/fbthrift-lab/profile_recovery.py": "beca780bb742a63277c8f9e71ea288849394375dfc479822c90d16664302408e",
+    "tools/fbthrift-lab/profile_report.py": "fb5862a4ad887071ee8f5ff7219127659480d2f5180ac3028924b8c3806d7154",
+    "tools/fbthrift-lab/run.py": "31ca647163f79d53fce2197f2c4604246b8feaf6971091e2bde8477471e0c403",
+    "tools/fbthrift-lab/system_report.py": "fc591dc1d8f128c4488d23c3175255f194be8c2b52b693a0d155f93993903f13",
+    "tools/fbthrift-lab/tests/test_decode_existing.py": "b6822e72126d1202bfa5e7543d7fd8abc9816e425722311fe3d994dbdd66f1ab",
+    "tools/fbthrift-lab/tests/test_profile_decode.py": "f2db0211834a2154dbc96cd80cedd21915c73d55868c221428b996fadc42956c",
+    "tools/fbthrift-lab/tests/test_profile_recovery.py": "6a68cbb65c5d65db8cba484ef3fe0f636d54cb9184308461c948575e016adb09",
+    "tools/fbthrift-lab/tests/test_profile_report.py": "bbc65f3249b996c7f2992a207c357921d1b39c735360ffe68e6074a1258190d1",
+    "tools/fbthrift-lab/tests/test_run_selection.py": "98be3274d7e6b41de2769fa0c3b0c6bb3fd0ccc4a31f3fdb434079a523ab449f",
+    "tools/fbthrift-lab/tests/test_runner_diagnostics.py": "d7691c15a4192ba1bf69341265ec070ffa63c58b8a5b3b113f5a52f404fad8be",
+    "tools/fbthrift-lab/tests/test_system_report.py": "d5e34441bbf8fd14c65148286ab609f19682973c1cdc8ef4184cea8de9c88bb7",
+    "tools/fbthrift-lab/tests/test_v2_plans.py": "cd699df37cee1f750547ab8e137d7fe5eedff1f1f6eded141db6e26c1e428bc7",
+    "tools/fbthrift-lab/v2_plans.py": "408c65dced3d4d99d10489182639301a8416fb055525592bfd4290acc7abec1a"
+  },
+  "not_claimed": [
+    "ARM/UB re-decode fixed on target",
+    "complete new campaign counts or BPF coverage",
+    "specific root cause of target addr2line first-response failures",
+    "post-hotpath-optimization target speedup",
+    "fully correct symbols or unwind from report validity",
+    "automatic acceptance rewrite or merging original and retry runs"
+  ],
+  "next_operation": "Guide19 section0: read old stat/app/proc; re-decode saved data; prepare missing-only plan; capture original unstarted indices in a new output; review uncertain existing failures separately."
+}

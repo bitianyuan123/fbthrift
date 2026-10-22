@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import concurrent.futures
+import hashlib
 import itertools
 import json
 import math
@@ -22,9 +23,49 @@ from collections import deque
 
 from analyze import analyze_matrix
 from collect import dump_json
+from profile_decode_summary import decode_summary
 
 HERE = Path(__file__).resolve().parent
 MAX_AGENT_RESPONSE_BYTES = 16 * 1024 * 1024
+PROGRESS_INTERVAL_SECONDS = 15
+
+
+class DiagnosticPhase:
+    """Durable, bounded progress; stderr never changes the JSON stdout protocol."""
+    def __init__(self, run, directory, role, phase):
+        self.run, self.directory = run, directory
+        self.role, self.phase = role, phase
+        self.started = time.monotonic()
+        self.last_emitted = self.started
+        self.record = {"status": "running", "start_realtime_ns": time.time_ns(),
+                       "elapsed_seconds": 0}
+        if phase.endswith("retrieval"):
+            self.record.update(bytes=0, files=0, bytes_scope="retrieved_artifacts")
+
+    def emit(self, event):
+        self.record["elapsed_seconds"] = round(time.monotonic() - self.started, 6)
+        dump_json(self.directory / "run.json", self.run)
+        print(json.dumps({"event": "diagnostic_phase", "transition": event,
+                          "run_id": self.run["run_id"], "role": self.role,
+                          "phase": self.phase, **self.record}, ensure_ascii=False),
+              file=sys.stderr, flush=True)
+        self.last_emitted = time.monotonic()
+
+    def __enter__(self):
+        self.run.setdefault("diagnostic_phases", {}).setdefault(self.role, {})[self.phase] = self.record
+        self.emit("start")
+        return self
+
+    def progress(self, **fields):
+        self.record.update(fields)
+        if time.monotonic() - self.last_emitted >= PROGRESS_INTERVAL_SECONDS:
+            self.emit("progress")
+
+    def __exit__(self, kind, error, traceback):
+        self.record["status"] = "failed" if error is not None else "completed"
+        if error is not None:
+            self.record["error"] = (type(error).__name__ + ": " + str(error))[:500]
+        self.emit("end")
 
 
 class Host:
@@ -44,7 +85,7 @@ class Host:
         self.request_id = 0
         self.protocol_error = None
 
-    def rpc(self, op, *, rpc_timeout=120, **kwargs):
+    def rpc(self, op, *, rpc_timeout=120, progress=None, **kwargs):
         if self.protocol_error:
             raise RuntimeError("host agent channel unavailable: " + self.protocol_error)
         self.request_id += 1
@@ -55,8 +96,16 @@ class Host:
             line = bytearray()
             while b"\n" not in line:
                 remaining = deadline - time.monotonic()
-                if remaining <= 0 or not select.select([self.process.stdout], [], [], remaining)[0]:
+                if remaining <= 0:
                     raise TimeoutError("host agent response timed out for " + op)
+                wait = min(remaining, PROGRESS_INTERVAL_SECONDS) if progress else remaining
+                ready = select.select([self.process.stdout], [], [], wait)[0]
+                if progress:
+                    progress()
+                if not ready:
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError("host agent response timed out for " + op)
+                    continue
                 part = os.read(self.process.stdout.fileno(), 65536)
                 if not part:
                     error = self.process.stderr.read() if self.process.poll() is not None else ""
@@ -87,26 +136,35 @@ class Host:
         result = self.rpc("read", name=name, limit=limit)
         return base64.b64decode(result["data_b64"]) if result["status"] == "valid" else None
 
-    def retrieve(self, destination, *, exclude=()):
+    def retrieve(self, destination, *, exclude=(), progress=None):
         destination.mkdir(parents=True, exist_ok=True)
-        names = [name for name in self.rpc("list") if name not in exclude]
+        names = [name for name in self.rpc("list", progress=progress) if name not in exclude]
         # Preserve endpoint records before potentially large profiler data.
         names.sort(key=lambda name: (name.endswith(".data"), name))
-        for name in names:
+        total_bytes = 0
+        for index, name in enumerate(names):
             path = destination / name
             path.parent.mkdir(parents=True, exist_ok=True)
             offset = 0
             partial = path.with_name(path.name + ".part")
             with partial.open("wb") as stream:
                 while True:
-                    result = self.rpc("read", name=name, offset=offset, limit=1048576)
+                    result = self.rpc("read", name=name, offset=offset, limit=1048576,
+                                      progress=progress)
                     if result["status"] != "valid":
                         raise RuntimeError("artifact disappeared: " + name)
-                    stream.write(base64.b64decode(result["data_b64"]))
+                    chunk = base64.b64decode(result["data_b64"])
+                    stream.write(chunk)
+                    total_bytes += len(chunk)
+                    if progress:
+                        progress(bytes=total_bytes, files=index, total_files=len(names),
+                                 current_file=name[:240])
                     offset = result["next_offset"]
                     if offset >= result["size"]:
                         break
             partial.replace(path)
+            if progress:
+                progress(bytes=total_bytes, files=index + 1, total_files=len(names))
         return names
 
     def close(self):
@@ -171,6 +229,10 @@ def validate_plan(plan):
     budget = profile.get("decode_timeout_seconds", 300)
     if type(budget) not in (int, float) or not math.isfinite(budget) or not 0 < budget <= 3600:
         raise ValueError("profile.decode_timeout_seconds must be finite and in (0, 3600]")
+    if profile.get("detail", "summary") not in ("summary", "full"):
+        raise ValueError("profile.detail must be summary or full")
+    if type(profile.get("inline", False)) is not bool:
+        raise ValueError("profile.inline must be boolean")
     if plan.get("collector", {}).get("interval_ms", 500) < 20:
         raise ValueError("collector interval_ms below 20 ms is not supported")
     return plan
@@ -395,6 +457,17 @@ def endpoint_stderr_tail(directory, role):
 def console_result(run, directory):
     """Bound console diagnostics; full raw evidence remains in the run tree."""
     result = {key: run.get(key) for key in ("run_id", "parameters", "status", "error")}
+    profile = run.get("effective_plan", {}).get("profile", {})
+    if profile.get("mode") == "perf-record":
+        result["profile"] = {key: profile.get(key, default) for key, default in (
+            ("mode", "perf-record"), ("frequency", None), ("call_graph", None),
+            ("duration_seconds", None), ("decode_timeout_seconds", 300),
+            ("detail", "summary"), ("inline", False), ("decode", True))}
+        result["profile_decode"] = {
+            role: decode_summary(metadata["decode"])
+            for role, metadata in run.get("profiles", {}).items() if "decode" in metadata}
+        if "diagnostic_phases" in run:
+            result["diagnostic_phases"] = run["diagnostic_phases"]
     if run["status"] == "completed":
         return result
     result["result_file"] = str(directory / "run.json")
@@ -535,7 +608,8 @@ def execute(plan, output, repeat, parameters, index):
                 run["profiles"][role] = {"status": "collection_error", "error": str(exc)}
                 fail_run(run, "cleanup", role + " profiler metadata: " + str(exc))
             try:
-                retrieved[role] = host.retrieve(directory / role)
+                with DiagnosticPhase(run, directory, role, "raw_retrieval") as phase:
+                    retrieved[role] = host.retrieve(directory / role, progress=phase.progress)
                 run["artifact_retrieval"][role] = {"status": "recorded", "phase": "before_decode"}
             except Exception as exc:
                 run["artifact_retrieval"][role] = {"status": "failed", "error": str(exc)}
@@ -556,12 +630,18 @@ def execute(plan, output, repeat, parameters, index):
                     and role in profile.get("roles", ["server", "client"]) and role in retrieved):
                 try:
                     budget = profile.get("decode_timeout_seconds", 300)
-                    decoded = host.rpc("decode_profile", role=role,
-                                       per_thread=profile.get("per_thread", True),
-                                       timeout_seconds=budget, rpc_timeout=budget + 60)
-                    run["profiles"][role]["decode"] = decoded
-                    if decoded.get("status") != "valid":
-                        raise RuntimeError("perf-record decode is " + str(decoded.get("status")))
+                    with DiagnosticPhase(run, directory, role, "decode") as phase:
+                        decoded = host.rpc("decode_profile", role=role,
+                                           per_thread=profile.get("per_thread", True),
+                                           detail=profile.get("detail", "summary"),
+                                           inline=profile.get("inline", False),
+                                           timeout_seconds=budget, rpc_timeout=budget + 60,
+                                           progress=phase.progress)
+                        run["profiles"][role]["decode"] = decoded
+                        phase.progress(decode_status=decoded.get("status"),
+                                       decoder_elapsed_seconds=decoded.get("elapsed_seconds"))
+                        if decoded.get("status") != "valid":
+                            raise RuntimeError("perf-record decode is " + str(decoded.get("status")))
                 except Exception as exc:
                     run["profiles"][role].setdefault("decode", {"status": "error", "error": str(exc)})
                     run.setdefault("diagnostic_errors", []).append(role + " decode: " + str(exc))
@@ -569,7 +649,8 @@ def execute(plan, output, repeat, parameters, index):
                 # Even a partial decode can provide useful output. A poisoned
                 # RPC channel fails immediately; durable raw artifacts remain.
                 try:
-                    host.retrieve(directory / role, exclude=retrieved[role])
+                    with DiagnosticPhase(run, directory, role, "decode_retrieval") as phase:
+                        host.retrieve(directory / role, exclude=retrieved[role], progress=phase.progress)
                 except Exception as exc:
                     run.setdefault("diagnostic_errors", []).append(role + " decoded artifacts: " + str(exc))
                     fail_run(run, "profile_retrieval", role + ": " + str(exc))
@@ -585,24 +666,62 @@ def execute(plan, output, repeat, parameters, index):
     return run
 
 
+def load_selection(path, total_planned):
+    """Select stable matrix identities; never infer retry safety or rewrite plans."""
+    content = path.read_bytes()
+    indices = json.loads(content)
+    if not isinstance(indices, list) or not indices:
+        raise ValueError("indices-file must be a nonempty JSON list")
+    if any(type(index) is not int or index < 0 for index in indices):
+        raise ValueError("indices-file entries must be nonnegative integers (not booleans)")
+    if len(set(indices)) != len(indices):
+        raise ValueError("indices-file must not contain duplicate indices")
+    if any(index >= total_planned for index in indices):
+        raise ValueError("indices-file index is outside the original matrix of " + str(total_planned))
+    return {"schema_version": 1, "selection_file": str(path.resolve()),
+            "selection_sha256": hashlib.sha256(content).hexdigest(),
+            "requested_indices": indices, "indices": sorted(indices),
+            "total_planned": total_planned, "selected_count": len(indices),
+            "ordering": "original_matrix_order"}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("plan", type=Path)
     parser.add_argument("--output", required=True, type=Path)
     parser.add_argument("--validate-only", action="store_true")
+    parser.add_argument("--indices-file", type=Path,
+                        help="JSON list of original matrix indices; new output, not resume")
     parser.add_argument("--keep-going", action="store_true")
     parser.add_argument("--continue-diagnostics", action="store_true",
                         help="continue only isolated diagnostic failures after a validated workload")
     args = parser.parse_args()
-    plan = validate_plan(json.loads(args.plan.read_text()))
+    plan_bytes = args.plan.read_bytes()
+    plan = validate_plan(json.loads(plan_bytes))
+    points = matrix(plan)
+    selection = None
+    if args.indices_file is not None:
+        try:
+            selection = load_selection(args.indices_file, len(points))
+        except (OSError, ValueError) as exc:
+            parser.error(str(exc))
+        selection["plan_sha256"] = hashlib.sha256(plan_bytes).hexdigest()
     if args.validate_only:
-        print(json.dumps({"status": "valid", "cases": len(matrix(plan))}))
+        result = {"status": "valid", "cases": len(points)}
+        if selection is not None:
+            result["selected_count"] = selection["selected_count"]
+        print(json.dumps(result))
         return 0
     output = args.output.resolve()
     output.mkdir(parents=True, exist_ok=False)
     dump_json(output / "plan.json", plan)
+    if selection is not None:
+        dump_json(output / "selection.json", selection)
+    selected = set(selection["indices"]) if selection is not None else None
     results = []
-    for index, (repeat, parameters) in enumerate(matrix(plan)):
+    for index, (repeat, parameters) in enumerate(points):
+        if selected is not None and index not in selected:
+            continue
         result = execute(plan, output, repeat, parameters, index)
         results.append(result)
         if (result["status"] != "completed" and not args.keep_going

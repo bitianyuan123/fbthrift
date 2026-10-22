@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 import json
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -140,6 +141,66 @@ class SystemReportTests(unittest.TestCase):
         value = rows[1]['runs'][0]['roles']['server']['perf_stat']
         self.assertEqual(value['status'], 'parsed')
         self.assertNotIn('/some/old', value['source'])
+
+    def test_explicit_artifact_root_reads_old_raw_with_new_analysis(self):
+        value = run('perf-stat', status='failed')
+        value['source_directory'] = '/untrusted/embedded/path'
+        self.add('perf-stat', [value])
+        original = self.root / 'original'
+        for side in ('server', 'client'):
+            path = original / 'results/v2-perf-stat/case' / side / (side + '.perf-stat.txt')
+            path.parent.mkdir(parents=True)
+            path.write_text('100;;cycles;1000;100;;\n200;;instructions;1000;100;;\n')
+        # The supplied root need not contain a workflow or readable analysis.
+        (original / 'analysis').mkdir()
+        (original / 'analysis/v2-perf-stat.json').write_text('not analysis')
+        code, rows, _ = self.report(section='cpu', artifact_root=original)
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[0]['workflow'], str(self.root))
+        self.assertEqual(rows[0]['artifact_root'], str(original))
+        observed = rows[1]['runs'][0]
+        self.assertEqual(observed['status'], 'failed')
+        for side in ('server', 'client'):
+            stat = observed['roles'][side]['perf_stat']
+            self.assertEqual(stat['status'], 'parsed')
+            self.assertEqual(stat['instructions_per_cycle_reported_ratio'], 2)
+            self.assertTrue(Path(stat['source']).is_relative_to(original))
+        # Exercise the documented CLI as well as the report API.
+        command = [sys.executable, '-B', str(Path(__file__).resolve().parents[1] / 'system_report.py'),
+                   str(self.root), '--artifact-root', str(original), '--section', 'cpu']
+        result = subprocess.run(command, capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout.splitlines()[0])['artifact_root'], str(original))
+
+    def test_wrong_explicit_artifact_root_stays_missing_without_fallback(self):
+        self.add('perf-stat', [run('perf-stat')])
+        for side in ('server', 'client'):
+            path = self.root / 'results/v2-perf-stat/case' / side / (side + '.perf-stat.txt')
+            path.parent.mkdir(parents=True)
+            path.write_text('100;;cycles;1000;100;;\n200;;instructions;1000;100;;\n')
+        wrong = self.root / 'missing-originals'
+        code, rows, _ = self.report(section='cpu', artifact_root=wrong)
+        self.assertEqual(code, 0)  # Reading evidence is distinct from benchmark acceptance.
+        for side in ('server', 'client'):
+            stat = rows[1]['runs'][0]['roles'][side]['perf_stat']
+            self.assertEqual(stat['status'], 'missing')
+            self.assertNotIn('instructions_per_cycle_reported_ratio', stat)
+            self.assertTrue(Path(stat['source']).is_relative_to(wrong))
+
+    def test_explicit_artifact_root_rejects_escaping_raw_symlink(self):
+        self.add('perf-stat', [run('perf-stat')])
+        original = self.root / 'original'
+        original.mkdir()
+        with tempfile.TemporaryDirectory() as other:
+            outside = Path(other)
+            secret = outside / 'v2-perf-stat/case/client/client.perf-stat.txt'
+            secret.parent.mkdir(parents=True)
+            secret.write_text('SECRET')
+            (original / 'results').symlink_to(outside, target_is_directory=True)
+            code, rows, text = self.report(section='cpu', artifact_root=original)
+            self.assertEqual(code, 2)
+            self.assertGreater(rows[-1]['read_errors'], 0)
+            self.assertNotIn('SECRET', text)
 
     def test_output_budget_stops_before_whole_condition_and_exposes_cursor(self):
         self.add('app', [run('app')])
