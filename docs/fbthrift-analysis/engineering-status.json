@@ -2,11 +2,11 @@
   "schema_version": 6,
   "updated_date": "2026-10-22",
   "timezone": "Asia/Shanghai",
-  "status": "current_perf_stat_complete_record_decode_failure_reuse_and_missing_only_recovery",
+  "status": "stat_app_control_78_complete_record_missing_only_capture_observed_healthy_numeric_report_fixed",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "16-two-host-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261022-perf-record-recovery.json",
+  "validation": "validation/20261022-1123-profile-progress.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -106,7 +106,7 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "python_tooling": 200,
+    "python_tooling": 210,
     "deployment_entry": 61,
     "cpp_transport_test_programs": 8,
     "additional_cpp_test_programs": 4,
@@ -115,23 +115,25 @@
     "standalone_asan_ubsan_test_programs": 7,
     "tcp_functional": 15,
     "hardware_free_handshake": 6,
-    "scope": "Latest200 Python collector/recovery tests and61 deployment-entry tests; prior C++ counts retained from hotpath validation. No post-change ARM/UB performance claim."
+    "scope": "Latest210 Python reporting/collector/recovery tests; new guide51 isolated checks and saved local TCP raw export. Prior61 deployment-entry and C++ counts retained, not rerun. Target summary decode observed separately; no optimization gain claim.",
+    "reporting_guide_checks": 51,
+    "saved_tcp_export_validation": "validation/20261022-1123-profile-progress.json"
   },
   "hardware_execution": {
     "performed": true,
     "executor": "operator on server1 / agent1",
-    "evidence": "validation/20261022-perf-record-decode-failure.json",
-    "acceptance": "New operator campaign: perf-stat complete by operator report; one record workload has valid business/transport/clean exits and preserved raw evidence but children decode times out. Full new counts and target binary commit not yet established.",
+    "evidence": "validation/20261022-1123-profile-progress.json",
+    "acceptance": "Original campaign319 completed/5 record decode failures/229 not started; target old first server summary re-decode valid, new original indices5-8 completed with8 valid endpoint decodes. Snapshot2026-10-22T11:22:40.219+08:00 only; not live state or symbol/optimization acceptance.",
     "development_host_execution": false,
     "development_host_access_note": "Previous direct SSH attempts timed out; this review uses operator console evidence.",
     "historical_panorama_evidence": "validation/20261021-panorama-diag2.json"
   },
   "next_steps": [
-    "Guide19 0.1: analyze panorama-uh0KtPd9 into a new review; read matched app/stat/proc/transport numerics with explicit old artifact root; verify target source/binary/SDK identity.",
-    "Guide19 0.2: update Python tools only and decode existing perf.data on the originating endpoint, keeping binaries/DSOs/build-ID cache and old failure records.",
-    "Guide19 0.3/0.4: generate a strict missing-case inventory; re-decode saved captures; separately review business/cleanup/capture failures; run only never-started original indices for record and needed BPF layers.",
-    "Use per-TID CPU and real stages/stacks/waits to test SEND fragmentation, multi-connection dispatch, polling and serialization hypotheses; do not infer bottleneck percentages from capture presence.",
-    "For new C++ changes or environment changes, use fresh functional gates and matched controls; repeat consequential gains/regressions at least three times and keep CPU/memory/tail costs."
+    "Keep the running missing-only record capture; inspect its new output/console/process, not stale original workflow status. Do not reexecute the same73-index selection.",
+    "Guide19 0.1: read existing review-fTNhvKCJ/report with explicit panorama-uh0KtPd9/run artifact root; export all numeric conditions and per-thread evidence into a new file. No new workload or reanalysis needed.",
+    "Complete offline redecoding of original5 record failures on originating endpoints, preserving original failure records; new capture and old recovery are separately accounted.",
+    "After record, fill the missing BPF layers separately; test CPU/stage/WR-CQE/poll/stack/wait hypotheses especially64B C64/K4 and64KiB C4/K1. Do not infer bottlenecks from capture presence.",
+    "Verify target C++/binary/SDK identity; repeat consequential findings at least3 times with comparable controls, CPU/memory/tail evidence before accepting optimization gains."
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -182,11 +184,11 @@
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
-    "evidence": "validation/20261022-perf-record-decode-failure.json",
-    "status": "perf_stat_complete_operator_confirmed_record_decode_incomplete",
-    "completed": null,
-    "remaining_not_run": null,
-    "bpf_status": "not_yet_reported",
+    "evidence": "validation/20261022-1123-profile-progress.json",
+    "status": "original319_completed_5_decode_failures_73_record_missing_selected",
+    "completed": 319,
+    "remaining_not_run": 229,
+    "bpf_status": "both_layers_0_of_78_at_original_snapshot",
     "known_record_case": "0000-b9d4354ffb",
     "known_record_measure_success": 218644,
     "known_record_measure_errors": 0,
@@ -207,7 +209,24 @@
     },
     "server_elf_build_id": "832221c032f87c3feaccdeb2815ea195d93fee57",
     "identity_scope": "Cache ELF arch/debug presence/build ID checked by operator; target commit and binary SHA256 not provided.",
-    "collection_scope": "perf-stat completion reported by operator; counts and numeric app/stat/proc data still require saved overview. Only the pasted record case is individually evidenced."
+    "collection_scope": "First new review overview prints all78 control conditions; app/stat each78 captured on both endpoints. No numeric stage/PMU/proc report ran due guide set-e and wrong analysis root.",
+    "failed": 5,
+    "planned": 553,
+    "analysis_output": "/home/bty/fbthrift_diag/review-fTNhvKCJ/report",
+    "snapshot_end": "2026-10-22T11:22:40.219+08:00",
+    "missing_record_capture": {
+      "selected": 73,
+      "completed_observed": 4,
+      "remaining_without_completion_evidence": 69,
+      "indices_observed": [
+        5,
+        6,
+        7,
+        8
+      ],
+      "output_directory": "not_printed_in_console",
+      "live_state": "not_checked"
+    }
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -357,8 +376,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "22-panorama-results-and-optimization.md",
-  "latest_hardware_validation": "validation/20261021-panorama-diag2.json",
+  "latest_results_report": "23-profile-coverage-and-recovery-20261022.md",
+  "latest_hardware_validation": "validation/20261022-1123-profile-progress.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -400,39 +419,33 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "output": "/home/bty/fbthrift_diag/panorama-NKshIoFd/run",
-    "evidence": "validation/20261021-panorama-diag2.json",
-    "status": "78_control_conditions_completed_single_repeat",
-    "connections": [
-      1,
-      4
-    ],
-    "inflight": [
-      1,
-      4,
-      16,
-      64
-    ],
-    "payload_bytes": [
-      0,
-      64,
-      4096,
-      65536,
-      2097152
-    ],
-    "full_cartesian": false,
-    "guide": "19-performance-diagnostics-workflow.md",
-    "analysis": "22-panorama-results-and-optimization.md",
+    "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
+    "analysis_output": "/home/bty/fbthrift_diag/review-fTNhvKCJ/report",
+    "evidence": "validation/20261022-1123-profile-progress.json",
+    "status": "78_control_app_stat_conditions_and_initial_record_recovery_observed",
+    "analysis": "23-profile-coverage-and-recovery-20261022.md",
+    "repeats": 1,
     "warmup_ms": 2000,
     "duration_ms": 15000,
-    "repeats": 1,
-    "scope": "Before hotpath optimization. Macro differences observed; no current raw app stages/perf/proc values in console and no post-optimization target execution."
+    "scope": "Current campaign macro values available; no app stage/PMU/proc/hotspot rows printed. Binary identity and repeatable code gains unverified.",
+    "selected_control_qps_64KiB_C4_K1_adaptive_timer": {
+      "tcp": 13885.3,
+      "send": 14282.9,
+      "write_imm": 37959.8,
+      "read": 34736.0
+    },
+    "selected_control_qps_64B_C64_K4_adaptive_timer": {
+      "tcp": 166515,
+      "send": 69029.1,
+      "write_imm": 74783,
+      "read": 68315.4
+    }
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
     "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "current_stat_complete_record_decode_recovery",
+    "status": "existing_review_numeric_export_and_missing_record_capture_in_progress",
     "recommended_first_point": "overview",
     "recommended_first_suites": [
       "pool",
@@ -458,10 +471,10 @@
     "total_process_pairs_for_guide": 553,
     "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
     "continue_after_incomplete_capture": true,
-    "hardware_profile_evidence_scope": "Old panorama 78 paired control/app/stat conditions retained. New campaign operator confirms stat complete; record case has valid business and capture originals, decode incomplete. Numerical current app/stat/proc and BPF progress not yet read.",
-    "target_evidence": "validation/20261022-perf-record-decode-failure.json",
+    "hardware_profile_evidence_scope": "Current78 control/app/stat conditions evidenced; raw app/stat recorded but numeric values not yet returned. Original5 record decode failures; old first server and8 new endpoint summaries validated. BPF both0/78; no actual current hotspot rows.",
+    "target_evidence": "validation/20261022-1123-profile-progress.json",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
-    "latest_local_validation": "validation/20261022-perf-record-recovery.json",
+    "latest_local_validation": "validation/20261022-1123-profile-progress.json",
     "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite."
   },
   "historical_operator_run_1600": {
@@ -555,7 +568,7 @@
     "current_workflow": "19-performance-diagnostics-workflow.md",
     "historical_record_scope": "previous_*, historical_* and operator_reported_* entries preserve earlier observations and then-current next actions. Current work is defined by next_steps and the latest records.",
     "schema_change": "Split ambiguous real_device_validated into pre-optimization execution observed, post-optimization validated and full-matrix validated. Removed shared_context_cq; process_context and shared_cq are separate.",
-    "latest_followup": "2026-10-22 operator record failure and stat-complete stage; guide history and Redis staged sampling practices reconciled; current next steps replace historical whole-campaign rerun."
+    "latest_followup": "1123-001 proves current78 control/app/stat coverage, report command-chain failure, and target decoder recovery. Counts and current macro differences replace earlier unknowns; prior failures retained."
   },
   "historical_repeated_baseline_1630": {
     "output": "/home/bty/fbthrift_diag/baseline-WlxbhkFp/run",
@@ -611,10 +624,44 @@
   "collector_recovery": {
     "validation": "validation/20261022-perf-record-recovery.json",
     "implementation": "summary/full decoder, bounded progress and error summaries, offline decoding, exact-index missing-only capture, explicit analysis/artifact roots",
-    "target_redecode_validated": false,
+    "target_redecode_validated": true,
     "target_urma_speedup_claimed": false,
     "whole_campaign_resume_or_automatic_merge": false,
     "remaining_symbol_issue": "perf6.6/libdw and external GNU addr2line2.41 observed; cached AArch64 ELF build ID/debug presence match. Actual first-response latency/debug-section/protocol cause awaits targeted endpoint evidence.",
-    "local_real_perf_scope": "C++ TCP cpu-clock99Hz dwarf8192; old decoder times out at60s, summary~1.2s/full_no_inline~1.6s on same664-sample file. Not identical inline output, not ARM/UB performance."
+    "local_real_perf_scope": "C++ TCP cpu-clock99Hz dwarf8192; old decoder times out at60s, summary~1.2s/full_no_inline~1.6s on same664-sample file. Not identical inline output, not ARM/UB performance.",
+    "target_redecode_validation": "validation/20261022-1123-profile-progress.json",
+    "target_redecode_scope": "summary only: old0000/server935 samples16TIDs0.953s and4 new cases8 endpoint decodes0.949-1.105s. Symbol_quality remains not_assessed; old5 cases not all recovered.",
+    "numeric_report_fix": "Guide allows overview partial exit2 and reads correct review/artifact roots. system_report supports all-condition exclusive file export and bounded per-thread lifetimes.",
+    "live_target_state": "not_checked; log snapshot only"
+  },
+  "historical_results_report_20261021": "22-panorama-results-and-optimization.md",
+  "historical_performance_run_panorama_20261021": {
+    "output": "/home/bty/fbthrift_diag/panorama-NKshIoFd/run",
+    "evidence": "validation/20261021-panorama-diag2.json",
+    "status": "78_control_conditions_completed_single_repeat",
+    "connections": [
+      1,
+      4
+    ],
+    "inflight": [
+      1,
+      4,
+      16,
+      64
+    ],
+    "payload_bytes": [
+      0,
+      64,
+      4096,
+      65536,
+      2097152
+    ],
+    "full_cartesian": false,
+    "guide": "19-performance-diagnostics-workflow.md",
+    "analysis": "22-panorama-results-and-optimization.md",
+    "warmup_ms": 2000,
+    "duration_ms": 15000,
+    "repeats": 1,
+    "scope": "Before hotpath optimization. Macro differences observed; no current raw app stages/perf/proc values in console and no post-optimization target execution."
   }
 }

@@ -360,3 +360,27 @@ fi
 重新分析旧 workflow 时，analysis-only 在新目录写报告而不复制原件；`system_report --artifact-root OLD_RUN` 明确分开分析目录和原件目录。原始 `.data` 与新解码 manifest、原 run 与补采 selection 都要保留关联。具体实现见 [profile_recovery.py](../../tools/fbthrift-lab/profile_recovery.py)、[run.py](../../tools/fbthrift-lab/run.py)、[system_report.py](../../tools/fbthrift-lab/system_report.py)。
 
 Redis 的采集经验用于选择工具和验证统计口径，不将 Redis 数字迁移为 fbthrift 的性能结论：stat/proc 先判断哪个线程运行/等待，应用 PROF 给阶段，record 补 on-CPU 路径，BPF 补系统调用/睡眠/调度；已有原件优先离线解码，已取得页统计时只补缺少的 VMA 关联。历史提交、来源路径和本地回归见[工程验证](validation/20261022-perf-record-recovery.json)。
+
+## 13. 数值报告的覆盖与导出状态
+
+10 月 22 日 [1123-001 核对](23-profile-coverage-and-recovery-20261022.md)确认 app/stat 各 78 项双端已记录，
+但指南在 `set -e` 下遇到 overview 的缺项退出码 2，未执行后面的数值报告。
+随后又将原件目录当作新 review 目录，报告得到 0 条件。两种情况都不能解释成“所有系统数据未采集”。
+修正后的操作显式保存各报告返回码，并分别指定分析目录和原件根。
+
+[`system_report.py`](../../tools/fbthrift-lab/system_report.py) 读取 control/app/stat 的分析及 stat 原件。
+分页模式仍通过 `next_offset` 继续；`--output NEWFILE` 则遍历全部条件，终端只给导出摘要。
+每条件超过 1 MiB 或无法解析时，文件记录 `system_condition_error(index, condition_id, reason)` 并继续其他条件，最终返回 2。
+`processed_conditions` 是尝试读取数、`printed_conditions` 是成功写出数、`failed_conditions` 是失败数；
+`omitted_conditions` 包含失败及未访问项，`remaining_unvisited_conditions` 只含未访问项。
+导出时 `next_offset=null` 不代表没有失败，须看错误计数及 `export_complete`。
+
+线程明细来自 `proc_deltas`，以 `tid:start_ticks` 区分 TID 复用，保留线程名、采样数、CPU 和调度计数。
+排序使用已观察区间内 user+system 秒数，默认输出前 16 个生命周期，范围可用 `--thread-limit` 调整；
+缺任一 CPU 成分时不计算总秒数，排到末尾。总计仍包含所有已观察生命周期，明细省略量单列。
+各线程观察区间可以不同，不能直接将这个排序当成测量窗口的 CPU 占比。
+
+`export_complete=true` 只证明报告遍历完成。`perf_stat.status=missing`、不支持的事件、
+应用阶段覆盖不足、线程省略等仍保留在记录中；报告不会补零或把原失败改为通过。
+整机网络/IRQ/I/O 差分、设备端口计数、record 热点和 BPF 聚合不在该报告输出范围。
+现有采集代码有主机及进程快照，不等于每份目标原件已完整或可全部归因给 RPC；须继续核对实际文件与时间窗。

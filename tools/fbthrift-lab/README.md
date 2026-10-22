@@ -314,6 +314,18 @@ CPU/EVB 方法与轮询/唤醒策略，完整矩阵见[全景设计](../../docs/
 分页打印全局应用阶段、进程/线程资源、perf 事件和连接工作计数。按末行 `next_offset` 继续，
 支持 app/cpu/process/transport 分节，不运行任何采集、不跨窗口强算 per-RPC，也不省略超预算条件后偷偷前进。
 
+分析单独写到 review 时，目录参数必须用 review，并传 `--artifact-root ORIGINAL` 读取旧 stat 原件。
+`overview_report` 在缺项时返回 2；放在 `set -e` 块中要先保存返回码再继续其他报告，不能让尚未执行的 BPF 阻断已有 app/stat 数值。
+完整操作见[现有数据读取步骤](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#01-先读取已采完的-stat应用与系统数据)。
+
+`system_report.py REVIEW --artifact-root ORIGINAL --output NEWFILE` 将全部条件流式保存为 JSONL，
+不受终端 64 KiB 总预算限制；文件必须不存在，不能同时指定分页参数。
+单条件记录最多 1 MiB，超限或解析失败会输出带原 index/id 的 `system_condition_error` 并继续其他条件；
+终端 `export_summary` 给出成功、失败、未访问和省略数，错误返回 2。
+`export_complete` 仅指导出完整，内部缺 PMU 事件或采样覆盖仍需读取原字段。
+逐线程明细按已采 user+system CPU 秒数排序，默认最多 16 个生命周期，`--thread-limit 1..128` 可调；
+保留 TID/start_ticks/线程名和省略数。线程计数总和仍覆盖全部已观察生命周期，不能把线程 CPU 秒数当 CPU 核数或百分比。
+
 `perf-record` 参数例：
 
 ```json

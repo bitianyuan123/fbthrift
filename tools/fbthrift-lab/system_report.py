@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Page through saved global application, process, transport and perf evidence.
 
-Read-only: this consumes one workflow's analysis files and perf-stat text from
-that workflow or an explicitly supplied artifact root. It does not run profilers,
-connect to hosts, write files, or decide hardware PASS.
+This consumes one workflow's analysis files and perf-stat text from that workflow
+or an explicitly supplied artifact root. Inputs remain unchanged. An optional
+new JSONL file exports all conditions; no profilers, connections or hardware PASS.
 """
 from __future__ import annotations
 
@@ -132,11 +132,45 @@ def transport_evidence(role):
                      'per-connection peak arenas and shared pool memory are not summed'}
 
 
-def process_evidence(process):
+def thread_evidence(identity, thread):
+    """Retain sampled thread lifetimes; do not substitute zero for missing CPU."""
+    result = {'identity': identity,
+              **pick(thread, ('comm', 'start_ticks', 'samples', 'coverage',
+                              'schedstat_status', 'schedstat_note') + THREAD)}
+    parts = identity.split(':')
+    if (len(parts) == 2 and all(part.isdecimal() for part in parts)
+            and int(parts[0]) > 0 and type(thread.get('start_ticks')) is int
+            and int(parts[1]) == thread.get('start_ticks')):
+        result['tid'] = int(parts[0])
+        result['identity_status'] = 'tid_and_start_ticks'
+    else:
+        result['identity_status'] = 'unverified_source_key'
+    user, system = thread.get('user_cpu_seconds'), thread.get('system_cpu_seconds')
+    if all(numeric(value) and value >= 0 for value in (user, system)):
+        result['cpu_seconds'] = user + system
+        result['cpu_time_status'] = 'available'
+    else:
+        result['cpu_time_status'] = 'missing_or_invalid_components'
+    return result
+
+
+def process_evidence(process, thread_limit=16):
+    if type(thread_limit) is not int or not 1 <= thread_limit <= 128:
+        raise ValueError('thread_limit requires 1..128')
     result = pick(process, PROCESS)
-    threads = list((process.get('threads') or {}).values())
+    source = process.get('threads') or {}
+    threads = list(source.values())
+    records = [thread_evidence(identity, thread) for identity, thread in source.items()]
+    records.sort(key=lambda record: ('cpu_seconds' not in record,
+                                    -record.get('cpu_seconds', 0), record['identity']))
     result['threads'] = {'observed_lifetimes': len(threads), 'counters': sums(threads, THREAD),
+                         'records': records[:thread_limit], 'records_total': len(records),
+                         'omitted_records': max(0, len(records) - thread_limit),
+                         'records_limit': thread_limit,
+                         'cpu_time_available_lifetimes': sum('cpu_seconds' in row for row in records),
+                         'ordering': 'descending sampled user+system CPU seconds; unavailable last; identity breaks ties',
                          'scope': 'sampled first/last thread observations; missing lifetime edges excluded; '
+                                  'thread intervals can differ; CPU seconds are neither core counts nor CPU percentages; '
                                   'zero runqueue wait may mean kernel schedstats disabled'}
     return result
 
@@ -170,7 +204,7 @@ def stat_evidence(path):
     return value
 
 
-def run_evidence(root, plan, run, section):
+def run_evidence(root, plan, run, section, thread_limit=16):
     roles = {}
     for side in ('client', 'server'):
         source = (run.get('roles') or {}).get(side, {})
@@ -193,7 +227,7 @@ def run_evidence(root, plan, run, section):
                 value['perf_stat'] = stat_evidence(local_path(
                     root, 'results/' + plan + '/' + ident + '/' + side + '/' + side + '.perf-stat.txt'))
         if section in ('all', 'process', 'cpu'):
-            value['process'] = process_evidence((run.get('processes') or {}).get(side, {}))
+            value['process'] = process_evidence((run.get('processes') or {}).get(side, {}), thread_limit)
         if section in ('all', 'transport'):
             value['transport'] = transport_evidence(source)
         roles[side] = value
@@ -250,18 +284,18 @@ def grouped_runs(root):
 
 
 def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output=print,
-                 artifact_root=None):
+                 artifact_root=None, thread_limit=16, export_all=False):
     root = root.resolve()
     # Offline reanalysis writes fresh analysis without copying the raw results.
     # Only an explicit caller option changes the raw root; never follow paths
     # embedded in workflow metadata or individual analysis records.
     artifact_root = root if artifact_root is None else Path(artifact_root).resolve()
-    used, printed, errors = 0, 0, []
+    used, printed, processed, failed, errors = 0, 0, 0, 0, []
     def emit(value):
         nonlocal used
         text = json.dumps(value, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
         size = len(text.encode()) + 1
-        if used + size > max_bytes - 1024:
+        if (size > 1048576 if export_all else used + size > max_bytes - 1024):
             return False
         output(text); used += size; return True
     try:
@@ -269,29 +303,44 @@ def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output
         identities = sorted(groups)
         emit({'event': 'system_scope', 'workflow': str(root), 'workflow_status': workflow.get('status'),
               'artifact_root': str(artifact_root),
+              'thread_limit_per_role_run': thread_limit,
+              'output_mode': 'all_conditions_file' if export_all else 'stdout_page',
+              'condition_record_budget_bytes': 1048576 if export_all else None,
               'section': section, 'offset': offset, 'conditions': len(identities),
               'scope': 'read-only saved numeric evidence; no hardware PASS or causal claim; '
                        'ns stage intervals may overlap; perf/proc/transport windows differ from RPC window; '
-                       'no source code, commands, environment, network or file writes',
+                       'no source code, commands, environment, network or input changes',
               'not_reported': ['host-global network/IRQ/IO deltas', 'device port counters',
                                'unimplemented cold-stage durations', 'perf-record stacks and BPF aggregates']})
-        for identity in identities[offset:offset + limit]:
+        selected = identities if export_all else identities[offset:offset + limit]
+        for index, identity in enumerate(selected, start=0 if export_all else offset):
+            processed += 1
             runs = groups[identity]
+            condition_id = hashlib.sha256(identity.encode()).hexdigest()[:12]
+            condition_error = None
             try:
-                record = {'event': 'system_condition', 'index': offset + printed,
-                          'condition_id': hashlib.sha256(identity.encode()).hexdigest()[:12],
+                record = {'event': 'system_condition', 'index': index,
+                          'condition_id': condition_id,
                           'business': pick(runs[0][1].get('parameters', {}), CONDITION_FIELDS),
                           'actual_memory': json.loads(identity).get('observed_arena_memory'),
                           'pairing_issues': sorted({v[2] for v in runs if v[2]}),
-                          'runs': [run_evidence(artifact_root, plan, run, section)
+                          'runs': [run_evidence(artifact_root, plan, run, section, thread_limit)
                                    for plan, run, _ in runs]}
                 if not emit(record):
-                    errors.append('condition_exceeds_remaining_stdout_budget; choose section or increase max-bytes')
-                    break
-                printed += 1
+                    condition_error = ('condition_exceeds_1MiB_record_budget; choose section or lower thread-limit'
+                                       if export_all else
+                                       'condition_exceeds_remaining_stdout_budget; choose section or increase max-bytes')
+                else:
+                    printed += 1
             except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-                errors.append('condition_read_' + type(error).__name__)
-                break
+                condition_error = 'condition_read_' + type(error).__name__
+            if condition_error:
+                failed += 1
+                errors.append(condition_error)
+                if not export_all:
+                    break
+                emit({'event': 'system_condition_error', 'index': index,
+                      'condition_id': condition_id, 'reason': condition_error})
         total = len(identities)
         errors.extend('analysis_' + item['reason'] for item in issues)
         if not total:
@@ -300,15 +349,46 @@ def print_report(root, offset=0, limit=2, max_bytes=65536, section='all', output
         total = 0
         errors.append('workflow_read_' + type(error).__name__)
     next_offset = offset + printed
+    remaining_unvisited = max(0, total - (0 if export_all else offset) - processed)
     output(json.dumps({'event': 'system_end', 'conditions': total, 'printed_conditions': printed,
-                       'next_offset': next_offset if next_offset < total else None,
-                       'remaining_conditions': max(0, total - next_offset),
+                       'processed_conditions': processed, 'failed_conditions': failed,
+                       'remaining_unvisited_conditions': remaining_unvisited,
+                       'next_offset': next_offset if not export_all and next_offset < total else None,
+                       'remaining_conditions': remaining_unvisited if export_all else max(0, total - next_offset),
+                       'omitted_conditions': max(0, total - printed) if export_all else max(0, total - next_offset),
                        'read_errors': len(errors), 'errors': errors[:4],
-                       'omitted_errors': max(0, len(errors) - 4), 'stdout_budget_bytes': max_bytes,
-                       'scope': 'next_offset continues the same sorted condition page; '
-                                'missing fields are unavailable, not zero; this does not change saved validation'},
+                       'omitted_errors': max(0, len(errors) - 4),
+                       'stdout_budget_bytes': None if export_all else max_bytes,
+                       'condition_record_budget_bytes': 1048576 if export_all else None,
+                       'scope': ('File export visits each condition; failed conditions have explicit error records. '
+                                 if export_all else 'next_offset continues the same sorted condition page. ') +
+                                'Missing fields are unavailable, not zero; this does not change saved validation'},
                       separators=(',', ':')))
     return 2 if errors else 0
+
+
+def export_report(root, destination, section='all', artifact_root=None, thread_limit=16):
+    """One grouping pass, exclusive new file, bounded records, no benchmark rewrite."""
+    written, last_line = 0, None
+    # Exclusive create also refuses symlinks, including dangling symlinks.
+    with Path(destination).open('x') as stream:
+        def write(line):
+            nonlocal written, last_line
+            stream.write(line + '\n')
+            written += len((line + '\n').encode())
+            last_line = line
+        code = print_report(root, section=section, output=write,
+                            artifact_root=artifact_root, thread_limit=thread_limit, export_all=True)
+    end = json.loads(last_line)
+    summary = {'event': 'export_summary', 'output': str(Path(destination).resolve()),
+               **pick(end, ('conditions', 'printed_conditions', 'processed_conditions', 'failed_conditions',
+                            'remaining_conditions', 'remaining_unvisited_conditions', 'omitted_conditions',
+                            'read_errors', 'errors', 'omitted_errors')),
+               'bytes': written,
+               'export_complete': code == 0 and end['omitted_conditions'] == 0,
+               'scope': 'Completeness of this export only; does not change workload or capture acceptance. '
+                        'Per-record thread/stage/sample limits and omissions remain in the file.'}
+    return code, summary
 
 
 def main():
@@ -318,14 +398,35 @@ def main():
                         help='read perf-stat originals from this root/results/<plan>/<run>/<role>; '
                              'analysis remains under directory/analysis (default: directory)')
     parser.add_argument('--offset', type=int, default=0)
-    parser.add_argument('--limit', type=int, default=2)
+    parser.add_argument('--limit', type=int, help='stdout page condition limit (default 2); not used with --output')
     parser.add_argument('--section', choices=('all', 'app', 'cpu', 'process', 'transport'), default='all')
-    parser.add_argument('--max-bytes', type=int, default=65536)
+    parser.add_argument('--max-bytes', type=int, help='stdout page byte budget (default 65536); not used with --output')
+    parser.add_argument('--output', type=Path,
+                        help='export all conditions to an exclusive new JSONL file; no offset/limit/max-bytes')
+    parser.add_argument('--thread-limit', type=int, default=16,
+                        help='maximum sampled thread lifetimes per role/run, ordered by CPU seconds (1..128)')
     args = parser.parse_args()
-    if args.offset < 0 or not 1 <= args.limit <= 100 or not 2048 <= args.max_bytes <= 1048576:
+    limit = args.limit if args.limit is not None else 2
+    max_bytes = args.max_bytes if args.max_bytes is not None else 65536
+    if args.offset < 0 or not 1 <= limit <= 100 or not 2048 <= max_bytes <= 1048576:
         parser.error('offset >= 0; limit 1..100; max-bytes 2048..1048576')
-    return print_report(args.directory, args.offset, args.limit, args.max_bytes, args.section,
-                        artifact_root=args.artifact_root)
+    if not 1 <= args.thread_limit <= 128:
+        parser.error('thread-limit requires 1..128')
+    if args.output:
+        if args.offset != 0 or args.limit is not None or args.max_bytes is not None:
+            parser.error('--output exports all conditions; offset must be 0 and limit/max-bytes must be omitted')
+        try:
+            code, summary = export_report(args.directory, args.output, args.section,
+                                          args.artifact_root, args.thread_limit)
+        except OSError as error:
+            code = 2
+            summary = {'event': 'export_summary', 'output': str(args.output.resolve()),
+                       'export_complete': False, 'error': type(error).__name__,
+                       'scope': 'Output may contain partial evidence; existing files are never overwritten.'}
+        print(json.dumps(summary, separators=(',', ':')))
+        return code
+    return print_report(args.directory, args.offset, limit, max_bytes, args.section,
+                        artifact_root=args.artifact_root, thread_limit=args.thread_limit)
 
 
 if __name__ == '__main__':

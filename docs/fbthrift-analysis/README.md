@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**接续当前性能工作，先读[当前工程与性能状态](CURRENT_STATE.md)，执行[全景采集指南第 1 步](19-performance-diagnostics-workflow.md#1-更新后运行全景采集)。** 首次准备或恢复环境使用[双机操作指南](16-two-host-workflow.md)，按“保存一次环境 → 构建部署与功能测试 → 性能对照 → 查看结果”操作。
+**接续当前性能工作，先读[当前工程与性能状态](CURRENT_STATE.md)，按[采集指南第 0 节](19-performance-diagnostics-workflow.md#0-从已完成-perf-stat-的阶段继续)读取已有数值并核对正在进行的补采。** 当前不重跑已完成的 stat 或同一补采清单。首次准备或恢复环境使用[双机操作指南](16-two-host-workflow.md)，按“保存一次环境 → 构建部署与功能测试 → 性能对照 → 查看结果”操作。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -13,9 +13,12 @@
 - [性能诊断参考](20-performance-diagnostics-reference.md)：阶段与系统指标覆盖、证据边界、待补能力和优化实验。
 - [全景性能实验设计](21-performance-panorama.md)：78条件、六层采集、池生命周期、全局分析交付及下一阶段扩展。
 - [全景结果与优化台账](22-panorama-results-and-optimization.md)：319 次完成、78 条件比较、性能机制、已实施优化及待验证项。
+- [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md)：本轮完整计数、报告路径/退出码故障、目标机解码成功和剩余缺口。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-2026-10-21 最新全景回显 `diag2.log`：31 项功能、54 项池生命周期及 control/app/perf-stat 各 78 项，共 **319 次执行完成**；首个 perf-record 在解码时超时，后续 perf-record 和 BPF 未完成。已取得 78 条件的 QPS/avg/P99，覆盖消息大小、并发、连接数、方法与轮询。具体应用阶段、CPU/内存及热点原件尚需按指南分页读取，不能据此宣称完整瓶颈归因。本轮增加热路径索引/位图优化和采集恢复，修改后的真实双机收益仍待复测。见[全景结果与优化台账](22-panorama-results-and-optimization.md)；较早首轮和单点见[历史结果](18-two-host-results-20261021.md)，48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。
+2026-10-22 `1123-001` 确认本轮 `panorama-uh0KtPd9` 原计划 **319 完成、5 项 record 解码失败、229 未启动**；control/app/stat 各 78 项已完成。随后 73 项 record 补采已见前 4 项完成、双端解码约 1 秒，旧首项 server 原件也已重解码成功。日志截止 11:22:40，不能据此声称全部完成或现在仍在运行。此前系统数值未打印是指南退出码和分析目录混用的问题；现可从已有 review 一次导出全部条件及逐线程数值。[本轮核对与性能现象](23-profile-coverage-and-recovery-20261022.md)
+
+2026-10-21 的 `diag2.log`、[全景结果与优化台账](22-panorama-results-and-optimization.md)保留旧批次 319 完成、首个 record 失败的证据；48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。新旧成绩不混合，目标二进制身份、稳定收益和系统瓶颈仍需核对。
 
 其余文档按问题查阅，不是额外的前置操作。已有 TCP 本机成果的用户可直接执行操作指南，不必重复 `native-intro` 教学构建。地址、CPU/NUMA、设备/EID 和 SDK 路径已按 Redis 双机记录填入，入口自动核验；TCP/URMA 对照使用同一份 Native 二进制。目标环境是否通过、性能有无收益，须以相应版本的真实双机结果为准。
 
@@ -31,6 +34,7 @@
 | [全景性能采集操作](19-performance-diagnostics-workflow.md) | 新终端运行全景采集、查看覆盖、补采和池实验 |
 | [性能诊断参考](20-performance-diagnostics-reference.md) | 阶段/系统指标、源码、分母/窗口、观测缺口和优化验证 |
 | [全景结果与优化](22-panorama-results-and-optimization.md) | 当前全局性能、已实施优化、未实施原因及复测判断 |
+| [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md) | 最新采集完成度、报告缺失原因、record 补采状态与新 control 数值 |
 | [全景实验设计](21-performance-panorama.md) | 为什么这些负载足以启动系统画像、还缺哪些扩展、怎样形成全局结论 |
 | [架构与场景](01-architecture-and-scenarios.md) | 4+1 视图；连接、Rocket unary、Header、stream／sink、超时与过载；时序、IPO、源码入口 |
 | [组件内性能](02-internal-performance.md) | 线程交接、排队、同步／异步、内存与复制、锁与原子、回压、测量边界、基准入口及补丁审计 |

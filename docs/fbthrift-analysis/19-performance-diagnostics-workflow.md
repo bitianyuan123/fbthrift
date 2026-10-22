@@ -4,15 +4,15 @@
 
 本页只给操作。完整矩阵、分析产物和扩展实验见[全景实验设计](21-performance-panorama.md)，字段、时延边界和工具局限见[分析参考](20-performance-diagnostics-reference.md)。环境恢复及功能验收沿用[双机操作指南](16-two-host-workflow.md)。
 
-**当前从第 0 节继续：操作者已确认 perf-stat 全部采完，record 进展慢且解码失败。** 先读取本轮结果和原件，再补没有执行过的条件；不重新跑已经完成的 stat。第 1 节保留给需要重新构建部署、采集新负载的实验。旧目录 `panorama-NKshIoFd/run` 是改前证据；其 319 项完成情况和 78 条件成绩见[结果分析](22-panorama-results-and-optimization.md)，不能当作本轮计数。
+**当前从第 0.1 节读取已有数值，正在正常推进的 record 补采继续运行。** [10 月 22 日回显](../../tmp_log/20261022/1123-001)确认本轮 78 项 stat 已完成；5 项旧 record 有原件待重解码，73 项未执行条件已进入补采。日志截至 **11:22:40** 已显示其中 4 项完成、两端解码有效，这只是当时的快照，不能写成 73 项或全景全部完成。不要为修正报告路径而停止、重启这轮健康补采，也不重新跑 stat。第 1 节保留给新的实验。旧目录 `panorama-NKshIoFd/run` 是改前证据，其 319 项完成情况见[结果分析](22-panorama-results-and-optimization.md)，不能当作本轮计数。
 
 ## 0. 从已完成 perf-stat 的阶段继续
 
-以下恢复操作在原工作流停止、对应 RPC 和采样器退出后执行，避免新旧实验重叠。若原工作流被中断，中断项按不完整保留。所有新分析、解码和补采都使用新目录，原始 `run.json`、采样文件、失败状态保持原样。本次补丁只改 Python 工具与文档，不要求重新构建 RPC 二进制。
+读取已有 review 和查看补采进度可以立即执行。离线重解码、新建补采或重新分析，等当前采集退出后再执行，避免竞争测量资源。原工作流中断后遗留的 `status=running` 只是保存状态，不证明进程仍在运行；实际活性按第 0.3 节核对。所有新分析、解码和补采使用新目录，原始 `run.json`、采样文件和失败状态保留。本次只更新 Python 工具与文档，无需重建 RPC 二进制。
 
 ### 0.1 先读取已采完的 stat、应用与系统数据
 
-更新工具后，重新分析已有目录。这个块不连接测试机、不构建、不启动负载；新 review 目录只放分析结果，原始数据仍在 `LAB_RESULT`。
+当前分析已经写在 `/home/bty/fbthrift_diag/review-fTNhvKCJ/report`，原件在 `/home/bty/fbthrift_diag/panorama-uh0KtPd9/run`，无需再次分析或采样。此前指南有两个操作错误：`overview` 报告缺项返回 2，在 `set -e` 下提前结束，后面的 system/stat 未执行；第 2 节又把读取目录指回没有新分析的原始目录，所以显示 0 conditions。下面明确区分两个目录，并保留、显示 overview 返回码；只有 0/2 继续读取数值，其他异常退出。
 
 ```bash
 (
@@ -20,22 +20,51 @@
   cd /home/bty/dev_fbthrift
   git pull --ff-only
   LAB_RESULT=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run
-  LAB_REVIEW_PARENT=$(mktemp -d /home/bty/fbthrift_diag/review-XXXXXXXX)
-  LAB_REVIEW="$LAB_REVIEW_PARENT/report"
+  LAB_REVIEW=/home/bty/fbthrift_diag/review-fTNhvKCJ/report
+  test -f "$LAB_REVIEW/workflow-index.json"
+  test -d "$LAB_REVIEW/analysis"
   printf '%s\n' "$LAB_REVIEW" > .fbthrift-lab-results/latest-profile-review-path.txt
-  bash tools/fbthrift-build/run-server1.sh \
-    --stages analyze --results "$LAB_RESULT" --output "$LAB_REVIEW"
-  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_REVIEW"
+  printf '%s\n' "$LAB_RESULT" > .fbthrift-lab-results/latest-profile-artifact-path.txt
+  LAB_OVERVIEW_RC=0
+  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_REVIEW" || LAB_OVERVIEW_RC=$?
+  printf 'OVERVIEW_EXIT=%s\n' "$LAB_OVERVIEW_RC"
+  case "$LAB_OVERVIEW_RC" in 0|2) ;; *) exit "$LAB_OVERVIEW_RC" ;; esac
+  LAB_EXPORT_PARENT=$(mktemp -d /home/bty/fbthrift_diag/system-review-XXXXXXXX)
+  printf 'SYSTEM_REPORT=%s\n' "$LAB_EXPORT_PARENT/system-all.jsonl"
+  LAB_EXPORT_RC=0
   python3 -B tools/fbthrift-lab/system_report.py "$LAB_REVIEW" \
-    --artifact-root "$LAB_RESULT" --section all --offset 0 --limit 2
+    --artifact-root "$LAB_RESULT" --section all \
+    --output "$LAB_EXPORT_PARENT/system-all.jsonl" || LAB_EXPORT_RC=$?
+  printf 'SYSTEM_EXPORT_EXIT=%s\n' "$LAB_EXPORT_RC"
+  LAB_PROFILE_RC=0
   python3 -B tools/fbthrift-lab/profile_report.py \
-    "$LAB_RESULT/results/v2-perf-stat" --limit 4
+    "$LAB_RESULT/results/v2-perf-stat" --limit 4 || LAB_PROFILE_RC=$?
+  printf 'PROFILE_REPORT_EXIT=%s\n' "$LAB_PROFILE_RC"
+  if [ "$LAB_EXPORT_RC" -ne 0 ]; then exit "$LAB_EXPORT_RC"; fi
+  exit "$LAB_PROFILE_RC"
 )
 ```
 
-`--artifact-root` 指定 stat 原件所在的旧目录；不传时工具只在 review 下查找，会显示 missing。`system_report` 最后给出 `next_offset`，后续只改变 offset，读完所有条件。`overview` 核对本轮各层的执行数与缺口；不能由“stat 完成”推断 app/BPF、78 个 record 或池实验也完成。分析成功仅表示报告已生成，不把旧失败轮次改成有效成绩。
+`system-all.jsonl` 一次保存全部已有条件的数值，可回传或直接审阅；终端只打印有界的导出摘要。输出文件必须不存在，`mktemp` 只创建父目录。`--artifact-root` 指定 stat 原件根目录；分析仍从 `LAB_REVIEW/analysis` 读取，不传时会错误地在 review 下寻找原件。需要终端查看 1–2 条件时，去掉 `--output`，加 `--offset 0 --limit 2`。overview 的 2 表示报告仍有缺口，继续导出数值不等于全景通过。
 
-先用已有数据填写下表，再确定具体函数或等待机制。当前只收到完成状态与解码故障，没有本轮完整 stat/app/proc 数值，尚不能给出新的瓶颈占比。
+仅当原始结果新增且需要重建分析时，等采集结束后执行下面的可选块，再按第 2 节读取。它只生成新分析，不采样、不复制原件；两个路径一起保存，避免混用。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_RESULT=/home/bty/fbthrift_diag/panorama-uh0KtPd9/run
+  LAB_REVIEW_PARENT=$(mktemp -d /home/bty/fbthrift_diag/review-XXXXXXXX)
+  LAB_REVIEW="$LAB_REVIEW_PARENT/report"
+  bash tools/fbthrift-build/run-server1.sh \
+    --stages analyze --results "$LAB_RESULT" --output "$LAB_REVIEW"
+  printf '%s\n' "$LAB_REVIEW" > .fbthrift-lab-results/latest-profile-review-path.txt
+  printf '%s\n' "$LAB_RESULT" > .fbthrift-lab-results/latest-profile-artifact-path.txt
+  printf 'REVIEW_PATH=%s\nARTIFACT_ROOT=%s\n' "$LAB_REVIEW" "$LAB_RESULT"
+)
+```
+
+先用完整导出的 stat/app/proc 数值填写下表，再确定具体函数或等待机制。当前回显的 overview 给出了覆盖和部分业务成绩，尚未展示这些完整系统数值，不能据此给出新的瓶颈占比。
 
 | 问题 | 先读已有证据 | record / BPF 要补什么 |
 |---|---|---|
@@ -91,7 +120,7 @@ perf 事件的 running percent、not-counted/not-supported 与两端符号覆盖
 
 `recovery.json` 区分已采集、需要重解码、未执行和需要人工检查。只有**完全没有 run 记录**的原计划项会进入 `retry-indices.json`；采到原件但解码失败的项走 0.2，业务失败、原件缺失、collector 失败不会被悄悄重跑或算成通过。坏 JSON、重复记录、运行中的项和计划不匹配会阻止生成补采清单。返回的实际数量才是本次待办数，不写死“剩余 77 项”。
 
-确认 0.2 两端解码可用、当前安装的二进制/SDK/设备配置仍与本轮一致后执行第二块。同步两端 Python 采集工具；此处不复制或重建 RPC 二进制。补采使用原计划的 matrix index 和 repeat，不追加功能、control、app 或 stat。
+下面是**尚未启动补采时**的启动块；本次日志已有 4 项成功，当前这一轮继续运行，不重复执行。新开补采前确认 0.2 两端解码可用，二进制/SDK/设备配置仍与原轮次一致，再同步两端 Python 工具。此处不复制或重建 RPC 二进制，使用原计划的 matrix index 和 repeat，不追加功能、control、app 或 stat。
 
 ```bash
 (
@@ -104,16 +133,106 @@ perf 事件的 running percent、not-counted/not-supported 与两端符号覆盖
     --indices-file "$LAB_RECOVERY/retry-indices.json" \
     --validate-only --output "$LAB_RECOVERY/not-created"
   LAB_CAPTURE_PARENT=$(mktemp -d /home/bty/fbthrift_diag/record-missing-XXXXXXXX)
+  LAB_CAPTURE="$LAB_CAPTURE_PARENT/results"
+  printf '%s\n' "$LAB_CAPTURE" > .fbthrift-lab-results/latest-record-capture-path.txt
+  printf 'CAPTURE_PATH=%s\nCAPTURE_LOG=%s\n' "$LAB_CAPTURE" "$LAB_CAPTURE_PARENT/console.log"
+  set +e
   python3 -B tools/fbthrift-lab/run.py "$LAB_RECOVERY/retry-plan.json" \
     --indices-file "$LAB_RECOVERY/retry-indices.json" \
-    --continue-diagnostics --output "$LAB_CAPTURE_PARENT/results"
-  python3 -B tools/fbthrift-lab/profile_report.py "$LAB_CAPTURE_PARENT/results" --limit 4
+    --continue-diagnostics --output "$LAB_CAPTURE" 2>&1 | tee "$LAB_CAPTURE_PARENT/console.log"
+  LAB_PIPE_STATUS=("${PIPESTATUS[@]}")
+  set -e
+  LAB_RUNNER_RC=${LAB_PIPE_STATUS[0]}
+  LAB_TEE_RC=${LAB_PIPE_STATUS[1]}
+  printf 'RUNNER_EXIT=%s\nTEE_EXIT=%s\n' "$LAB_RUNNER_RC" "$LAB_TEE_RC"
+  LAB_STATUS_RC=0
+  printf 'RUNNER_EXIT=%s\nTEE_EXIT=%s\n' "$LAB_RUNNER_RC" "$LAB_TEE_RC" \
+    > "$LAB_CAPTURE_PARENT/exit-status.txt" || LAB_STATUS_RC=$?
+  LAB_REPORT_RC=0
+  python3 -B tools/fbthrift-lab/profile_report.py "$LAB_CAPTURE" --limit 4 || LAB_REPORT_RC=$?
+  printf 'PROFILE_REPORT_EXIT=%s\n' "$LAB_REPORT_RC"
+  if [ "$LAB_RUNNER_RC" -ne 0 ]; then exit "$LAB_RUNNER_RC"; fi
+  if [ "$LAB_TEE_RC" -ne 0 ]; then exit "$LAB_TEE_RC"; fi
+  if [ "$LAB_STATUS_RC" -ne 0 ]; then exit "$LAB_STATUS_RC"; fi
+  exit "$LAB_REPORT_RC"
 )
 ```
+
+管道结束后立即保存 `PIPESTATUS`，分别记录 runner 和日志写入状态；即使 runner 返回非零，仍显示已有报告，最后保留其非零退出码。`--continue-diagnostics` 不会将失败变成通过。
 
 若 `retry-indices.json` 是空数组，未执行项为 0，跳过第二块；runner 拒绝空数组，避免意外变成全量执行。新目录中 `selection.json` 保存筛选文件哈希和原始 index，`analysis.json` 是补采本身的分析。控制端结果进入新 `--output`；两端 agent 原件仍在原计划配置的 `artifact_root` 下新增带新 UUID 的独立目录，不覆盖旧 case。`recovery.json.artifact_location_scope` 明确记录这个范围。
 
 旧 review 不会自动纳入补采或离线解码结果；工具也拒绝把带 `selection.json` 的补采目录再次当作原始全计划。核对完成度时同时查看原 recovery、补采结果和重解码 manifest，不反复执行同一旧清单。原有失败状态继续保留。
+
+另开终端只读查看当前补采。路径 marker 存在时核对其 selection 身份；旧启动块没保存 marker 时，扫描 `record-missing-*/results/selection.json`，仅接受 plan 和 indices 原始字节 SHA256 都匹配的唯一目录。因此 runner 已退出也能找到结果；多个匹配会列出路径并停止，不按时间猜测。下面不写 marker，也不启动、停止任何任务。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_RECOVERY=$(cat .fbthrift-lab-results/latest-record-recovery-path.txt)
+  LAB_CAPTURE=$(python3 -B - "$LAB_RECOVERY" <<'PY'
+from pathlib import Path
+import hashlib, json, sys
+recovery = Path(sys.argv[1])
+expected = {key: hashlib.sha256((recovery / name).read_bytes()).hexdigest()
+            for key, name in [('plan_sha256', 'retry-plan.json'),
+                              ('selection_sha256', 'retry-indices.json')]}
+marker = Path('.fbthrift-lab-results/latest-record-capture-path.txt')
+if marker.exists():
+    candidates = [Path(marker.read_text().strip()).resolve()]
+else:
+    candidates = sorted(path.parent.resolve() for path in
+        Path('/home/bty/fbthrift_diag').glob('record-missing-*/results/selection.json'))
+matches = set()
+for root in candidates:
+    try:
+        saved = json.loads((root / 'selection.json').read_text())
+        if all(saved.get(key) == value for key, value in expected.items()):
+            matches.add(str(root))
+    except (OSError, ValueError, AttributeError):
+        continue
+if len(matches) != 1:
+    print(json.dumps(dict(matching_captures=sorted(matches), marker_present=marker.exists())), file=sys.stderr)
+    raise SystemExit('No unique identity-matched capture; verify original --output. Do not restart it.')
+print(matches.pop())
+PY
+)
+  printf 'CAPTURE_PATH=%s\n' "$LAB_CAPTURE"
+  python3 -B - "$LAB_CAPTURE" <<'PY'
+from collections import Counter
+from pathlib import Path
+import json, sys
+root = Path(sys.argv[1]).resolve()
+live = []
+for process in Path('/proc').glob('[0-9]*'):
+    try:
+        args = process.joinpath('cmdline').read_bytes().decode().split('\0')
+        if '--output' in args and any(Path(a).name == 'run.py' for a in args):
+            if Path(args[args.index('--output') + 1]).resolve() == root:
+                live.append(int(process.name))
+    except (OSError, UnicodeError, IndexError):
+        continue
+counts, latest, unreadable = Counter(), None, 0
+for path in root.glob('*/run.json'):
+    try:
+        row = json.loads(path.read_text())
+        counts[row.get('status', 'unknown')] += 1
+        item = dict(run_id=row.get('run_id'), status=row.get('status'),
+                    mtime_ns=path.stat().st_mtime_ns, phases=row.get('diagnostic_phases', {}))
+        if latest is None or item['mtime_ns'] > latest['mtime_ns']:
+            latest = item
+    except (OSError, ValueError):
+        unreadable += 1
+print(json.dumps(dict(capture=str(root), live_runner_pids=live, saved_run_states=dict(counts),
+                      latest=latest, unreadable_run_files=unreadable), ensure_ascii=False))
+PY
+  if [ -f "$LAB_CAPTURE/../console.log" ]; then tail -n 12 "$LAB_CAPTURE/../console.log"; fi
+  if [ -f "$LAB_CAPTURE/../exit-status.txt" ]; then cat "$LAB_CAPTURE/../exit-status.txt"; fi
+)
+```
+
+间隔 15–30 秒重新查看，比较最新 run、阶段、耗时和日志是否推进。进程存在只证明仍在运行；保存文件中的 `running` 不证明进程活着。读取恰逢文件更新时可出现 `unreadable_run_files`，稍后复读，不直接判定文件损坏。没有活进程且有 `exit-status.txt` 时按实际退出码判断；旧启动方式没有该文件时结合原终端退出结果，不能只凭最后一个保存状态补判完成。当前日志显示解码约 1 秒并连续完成，继续等待即可，不因这次报告修正停掉重跑。
 
 ### 0.4 BPF 单独补采，随后收敛到具体瓶颈
 
@@ -143,9 +262,11 @@ syscall 用于查看 futex/epoll/ioctl/read/write 等调用及其墙钟；off-CP
   LAB_PARENT=$(mktemp -d /home/bty/fbthrift_diag/panorama-XXXXXXXX)
   LAB_RESULT="$LAB_PARENT/run"
   printf '%s\n' "$LAB_RESULT" > .fbthrift-lab-results/latest-profile-run-path.txt
+  printf '%s\n' "$LAB_RESULT" > .fbthrift-lab-results/latest-profile-review-path.txt
+  printf '%s\n' "$LAB_RESULT" > .fbthrift-lab-results/latest-profile-artifact-path.txt
   printf 'RESULTS_PATH=%s\n' "$LAB_RESULT"
 
-  LAB_RC=0
+  set +e
   bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
     --stages preflight,build,deploy,run,analyze \
     --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 2 \
@@ -153,10 +274,18 @@ syscall 用于查看 futex/epoll/ioctl/read/write 等调用及其墙钟；off-CP
     --diagnostic-points overview --scale quick --repeats 1 --continue-diagnostics \
     --urma-memory-mode prefer_hugetlb \
     --perf-events 'task-clock,{cycles,instructions},context-switches,cpu-migrations,page-faults' \
-    --output "$LAB_RESULT" 2>&1 | tee "$LAB_PARENT/console.log" || LAB_RC=$?
-  printf 'WORKFLOW_EXIT=%s\n' "$LAB_RC"
-  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_RESULT"
-  exit "$LAB_RC"
+    --output "$LAB_RESULT" 2>&1 | tee "$LAB_PARENT/console.log"
+  LAB_PIPE_STATUS=("${PIPESTATUS[@]}")
+  set -e
+  LAB_WORKFLOW_RC=${LAB_PIPE_STATUS[0]}
+  LAB_TEE_RC=${LAB_PIPE_STATUS[1]}
+  printf 'WORKFLOW_EXIT=%s\nTEE_EXIT=%s\n' "$LAB_WORKFLOW_RC" "$LAB_TEE_RC"
+  LAB_OVERVIEW_RC=0
+  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_RESULT" || LAB_OVERVIEW_RC=$?
+  printf 'OVERVIEW_EXIT=%s\n' "$LAB_OVERVIEW_RC"
+  if [ "$LAB_WORKFLOW_RC" -ne 0 ]; then exit "$LAB_WORKFLOW_RC"; fi
+  if [ "$LAB_TEE_RC" -ne 0 ]; then exit "$LAB_TEE_RC"; fi
+  case "$LAB_OVERVIEW_RC" in 0|2) ;; *) exit "$LAB_OVERVIEW_RC" ;; esac
 )
 ```
 
@@ -174,29 +303,50 @@ perf-record 流程先停止并回收两端业务结果及原始采样，再解�
 
 ## 2. 先看全景覆盖，再看原始证据
 
-以下命令可在新终端执行。先提供报告输出即可，无需上传 `perf.data`、完整 JSONL 或压缩包。
+以下命令在完成第 0.1 节后可直接在新终端执行：`LAB_REVIEW` 是分析目录，`LAB_RESULT` 是原件根目录，二者可以不同。新全景实验的第 1 节则把二者保存为同一个目录。不要只读 `latest-profile-run-path.txt` 后把旧原件目录当作新的分析目录。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_REVIEW=$(cat .fbthrift-lab-results/latest-profile-review-path.txt)
+  LAB_RESULT=$(cat .fbthrift-lab-results/latest-profile-artifact-path.txt)
+  test -d "$LAB_REVIEW/analysis"
+  printf 'REVIEW_PATH=%s\nARTIFACT_ROOT=%s\n' "$LAB_REVIEW" "$LAB_RESULT"
+  LAB_OVERVIEW_RC=0
+  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_REVIEW" || LAB_OVERVIEW_RC=$?
+  printf 'OVERVIEW_EXIT=%s\n' "$LAB_OVERVIEW_RC"
+  case "$LAB_OVERVIEW_RC" in 0|2) ;; *) exit "$LAB_OVERVIEW_RC" ;; esac
+  LAB_EXPORT_PARENT=$(mktemp -d /home/bty/fbthrift_diag/system-review-XXXXXXXX)
+  printf 'SYSTEM_REPORT=%s\n' "$LAB_EXPORT_PARENT/system-all.jsonl"
+  LAB_EXPORT_RC=0
+  python3 -B tools/fbthrift-lab/system_report.py "$LAB_REVIEW" \
+    --artifact-root "$LAB_RESULT" --section all \
+    --output "$LAB_EXPORT_PARENT/system-all.jsonl" || LAB_EXPORT_RC=$?
+  printf 'SYSTEM_EXPORT_EXIT=%s\n' "$LAB_EXPORT_RC"
+  LAB_PROFILE_RC=0
+  python3 -B tools/fbthrift-lab/profile_report.py "$LAB_RESULT" --limit 8 || LAB_PROFILE_RC=$?
+  printf 'PROFILE_REPORT_EXIT=%s\n' "$LAB_PROFILE_RC"
+  if [ "$LAB_EXPORT_RC" -ne 0 ]; then exit "$LAB_EXPORT_RC"; fi
+  exit "$LAB_PROFILE_RC"
+)
+```
+
+`overview_report.py` 查看全局无采样对照和各层完成/缺口，返回 2 保留缺口状态。`system-all.jsonl` 保存当前 review 全部条件的应用阶段、CPU/内存、perf 事件和传输数值，可直接回传审阅；不必手动翻 39 页，也无需上传 perf.data 或原始完整 JSONL。终端 `export_summary.export_complete` 只表示导出读完，并不表示全部采集成功；导出模式不要再加 `--limit`、`--max-bytes` 或非零 offset。`profile_report.py` 仍从原件根目录读取有限诊断样例，默认最多 24 KiB；显示的遗漏量不等于未采集。查看单个条件时，把它的输入改为 `$LAB_RESULT/results/<suite>/<run_id>`。
+
+如果只想在终端核对少量条件，使用分页模式。下面显示前 2 条件，默认最多 64 KiB；下一页使用末行 `next_offset`，直到为 `null`：
 
 ```bash
 cd /home/bty/dev_fbthrift
-LAB_RESULT=$(cat .fbthrift-lab-results/latest-profile-run-path.txt)
-python3 -B tools/fbthrift-lab/overview_report.py "$LAB_RESULT"
-python3 -B tools/fbthrift-lab/profile_report.py "$LAB_RESULT" --limit 8
+LAB_REVIEW=$(cat .fbthrift-lab-results/latest-profile-review-path.txt)
+LAB_RESULT=$(cat .fbthrift-lab-results/latest-profile-artifact-path.txt)
+python3 -B tools/fbthrift-lab/system_report.py "$LAB_REVIEW" \
+  --artifact-root "$LAB_RESULT" --section all --offset 0 --limit 2
 ```
 
-`overview_report.py` 用于查看全局无采样对照和各层完成/缺口，默认以紧凑列式 JSONL 输出，列名在 `overview_scope` 中说明；加 `--detail` 可展开。它不生成完整的 RPC 阶段分解或硬件瓶颈结论。`profile_report.py` 打印有限诊断样例和每端采集有效性，默认最多 24 KiB，显示遗漏量。**样例有限不等于只采了这些场景；完整轮次保留在结果目录。** 要看某个条件，将第二条命令的目录替换成对应的 `results/<suite>/<run_id>`。
+下一页只改 offset；也可将 `--section` 改为 `app`、`cpu`、`process` 或 `transport`。超预算时保留当前条件，不能把未打印的条件当作完成。复核其他轮次时同时核对其分析根和原件根；若分析与原件在同一目录，二者填同一路径。报告只提取已有数值，不改原始数据；缺失字段不填零。导出也保留线程数量及截断说明，必要时调整 `--thread-limit`。
 
-要查看应用阶段、两端 CPU/内存、perf 事件和 URMA 工作计数，分页读取全部条件。每页最多 2 条件，默认输出上限 64 KiB；按末行 `next_offset` 继续，直到为 `null`：
-
-```bash
-cd /home/bty/dev_fbthrift
-LAB_RESULT=$(cat .fbthrift-lab-results/latest-profile-run-path.txt)
-python3 -B tools/fbthrift-lab/system_report.py "$LAB_RESULT" \
-  --section all --offset 0 --limit 2
-```
-
-下一页只修改 `--offset` 为上一页返回的值。也可将 `--section` 改为 `app`、`cpu`、`process` 或 `transport`，缩短单页输出；超预算时会停在当前条件，不会跳过它。复核旧轮次时，直接把目录参数替换成 `/home/bty/fbthrift_diag/panorama-NKshIoFd/run`，不需重跑。这个报告仅提取已有数值，不传文件、不写原结果；缺失字段不填零，未实现的冷路径分项、设备计数和栈/BPF仍按下表读取或后续补齐。
-
-| 要看什么 | `RESULTS_PATH` 下的位置 | 判读要点 |
+| 要看什么 | 位置（analysis 在 `LAB_REVIEW`，results 在 `LAB_RESULT`） | 判读要点 |
 |---|---|---|
 | 全部计划、业务结果和采集完整性 | `workflow-index.json`、`status.json` | 分清计划数、完成数、业务失败与采集缺口 |
 | 无采样全局成绩 | `analysis/v2-diagnostic-control.json` | 每种条件的 QPS、avg/P99、有效性；各传输横向比较 |
@@ -237,11 +387,21 @@ python3 -B tools/fbthrift-lab/system_report.py "$LAB_RESULT" \
   LAB_PARENT=$(mktemp -d /home/bty/fbthrift_diag/pool-profile-XXXXXXXX)
   LAB_RESULT="$LAB_PARENT/run"
   printf 'RESULTS_PATH=%s\n' "$LAB_RESULT"
+  set +e
   bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
     --stages preflight,run,analyze --suites pool --scale quick \
     --urma-memory-mode prefer_hugetlb \
     --output "$LAB_RESULT" 2>&1 | tee "$LAB_PARENT/console.log"
-  python3 -m json.tool "$LAB_RESULT/status.json"
+  LAB_PIPE_STATUS=("${PIPESTATUS[@]}")
+  set -e
+  LAB_WORKFLOW_RC=${LAB_PIPE_STATUS[0]}
+  LAB_TEE_RC=${LAB_PIPE_STATUS[1]}
+  printf 'WORKFLOW_EXIT=%s\nTEE_EXIT=%s\n' "$LAB_WORKFLOW_RC" "$LAB_TEE_RC"
+  LAB_REPORT_RC=0
+  python3 -m json.tool "$LAB_RESULT/status.json" || LAB_REPORT_RC=$?
+  if [ "$LAB_WORKFLOW_RC" -ne 0 ]; then exit "$LAB_WORKFLOW_RC"; fi
+  if [ "$LAB_TEE_RC" -ne 0 ]; then exit "$LAB_TEE_RC"; fi
+  exit "$LAB_REPORT_RC"
 )
 ```
 

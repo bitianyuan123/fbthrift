@@ -5,7 +5,7 @@
 10 月 22 日采集/解码修复与本地验证另见[恢复记录](validation/20261022-perf-record-recovery.json)。
 本页是后续工作的项目上下文；新增结果后原地更新，历史测量记录保持原样。
 
-**当前阶段：操作者确认本轮 perf-stat 全部采完；perf-record 因解码缓慢失败。先读取已有数值、重解码已存原件，再按缺项清单补采。** 本轮输出是 `panorama-uh0KtPd9/run`；目前未收到完整 overview，不能把旧轮的 319/553 计数移用到本轮。服务端采样 Build ID 已知，但目标 commit 和二进制 SHA256 尚未给出，传输优化的目标机收益仍未确认。
+**当前阶段：本轮 control/app/perf-stat 各 78 项完成；record 只补 73 个未执行项，日志已见前 4 项双端解码成功。** [1123-001 核对](23-profile-coverage-and-recovery-20261022.md)的最后时间为 11:22:40.219；这是快照，不是当前进程状态。本轮 `panorama-uh0KtPd9/run` 原计划已确认 319 完成、5 项诊断失败、229 未启动；随后补采另记。旧首项 server 原件重解码也已成功。报告链因指南的 `set -e` 和分析目录混用没有展示系统数值，现已修正；先读已生成的 `review-fTNhvKCJ/report`，保持正常补采，不重跑 stat 或同一 73 项清单。目标 C++ commit 和二进制 SHA256 尚未给出，传输优化收益仍未验收。
 
 ## 1. 证据与入口
 
@@ -17,6 +17,7 @@
 | [本地优化验证](validation/20261021-panorama-optimization.json) | `f6725f75c6` 对应软件测试和源码哈希；不代表硬件收益 |
 | [第 19 章](19-performance-diagnostics-workflow.md) | 当前从第 0 节读取旧数据、重解码和按缺项补采；第 1 节保留新实验入口 |
 | [10 月 22 日解码故障](validation/20261022-perf-record-decode-failure.json) | 当前 case 的业务结果、300 秒超时、addr2line 报错与工具/ELF 检查 |
+| [11:23 采集核对](23-profile-coverage-and-recovery-20261022.md)、[机器证据](validation/20261022-1123-profile-progress.json) | 本轮完整覆盖、78 条件成绩、报告链故障与目标机解码恢复；原日志截止 11:22:40 |
 | [第 16 章](16-two-host-workflow.md) | 首次准备或恢复 Redis 双机环境、构建和功能测试 |
 
 当前文档在本仓库 `docs/fbthrift-analysis/`；工作区同级 `/root/redis_dev/docs/fbthrift-analysis/` 保留早期快照。第 1–9 章是固定源码审计，第 10–11 章主要是早期工程与 x86 本机 TCP，第 12–15 章描述传输演进。旧文中的“未实测”“每连接 arena”“10 个构建目标”不是当前全局状态。
@@ -75,7 +76,8 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 | 单点诊断 | 31 功能 + 4 control + 4 app + 4 perf-stat = 43 完成 | 64 KiB/C4/K1；已有部分应用/CPU 数值；[证据](validation/20261021-diagnostic-1600.json) |
 | 最新改前全景 | 31 功能 + 54 池 + 78 control + 78 app + 78 perf-stat = 319 完成 | 计划 553；首个 perf-record 解码失败，后续 233 未运行；诊断预热 2 秒、测量 15 秒、一次 |
 | `f6725f75c6` 后的本地验证 | 本地构建、软件功能、ASan/UBSan 和采集解码验证 | 目标二进制身份未确认，不能据后续回显宣布优化验收 |
-| 10 月 22 日 `panorama-uh0KtPd9` | 操作者确认 stat 全部采完；首项 record 218,644 次测量请求全部成功，双端退出 0，传输/特性 valid | 服务端 children 解码耗尽共用 300 秒，script 未运行；本轮全部完成数/BPF 状态待读取原件 |
+| 10 月 22 日 `panorama-uh0KtPd9` | 功能 31、池 54、control/app/stat 各 78 完成；原 record 5 项业务/传输有效但解码失败 | 原计划 553 项，229 未启动，其中 record 73、两个 BPF 各 78；新 review 已打印完整 78 条件 |
+| 10 月 22 日 record 恢复 | 旧首项 server 原件解码 0.953 秒；73 项补采已见原 index 5–8 四项 completed | 新 8 端点解码 0.949–1.105 秒、TID coverage valid；其余 69 项没有日志后续证据，符号质量尚未评估 |
 
 319 是执行次数，不是独立负载条件数。全景有 78 个成功对照条件，矩阵不是参数的完整笛卡尔积；同一 overview 打印两次也不是重复实验。54 个池实验已执行，但回显未展开注册/import、命中、建链和内存数值，池收益尚未量化。
 
@@ -98,6 +100,8 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 当前只能把 SEND 分片、状态扫描、EventBase 公平性、轮询延后、编解码/分配作为待验证解释。未取得完整目标 CPU 栈和 off-CPU，不能宣布已定位 futex、eventfd、锁、NUMA、带宽或某函数的瓶颈占比。
 
+10 月 22 日新 control 已收到：64 KiB/C4/K1、adaptive/timer 的 TCP 13,885.3 QPS、SEND 14,282.9、WRITE_IMM 37,959.8、READ 34,736.0。SEND 本次略高于 TCP，旧三重复劣化结论不能直接套用；也不能从单次成绩认定代码收益。64 B/C64/K4 则 TCP 166,515 QPS，三种 URMA 68,315–74,783，仍应优先分析多连接/高并发。新旧批次不混合平均，原值及范围见[本轮分析](23-profile-coverage-and-recovery-20261022.md#4-这批数据已经能提出哪些问题)。
+
 Folly 分析仍覆盖 EventBase、AsyncTransport/AsyncSocket、IOBuf、executor、Future/coro 及同步机制；CPU 任务不逐次等于 futex 唤醒，I/O 任务不逐次等于 eventfd。普通 CPU 方法通常经过 EVB→CPU→EVB；EVB 方法和其他执行路径需单独计量。[Folly](08-folly-boundary-and-wakeup.md)、[线程与等待](02-internal-performance.md)
 
 ## 6. 已修故障与最新优化
@@ -110,12 +114,14 @@ Folly 分析仍覆盖 EventBase、AsyncTransport/AsyncSocket、IOBuf、executor�
 
 当前默认 summary 先取无栈线程清单，再生成 flat self/累计 children，显式关闭内联展开；full 按需导出单份调用链。每步立即核验，保存耗时/字节/错误，300 秒预算不变；原件和已完成证据不因后续超时清空。离线解码、阶段进度、缺项清单、原计划索引补采和新分析/旧原件分离读取已补齐。只有业务、传输、清理和原件有效的诊断失败允许续跑，原失败记录保持原样。
 
-同一份本地 C++ TCP perf 原件上，旧解码在 60 秒内未完成；summary 约 1.2 秒、full 且无 inline 约 1.6 秒，两个采样 TID 都覆盖。展示粒度不同，不能称为旧全部内联信息的等价加速，更不代表 ARM/UB RPC 性能收益。当前修复仍需用目标已采原件验证。部分旧 integration 临时日志已不存在，结构化验证与哈希仍在；新解码验证原件另行保存。
+同一份本地 C++ TCP perf 原件上，旧解码在 60 秒内未完成；summary 约 1.2 秒、full 且无 inline 约 1.6 秒，两个采样 TID 都覆盖。目标机现已回传旧首项 server summary 成功（935 样本、16 TID），及四个补采 case 的双端成功；只证明这九个端点的解码/线程覆盖，不证明所有旧失败已恢复或符号回溯完全正确。展示粒度不同，不能称为旧全部内联信息的等价加速，更不代表 ARM/UB RPC 性能收益。部分旧 integration 临时日志已不存在，结构化验证与哈希仍在；新解码验证原件另行保存。
+
+`1123-001` 中没有阶段/PMU/proc 数值不是分页截断：首份 overview 因缺 BPF 返回 2，`set -e` 使后续报告未执行；后续手动命令又读了没有新 analysis 的原目录。指南已区分 review 和原件路径，工具新增全条件文件导出及逐线程明细。导出完成不代表内部缺值已补齐；主机网络/IRQ/I/O 差分、设备计数仍不在此摘要范围内。
 
 ## 7. 下一步与验收口径
 
-1. 按第 19 章 0.1 在新 review 目录分析 `panorama-uh0KtPd9/run`，分页读取已有 stat/app/proc/transport；保留旧 `panorama-NKshIoFd/run` 作历史比较，核对实际二进制与 SDK 身份。
-2. 按 0.2 在采样原机重解码已有 record；按 0.3/0.4 只对原计划未执行项补 record/BPF。已有失败或缺原件单列检查，不重跑已完成的 stat，不覆盖旧 case；控制端用新输出，远端原件用原配置根下的新 UUID 目录。
+1. 按第 19 章 0.1 直接读已有 `review-fTNhvKCJ/report`，以 `panorama-uh0KtPd9/run` 为原件根，导出全部条件 stat/app/proc/transport 和线程明细；无需重跑或再次分析。核对实际二进制与 SDK 身份。
+2. 保持正常的 73 项 record 补采，检查新 capture 的日志和运行记录，不把旧索引当活性证明；不能重复执行同一清单。按 0.2 完成原五组两端原件重解码，按 0.4 随后单独补 BPF。保留原失败，补采和离线解码分别记账，不自动提升验收状态。
 3. 用逐 TID CPU、阶段时间、实际 WR/CQE/空 poll、self/children 与等待证据验证 SEND 大包、多连接、轮询和编解码假设；对收益与回归条件至少重复三次，检查尾延迟、CPU、内存和寿命。新 C++ 改动或环境变化才按第 19 章第 1 节建立新对照与功能门禁。
 4. 补观测：SDK alloc/prefault/create/register/import/bind 分项、严格应用/外部工具同窗、同窗传输计数增量、稀疏 post→CQE、设备计数。已有 app profiling 不能给出完整逐 RPC、逐 WR 时延分解；共享 CQ、动态传输选择、NUMA/IRQ 改动仍是独立实验。
 
@@ -123,4 +129,4 @@ Folly 分析仍覆盖 EventBase、AsyncTransport/AsyncSocket、IOBuf、executor�
 
 当前构建由 `--lab` 启用应用/回归；Google Benchmark 仅在 `--benchmarks` 或显式 `ProtocolBench` 时需要。双机入口当前构建 13 个目标。[构建说明](../../tools/fbthrift-build/README.md)、[RPC 负载模型](../../thrift/benchmark/transport_lab/README.md)
 
-本次依据工程、Git 历史、Redis 采集经验和操作者回显更新上下文，并做了本地解码验证。开发环境没有运行新的 ARM/UB 负载，也没有新增 URMA 性能收益声明。
+本次依据工程、Git 历史、Redis 采集经验和操作者回显更新上下文，并验证本地报告工具。ARM/UB 新解码成功来自操作者回传的目标日志；开发环境没有运行新的 ARM/UB 负载，也没有新增 URMA 性能收益声明。

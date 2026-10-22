@@ -5,9 +5,11 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from system_report import app_evidence, print_report, process_evidence, stat_evidence, transport_evidence
+import system_report
+from system_report import app_evidence, export_report, print_report, process_evidence, stat_evidence, transport_evidence
 from test_overview_report import run
 
 
@@ -114,6 +116,50 @@ class SystemReportTests(unittest.TestCase):
         self.assertNotIn('poll_calls', result['counters'])
         p = process_evidence({'threads': {'x': {'user_cpu_seconds': 1}, 'y': {'runqueue_wait_ns': 10}}})
         self.assertEqual(p['threads']['counters']['user_cpu_seconds'], {'sum': 1, 'records': 1})
+
+    def test_thread_records_preserve_lifetimes_and_sort_cpu_without_normalization(self):
+        result = process_evidence({'threads': {
+            '40:100': {'start_ticks': 100, 'comm': 'ThriftIO0', 'samples': 20,
+                       'user_cpu_seconds': 2, 'system_cpu_seconds': 1, 'runqueue_wait_ns': 30},
+            '40:200': {'start_ticks': 200, 'comm': 'ThriftSrv.N0', 'samples': 3,
+                       'user_cpu_seconds': 5, 'system_cpu_seconds': 2},
+            '50:100': {'start_ticks': 100, 'comm': 'other',
+                       'user_cpu_seconds': 0, 'system_cpu_seconds': 0}}}, thread_limit=2)
+        threads = result['threads']
+        self.assertEqual([r['identity'] for r in threads['records']], ['40:200', '40:100'])
+        self.assertEqual([r['tid'] for r in threads['records']], [40, 40])
+        self.assertEqual(threads['records'][0]['cpu_seconds'], 7)
+        self.assertEqual(threads['records'][0]['comm'], 'ThriftSrv.N0')
+        self.assertEqual(threads['records'][1]['runqueue_wait_ns'], 30)
+        self.assertEqual((threads['records_total'], threads['omitted_records']), (3, 1))
+        self.assertEqual(threads['counters']['user_cpu_seconds'], {'sum': 7, 'records': 3})
+        self.assertNotIn('average_cpu_cores', threads['records'][0])
+        self.assertNotIn('cpu_percent', threads['records'][0])
+
+    def test_thread_missing_cpu_stays_missing_and_identity_mismatch_is_explicit(self):
+        result = process_evidence({'threads': {
+            '2:10': {'start_ticks': 10, 'user_cpu_seconds': 99},
+            '3:10': {'start_ticks': 10, 'user_cpu_seconds': 0, 'system_cpu_seconds': 0},
+            '4:20': {'start_ticks': 21, 'comm': 'mismatched', 'runqueue_wait_ns': 12}}})['threads']
+        self.assertEqual([r['identity'] for r in result['records']], ['3:10', '2:10', '4:20'])
+        partial = result['records'][1]
+        self.assertNotIn('cpu_seconds', partial)
+        self.assertNotIn('system_cpu_seconds', partial)
+        self.assertEqual(partial['cpu_time_status'], 'missing_or_invalid_components')
+        self.assertEqual(result['cpu_time_available_lifetimes'], 1)
+        self.assertNotIn('tid', result['records'][2])
+        self.assertEqual(result['records'][2]['identity_status'], 'unverified_source_key')
+
+    def test_default_thread_limit_and_invalid_limits(self):
+        source = {'threads': {f'{i+1}:1': {'start_ticks': 1, 'user_cpu_seconds': i,
+                                         'system_cpu_seconds': 0} for i in range(20)}}
+        value = process_evidence(source)['threads']
+        self.assertEqual(len(value['records']), 16)
+        self.assertEqual(value['omitted_records'], 4)
+        self.assertEqual(value['records'][0]['tid'], 20)
+        for limit in (0, 129, True):
+            with self.assertRaises(ValueError):
+                process_evidence(source, limit)
 
     def test_perf_ratio_requires_same_nonzero_runtime_fraction_and_unit(self):
         path = self.root / 'stat'
@@ -225,6 +271,128 @@ class SystemReportTests(unittest.TestCase):
             code, _, text = self.report()
             self.assertEqual(code, 2)
             self.assertNotIn('SECRET', text)
+
+    def test_export_all_78_conditions_groups_once_and_preserves_thread_limits(self):
+        values = []
+        for i in range(78):
+            value = run('app', name=str(i))
+            value['parameters']['inflight'] = value['comparison_parameters']['inflight'] = i + 1
+            value['processes'] = {'server': {'threads': {
+                '2:1': {'start_ticks': 1, 'comm': 'ThriftIO0', 'user_cpu_seconds': 1, 'system_cpu_seconds': 0},
+                '3:1': {'start_ticks': 1, 'comm': 'ThriftSrv.N0', 'user_cpu_seconds': 2, 'system_cpu_seconds': 0}}}}
+            values.append(value)
+        self.add('app', values)
+        path = self.root / 'all.jsonl'
+        with mock.patch.object(system_report, 'grouped_runs', wraps=system_report.grouped_runs) as grouped:
+            code, summary = export_report(self.root, path, thread_limit=1)
+        self.assertEqual(grouped.call_count, 1)
+        self.assertEqual(code, 0)
+        self.assertTrue(summary['export_complete'])
+        self.assertEqual(summary['printed_conditions'], 78)
+        self.assertEqual(summary['omitted_conditions'], 0)
+        self.assertEqual(summary['bytes'], path.stat().st_size)
+        self.assertGreater(path.stat().st_size, 65536)
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual(len(rows), 80)
+        self.assertEqual(len({r['condition_id'] for r in rows[1:-1]}), 78)
+        for row in rows[1:-1]:
+            threads = row['runs'][0]['roles']['server']['process']['threads']
+            self.assertEqual(threads['omitted_records'], 1)
+            self.assertEqual(threads['records'][0]['tid'], 3)
+
+    def test_export_refuses_existing_and_dangling_symlink_without_writes(self):
+        self.add('app', [run('app')])
+        path = self.root / 'existing.jsonl'
+        path.write_text('untouched')
+        with self.assertRaises(FileExistsError):
+            export_report(self.root, path)
+        self.assertEqual(path.read_text(), 'untouched')
+        link = self.root / 'link.jsonl'
+        link.symlink_to(self.root / 'absent.jsonl')
+        with self.assertRaises(FileExistsError):
+            export_report(self.root, link)
+        self.assertFalse((self.root / 'absent.jsonl').exists())
+
+    def test_export_preserves_partial_evidence_and_nonzero_exit_for_missing_analysis(self):
+        self.add('app', [run('app')])
+        self.add('perf-stat', [run('perf-stat')])
+        (self.root / 'analysis/v2-perf-stat.json').unlink()
+        path = self.root / 'partial.jsonl'
+        code, summary = export_report(self.root, path)
+        self.assertEqual(code, 2)
+        self.assertFalse(summary['export_complete'])
+        self.assertEqual(summary['printed_conditions'], 1)
+        self.assertEqual(summary['read_errors'], 1)
+        self.assertIn('analysis_FileNotFoundError', summary['errors'])
+        self.assertEqual(json.loads(path.read_text().splitlines()[1])['event'], 'system_condition')
+        code, missing = export_report(self.root / 'missing', self.root / 'missing.jsonl')
+        self.assertEqual(code, 2)
+        self.assertFalse(missing['export_complete'])
+        self.assertEqual(missing['printed_conditions'], 0)
+
+    def test_export_record_size_limit_reports_failure_without_silent_skips(self):
+        self.add('app', [run('app')])
+        huge = {'marker': 'x' * 1048576}
+        with mock.patch.object(system_report, 'run_evidence', return_value=huge):
+            code, summary = export_report(self.root, self.root / 'large.jsonl')
+        self.assertEqual(code, 2)
+        self.assertFalse(summary['export_complete'])
+        self.assertEqual(summary['printed_conditions'], 0)
+        self.assertEqual(summary['omitted_conditions'], 1)
+        self.assertIn('1MiB', summary['errors'][0])
+
+    def test_export_oversized_first_condition_keeps_later_valid_condition_and_original_indices(self):
+        self._check_export_continues_after_condition_error(oversized=True)
+
+    def test_export_unreadable_first_condition_keeps_later_valid_condition_and_original_indices(self):
+        self._check_export_continues_after_condition_error(oversized=False)
+
+    def _check_export_continues_after_condition_error(self, oversized):
+        bad, good = run('app', name='bad'), run('app', name='good')
+        for i, value in enumerate((bad, good), 1):
+            value['parameters']['inflight'] = value['comparison_parameters']['inflight'] = i
+        self.add('app', [bad, good])
+        original = system_report.run_evidence
+        def evidence(root, plan, value, *args):
+            if value['run_id'] == 'bad':
+                if oversized:
+                    return {'marker': 'x' * 1048576}
+                raise ValueError('fixture cannot decode the first condition')
+            return original(root, plan, value, *args)
+        path = self.root / 'continued.jsonl'
+        with mock.patch.object(system_report, 'run_evidence', side_effect=evidence):
+            code, summary = export_report(self.root, path)
+        self.assertEqual(code, 2)
+        self.assertFalse(summary['export_complete'])
+        self.assertEqual(summary['processed_conditions'], 2)
+        self.assertEqual(summary['printed_conditions'], 1)
+        self.assertEqual(summary['failed_conditions'], 1)
+        self.assertEqual(summary['omitted_conditions'], 1)
+        self.assertEqual(summary['remaining_unvisited_conditions'], 0)
+        rows = [json.loads(line) for line in path.read_text().splitlines()]
+        self.assertEqual([row['event'] for row in rows],
+                         ['system_scope', 'system_condition_error', 'system_condition', 'system_end'])
+        self.assertEqual([row['index'] for row in rows[1:-1]], [0, 1])
+        self.assertNotEqual(rows[1]['condition_id'], rows[2]['condition_id'])
+        self.assertEqual(rows[2]['runs'][0]['run_id'], 'good')
+        self.assertIsNone(rows[-1]['next_offset'])
+        self.assertEqual(rows[-1]['remaining_conditions'], 0)
+
+    def test_export_cli_bounded_stdout_and_refuses_paging_options(self):
+        self.add('app', [run('app')])
+        script = Path(__file__).resolve().parents[1] / 'system_report.py'
+        base = [sys.executable, '-B', str(script), str(self.root), '--output']
+        path = self.root / 'cli.jsonl'
+        result = subprocess.run(base + [str(path), '--thread-limit', '1'], capture_output=True, text=True, timeout=10)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(result.stdout.splitlines()), 1)
+        self.assertTrue(json.loads(result.stdout)['export_complete'])
+        self.assertEqual(json.loads(path.read_text().splitlines()[0])['thread_limit_per_role_run'], 1)
+        for flag, number in [('--offset', '1'), ('--limit', '2'), ('--max-bytes', '4096')]:
+            result = subprocess.run(base + [str(self.root / 'rejected'), flag, number],
+                                    capture_output=True, text=True, timeout=10)
+            self.assertEqual(result.returncode, 2)
+            self.assertFalse((self.root / 'rejected').exists())
 
 
 if __name__ == '__main__':
