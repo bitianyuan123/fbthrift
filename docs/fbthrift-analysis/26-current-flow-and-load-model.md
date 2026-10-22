@@ -1,0 +1,189 @@
+# 当前处理流程、线程交接与负载模型
+
+源码基准：`3626c9fe2c4c403dd33f66deed01b937d075c4dc`，2026-10-22；函数/行号按此版本核对，图表示代码语义。当前双机采集正在执行，本章不改变运行程序或采集方案。[25 章](25-20261022-os-record-analysis.md)是旧二进制数据，新版收益待本轮结果。
+
+协议字段见[14 章](14-v2-transport-and-validation.md)，进程池容量见[15 章](15-process-pool-and-short-connections.md)，执行入口仍为[19 章](19-performance-diagnostics-workflow.md)。
+
+## 1. 哪一层负责什么
+
+| 层 | 输入 → 主要处理 → 输出 | 执行与寿命边界 |
+|---|---|---|
+| 生成客户端/processor | IDL 对象 → 协议编码/解码 → IOBuf 或业务对象 | 编解码是调用线程上的同步 CPU 工作 |
+| Rocket | 帧/stream ID → 请求复用、路由、背压、响应匹配 → AsyncTransport 写入/读回调 | 多个 RPC 复用一条连接；一个连接归一个 EventBase |
+| Folly | IOBuf、EventBase、Future、executor、队列与唤醒 | 不只是线程池；也决定缓冲引用、跨线程交接和事件循环 |
+| `UrmaAsyncTransport` | IOBuf 链 → 注册 lease 校验或 staging → `Core::write` | 所属 EventBase 上运行；跨 CPU worker 可借 TX factory、释放 RX 引用 |
+| `Core` | lease/WR/CQE → 流顺序、批量提交、credit、完成和回收 → 回调 | 单 owner 修改协议状态；跨线程 release 经原子队列交接 |
+| `NativeProvider` / liburma | 预注册地址/WR → 设备提交、poll/arm/event → CQE | 普通 post/poll 不等于等 DMA；建链/退役驱动调用可能等待 |
+
+当前客户端使用异步 callback；同步 handler 返回后仍可能等待回复队列、credit 或 CQE。CPU worker 空闲可自旋后进入 futex 等待，EventBase 可在 epoll 等待；不能把每个请求都算成一次 futex/eventfd 唤醒。
+
+![建链、稳态与退役](diagrams/26-01-lifecycle.svg)
+
+[图源](diagrams/26-01-lifecycle.mmd)。
+
+## 2. 建链：注册和驱动操作交给 setup 线程
+
+入口：[TransportFactory.cpp](../../thrift/transport/urma_rpc/TransportFactory.cpp#L80) 的 `startClient()`、`prepare()`、`bindPeer()`、`establish()`。
+
+```cpp
+// 伪代码：每次 then 回到本端连接 EventBase。
+client: via(setupExecutor, prepare).then(TCP_connect_and_send_hello);
+server: on_hello → via(setupExecutor, prepare_and_bind).then(reply_hello);
+client: on_hello → via(setupExecutor, import_and_bind).then(install_transport);
+server: on_hello_write_complete → install_transport;
+```
+
+hello 为 16 B magic/version + 160 B endpoint，内联队列、会话、能力和远端窗口描述，无须先查 pool ID 再补 segment。成功后关闭控制 TCP，数据走 URMA；失败不隐式转 TCP。liburma/驱动内部建链仍可能通信。[endpoint/connect](../../thrift/transport/urmalab/NativeProvider.cpp#L813)、[Core::connect](../../thrift/transport/urmalab/Core.cpp#L332)
+
+`makePrepared()` 预留退役槽、创建 Core/Provider、分配/预触页/注册内存并创建队列。进程池复用 arena/context/segment，连接取得独占 RX/control window；预备池还提前创建未绑定队列。[冷路径入口](../../thrift/transport/urma_rpc/TransportFactory.cpp#L33)、[Native prepare](../../thrift/transport/urmalab/NativeProvider.cpp#L596)、[池布局](../../thrift/transport/urmalab/ProcessMemoryPool.cpp#L59)
+
+`establish()` 仍在 EventBase 构造适配器、MetadataPool、pending 数组并注册 watcher；不能宣称所有建链分配都已移出 IO 线程。[适配器构造](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L152)
+
+首次 peer import/bind 仍存在。短连接需分看 setup 排队、prepare/import 命中、绑定和首个 RPC。当前 benchmark 在时间线前建链，Rocket SETUP 随首个 warmup 请求发出；稳态 RTT 不含完整建链成本。
+
+## 3. 单次 RPC：两个 EventBase 与 CPU worker 的交接
+
+![请求响应时序](diagrams/26-02-rpc-sequence.svg)
+
+[图源](diagrams/26-02-rpc-sequence.mmd)。READ offer/ACK 在下一节展开。
+
+请求端 [issue](../../thrift/benchmark/transport_lab/client.cpp#L703) 记录 `start` 后编码。URMA factory 让输出队列借注册 TX；`writeChain()` 单遍检查长度、节点数和所有权，然后接管 lease。[RequestChannel](../../thrift/lib/cpp2/async/RequestChannel.h#L333)、[writeChain](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L349)
+
+接收端处理 CQE、按流 offset 排序，以 RX lease 交付。movable read 路径包装 IOBuf 供 Rocket 解析；普通 `getReadBuffer` 路径仍可能复制。[Core::deliver](../../thrift/transport/urmalab/Core.cpp#L1351)、[deliverRead](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L489)
+
+```cpp
+// CPU 方法；每段代码在对应线程同步执行，队列箭头是异步交接。
+server_EventBase:
+  parse_Rocket_frame();
+  ResourcePool::acceptAsync(request); // RequestPile 入队，返回 EventBase
+
+CPU_worker:
+  AsyncProcessorHelper::executeRequest(request); // 重设 processBegin
+  deserialize_request();                        // preRead → postRead
+  sync_serializeCpu(response, request);           // 业务计算 / string::assign
+  serialize_response(response, registered_factory); // preWrite → postWrite
+  HandlerCallbackBase::sendReply(...);            // 放入所属 IO worker reply queue
+
+server_EventBase:
+  consume_reply_queue();
+  Rocket_write_and_backpressure();
+  Core::write(leases); // 不等待远端业务，不等待本次 DMA
+```
+
+EVB 方法选 `defaultSync()` 并在当前线程执行；CPU 方法经 request pile/concurrency controller/executor。实际池/线程拓扑以 inventory 为准，不将 CPU 线程参数乘以资源池数量。[资源池选择](../../thrift/lib/cpp2/async/AsyncProcessorHelper.cpp#L80)、[accept](../../thrift/lib/cpp2/server/ResourcePool.cpp#L128)
+
+响应 factory 随请求上下文传到生成 processor，CPU worker 可直接编码到注册 TX。阶段 `read_tid/write_tid` 用于确认实际线程。回复已在所属 EventBase 时直接处理，否则入 reply queue。[响应编码](../../thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h#L265)、[回复交接](../../thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp#L213)
+
+## 4. SEND、WRITE_IMM、READ：提交与完成条件不同
+
+![三种数据面时序](diagrams/26-03-transfer-modes.svg)
+
+[图源](diagrams/26-03-transfer-modes.mmd)。单方向流程，请求/响应可交错，箭头数不能换算 RTT。
+
+| 模式 | 输入 / 提交 | 接收与输出 | 发送源何时可释放；何时有新接收容量 |
+|---|---|---|---|
+| SEND | 注册源按 `sendChunkBytes` 分块，头与 payload 用 SGE，批量 post | 预投 JFR 接收 → CQE → 校验/按 offset 交付 | 所有分块本地完成才释放 TX；RX 最后引用释放后 owner 批量重投 |
+| WRITE_IMM | 先检查 `bulkSequence < peerRxSlots + peerWatermark`，直接写远端已交换的 RX 窗口 | IMM 通知消耗接收控制资源；重建序列并校验目标槽/头/区间 | 本地完成可释放 TX；远端应用释放后仅连续前缀推进 credit，防止覆盖仍被引用槽 |
+| READ | 发送 offer，含注册源 offset、长度、source ID、session | 接收端排序 offer，按最早流 offset 取得 RX 目的槽并 post READ；READ CQE 后可交付 | 发送端须同时有 offer 本地完成和远端连续 READ ACK；目的 RX 槽仍等应用最后引用释放 |
+
+READ ACK 证明源已被读完，**不等待远端应用释放 RX**；WRITE credit 要等接收窗口可覆盖。没有反向数据捎带时发送独立 credit/ACK，稳态仍有控制通信。[pump](../../thrift/transport/urmalab/Core.cpp#L558)、[pumpBulk](../../thrift/transport/urmalab/Core.cpp#L734)、[completeBulk](../../thrift/transport/urmalab/Core.cpp#L959)
+
+批量 WR 的每批尾部必定 signaled，低流量不依赖未来请求。Core 按代际 ID 和该批 `groupFirst/groupNext` 释放完成组，不跨 `postBatch` 合并前缀。`batchSize=16` 只是上限，实际数量受分块、flight、credit、peer RX 和积累量限制。
+
+**选择性完成的 provider 边界仍需核验。** Native 当前无条件返回 `selectiveCompletions=true`，提交要求 RC/OL、strong placement、`comp_order=1`，READ 另加 fence。[Native](../../thrift/transport/urmalab/NativeProvider.cpp#L923) 本地 UMDK 的 [`bondp_post_send_wr_no_store()`](../../../umdk/src/urma/lib/urma/bond/bondp_datapath.c#L242) 对一批只调度一次物理路径，与 Core 不跨批分组共同约束正常路径；但这不等于已核验目标 SDK。bond 内部 `sqe_cnt` 每 WR 增加、每可见 CQ 减一的计量，以及实际返回配置、故障/切换行为，尚无匹配版本的完整证明。既有短时功能通过不能升级为长期/故障安全结论；本轮文档核查不修改在途程序。
+
+```cpp
+switch (provider.postBatch(wrs)) {
+  case Accepted:  commit_submission_cursor(); break;
+  case Unposted:  rollback_local_reservations(); retry_on_progress(); break;
+  case Uncertain: fail_callbacks(); retain_DMA_sources(); /* 不重放 */ break;
+}
+// 不确定状态不能把 bad_wr 当成可移植的已提交前缀凭据。
+```
+
+### 4.1 CQ 推进、等待与同步工作
+
+`drive()` 每次调用有界 `Core::progress(64)`；Core 内按 `kPollBatch=16` 取 CQE。处理包括释放队列、重投 RX、提交待写、完成回调和有序交付。它不是一个只调用 `urma_poll_jfc` 的循环。[drive](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L652)、[progress](../../thrift/transport/urmalab/Core.cpp#L1230)
+
+| 策略/事件 | 线程实际做什么 | 等待的位置 |
+|---|---|---|
+| busy | 有界连续推进，到 `maxPollsPerTurn/maxTurnNs` 后安排下一 EVB turn | 消耗 CPU，仍让出其他连接/事件，不是独占线程无穷循环 |
+| adaptive + timer | 活跃时忙轮询，根据完成观察间隔调整；闲时 timerfd 退避 | 定时器等待；请求 deadline 不等于实际唤醒精度 |
+| event / adaptive + event | poll → arm → 再 poll，确认空后允许等待 | CQ fd readiness；Native 批量 `wait_jfc` 与 ACK，不直接 read JFCE |
+| CPU 归还 RX | 最后引用发布 release 队列，必要时 eventfd 唤醒 owner | 不等待 provider；owner 消费后才归还协议容量 |
+| credit / 未完成 CQE | 保持待处理状态，下次事件或轮询继续 | 协议等待，不调用阻塞式等答复；该连接其他操作仍受容量约束 |
+
+busy/adaptive-timer 不订阅 CQ fd，保留 error/release/timer。重入 `scheduleProgress()` 只记请求，由后续 progress 消费；末尾 callback 新写保留下一 turn，防止 Unposted 无 CQE 可唤醒。[策略](../../thrift/transport/urmalab/PollingPolicy.h#L38)、[afterPoll](../../thrift/transport/urmalab/PollingPolicy.h#L148)、[scheduleProgress](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L634)
+
+## 5. 内存寿命、零拷贝与关闭
+
+![内存归属和复用条件](diagrams/26-04-memory-lifetime.svg)
+
+[图源](diagrams/26-04-memory-lifetime.mmd)。`--urma_process_pool` 默认关闭；TX factory 可跨线程借用，RX window/credit/队列按连接管理。
+
+```cpp
+// 编码输出直接借已注册内存；不是每 RPC register。
+Lease tx = factory.acquire();
+encode_to(tx);
+Core::write(move(tx));              // Core 接管；调用者不再修改原指针
+on_proven_complete: release(tx);    // READ 还须 remoteDone
+
+// 接收存储先于普通业务对象存在。
+IOBuf rx = wrap(receive_lease);
+decode(rx, object);                 // string 可分配/复制；IOBuf 可保留 backing
+on_last_reference:
+  releaseHead.publish(slot);
+  if (releaseArmed.exchange(false)) eventfd_write();
+owner.collectReleased();           // owner 执行重投/credit/目的槽回收
+```
+
+“零拷贝”消除的是上述 staging；string 解码物化、响应 `assign`、编码写入和元数据成本仍在。复制计数为零不证明整个 RPC 零复制/分配。严格模式拒绝需 staging 的外部/shared IOBuf；非严格模式及 ReleaseIOBuf callback 路径允许 staging。[factory](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L219)、[Lease::reset](../../thrift/transport/urmalab/Core.cpp#L203)、[string 构造](../../thrift/benchmark/transport_lab/server.cpp#L186)
+
+`retainedWriteBytes()` 统计 Core 仍持有的注册 TX **槽跨度**，不是 payload 字节数，也不包含尚未交给 Core 的 factory lease。现在增量计数；write 接管时增加，安全释放时减少，并在回调前更新。close/cancel 不能把 DMA 仍可能访问的槽减掉。[finish](../../thrift/transport/urmalab/Core.cpp#L1383)、[retainedWriteBytes](../../thrift/transport/urmalab/Core.cpp#L1509)
+
+关闭先停止新写。SEND 接收 peer FIN 后仍等待本地已接受 WR 的 CQE；WRITE/READ 用 STOP/QUIESCED 证明不再有后续远端访问。异常关闭失败回调并交后台 RetirementService；provider 退役成功且最后资源引用释放后才归还容量，失败保持隔离。[startDrain](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L577)、[finishPeerFin](../../thrift/transport/urmalab/Core.cpp#L711)、[退役线程](../../thrift/transport/urmalab/Core.cpp#L1556)
+
+## 6. 负载模型决定时延和 CPU 分母
+
+| 参数 | 当前实现的含义 | 不应作的推断 |
+|---|---|---|
+| `connections=K` | 持久 Rocket 连接总数，静态分到客户端 IO worker | 不是每 RPC 建链；K 增大不自动增加 IO 线程 |
+| `inflight=C` | 全客户端在途上限，按商和余数分给 IO worker | 不是每连接 C，也不是 C 个阻塞线程 |
+| client `io_threads=Ic` | 每 worker 一个 EventBase，拥有自己的连接和请求槽 | 空闲 worker 不把槽动态借给繁忙 worker |
+| server `io_threads=Is` | 接收/回复及每连接 Core 的所属 EventBase | 与客户端线程数/连接分配没有一一对应保证 |
+| server `cpu_threads` | CPU executor 配置，需结合资源池 inventory | 增加 CPU worker 不直接分摊单连接 EventBase 的扫描 |
+| `serialize_*` / `echo_*` | 普通 binary/string 与 IOBuf 字段路径；handler 位置另由 cpu/evb 决定 | echo 并非免协议；换字段类型不是公平的纯传输替换 |
+
+`serialize_*` 请求字符串按槽复用，响应逐次构造。`echo_*` 的 `serialize_copy` 编码到最终输出，`shared` 可共享 backing。`work_iterations` 是整数计算，没有数据库/磁盘/下游 RPC。[分配](../../thrift/benchmark/transport_lab/client.cpp#L256)、[IDL](../../thrift/benchmark/transport_lab/TransportLab.thrift)、[负载参考](../../thrift/benchmark/transport_lab/README.md)
+
+闭环完成后下一 EVB turn 补发，该间隙不进 RTT，`C / QPS` 不是精确平均 RTT。开环按 `scheduled(k)=warmup_begin+floor(k*1e9/rate_rps)` 的固定间隔到达，不是 Poisson；满槽计 `dropped_inflight`，到结束未处理的到达计 `dropped_generator_late`。同时报告 scheduled RTT、generator lag、丢弃/错误/超时，未提交请求没有 RTT。[补发/完成](../../thrift/benchmark/transport_lab/client.cpp#L756)、[开环](../../thrift/benchmark/transport_lab/client.cpp#L631)
+
+## 7. 时延事件在哪里，哪些数字可以一起看
+
+| 指标 | 起点 → 终点 | 包含/不包含 |
+|---|---|---|
+| client RTT | `issue.start` → 响应解码/检查/释放后的 `complete.end` | 含客户端编码和回调；不含预建 payload、连接与下一次补发间隙 |
+| `pre_read→post_read` | processor 协议解码回调 | 不是 socket/URMA 收包时间 |
+| `post_read→pre_write` | 解码结束 → 响应开始编码 | 含 handler 与中间路径；不是独立纯业务 CPU 时间 |
+| `pre_write→post_write` | 响应协议编码回调 | 不是 post WR→CQE |
+| `read_end→process_begin` | Rocket 请求接收标记 → processor 实际启动 | 框架入队/调度区间，不等于任一单 executor 队列指标 |
+| `process_begin→process_end` | processor 启动 → 回复路径记录 processEnd | 可跨线程/异步队列；不是 handler 独占 CPU 时间 |
+| `write_begin→write_end` | `sendQueued` → `messageSent/messageSendError` | 含回压、分批、credit/CQE 或 READ ACK；不是纯链路延迟 |
+| executor `wait/run_wall` | Folly 任务排队/运行墙钟 | 任务总体，不一定每个 RPC 恰好一个任务；run_wall 可含抢占 |
+| EventBase `busy/idle` | 一次事件循环的忙/闲墙钟 | 包含多个连接、回调和 poll；不是逐 RPC latency |
+
+源码：[StageProfile](../../thrift/benchmark/transport_lab/StageProfile.h#L59)、[SchedulingProfile](../../thrift/benchmark/transport_lab/SchedulingProfile.h#L68)、[observer 汇总](../../thrift/benchmark/transport_lab/server.cpp#L240)、[ThriftRequest 写事件](../../thrift/lib/cpp2/transport/core/ThriftRequest.cpp#L178)。
+
+`window.success` 按完成入窗计 QPS；`cohort` 按 start（闭环）或 scheduled（开环）入窗，包含 drain 完成。服务端统计覆盖生命周期，10 秒 profiler 不能除以 15 秒 RPC 数。各层独立运行，P99 为桶上界；不同总体 P99 不相加，client RTT 减 server 阶段也不是网络时间。跨机 monotonic 不直接相减；逐次因果仍需同 ID 事件和时钟依据。
+
+## 8. 旧热点在当前流程中的位置
+
+| 旧采集证据，详见 25 章 | 流程位置 | `3626c9fe2c` 已有修改 / 尚待验证 |
+|---|---|---|
+| 64 B/C64/K4，retained getter self 30.68%–35.89% | 服务端 EVB：Rocket 背压查询；旧条件每连接 128×272 个 part | 精确槽计数 O(1)；本地算法验证通过，真实 RPC 收益待本轮结果 |
+| WRITE/READ `pumpBulk/progress` 热点 | owner 空轮询、待提交与完成扫描、WR/CQ 临时对象 | 提交/完成游标、常驻 scratch、READ 二分校验、重入推进合并；不删协议校验 |
+| 非 event 下仍百万级 epoll/ioctl | CQ watcher → SDK wait_jfc；不是 DMA 必须的每次调用 | 按策略订阅 CQ fd、批量 wait/ACK；保留 release/async error |
+| TCP 2 MiB 缺页、copy_to_user、页管理热点 | 普通对象、TCP 缓冲分配/触页及收包复制 | 分配器/缓冲复用是独立对照；不能把所有差异记为硬件链路收益 |
+| CPU worker 的 Lease reset | 最后 RX 引用 → owner 归还队列 | 原子发布/唤醒合同保留；多核释放成本需新样本，不按热点删同步 |
+
+旧数据支持先减单 EventBase 无用工作再测 IO 扩展。新二进制的 control/app/record/BPF/OS 身份与窗口对齐后，才能判断热点转移、QPS/P99 和内存代价。当前采集继续按既定指南，本章不要求重跑或覆盖原件。

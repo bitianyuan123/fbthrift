@@ -1,0 +1,34 @@
+flowchart TD
+  subgraph Cold["启动与建链：允许分配、注册、驱动控制操作"]
+    Config["两端分别解析队列、内存、进程池、poll 参数"] --> ClientCold["客户端：可选进程池和预备 Core 预热"]
+    Config --> ServerCold["服务端：可独立预热进程池和预备 Core"]
+    ClientCold --> Prepared["客户端 setup executor：取预备 Core 或 prepare"]
+    Prepared --> TCP["客户端异步 TCP connect，发送 hello"]
+    TCP --> ServerBind["服务端收到 hello 后：setup executor 取 Core、import/bind"]
+    ServerCold -.可选已预备资源.-> ServerBind
+    ServerBind --> Hello["服务端 hello，含本端 endpoint"]
+    Hello --> ServerInstall["服务端 hello writeSuccess：本端 EVB 安装 transport，关闭控制 TCP"]
+    Hello --> ClientBind["客户端收到 hello 后：setup executor import/bind"]
+    ClientBind --> ClientInstall["客户端切回 EVB：安装 transport，关闭控制 TCP"]
+  end
+  subgraph Hot["请求/响应：预分配资源、所属 EventBase 推进"]
+    ClientInstall --> Encode["生成代码编码到最终 IOBuf；URMA factory 借 TX lease"]
+    ServerInstall --> Rocket["Rocket 解析、资源池调度、handler、回复队列"]
+    Encode --> Post["Core.write → pump/postBatch；成功提交不等于 RPC 完成"]
+    Post --> Progress["poll CQ → 完成处理 → 交付 RX → 重投/归还 credit"]
+    Progress --> Rocket
+    Rocket --> Encode
+    Progress --> Policy{"poll 策略"}
+    Policy -->|busy / active| Yield["有界继续；达到次数或时间预算则让出 EVB"]
+    Yield --> Progress
+    Policy -->|adaptive idle timer| Timer["timerfd deadline；本 EVB 处理其他事件或等待"]
+    Timer --> Progress
+    Policy -->|event| Arm["arm → 再 poll → 等 CQ 通知"]
+    Arm --> Progress
+  end
+  Progress --> Drain["停止新写；SEND FIN 或 bulk STOP/QUIESCED；等待已提交 DMA"]
+  Drain --> Retire["退休线程：队列停止证明 → delete/unregister"]
+  Retire --> Refs{"驱动安全且最后资源引用？"}
+  Refs -->|是| Free["释放/归还注册区和连接准入槽"]
+  Refs -->|否| Keep["继续持有；失败隔离，不能重放不确定 WR"]
+  Keep --> Retire

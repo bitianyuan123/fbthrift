@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "temporarily_unavailable_per_user_20261022; no new connection attempted this turn"
+    "current_availability": "operator_reports_tests_and_capture_running_20261022; no target connection or live probe this documentation turn"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -138,12 +138,12 @@
     "historical_panorama_evidence": "validation/20261021-panorama-diag2.json"
   },
   "next_steps": [
-    "OS/new-record already returned completely in1356; do not repeat old matrix or whole-page printing",
-    "While target unavailable finish source work/local validation; no hardware speedup claim",
-    "When target restored verify both endpoint bpftrace and preserve old ELF/DSO/build IDs, update/build/deploy same new source, functional then fresh control/app/stat/record/BPF directory",
-    "Validate64B C16/C64 K1/K4 getter and EVB costs;64KiB C4 WRITE/READ;2MiB C1 TCP copies/faults and URMA HugeTLB separately",
-    "Use tuning_plans.py three-repeat IO-thread and glibc-threshold comparisons; verify memory/latency/CPU before default changes",
-    "Print actual new workflow via next_step.py print-workflow; fresh IRQ capture uses sparse perCPU format, old partial data cannot be repaired; matching libc debug symbols and UB counters remain missing"
+    "Keep the current operator-run capture unchanged; documentation-only changes do not require target update or another campaign.",
+    "After completion use guide19 section1.1 to print the actual workflow directory via terminal, including identity, coverage, numeric metrics and errors; no file export.",
+    "Pair new results with old evidence by method/payload/C/K/threads/poll/memory and profiler windows; source commit alone does not identify a binary.",
+    "Validate64B C16/C64 K1/K4 getter and EVB costs;64KiB C4 WRITE/READ;2MiB C1 TCP copies/faults and URMA HugeTLB separately.",
+    "Only if not already covered, use tuning_plans.py randomized three-repeat IO-thread and allocator comparisons after the current campaign; judge QPS/P99/CPU/faults/RSS together.",
+    "Common URMA library is a design proposal: fix source/SDK contracts first, then extract with ownership, backpressure, event-loop and failure validation; do not change active test code."
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -562,7 +562,12 @@
     "entry": "CURRENT_STATE.md",
     "current_report": "25-20261022-os-record-analysis.md",
     "source": "terminal logs plus current source and local software tests",
-    "target_evidence_only_via_terminal": true
+    "target_evidence_only_via_terminal": true,
+    "documentation": [
+      "26-current-flow-and-load-model.md",
+      "27-reusable-urma-adapter-design.md",
+      "28-app-on-urma-performance-method.md"
+    ]
   },
   "knowledge_review": {
     "updated": "2026-10-22",
@@ -727,7 +732,7 @@
     "guide": "19-performance-diagnostics-workflow.md",
     "remaining_readonly_sections": [],
     "do_not_restart": "old collect-bpf state/queue",
-    "new_work": "Target temporarily unavailable; new-source local implementation validated. Followguide19 afterrestore; old data preserved.",
+    "new_work": "User is running capture; preserve its code/configuration. After completion print its actual workflow directory via guide19 section1.1; supplement only identified gaps.",
     "new_full_workflow_report": "next_step.py print-workflow --workflow RESULT [--section SECTION]; selected plans only; no old state dependency",
     "completed_readonly_sections_in_1356": [
       "os",
@@ -979,5 +984,35 @@
       "string_zero_copy": "normal string materialization is benchmark/APIcontract; changing handler is notsameworkload optimization"
     },
     "report": "25-20261022-os-record-analysis.md"
+  },
+  "operator_reported_current_capture": {
+    "date": "2026-10-22",
+    "status": "running_per_user",
+    "result_path": null,
+    "binary_sha256": null,
+    "runtime_source_commit": null,
+    "results_returned": false,
+    "scope": "User activity report, not proof of source deployment or functional/performance acceptance."
+  },
+  "documentation_synthesis_20261022": {
+    "status": "complete",
+    "runtime_source_commit": "3626c9fe2c4c403dd33f66deed01b937d075c4dc",
+    "documents": [
+      "26-current-flow-and-load-model.md",
+      "27-reusable-urma-adapter-design.md",
+      "28-app-on-urma-performance-method.md"
+    ],
+    "source_manifest": "evidence/20261022-cross-app-source-manifest.json",
+    "validation": "validation/20261022-cross-app-docs.json",
+    "runtime_changes": false,
+    "target_accessed": false,
+    "new_common_library_implemented": false,
+    "new_hardware_performance_claimed": false,
+    "source_only_caveats": [
+      "datasystem_poll_and_event_path",
+      "selective_completion_scope",
+      "cold_path_allocation_boundary",
+      "proposed_library_not_implemented"
+    ]
   }
 }

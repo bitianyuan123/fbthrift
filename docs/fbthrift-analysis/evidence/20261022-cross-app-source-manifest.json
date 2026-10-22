@@ -1,0 +1,1004 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-22",
+  "scope": "Read-only cross-project source review and documentation. No new device run, common library implementation or speedup claim.",
+  "runtime_source_commit": "3626c9fe2c4c403dd33f66deed01b937d075c4dc",
+  "operator_capture": "Running per latest user report; current result path, binary hashes and measurements not returned.",
+  "repositories": {
+    "fbthrift": {
+      "workspace": "/root/redis_dev/fbthrift",
+      "commit": "3626c9fe2c4c403dd33f66deed01b937d075c4dc",
+      "tracked_worktree_changes": [
+        "M docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+        " M docs/fbthrift-analysis/CURRENT_STATE.md",
+        " M docs/fbthrift-analysis/README.md",
+        " M docs/fbthrift-analysis/build_report.py",
+        " M docs/fbthrift-analysis/engineering-status.json"
+      ],
+      "identity_scope": "Local source only; not identity of target SDK or captured binaries."
+    },
+    "redis": {
+      "workspace": "/root/redis_dev/redis",
+      "commit": "d06076e7ac125b41bf938220af15cf0238be37af",
+      "tracked_worktree_changes": [],
+      "identity_scope": "Local source only; not identity of target SDK or captured binaries."
+    },
+    "brpc": {
+      "workspace": "/root/redis_dev/brpc",
+      "commit": "a7b1631662c941ee1eb41152cabf1ad395fa4ffc",
+      "tracked_worktree_changes": [],
+      "identity_scope": "Local source only; not identity of target SDK or captured binaries."
+    },
+    "ubs-comm": {
+      "workspace": "/root/redis_dev/ubs-comm",
+      "commit": "42aca4ad1582e3a797479f6dd135edc28388da9e",
+      "tracked_worktree_changes": [],
+      "identity_scope": "Local source only; not identity of target SDK or captured binaries."
+    },
+    "umdk": {
+      "workspace": "/root/redis_dev/umdk",
+      "commit": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+      "tracked_worktree_changes": [],
+      "identity_scope": "Local source only; not identity of target SDK or captured binaries."
+    },
+    "yuanrong-datasystem": {
+      "workspace": "/root/redis_dev/yuanrong-datasystem",
+      "commit": "8fc5f28ae8219ad8dfbd05574622234823418323",
+      "tracked_worktree_changes": [],
+      "identity_scope": "Local source only; not identity of target SDK or captured binaries."
+    }
+  },
+  "references": [
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "line": null,
+      "sha256": "d76e225f9759bd95a49b3b35edc23769b537a42015c29229808ad9c6bcea7055"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/14-v2-transport-and-validation.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/14-v2-transport-and-validation.md",
+      "line": null,
+      "sha256": "834111abc575c5efd0c0ed101923731f3179b810eafd4644398363a4784e9dc4"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/15-process-pool-and-short-connections.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/15-process-pool-and-short-connections.md",
+      "line": null,
+      "sha256": "0188c21a80a021e7d64a9af5418f2c2c9bb5bee93bb2823d47ba65f318b91d06"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+      "line": null,
+      "sha256": "a52ff2682e70c811136a27ced80ea738f5b6db72f6e2a64522edf9764bde9587"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urma_rpc/TransportFactory.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urma_rpc/TransportFactory.cpp",
+      "line": 80,
+      "sha256": "3da2ce4c84dbed306f75425d271ae0ffe8f5724c33dea8eff73246efe9aec5cc"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/NativeProvider.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/NativeProvider.cpp",
+      "line": 813,
+      "sha256": "e2dec66d81fac51f1b0b60bc75e0ce1f03508a33264b6e0897da07975895ac85"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 332,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urma_rpc/TransportFactory.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urma_rpc/TransportFactory.cpp",
+      "line": 33,
+      "sha256": "3da2ce4c84dbed306f75425d271ae0ffe8f5724c33dea8eff73246efe9aec5cc"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/NativeProvider.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/NativeProvider.cpp",
+      "line": 596,
+      "sha256": "e2dec66d81fac51f1b0b60bc75e0ce1f03508a33264b6e0897da07975895ac85"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/ProcessMemoryPool.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/ProcessMemoryPool.cpp",
+      "line": 59,
+      "sha256": "25a9b70b91d11183a3f5cd15777d5a6655f82a9a7cf78b2363ce623111e591d8"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": 152,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/client.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/client.cpp",
+      "line": 703,
+      "sha256": "f029b78109efaa3c515c46de716364ace045c3874ee3458e446f055aadb0ffef"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/async/RequestChannel.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/async/RequestChannel.h",
+      "line": 333,
+      "sha256": "61b692f6956f037b8b5f954922a4607167156cab995a28ca7ba07877f2f8a3b5"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": 349,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 1351,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": 489,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/async/AsyncProcessorHelper.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/async/AsyncProcessorHelper.cpp",
+      "line": 80,
+      "sha256": "1349b6247ff2975529cefea2fda66215c47104f051bce843f45593b7bb39b4f0"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/server/ResourcePool.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/server/ResourcePool.cpp",
+      "line": 128,
+      "sha256": "71935242bf863056953c89aa0eed6d96db04ac08a60670b0614323962b169034"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h",
+      "line": 265,
+      "sha256": "73d243d2247860a0e41456f35053a263d7cd7f451ac1e99b83f59e1e27ddfe52"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp",
+      "line": 213,
+      "sha256": "b93571cee1892e37cdddfebe77056f9bf2bf11c728247ba47e0ad11ed79878ad"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 558,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 734,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 959,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/NativeProvider.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/NativeProvider.cpp",
+      "line": 923,
+      "sha256": "e2dec66d81fac51f1b0b60bc75e0ce1f03508a33264b6e0897da07975895ac85"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/umdk/src/urma/lib/urma/bond/bondp_datapath.c",
+      "repository": "umdk",
+      "repository_relative": "src/urma/lib/urma/bond/bondp_datapath.c",
+      "line": 242,
+      "sha256": "03e1838f65a2f6d2880a560313ffa7968e55ba84226b597ac472a9313dc1a875"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": 652,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 1230,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/PollingPolicy.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/PollingPolicy.h",
+      "line": 38,
+      "sha256": "206ee88cbe795a730156bf05a0acbc00adf5b3e04129fe423ff8ea034601528d"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/PollingPolicy.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/PollingPolicy.h",
+      "line": 148,
+      "sha256": "206ee88cbe795a730156bf05a0acbc00adf5b3e04129fe423ff8ea034601528d"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": 634,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": 219,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 203,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/server.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/server.cpp",
+      "line": 186,
+      "sha256": "ec0a473ebe13e81abc3d5d1a84c15aa609a3b50656c4a1950bc260c6d2de7c60"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 1383,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 1509,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": 577,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 711,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": 1556,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/client.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/client.cpp",
+      "line": 256,
+      "sha256": "f029b78109efaa3c515c46de716364ace045c3874ee3458e446f055aadb0ffef"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/TransportLab.thrift",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/TransportLab.thrift",
+      "line": null,
+      "sha256": "071fd85719fc1a854facdacd6d855cad1a9ef7e9800257d555f7b0944ce794d0"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/README.md",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/README.md",
+      "line": null,
+      "sha256": "98b3f79e6515dd6b5966cabf85cd3bdf169a322c932f0689488643f04404e962"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/client.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/client.cpp",
+      "line": 756,
+      "sha256": "f029b78109efaa3c515c46de716364ace045c3874ee3458e446f055aadb0ffef"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/client.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/client.cpp",
+      "line": 631,
+      "sha256": "f029b78109efaa3c515c46de716364ace045c3874ee3458e446f055aadb0ffef"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/StageProfile.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/StageProfile.h",
+      "line": 59,
+      "sha256": "c2c645f9e65b659459dfe20b8c7f932e33af94228de063c4f26d360deb54d1df"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/SchedulingProfile.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/SchedulingProfile.h",
+      "line": 68,
+      "sha256": "829e9d57d8970e877eaacef73ed3479667ae673921d54761f78f2a3e4de78c0f"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/server.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/server.cpp",
+      "line": 240,
+      "sha256": "ec0a473ebe13e81abc3d5d1a84c15aa609a3b50656c4a1950bc260c6d2de7c60"
+    },
+    {
+      "document": "26-current-flow-and-load-model.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/transport/core/ThriftRequest.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/transport/core/ThriftRequest.cpp",
+      "line": 178,
+      "sha256": "28ee35f325f22ea1bb1673784d565bfa30200fae9a91b0fe133a812c4d9f3965"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/CURRENT_STATE.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/CURRENT_STATE.md",
+      "line": null,
+      "sha256": "36c29f13cce1ae479dc5f360275d10ae9fd213921991f8ec006c9ce149c96af1"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.h",
+      "line": null,
+      "sha256": "4d56185e507d233dcc9fd5881af5e8affcd3e2110e7069c02b5617116d51b67e"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": null,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/ProcessMemoryPool.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/ProcessMemoryPool.h",
+      "line": null,
+      "sha256": "69a4132e42a72e6e79282c16e7ca264fab99af4bac0fbb9b10b51bb2f15a4b43"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/NativeProvider.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/NativeProvider.h",
+      "line": null,
+      "sha256": "9dd7fd843c2f36887ca9fd5126436c92edc25f191301c40ceaaf5689f2a323d2"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/PollingPolicy.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/PollingPolicy.h",
+      "line": null,
+      "sha256": "206ee88cbe795a730156bf05a0acbc00adf5b3e04129fe423ff8ea034601528d"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.h",
+      "line": null,
+      "sha256": "6cc7fe8d26a85161afc39785bcd194b27d0a9400ff02a9245f0db8daee760f48"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urma_rpc/TransportFactory.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urma_rpc/TransportFactory.h",
+      "line": null,
+      "sha256": "7e0345c5cc073d2252d1d2e4bf0333835da074d7908ff37a7aff08fe147e9c38"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urma_rpc/TransportFactory.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urma_rpc/TransportFactory.cpp",
+      "line": null,
+      "sha256": "3da2ce4c84dbed306f75425d271ae0ffe8f5724c33dea8eff73246efe9aec5cc"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/redis/src/connection.h",
+      "repository": "redis",
+      "repository_relative": "src/connection.h",
+      "line": 49,
+      "sha256": "8e79d15591bd3e6f90c2d9a759f65b2cd098210d9fd24b4b0a148b8838b9c46a"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/redis/src/urma.c",
+      "repository": "redis",
+      "repository_relative": "src/urma.c",
+      "line": 1344,
+      "sha256": "c37b96aaa282f7cf99824cf88a86f6731e337920001a12d3f9005d7713d4b3e1"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_stream.h",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_stream.h",
+      "line": 1,
+      "sha256": "5ddef89ffd9149815bcec6114410b69bf5de9f5871367526122aac85cd305093"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_provider.h",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_provider.h",
+      "line": 1,
+      "sha256": "60fba6401d23b92701cc7aff39bc76a99ee280197147057c3f14bc2c9c51e885"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/brpc/src/butil/iobuf.cpp",
+      "repository": "brpc",
+      "repository_relative": "src/butil/iobuf.cpp",
+      "line": 174,
+      "sha256": "b12a5965c0ab5269bd1c79e339aa9158681f32315c1957e4064feafe04d36abe"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/ubs-comm/src/ubsocket/csrc/iobuf/ubsocket_zcopy_adapter.cpp",
+      "repository": "ubs-comm",
+      "repository_relative": "src/ubsocket/csrc/iobuf/ubsocket_zcopy_adapter.cpp",
+      "line": 419,
+      "sha256": "de0378634f5fcd2bc81a9d2f663410aab188f1b7f87eea444ae83690ae316744"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp",
+      "repository": "yuanrong-datasystem",
+      "repository_relative": "src/datasystem/common/rdma/urma_manager.cpp",
+      "line": 385,
+      "sha256": "66933ccc37e2b65cd9e7caf9a35bad5d951706f46f9880bc72b605facbde8803"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/CMakeLists.txt",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/CMakeLists.txt",
+      "line": null,
+      "sha256": "b991a62441f677517bfabac51878601c04a3004a7107f32af1ab4bb20137f76b"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_provider.h",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_provider.h",
+      "line": 124,
+      "sha256": "60fba6401d23b92701cc7aff39bc76a99ee280197147057c3f14bc2c9c51e885"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/umdk/src/urma/lib/urma/bond/bondp_datapath.c",
+      "repository": "umdk",
+      "repository_relative": "src/urma/lib/urma/bond/bondp_datapath.c",
+      "line": 242,
+      "sha256": "03e1838f65a2f6d2880a560313ffa7968e55ba84226b597ac472a9313dc1a875"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": null,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/NativeProvider.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/NativeProvider.cpp",
+      "line": null,
+      "sha256": "e2dec66d81fac51f1b0b60bc75e0ce1f03508a33264b6e0897da07975895ac85"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/15-process-pool-and-short-connections.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/15-process-pool-and-short-connections.md",
+      "line": null,
+      "sha256": "0188c21a80a021e7d64a9af5418f2c2c9bb5bee93bb2823d47ba65f318b91d06"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": null,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp",
+      "repository": "yuanrong-datasystem",
+      "repository_relative": "src/datasystem/common/rdma/urma_manager.cpp",
+      "line": 2122,
+      "sha256": "66933ccc37e2b65cd9e7caf9a35bad5d951706f46f9880bc72b605facbde8803"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_resource.cpp",
+      "repository": "yuanrong-datasystem",
+      "repository_relative": "src/datasystem/common/rdma/urma_resource.cpp",
+      "line": 282,
+      "sha256": "a138b195f1707adee042e40db4ae4cb589dc743aee3b013d8c112e7828adccac"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h",
+      "line": null,
+      "sha256": "4c9027613aca8cfc068f089255cd4869781a023eeb70be094c78e8068e5d554b"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/fbthrift/thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h",
+      "line": null,
+      "sha256": "73d243d2247860a0e41456f35053a263d7cd7f451ac1e99b83f59e1e27ddfe52"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_registered_pool.h",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_registered_pool.h",
+      "line": 9,
+      "sha256": "4dc359f315c74153e9ac96cdc959cc9d342d8ec2b2e43e8670b70161b6fafdd4"
+    },
+    {
+      "document": "27-reusable-urma-adapter-design.md",
+      "target": "/root/redis_dev/redis/src/urma.c",
+      "repository": "redis",
+      "repository_relative": "src/urma.c",
+      "line": 1334,
+      "sha256": "c37b96aaa282f7cf99824cf88a86f6731e337920001a12d3f9005d7713d4b3e1"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/URMA.md",
+      "repository": "redis",
+      "repository_relative": "docs/URMA.md",
+      "line": null,
+      "sha256": "fe1110f3b45a5a1d0f92d7d5e326035d4594aaa4729d8bc5af031b9c0959c180"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/measurement-reference.md",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/measurement-reference.md",
+      "line": null,
+      "sha256": "059a4bb26d5a61b2317a4564b9b62651683fbce16e5c448bb9f007e2975e54ed"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/performance/measurement.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/performance/measurement.md",
+      "line": null,
+      "sha256": "c7098202874e9846a263194619fb06f0a82a5c2ae6ef63d804c81a21c4144540"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/client.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/client.cpp",
+      "line": null,
+      "sha256": "f029b78109efaa3c515c46de716364ace045c3874ee3458e446f055aadb0ffef"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/src/redis-benchmark.c",
+      "repository": "redis",
+      "repository_relative": "src/redis-benchmark.c",
+      "line": null,
+      "sha256": "40eafbb8000b226300c4b654c405ffcd662a0be6c7ea232be7cdb901a8147700"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/performance/analysis.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/performance/analysis.md",
+      "line": null,
+      "sha256": "c58a0dc1b0fb643296a22daf182c0554ee0f47be5dba917b600a40eab6b7070c"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/performance/completions-and-object-pool.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/performance/completions-and-object-pool.md",
+      "line": null,
+      "sha256": "0ed9b3ffc84fe61131a61b6ac10c5c56a17db40f82298c0cb33c91089529caff"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/history/performance-20261020-owner-get.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/history/performance-20261020-owner-get.md",
+      "line": null,
+      "sha256": "a3dc0b3972755a0ee7bf9231a77f1650982d95addd22a013cc9b6288bde26939"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "line": null,
+      "sha256": "d76e225f9759bd95a49b3b35edc23769b537a42015c29229808ad9c6bcea7055"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": null,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/performance/optimization-plan.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/performance/optimization-plan.md",
+      "line": null,
+      "sha256": "6922a78db9e40c6e14bebdb6fe6b8e6799dd0c718554ca258dd942b04dbf79a0"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/NativeProvider.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/NativeProvider.cpp",
+      "line": null,
+      "sha256": "e2dec66d81fac51f1b0b60bc75e0ce1f03508a33264b6e0897da07975895ac85"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/Core.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/Core.cpp",
+      "line": null,
+      "sha256": "4a68f9b99ea0b3f9518545e9461b169b3108ff9a2b1bc512e9bb0b063b9f1af1"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/26-current-flow-and-load-model.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/26-current-flow-and-load-model.md",
+      "line": null,
+      "sha256": "e34e5b7dd661d8b1bf38f34fc6f879aa01ff758435b96384240bf9472b774465"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/PollingPolicy.h",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/PollingPolicy.h",
+      "line": null,
+      "sha256": "206ee88cbe795a730156bf05a0acbc00adf5b3e04129fe423ff8ea034601528d"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+      "line": null,
+      "sha256": "ba25bba36a2c8e8afd40e559ef84f1d702a0f929ee0f08b98d0da9123d0b8543"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/performance/status.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/performance/status.md",
+      "line": null,
+      "sha256": "85ea9d2e8c4b93277f0599bee8e1237fc422bf077a07f2b89cdce1ce0c394b83"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/src/urma.c",
+      "repository": "redis",
+      "repository_relative": "src/urma.c",
+      "line": null,
+      "sha256": "c37b96aaa282f7cf99824cf88a86f6731e337920001a12d3f9005d7713d4b3e1"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_provider_rx_worker.inc",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_provider_rx_worker.inc",
+      "line": null,
+      "sha256": "1ee7933e7bff909d4353a107b9f8b1c80854df0381944455cf77bf2f674d54fb"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/yuanrong-datasystem/src/datasystem/common/flags/common_flag_define.cpp",
+      "repository": "yuanrong-datasystem",
+      "repository_relative": "src/datasystem/common/flags/common_flag_define.cpp",
+      "line": null,
+      "sha256": "ca89d84585c4562bfc836d50ee8bf5b0ab6ea109454e265159a8e80206299338"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp",
+      "repository": "yuanrong-datasystem",
+      "repository_relative": "src/datasystem/common/rdma/urma_manager.cpp",
+      "line": null,
+      "sha256": "66933ccc37e2b65cd9e7caf9a35bad5d951706f46f9880bc72b605facbde8803"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_resource.cpp",
+      "repository": "yuanrong-datasystem",
+      "repository_relative": "src/datasystem/common/rdma/urma_resource.cpp",
+      "line": null,
+      "sha256": "a138b195f1707adee042e40db4ae4cb589dc743aee3b013d8c112e7828adccac"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/reference/set-read.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/reference/set-read.md",
+      "line": null,
+      "sha256": "bc52fb3d183b37cfaffc9500644f00cae4ad60c245b809c569f42039411df9eb"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_stream.c",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_stream.c",
+      "line": null,
+      "sha256": "53c3a29482c773d1d9387236d117395e2c887bca36f4d3937fe3aac0971d3ca5"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/14-v2-transport-and-validation.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/14-v2-transport-and-validation.md",
+      "line": null,
+      "sha256": "834111abc575c5efd0c0ed101923731f3179b810eafd4644398363a4784e9dc4"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_registered_pool.c",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_registered_pool.c",
+      "line": null,
+      "sha256": "0bc967999a05f2827ffb81c64d936527bb75e6873c405d29dbfd4968e99f4060"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/reference/registered-objects.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/reference/registered-objects.md",
+      "line": null,
+      "sha256": "103bf7218904776928cabf929583bf7b999422c2b1d24d939b9e575fd86f4661"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/13-serialization-and-registered-memory.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/13-serialization-and-registered-memory.md",
+      "line": null,
+      "sha256": "bbca1f4b576e3332a93965f9096e822f16af5201bc7267d64aa54c103c038969"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "line": null,
+      "sha256": "d76e225f9759bd95a49b3b35edc23769b537a42015c29229808ad9c6bcea7055"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/performance/optimization-plan.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/performance/optimization-plan.md",
+      "line": null,
+      "sha256": "6922a78db9e40c6e14bebdb6fe6b8e6799dd0c718554ca258dd942b04dbf79a0"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/15-process-pool-and-short-connections.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/15-process-pool-and-short-connections.md",
+      "line": null,
+      "sha256": "0188c21a80a021e7d64a9af5418f2c2c9bb5bee93bb2823d47ba65f318b91d06"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urmalab/ProcessMemoryPool.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urmalab/ProcessMemoryPool.cpp",
+      "line": null,
+      "sha256": "25a9b70b91d11183a3f5cd15777d5a6655f82a9a7cf78b2363ce623111e591d8"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/transport/urma_rpc/TransportFactory.cpp",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/transport/urma_rpc/TransportFactory.cpp",
+      "line": null,
+      "sha256": "3da2ce4c84dbed306f75425d271ae0ffe8f5724c33dea8eff73246efe9aec5cc"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/reference/set-read.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/reference/set-read.md",
+      "line": null,
+      "sha256": "bc52fb3d183b37cfaffc9500644f00cae4ad60c245b809c569f42039411df9eb"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/14-v2-transport-and-validation.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/14-v2-transport-and-validation.md",
+      "line": null,
+      "sha256": "834111abc575c5efd0c0ed101923731f3179b810eafd4644398363a4784e9dc4"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/thrift/benchmark/transport_lab/measurement-reference.md",
+      "repository": "fbthrift",
+      "repository_relative": "thrift/benchmark/transport_lab/measurement-reference.md",
+      "line": null,
+      "sha256": "059a4bb26d5a61b2317a4564b9b62651683fbce16e5c448bb9f007e2975e54ed"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/src/urmatransport/ub_prof.h",
+      "repository": "redis",
+      "repository_relative": "src/urmatransport/ub_prof.h",
+      "line": null,
+      "sha256": "6355ddafa72e0a329050067d9075af38020004796a86dddcef85d85cf818e777"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/25-20261022-os-record-analysis.md",
+      "line": null,
+      "sha256": "d76e225f9759bd95a49b3b35edc23769b537a42015c29229808ad9c6bcea7055"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/history/performance-20261020-owner-get.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/history/performance-20261020-owner-get.md",
+      "line": null,
+      "sha256": "a3dc0b3972755a0ee7bf9231a77f1650982d95addd22a013cc9b6288bde26939"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/CURRENT_STATE.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/CURRENT_STATE.md",
+      "line": null,
+      "sha256": "36c29f13cce1ae479dc5f360275d10ae9fd213921991f8ec006c9ce149c96af1"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/redis/docs/urma/performance/status.md",
+      "repository": "redis",
+      "repository_relative": "docs/urma/performance/status.md",
+      "line": null,
+      "sha256": "85ea9d2e8c4b93277f0599bee8e1237fc422bf077a07f2b89cdce1ce0c394b83"
+    },
+    {
+      "document": "28-app-on-urma-performance-method.md",
+      "target": "/root/redis_dev/fbthrift/docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+      "repository": "fbthrift",
+      "repository_relative": "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+      "line": null,
+      "sha256": "a52ff2682e70c811136a27ced80ea738f5b6db72f6e2a64522edf9764bde9587"
+    }
+  ],
+  "specific_findings": {
+    "datasystem_default_poll": "Flag false; empty poll calls nanosleep with requested 1us. Default non-event does not prove infinite busy-spin.",
+    "datasystem_events": "Local UrmaJfc::Create uses jfce=nullptr; existence of wait_jfc branch does not establish a complete tested event path.",
+    "selective_completion": "fbthrift completion groups stay within postBatch; local bondp no_store schedules each WR chain on one path. Exact target SDK, negotiated capabilities, sqe_cnt long-run accounting and error behavior remain unverified.",
+    "cold_path": "prepare/register/import/bind offloaded; UrmaAsyncTransport/MetadataPool/pending/watchers still installed on EventBase.",
+    "common_adapter": "Proposal only; stream and object-transfer interfaces share backend/pool/CQE/retirement, not application protocol. Six application contracts required."
+  }
+}

@@ -1,0 +1,195 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-22",
+  "status": "valid",
+  "scope": "Documentation and documentation-renderer only. No runtime/collector changes, target access or hardware tests.",
+  "runtime_source_commit": "3626c9fe2c4c403dd33f66deed01b937d075c4dc",
+  "source_manifest": "../evidence/20261022-cross-app-source-manifest.json",
+  "commands": [
+    {
+      "command": "python3 -m py_compile docs/fbthrift-analysis/build_report.py",
+      "result": "pass"
+    },
+    {
+      "command": "PYTHONPATH=/root/redis_dev/.tmp-urma1019/doc-tools python3 docs/fbthrift-analysis/build_report.py",
+      "result": "pass; checked-in Mermaid sources/outputs reused with source verification"
+    },
+    {
+      "command": "git diff --check",
+      "result": "pass"
+    },
+    {
+      "command": "git -C /root/redis_dev/yuanrong-datasystem status --short",
+      "result": "empty; no Datasystem edits"
+    },
+    {
+      "command": "git -C /root/redis_dev/yuanrong-datasystem diff --check",
+      "result": "pass; no Datasystem diff"
+    }
+  ],
+  "document_checks": {
+    "new_documents": 3,
+    "source_references_hashed": 118,
+    "local_links": 801,
+    "workspace_links": 215,
+    "invalid_links": 0,
+    "fences_paired": true,
+    "changes_outside_docs": false
+  },
+  "mermaid": {
+    "version": "11.12.0",
+    "bundle_sha256": "07e37dfa97b337ccc85365d57eddf99b9706f09db3b59b260d0333b23b343c4b",
+    "new_diagrams": [
+      {
+        "source": "diagrams/26-01-lifecycle.mmd",
+        "sha256": "3d627761a8fde727b9dfdcc3067dcafcf79653ba8b471c732b40d94371e2ab51",
+        "status": "valid",
+        "viewbox": [
+          0.0,
+          -3.0,
+          2082.5,
+          2403.0
+        ]
+      },
+      {
+        "source": "diagrams/26-02-rpc-sequence.mmd",
+        "sha256": "4d99b8a288ab24b7c928c0ff198c72d82cf03b3569940b310fcf55d4a0d0e87b",
+        "status": "valid",
+        "viewbox": [
+          -135.5,
+          -10.0,
+          1916.0,
+          1777.0
+        ]
+      },
+      {
+        "source": "diagrams/26-03-transfer-modes.mmd",
+        "sha256": "e07670fac3bb20748f5770b86239949c86ba199ef8dd37462b28ad44da8e4848",
+        "status": "valid",
+        "viewbox": [
+          -143.5,
+          -10.0,
+          1492.0,
+          2674.0
+        ]
+      },
+      {
+        "source": "diagrams/26-04-memory-lifetime.mmd",
+        "sha256": "83c80277e9a500101122608239bd7392b805e5feeaf4786653ec5cf32c07caf8",
+        "status": "valid",
+        "viewbox": [
+          0.0,
+          -3.0,
+          3199.0,
+          740.7999877929688
+        ]
+      },
+      {
+        "source": "diagrams/27-reusable-urma-layers.mmd",
+        "sha256": "6357990acce05c81c495d8a103575ab55dbd560d1a6682159a95e38ae1722380",
+        "status": "valid",
+        "viewbox": [
+          0.0,
+          0.0,
+          668.0,
+          894.0
+        ]
+      },
+      {
+        "source": "diagrams/27-submit-lifetime.mmd",
+        "sha256": "fbdf41955aea132b816b4815ae21263ed85267d907f7352f5691425a55e7dce3",
+        "status": "valid",
+        "viewbox": [
+          -50.0,
+          -10.0,
+          1564.0,
+          2321.0
+        ]
+      }
+    ],
+    "new_diagram_browser_layout": [
+      {
+        "texts": 31,
+        "outside": [],
+        "noteOverflow": [],
+        "file": "26-01-lifecycle.svg"
+      },
+      {
+        "texts": 50,
+        "outside": [],
+        "noteOverflow": [],
+        "file": "26-02-rpc-sequence.svg"
+      },
+      {
+        "texts": 53,
+        "outside": [],
+        "noteOverflow": [],
+        "file": "26-03-transfer-modes.svg"
+      },
+      {
+        "texts": 24,
+        "outside": [],
+        "noteOverflow": [],
+        "file": "26-04-memory-lifetime.svg"
+      },
+      {
+        "texts": 12,
+        "outside": [],
+        "noteOverflow": [],
+        "file": "27-reusable-urma-layers.svg"
+      },
+      {
+        "texts": 50,
+        "outside": [],
+        "noteOverflow": [],
+        "file": "27-submit-lifetime.svg"
+      }
+    ],
+    "historical_missing_diagrams_rendered": [
+      "diagram-18-1",
+      "diagram-22-1"
+    ],
+    "combined_diagrams": 39,
+    "visual_review": "Source/target completion ordering and final SVGs reviewed; notes wrap, no text outside canvas or note boxes."
+  },
+  "browser": {
+    "title": "fbthrift 架构与组件性能分析",
+    "headings": 442,
+    "diagrams": 39,
+    "documentWidth": 1600,
+    "viewportWidth": 1600,
+    "brokenAnchors": [],
+    "missingImages": 0,
+    "errors": []
+  },
+  "datasystem_self_verify": {
+    "scope": "Read-only source review",
+    "hotpath_concurrency_recovery": "Documented source behavior; no implementation or runtime-contract changes",
+    "repo_context_update": "not needed; no Datasystem repository files modified",
+    "tests": "Product tests not run: no runtime source changes in any repository."
+  },
+  "limits": [
+    "No new target binary identity or result returned in this documentation turn.",
+    "Common C/C++ library and interfaces are proposals, not a new implemented package.",
+    "Source paths outside fbthrift require the pinned sibling workspace repositories.",
+    "Offline HTML embeds diagrams; source/evidence links still require repository/workspace files."
+  ],
+  "artifacts": {
+    "26-current-flow-and-load-model.md": {
+      "sha256": "e34e5b7dd661d8b1bf38f34fc6f879aa01ff758435b96384240bf9472b774465",
+      "bytes": 18641
+    },
+    "27-reusable-urma-adapter-design.md": {
+      "sha256": "b75639e072820dce6690aa9fc6b602171a3b3a10cb62e1c48a171d9b0c654a13",
+      "bytes": 20477
+    },
+    "28-app-on-urma-performance-method.md": {
+      "sha256": "0bb42c35933300e2923a70629f7ef8b74487b719d39b0a4cb847fe4bd772646d",
+      "bytes": 30541
+    },
+    "fbthrift-analysis.html": {
+      "sha256": "a277ec12685cd497f299a4adbb6d3cb2f9d8c3f09d11b95739050144317a5df7",
+      "bytes": 2236647
+    }
+  }
+}

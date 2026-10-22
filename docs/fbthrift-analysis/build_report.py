@@ -53,6 +53,12 @@ DOCS = [
     "20-performance-diagnostics-reference.md",
     "21-performance-panorama.md",
     "22-panorama-results-and-optimization.md",
+    "23-profile-coverage-and-recovery-20261022.md",
+    "24-20261022-performance-analysis.md",
+    "25-20261022-os-record-analysis.md",
+    "26-current-flow-and-load-model.md",
+    "27-reusable-urma-adapter-design.md",
+    "28-app-on-urma-performance-method.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
@@ -142,6 +148,52 @@ with sync_playwright() as p:
                 return "\n<pre>" + html.escape(source) + "</pre>\n"
 
         prepared = re.sub(r"```mermaid\n(.*?)\n```", diagram, text, flags=re.S)
+
+        def referenced_diagram(match):
+            # Standalone .mmd is the only editable source for these figures.
+            # A hash in the SVG prevents silently reusing a stale rendering.
+            relative = match.group(2)
+            svg_path = (ROOT / relative).resolve()
+            source_path = svg_path.with_suffix(".mmd")
+            if not svg_path.is_relative_to(assets) or not source_path.is_file():
+                return match.group(0)
+            source = source_path.read_text()
+            digest = hashlib.sha256(source.encode()).hexdigest()
+            marker = f"<!-- mermaid-source-sha256:{digest} -->"
+            ident = "doc-" + source_path.stem
+            try:
+                if MERMAID is not None:
+                    svg = page.evaluate(
+                        "async ([id,code]) => {await mermaid.parse(code);"
+                        "return (await mermaid.render(id,code)).svg}",
+                        [ident, source],
+                    )
+                    viewbox = re.search(r'viewBox="[-\d.]+ [-\d.]+ ([\d.]+) ([\d.]+)"', svg)
+                    if viewbox:
+                        svg = svg.replace('width="100%"', f'width="{viewbox.group(1)}"', 1)
+                    svg = marker + "\n" + svg
+                    svg_path.write_text(svg)
+                else:
+                    svg = svg_path.read_text()
+                    if not svg.startswith(marker + "\n"):
+                        raise RuntimeError("New or changed diagram requires --mermaid-js")
+                checks["diagrams"].append({
+                    "document": name, "id": ident, "ok": True,
+                    "source": str(source_path.relative_to(ROOT)),
+                    "source_sha256": digest,
+                    "renderer": "mermaid" if MERMAID is not None else "unchanged_checked_in_svg",
+                })
+                return (f'\n<div class="diagram">{svg}</div>\n'
+                        f'<p class="figure-link"><a href="{relative}" target="_blank">'
+                        f'{html.escape(match.group(1))}：查看完整图</a> · 宽图可横向滚动</p>\n')
+            except Exception as exc:
+                checks["diagrams"].append({
+                    "document": name, "id": ident, "ok": False, "error": str(exc)
+                })
+                return "\n<pre>" + html.escape(source) + "</pre>\n"
+
+        prepared = re.sub(r"^!\[([^\]]*)\]\((diagrams/[^)]+\.svg)\)$",
+                          referenced_diagram, prepared, flags=re.M)
         converter = markdown.Markdown(
             extensions=["tables", "fenced_code", "toc", "sane_lists"],
             extension_configs={"toc": {"permalink": False}},
@@ -225,7 +277,7 @@ with sync_playwright() as p:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>fbthrift 架构与组件性能分析</title><style>' + css + '</style>'
         '<aside><strong>fbthrift</strong><p>架构 · 流程 · 性能 · URMA<br>'
-        '2026 年 10 月 21 日<br>双机工作流 · 本地验证与历史测量</p>' +
+        '2026 年 10 月 22 日<br>请求流程 · 通用适配 · 性能方法</p>' +
         "".join(navigation) + '</aside><main>' + "".join(sections) +
         '</main></html>'
     )

@@ -1,6 +1,12 @@
 # fbthrift 架构、传输与双机性能实验
 
-**当前先读[状态](CURRENT_STATE.md)与[OS/record 完整分析](25-20261022-os-record-analysis.md)。** 1356 已补齐 78 条件 OS 和 73 项 record，联合前批 CPU/阶段/BPF，确认小包 URMA 扫描热点、大包 TCP 复制/缺页路径及 HugeTLB 内存记账。源码优化与采集修复已落地、本地验证通过；目标环境暂不可用，新版本硬件收益尚未验收。[采集指南](19-performance-diagnostics-workflow.md)已转为环境恢复后的功能、对照采集及终端打印，不要求重复旧采集。
+**当前采集由操作者继续执行，本轮仅整理文档。** 阅读顺序：
+
+1. [当前流程、时延与负载模型](26-current-flow-and-load-model.md)：连接建立、线程交接、三种传输、内存寿命与热点位置。
+2. [通用 URMA 适配层设计](27-reusable-urma-adapter-design.md)：现有代码可复用边界、C/C++ 接口合同、字节流与对象搬运两种接入。
+3. [app on URMA 性能方法](28-app-on-urma-performance-method.md)：fbthrift/Redis 的教训、轮询和批处理、容量与验证方法。
+
+当前数值依据仍是 [1356 综合分析](25-20261022-os-record-analysis.md)及前序日志；`3626c9fe2c` 优化已通过本地软件验证，新一轮测试的制品身份与结果尚未回传，不能先判定硬件收益。[状态](CURRENT_STATE.md)区分上述证据。[采集指南](19-performance-diagnostics-workflow.md)保留运行及终端打印入口，本次不要求更新正在运行的 checkout。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -16,6 +22,7 @@
 - [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md)：本轮完整计数、报告路径/退出码故障、目标机解码成功和剩余缺口。
 - [CPU/阶段/BPF 分析](24-20261022-performance-analysis.md)：1215/1310 的数值与当时实现。
 - [最新 OS/record 系统分析](25-20261022-os-record-analysis.md)：结合三份日志重建瓶颈，列出代码修改、未优化原因与验收。
+- [源码版本与引用清单](evidence/20261022-cross-app-source-manifest.json)：本轮跨仓库引用的固定版本、文件哈希及已验证范围。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
 [1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；客户端 BPF、IRQ、PSI、libc 未解析地址及逐 WR 同窗时延仍有限制，25 章逐项说明。

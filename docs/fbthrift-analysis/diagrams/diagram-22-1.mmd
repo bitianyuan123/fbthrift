@@ -1,0 +1,19 @@
+sequenceDiagram
+    participant Main as 进程启动线程
+    participant Setup as setup executor
+    participant IO as EventBase
+    participant Peer as 对端
+    participant Retire as RetirementService 后台线程
+    Main->>Main: 配置 / 模板 / 进程池 / 预热资源
+    Main->>IO: 启动工作线程与连接
+    IO->>Setup: 提交 prepare
+    Setup->>Setup: 内存申请和预触页 / context、队列、注册
+    Setup-->>IO: prepare 完成
+    IO->>Peer: 控制连接和握手
+    IO->>Setup: 导入远端资源 / bind
+    Setup-->>IO: transport ready
+    IO->>Peer: Rocket SETUP + 预热 RPC
+    IO->>Peer: 测量窗口内 RPC
+    IO->>Peer: 停止新请求，排空在途请求
+    IO->>Peer: 优雅关闭 / FIN
+    IO->>Retire: 资源进入退役，等待安全释放
