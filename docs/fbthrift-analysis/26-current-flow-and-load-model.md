@@ -1,5 +1,7 @@
 # 当前处理流程、线程交接与负载模型
 
+2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
+
 2026-10-23 G轮更新：busy小包K4的吞吐/CPU取舍已实测，新增client业务窗口之外的退役终态观察。G.2是旧F.2热点，不能用于新的busy阶段时延拆解。详见[35章](35-20261023-g-retirement-and-timer.md)；当前操作见19章H。
 
 **2026-10-23 F.2 更新：** [34 章](34-20261023-f2-performance-and-next.md)给出目标 `89bd640bf3` 的同批 before/after 吞吐、RTT、阶段区间、线程和 OS 分析。31 项功能及定向采集完成，但六项短链的 12 个端点仍为 0 completion。K4 的 timer 安排/迟到与 IO/worker 交接需分别计量，不能把 EventBase children 百分比视为阻塞时间，也不能将跨窗阶段相加为 RTT。Native 后续冷排空每次 `retire()` 最多 16 次 `wait_jfc`，只完成[本地验证](validation/20261023-retirement-notification-quota.json)，目标待验。

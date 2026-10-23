@@ -1152,7 +1152,10 @@ class NativeProvider final : public Provider {
     return healthy;
   }
   void peerQuiesced() noexcept override { peerQuiesced_ = true; }
+  bool retirementRetryReady() const noexcept override { return retirementRetryReady_; }
   bool retire() noexcept override {
+    retirementRetryReady_ = false;
+    bool madeProgress = false;
     // Repeated successful retire calls are idempotent, including diagnostics.
     if (retirementComplete_) return true;
     if (shared_) {
@@ -1184,6 +1187,18 @@ class NativeProvider final : public Provider {
       // readiness must not starve CQ/flush progress or other connections.
       constexpr size_t kNotificationBatchesPerRetire = 16;
       for (size_t batch = 0; batch < kNotificationBatchesPerRetire; ++batch) {
+        // timeout=0 is not assumed safe on an empty provider channel. Include
+        // the first wait in this check, also when the service retries promptly.
+        pollfd notification{jfce_->fd, POLLIN, 0};
+        const int ready = jfce_->fd < 0 ? -1 : ::poll(&notification, 1, 0);
+        if (ready == 0) break;
+        if (ready != 1 || notification.revents != POLLIN) {
+          if (shared_) {
+            std::lock_guard guard(shared_->retirementMutex);
+            ++shared_->retirementCounters.retireNotifyFdErrors;
+          }
+          return retirementBlocked(NativeRetireStage::NotificationDrain);
+        }
         int result = 0, error = 0;
         const bool healthy = consumeEvents(result, error);
         if (shared_) {
@@ -1202,10 +1217,7 @@ class NativeProvider final : public Provider {
         // empty. Readiness authorizes another SDK wait; only the independent
         // final check after CQ/flush below authorizes resource destruction.
         if (result <= 0) break;
-        pollfd notification{jfce_->fd, POLLIN, 0};
-        if (jfce_->fd < 0 || ::poll(&notification, 1, 0) != 1 ||
-            notification.revents != POLLIN)
-          break;
+        madeProgress = true;
       }
     }
     // Notifications and CQ/flush progress are separate. Waiting for a quiet
@@ -1220,6 +1232,7 @@ class NativeProvider final : public Provider {
       if (n < 0 || n > int(kPollBatch))
         return retirementBlocked(NativeRetireStage::CqDrain);
       cqDrained = n < int(kPollBatch);
+      madeProgress |= n > 0;
     }
     if (jetty_) {
       retirementStage(NativeRetireStage::Flush);
@@ -1232,9 +1245,16 @@ class NativeProvider final : public Provider {
       if (n < 0 || n > count)
         return retirementBlocked(NativeRetireStage::Flush);
       flushDrained = n < count;
+      madeProgress |= n > 0;
     }
-    if (!cqDrained) return retirementBlocked(NativeRetireStage::CqEmpty);
-    if (!flushDrained) return retirementBlocked(NativeRetireStage::FlushEmpty);
+    if (!cqDrained) {
+      retirementRetryReady_ = madeProgress;
+      return retirementBlocked(NativeRetireStage::CqEmpty);
+    }
+    if (!flushDrained) {
+      retirementRetryReady_ = madeProgress;
+      return retirementBlocked(NativeRetireStage::FlushEmpty);
+    }
     if (jfce_) {
       retirementStage(NativeRetireStage::NotificationEmpty);
       pollfd notification{jfce_->fd, POLLIN, 0};
@@ -1249,7 +1269,10 @@ class NativeProvider final : public Provider {
         else ++counters.retireNotifyFdEmpty;
       }
       if (bad) return retirementBlocked(NativeRetireStage::NotificationDrain);
-      if (ready != 0) return retirementBlocked(NativeRetireStage::NotificationEmpty);
+      if (ready != 0) {
+        retirementRetryReady_ = madeProgress;
+        return retirementBlocked(NativeRetireStage::NotificationEmpty);
+      }
       // The event watcher uses this same JFCE readability contract. Check it
       // after ERROR + CQ drain + flush, which may themselves generate events.
       // No read(2) of the JFCE and no inference from EINTR/ERESTARTSYS/EAGAIN:
@@ -1351,6 +1374,7 @@ class NativeProvider final : public Provider {
   bool bound_{false}, errorMode_{false};
   NativeRetireStage retirementStage_{NativeRetireStage::Count};
   bool retirementComplete_{false};
+  bool retirementRetryReady_{false};
   const char* stage_{"configuration"};
   uint64_t frameBytes_{0}, maxMessage_{0}, maxRead_{0}, maxWrite_{0};
 };

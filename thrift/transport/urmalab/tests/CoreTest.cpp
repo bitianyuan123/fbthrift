@@ -615,6 +615,89 @@ void applicationLeaseConsumesAdmissionCapacity() {
   service->releaseReservation(next);
 }
 
+void retirementProgressHintNeverAuthorizesRelease() {
+  auto provider = std::make_unique<FakeProvider>();
+  auto* raw = provider.get();
+  raw->failPrepare = raw->failRetire = true;
+  raw->retireProgressHint = true;
+  Core core({4, 4, 64, 4}, std::move(provider));
+  bool retry = false;
+  REQUIRE(!Core::retireResources(core.resources(), &retry) && retry);
+  REQUIRE(core.reservedBytes() != 0 && !core.retire());
+  raw->failRetire = false;
+  REQUIRE(Core::retireResources(core.resources(), &retry) && !retry);
+  retry = true;
+  REQUIRE(Core::retireResources(core.resources(), &retry) && !retry);
+}
+
+void retirementProgressIsFairAndNoProgressBacksOff() {
+  // More entries than the service's call budget catch a cursor that is reset
+  // on each yield. The blocked entry must not become a busy retry passenger.
+  constexpr size_t count = 40, blocked = 13;
+  struct Probe {
+    size_t id{};
+    std::atomic<bool>* gate{};
+    std::atomic<uint64_t>* seen{};
+    std::vector<size_t>* order{};
+    std::vector<uint64_t> times;
+  };
+  std::atomic<bool> gate{false};
+  std::atomic<uint64_t> seen{0};
+  std::vector<size_t> order;
+  order.reserve(4096);
+  std::array<Probe, count> probes;
+  std::vector<std::unique_ptr<Core>> cores;
+  std::array<FakeProvider*, count> providers;
+  auto service = std::make_unique<RetirementService>(count);
+  for (size_t i = 0; i < count; ++i) {
+    auto& probe = probes[i];
+    probe.id = i; probe.gate = &gate; probe.seen = &seen; probe.order = &order;
+    probe.times.reserve(128);
+    auto provider = std::make_unique<FakeProvider>();
+    auto* raw = provider.get();
+    providers[i] = raw;
+    raw->failPrepare = raw->failRetire = true;
+    raw->retireProgressHint = i != blocked;
+    raw->retireHookContext = &probe;
+    raw->retireHook = [](void* context) noexcept {
+      auto& p = *static_cast<Probe*>(context);
+      while (!p.gate->load(std::memory_order_acquire)) std::this_thread::yield();
+      if (p.order->size() < 4096) p.order->push_back(p.id);
+      if (p.times.size() < 128)
+        p.times.push_back(std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now().time_since_epoch()).count());
+      p.seen->fetch_or(uint64_t{1} << p.id, std::memory_order_release);
+    };
+    cores.push_back(std::make_unique<Core>(Config{4, 4, 64, 4}, std::move(provider)));
+    service->submit(service->reserve(), cores.back()->resources());
+  }
+  gate.store(true, std::memory_order_release);
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while ((seen.load(std::memory_order_acquire) != (uint64_t{1} << count) - 1 ||
+          providers[0]->retireCalls < 64 || providers[blocked]->retireCalls < 2) &&
+         std::chrono::steady_clock::now() < deadline)
+    std::this_thread::yield();
+  REQUIRE(seen.load() == (uint64_t{1} << count) - 1);
+  REQUIRE(service->quarantined() == count); // Hints never release DMA resources.
+  service.reset(); // Join before inspecting worker-only traces.
+  REQUIRE(order.size() >= count);
+  for (size_t i = 0; i < count; ++i) REQUIRE(order[i] == i);
+  REQUIRE(probes[blocked].times.size() >= 2);
+  for (size_t i = 1; i < probes[blocked].times.size(); ++i)
+    REQUIRE(probes[blocked].times[i] - probes[blocked].times[i - 1] >= 2000000);
+  REQUIRE(probes[0].times.size() >= 64);
+  uint64_t fastestRetry = UINT64_MAX;
+  for (size_t i = 1; i < probes[0].times.size(); ++i)
+    fastestRetry = std::min(fastestRetry, probes[0].times[i] - probes[0].times[i - 1]);
+  REQUIRE(fastestRetry < 2000000); // Old unconditional sleep fails this check.
+  for (auto* raw : providers) {
+    raw->retireHook = nullptr;
+    raw->failRetire = false;
+  }
+  for (auto& core : cores) REQUIRE(core->retire());
+  cores.clear();
+}
+
 void batchSelectiveCompletionAndTail() {
   Config c{32, 64, 64, 8};
   c.batchSize = 16; c.signalEvery = 16;
@@ -1461,6 +1544,8 @@ int main(int argc, char** argv) {
   failedPrepareKeepsRetirementOwnership();
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
+  retirementProgressHintNeverAuthorizesRelease();
+  retirementProgressIsFairAndNoProgressBacksOff();
   std::cout
-      << "45 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "47 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

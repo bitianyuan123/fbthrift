@@ -188,6 +188,28 @@ class ProfileTerminalTests(unittest.TestCase):
         self.assertEqual(len(buckets), 6)
         self.assertEqual(buckets[2]['bucket'], '[1K, 2K)')
 
+    def test_two_timer_profiles_print_the_actual_cap_without_run_id_guessing(self):
+        for ident, cap in (('0000-baseline', 1000000), ('0001-candidate', 10000)):
+            directory = self.add_run(ident)
+            path = directory / 'run.json'
+            record = json.loads(path.read_text())
+            record['parameters'].update(poll_mode='adaptive', idle_fallback='timer',
+                                        idle_poll_min_ns=10000, idle_poll_max_ns=cap)
+            path.write_text(json.dumps(record))
+        code, rows, _ = self.report(limit=2, max_bytes=524288, top=8,
+                                    thread_limit=4, symbol_chars=1024)
+        self.assertEqual(code, 0)
+        printed = [row for row in rows if row['event'] == 'profile_run']
+        self.assertEqual(len(printed), 2)
+        self.assertEqual([r['parameters']['idle_poll_max_ns'] for r in printed], [1000000, 10000])
+        for row in printed:
+            self.assertEqual(row['parameters']['idle_poll_min_ns'], 10000)
+            self.assertEqual(row['parameters']['poll_mode'], 'adaptive')
+            self.assertNotIn('idle_poll_max_ns', row['omitted_parameter_keys'])
+            self.assertNotIn('idle_poll_min_ns', row['omitted_parameter_keys'])
+        self.assertEqual(rows[-1]['completed_run_records'], 2)
+        self.assertEqual(rows[-1]['remaining_runs'], 0)
+
     def test_paging_layer_workflow_and_single_run(self):
         layer = self.root / 'results/v2-perf-record'
         first = self.add_run('0000-a', parent=layer)

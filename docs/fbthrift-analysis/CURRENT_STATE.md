@@ -1,13 +1,12 @@
 # 当前工程与性能状态
 
-核对日期：2026-10-23，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。最新[1500-015](../../tmp_log/20261023/1500-015)已完成G轮：**43次新执行（31功能+6退役+6control），七项旧record展开齐。六个server全部20次退役/资源归零；client缺业务结束后的最终退役观察，不能判永久泄漏或全部回收。** 日志入库基点`1a0c10d9dc`，本轮未SSH/部署/执行目标负载。
+核对日期：2026-10-23，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。最新[1548-016](../../tmp_log/20261023/1548-016)已完成H轮：**43次执行（31功能+6退役+6control），六项双端资源终态全部通过。** 每端20次退役、在用/隔离/待退役资源归零；client末尾观察566–1042ms，不再把当前状态写成“client未观察到”。G原证据仍保持当时的未知状态。
 
-G.1/G.3实测`a759218cbf`，server `d99e132e…`、client `c01cc4ff…`；G.2仍是F.2旧89bd的`381a8cc4…/48411eb6…`。新busy control没有app/record/BPF/OS节，不能移用旧热点/内存窗口作为busy证据。
+H实测`227250e176`，server SHA `59d1ad06…`、client `cdb00008…`；日志入库基点`679aee170b`。仅从返回终端分析，未连接或部署目标。H两组cap为同一制品；G busy是a759，F.2旧record是89bd，不能混合为同批对照。
 
-本轮新增：client末尾默认关闭的有界退役等待和终态；工具独立资源判定/精简打印；adaptive idle cap单候选生成；MetadataPool回收时跳过已空lease的重复reset。**这些新增修改只有本地验证；原16次通知quota已有服务端目标回收证据。**
+本轮工程：timer复用策略决策时刻，避免重复clock读取；后台退役增加有进展快重试、预算与公平调度，无进展继续退避；增加只读驱动通知参数探针。**H已验证前轮终态观察与metadata修改；本轮新源码只有本地验证，设备收益待I轮。**
 
-当前入口：[最新分析35](35-20261023-g-retirement-and-timer.md)、[当前操作19.H](19-performance-diagnostics-workflow.md)、[工程状态](engineering-status.json)。
-[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)保留应用接入与性能合同；历史全景/B–F见29–34章，不合并版本、窗口或重复打印。
+当前入口：[最新分析36](36-20261023-h-retirement-and-idle-cap.md)、[当前操作19.I](19-performance-diagnostics-workflow.md)、[工程状态](engineering-status.json)。[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)保留应用接入与性能合同。
 
 ## 2. 已实现的传输与资源机制
 
@@ -52,9 +51,11 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
-最新G.3只有SEND64B/C64/K4，adaptive→busy三轮中位：QPS74,987.8→117,541.1（+56.75%），RTT798.080→453.491µs，P99桶1081.343→532.479µs；client近似业务窗CPU/RPC5.064→8.488µs（+67.61%）。client/server生命周期平均0.307/0.625→0.820/1.158核，provider poll约9.11/6.43倍。max时延没有一致改善，busy不作为全局默认。
+H的SEND64B/C64/K4，adaptive cap1ms→10µs三轮中位：QPS75,631.8→114,114.9（+50.88%），RTT790.359→504.798µs，P99桶1081.343→679.935µs；client近似业务窗CPU/RPC5.068→6.586µs（+29.96%）。client/server生命周期平均0.309/0.632→0.608/1.013核；client系统态CPU/RPC1.278→2.653µs，用户态3.789→3.933µs。额外成本主要在系统态，max没有一致改善。
 
-对照支持timer退避/唤醒/事件循环安排限制该条件，尚未拆出各因素的微秒贡献。下一项保持adaptive、min10µs、spin50/8µs与turn8/25µs，只将idle max从1ms降为10µs，原值/候选各3轮。它是待实测参数，不是已证明最优值。
+两端实际timer请求均值已变10µs，client/server迟到均值仍约5–6/8–9µs。client timer请求约50.7万→269.7万，自愿切换约5倍；迟到包含内核唤醒、调度和EventBase安排，不能相加为RTT。新app/record/OS尚无，不能把旧阶段或热点填入H。10µs只作为已测SENDK4明确配置，不全局改变空闲连接的轮询默认。
+
+G busy的吞吐/CPU取舍仍有效，但制品不同，不能用H与G的差值定量比较cap与busy。下一项只采当前同制品1ms/10µs各一次record，定位系统态增加来自timerfd/read/epoll还是其他路径，不再扫描timer矩阵。
 
 以下F.2数据保留为其他负载的最近完整系统画像，不把它们当作G.3 busy阶段或同批TCP对照：
 
@@ -77,20 +78,18 @@ F.2 control的192个端点OS段无预算省略，旧35轮缺项由1405补回。s
 
 ## 5. 退役、工程与验证边界
 
-G.1证明a759通知drain生效：每wait仍1条，但每retire最多16次；server六组完成20、FD empty20，active连接、RX窗口、quarantine、import refs全0。server观察窗约2.09–2.23秒；client约0.62–0.74秒，末快照`after_workers_destroyed`后即结束，五组0completion、一组4。不能跨主机相减推导单次退役耗时。
+H六组server/client均完成20次、FD empty20，active连接、RX/TX、quarantine、import active refs、pending全部0；client有完整等待记录和末快照。末尾等待566–1042ms不等于逐连接延迟。每端约7.6万或12.8–13.5万wait/ACK仍存在；策略不arm不保证驱动不产生通知，本地驱动always-armed路径须目标模块参数/身份核验。
 
-新专项`--urma_retirement_wait_ms=5000`在所有round与worker结束后主线程有界观察；默认0，普通性能负载不追加等待。检查后台服务、native active/pending/import、TX/RX/隔离及故障，输出`retirement_wait`和`after_retirement_wait`；timeout/failed保留证据后返回2，不强制释放DMA。新工具把RPC/capture与resource验收分开，缺终态为not_observed；`--summary-only`只打印关键终态，原件保留。
+源码确认RetirementService旧扫描后固定2ms睡眠，即使刚处理了积压。新实现只在provider报告实际进展时有界快重试，按持续cursor公平轮转；无进展/错误/外部lease等待退避。Native首次及每批wait先检查FD就绪，最终CQ/flush后判空仍是独立销毁条件。新hint不是DMA完成证明，也不取消通知ACK。
 
-已实施的MetadataPool小修只删除已空lease的重复out-of-line reset调用，真实release发布、credit/引用寿命、异常回滚均保留。不能按旧Lease热点百分比推导该小修收益，默认参数和Native quota不变。
+timer小修复用afterPoll时刻生成绝对deadline，保留每poll时钟读取及turn/spin预算。源码明确少一次调用，不能据此声称已测吞吐收益。Provider公共virtual扩展需要独立SDK和消费者重新编译；没有旧二进制ABI兼容承诺。
 
-验证见[本轮清单](validation/20261023-g-followup/validation.json)：客户端退役helper确定性/ASAN检查、完整客户端/服务端构建、默认TCP不增加等待、适配器Release/ASAN各20场景、定向/验收工具及证据复现。新增终态与idle cap候选尚未目标验收，不能用server旧成功代替新client结果。
-
-G.2新增明确timerfd、provider/锁、回复队列、Lease/metadata与TCP VM热点，原298条权重未变；仍省略110个TID选择及10517符号行，不含完整调用链。未知libc不猜copy，rwlock无caller不删，SDK恢复并发锁保留。后续只有定位需要时才对匹配旧Build ID解析一项保存样本。
+本地验证见[本轮清单](validation/20261023-h-integration.json)，H设备证据见[性能](evidence/20261023-h-timer.json)和[退役](evidence/20261023-h-retirement.json)。原G/F.2失败、窗口和未解析符号保留，不改写历史。
 
 ## 6. 下一步
 
-执行19章H的一次组合脚本：空闲检查→更新/构建/31功能→6项退役终态（client等待预算各5秒）→仅在resource通过后做6轮adaptive idle cap对照。性能原值和候选都使用新制品，source plan只提供负载/资源合同。
+执行19章I：空闲检查→更新/构建/31功能→双端只读通知探针→6项退役终态→通过后仅2项timer record。总39次新执行；不增加control矩阵。退役业务窗下界3秒，record业务窗34秒，启动/构建/采样解码/退出另计。
 
-不再打印七项旧record、全OS、不重采全景/D90/F.2/G.3 busy。退役打印精简为身份+各端终态/关键计数，六轮control仍只identity/cpu/transport/threads。业务窗口下界为退役3秒、control102秒，启动/构建/退出另计，等待非硬实时保证。失败即停并保留原件，不自动扩大池或重跑整批。
+回传身份、六个终态、双端参数及两项Top8×Top4线程record，保留省略数与原件。未知libc/rwlock先匹配Build ID和caller，不删SDK锁；不重复G七项record、全OS或全景。共享EventBase timer与RPC inflight提示需要新的调度/生命周期合同，依据定向profile再决定。
 
-SDK边界仍按33章：同Core TXLease、无任意注册对象发送API、无通用C ABI/Redis桥。新日志没有新的Redis/SDK设备验收，不改变此前结论。
+SDK边界仍按33章：同Core TXLease、无任意注册对象发送API、无通用C ABI/Redis桥。H未增加Redis/新SDK应用迁移的设备验收。

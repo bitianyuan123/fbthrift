@@ -646,8 +646,8 @@ void UrmaAsyncTransport::cancelPollTimer() noexcept {
   itimerspec disabled{};
   (void)timerfd_settime(pollTimerFd_.fd, 0, &disabled, nullptr);
 }
-void UrmaAsyncTransport::schedulePollTimer(uint64_t delayNs) noexcept {
-  timerDeadlineNs_ = monotonicNs() + delayNs;
+void UrmaAsyncTransport::schedulePollTimer(uint64_t deadlineNs) noexcept {
+  timerDeadlineNs_ = deadlineNs;
   itimerspec timer{};
   timer.it_value.tv_sec = timerDeadlineNs_ / 1000000000;
   timer.it_value.tv_nsec = timerDeadlineNs_ % 1000000000;
@@ -722,7 +722,8 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
       if (core_->state() != State::Ready && core_->state() != State::Draining) {
         break;
       }
-      const auto decision = polling_.afterPoll(monotonicNs(), done);
+      const auto decisionNow = monotonicNs();
+      const auto decision = polling_.afterPoll(decisionNow, done);
       if (decision.action == PollingAction::Continue) {
         continue;
       }
@@ -739,7 +740,10 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
         cancelPollTimer();
         yield = true;
       } else if (decision.action == PollingAction::Timer) {
-        schedulePollTimer(decision.delayNs);
+        // Use the policy decision's clock sample. If this thread is preempted
+        // before arming, an elapsed deadline must wake immediately instead of
+        // starting another full delay when it finally resumes.
+        schedulePollTimer(decisionNow + decision.delayNs);
       }
       break;
     }

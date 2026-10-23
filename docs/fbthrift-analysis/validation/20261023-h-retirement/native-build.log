@@ -1,0 +1,41 @@
+-- Configuring done (0.0s)
+-- Generating done (0.0s)
+-- Build files have been written to: /tmp/fbthrift-native-retirement-20261023
+[  3%] Building CXX object CMakeFiles/urmalab_arena_test.dir/tests/ArenaMemoryTest.cpp.o
+[ 11%] Built target urmalab_native_shim
+[ 15%] Building CXX object CMakeFiles/fbthrift_urmalab_core.dir/ArenaMemory.cpp.o
+[ 19%] Building CXX object CMakeFiles/urmalab_arena_test.dir/tests/FakeProvider.cpp.o
+[ 23%] Building CXX object CMakeFiles/fbthrift_urmalab_core.dir/Core.cpp.o
+[ 26%] Building CXX object CMakeFiles/fbthrift_urmalab_core.dir/ProcessMemoryPool.cpp.o
+[ 30%] Building CXX object CMakeFiles/urmalab_arena_test.dir/ArenaMemory.cpp.o
+[ 34%] Building CXX object CMakeFiles/urmalab_arena_test.dir/Core.cpp.o
+In file included from /root/redis_dev/fbthrift/thrift/transport/urmalab/ProcessMemoryPool.cpp:2:
+/root/redis_dev/fbthrift/thrift/transport/urmalab/ProcessMemoryPool.h:62:14: warning: private field 'capacity_' is not used [-Wunused-private-field]
+   62 |     uint32_t capacity_;
+      |              ^
+1 warning generated.
+[ 38%] Building CXX object CMakeFiles/urmalab_arena_test.dir/ProcessMemoryPool.cpp.o
+[ 42%] Linking CXX static library liburmalab_core.a
+[ 42%] Built target fbthrift_urmalab_core
+[ 46%] Building CXX object CMakeFiles/urmalab_core_test.dir/tests/CoreTest.cpp.o
+[ 50%] Building CXX object CMakeFiles/fbthrift_urmalab_native.dir/NativeProvider.cpp.o
+[ 53%] Building CXX object CMakeFiles/urmalab_free_slots_test.dir/tests/FreeSlotBitmapTest.cpp.o
+[ 57%] Linking CXX executable urmalab_free_slots_test
+[ 61%] Linking CXX executable urmalab_arena_test
+[ 61%] Built target urmalab_free_slots_test
+[ 65%] Building CXX object CMakeFiles/urmalab_core_test.dir/tests/FakeProvider.cpp.o
+[ 65%] Built target urmalab_arena_test
+[ 69%] Building CXX object CMakeFiles/urmalab_process_pool_test.dir/tests/ProcessPoolTest.cpp.o
+[ 73%] Building CXX object CMakeFiles/urmalab_polling_test.dir/tests/PollingPolicyTest.cpp.o
+[ 76%] Linking CXX static library liburmalab_native.a
+[ 76%] Built target fbthrift_urmalab_native
+[ 80%] Building CXX object CMakeFiles/urmalab_process_pool_test.dir/tests/FakeProvider.cpp.o
+[ 84%] Linking CXX executable urmalab_polling_test
+[ 84%] Built target urmalab_polling_test
+[ 88%] Building CXX object CMakeFiles/urmalab_native_load_test.dir/tests/NativeLoadTest.cpp.o
+[ 92%] Linking CXX executable urmalab_process_pool_test
+[ 96%] Linking CXX executable urmalab_core_test
+[ 96%] Built target urmalab_process_pool_test
+[ 96%] Built target urmalab_core_test
+[100%] Linking CXX executable urmalab_native_load_test
+[100%] Built target urmalab_native_load_test

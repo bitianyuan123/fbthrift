@@ -516,7 +516,7 @@ Rocket SETUP/RPC，TCP 本地 close 和 URMA 协议关闭回调也不是同一�
 
 [30章](../../docs/fbthrift-analysis/30-20261023-focused-performance-analysis.md)读取四份A–C终端日志，
 `focused_terminal_analysis.py`按source/run identity区分control、app、OS和record，不合并P99。
-D轮询8/32/64、F.2及G均已完成。当前只按19章H做终态验收和idle cap对照，更新前检查无活动runner且测试资源空闲。
+D轮询8/32/64、F.2及G均已完成。当前只按19章I验收新退役调度并采两项timer record，更新前检查无活动runner且测试资源空闲。
 
 `retirement_workflow.py SAVED_WORKFLOW --output NEW_DIRECTORY`只生成6项计划：
 原v3-churn/churn-pause中K4、共享池、prepared0的SEND/WRITE/READ，保持原连接轮数、pause和业务合同。
@@ -544,3 +544,7 @@ D轮询8/32/64、F.2及G均已完成。当前只按19章H做终态验收和idle 
 当前执行入口是[19章H](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)。`retirement_workflow.py`的新计划默认专项`--retirement-wait-ms 5000`，只给client追加`--urma_retirement_wait_ms`并增加runner退出预算；普通benchmark默认0。`--summary-only`打印身份和各端终态证据，`--print-existing --summary-only`只读已保存六项。RPC/capture0不再等于resource通过；缺client末态返回not_observed/非零，timeout/failed保留输出后停止。
 
 `focused_workflow.py --idle-poll-max-ns 10000`保留原adaptive/timer条件与一个上限候选各3次。只改两端idle max，原min/spin/turn/工作量不变；与其他poll覆盖互斥。条件表追加idle min/max，避免同名条件；候选非最优值声明。G.2七项record已齐，本次不重印。
+
+### 2026-10-23 H已完成，当前I
+
+H的六项双端资源验收通过，10µs cap在SEND64B/C64/K4提高吞吐但增加系统态CPU。当前只执行[19.I](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)的新源码验收及2次定向record。`urma_notification_probe.py`只读打印当前kernel和已加载模块的`jfc_arm_mode`及身份，missing不解释为关闭；不修改驱动配置。完整H证据见[36章](../../docs/fbthrift-analysis/36-20261023-h-retirement-and-idle-cap.md)。

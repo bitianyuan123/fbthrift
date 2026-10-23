@@ -167,7 +167,7 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   void scheduleProgress();
   void startDrain(bool immediateEof);
   void reportShutdown(bool success) noexcept;
-  void schedulePollTimer(uint64_t delayNs) noexcept;
+  void schedulePollTimer(uint64_t deadlineNs) noexcept;
   void cancelPollTimer() noexcept;
   void updateBufferState();
   void deliverRead() noexcept;

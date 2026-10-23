@@ -188,6 +188,7 @@ bool FakeProvider::consumeEvents() noexcept {
 }
 bool FakeProvider::retire() noexcept {
   ++retireCalls;
+  if (retireHook) retireHook(retireHookContext);
   return !failRetire && (!exposed_ || peerQuiesced_);
 }
 void FakeProvider::inject(std::span<const std::byte> data) {

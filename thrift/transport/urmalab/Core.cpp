@@ -1544,10 +1544,13 @@ void Core::drain() noexcept {
   state_ = State::Draining;
   if (config_.transferMode == TransferMode::Send) read_ = nullptr;
 }
-bool Core::retireResources(const std::shared_ptr<Resources>& r) noexcept {
+bool Core::retireResources(
+    const std::shared_ptr<Resources>& r, bool* retryReady) noexcept {
+  if (retryReady) *retryReady = false;
   if (r->retired.load(std::memory_order_acquire))
     return true;
   if (!r->provider->retire()) {
+    if (retryReady) *retryReady = r->provider->retirementRetryReady();
     if (r->pool && !r->windowQuarantined) {
       r->pool->quarantineWindow(r->window);
       r->windowQuarantined = true;
@@ -1636,29 +1639,66 @@ bool Core::arm() noexcept {
 struct RetirementService::Entry {
   std::atomic<uint8_t> state{0}; // free, reserved, published, retiring
   std::shared_ptr<Resources> resources;
+  // Worker-only; cleared before publishing this slot as free for reuse.
+  std::chrono::steady_clock::time_point retryAfter{};
 };
 RetirementService::RetirementService(size_t n)
     : entries_(new Entry[n]), capacity_(n), worker_([this] {
-        for (;;) {
-          for (size_t i = 0; i < capacity_; ++i) {
-            auto& e = entries_[i];
+        using Clock = std::chrono::steady_clock;
+        constexpr auto backoff = std::chrono::milliseconds(2);
+        constexpr auto turnBudget = std::chrono::microseconds(250);
+        constexpr size_t callsPerTurn = 32;
+        size_t cursor = 0;
+        while (!stop_.load(std::memory_order_acquire)) {
+          const auto turnBegin = Clock::now();
+          auto earliestRetry = turnBegin + backoff;
+          size_t calls = 0, skipped = 0;
+          while (skipped < capacity_ && calls < callsPerTurn &&
+                 Clock::now() - turnBegin < turnBudget &&
+                 !stop_.load(std::memory_order_acquire)) {
+            auto& e = entries_[cursor];
+            cursor = (cursor + 1) % capacity_;
             auto state = e.state.load(std::memory_order_acquire);
-            if (state < 2)
+            if (state < 2) {
+              ++skipped;
               continue;
+            }
+            const auto now = Clock::now();
+            if (now < e.retryAfter) {
+              earliestRetry = std::min(earliestRetry, e.retryAfter);
+              ++skipped;
+              continue;
+            }
+            skipped = 0;
+            ++calls;
             e.state.store(3, std::memory_order_release);
             // Queue retirement does not free arena memory while an application
             // IOBuf or serializer factory still holds it. Keep admission charged
             // until this entry is the final owner. retireResources() is a cheap
             // atomic check after the first successful driver retirement.
-            if (Core::retireResources(e.resources) &&
-                e.resources.use_count() == 1) {
+            bool retryReady = false;
+            const bool retired = Core::retireResources(e.resources, &retryReady);
+            if (retired && e.resources.use_count() == 1) {
               e.resources.reset();
+              e.retryAfter = {};
               e.state.store(0, std::memory_order_release);
+            } else if (!retired && retryReady) {
+              // Revisit after other entries; completed providers with external
+              // leases still take the no-progress backoff below.
+              e.retryAfter = {};
+            } else {
+              e.retryAfter = Clock::now() + backoff;
+              earliestRetry = std::min(earliestRetry, e.retryAfter);
             }
           }
           if (stop_.load(std::memory_order_acquire))
             break;
-          std::this_thread::sleep_for(std::chrono::milliseconds(2));
+          // Check budgets between Provider::retire() calls, not inside one
+          // provider turn or a blocking SDK call. Preserve cursor across yields.
+          if (skipped < capacity_)
+            std::this_thread::yield();
+          else
+            std::this_thread::sleep_until(earliestRetry);
         }
       }) {}
 RetirementService::~RetirementService() {

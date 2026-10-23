@@ -1,0 +1,96 @@
+{
+  "schema_version": 1,
+  "status": "passed_local_software_and_evidence_only",
+  "scope": "Local software/documents and terminal reproduction; no SSH, target workload or deployment",
+  "base_commit": "679aee170b4d9b47604234eab03e079a9ee27a87",
+  "hardware_evidence_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
+  "checks": [
+    {
+      "name": "h_timer_evidence",
+      "returncode": 0,
+      "output": ".........\n----------------------------------------------------------------------\nRan 9 tests in 0.053s\n\nOK\n"
+    },
+    {
+      "name": "h_timer_reproduction",
+      "status": "byte_identical"
+    },
+    {
+      "name": "guide_syntax",
+      "bash_blocks": 39,
+      "python_heredocs": 8,
+      "status": "passed"
+    },
+    {
+      "name": "local_readonly_probe",
+      "status": "passed",
+      "parameter_files": 0,
+      "scope": "x86 local host; no target claim"
+    },
+    {
+      "name": "h_retirement_reproduction",
+      "status": "byte_identical",
+      "endpoint_checks": 12
+    }
+  ],
+  "component_manifests": [
+    "20261023-h-timer-clock.json",
+    "20261023-h-retirement-retry.json",
+    "20261023-h-guide-plan.json"
+  ],
+  "target_validation": "new timestamp/retry implementation pending I; H covers prior code only",
+  "limits": [
+    "time budget checked between provider calls; does not interrupt a blocking SDK call",
+    "new Provider virtual requires rebuilding SDK and binary consumers",
+    "H compact terminal evidence is not raw target JSONL archive"
+  ],
+  "component_source_checks": [
+    {
+      "manifest": "20261023-h-timer-clock.json",
+      "checked": 10,
+      "pending_hashes": [],
+      "status": "matched_final_sources; clock manifest records comment-only delta"
+    },
+    {
+      "manifest": "20261023-h-retirement-retry.json",
+      "checked": 7,
+      "pending_hashes": [],
+      "status": "matched_final_sources; clock manifest records comment-only delta"
+    },
+    {
+      "manifest": "20261023-h-guide-plan.json",
+      "checked": 3,
+      "pending_hashes": [],
+      "status": "matched_final_sources; clock manifest records comment-only delta"
+    }
+  ],
+  "documentation_render": {
+    "local_links": 1025,
+    "bad_links": [],
+    "diagrams": 41,
+    "bad_diagrams": [],
+    "browser": {
+      "title": "fbthrift 架构与组件性能分析",
+      "headings": 555,
+      "diagrams": 41,
+      "documentWidth": 1600,
+      "viewportWidth": 1600,
+      "brokenAnchors": [],
+      "missingImages": 0,
+      "errors": []
+    }
+  },
+  "results": {
+    "python_tests": 59,
+    "python_breakdown": "21 profile printing +29 focused plans +9 H evidence",
+    "retirement_endpoints_rechecked": 12,
+    "adapter_release_scenarios": 20,
+    "adapter_asan_ubsan_scenarios": 20,
+    "combined_transport_ctest": 8,
+    "rpc_benchmark_programs": 5,
+    "native_retirement_suites": 7,
+    "core_scenarios": 47,
+    "sdk": "native shared export/install/relocated consumers passed; comment-only delta preserved",
+    "target_access": false
+  },
+  "probe_sha256": "3e4ee739c3c45ee2c6bd95adf52c92a1d880b3e381627d4818606ae6eb800143"
+}

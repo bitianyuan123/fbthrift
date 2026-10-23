@@ -1,12 +1,12 @@
 {
-  "schema_version": 11,
+  "schema_version": 12,
   "updated_date": "2026-10-23",
   "timezone": "Asia/Shanghai",
-  "status": "G_completed_server_retired_client_terminal_unobserved_busy_tradeoff_measured",
+  "status": "H_completed_both_endpoints_retired_idle_cap_gain_and_system_CPU_cost_measured",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261023-g-followup/validation.json",
+  "validation": "validation/20261023-h-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -122,36 +122,31 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "manifest": "validation/20261023-g-followup/validation.json",
-    "scope": "local client terminal observation, resource gate, idle-cap selection, metadata empty-reset; no new target run",
-    "client_wait_scenarios": 17,
-    "client_full_native_build": "passed",
-    "client_default_TCP": "two rounds18439 successes before metadata edit; no final-wait record",
-    "metadata_adapter": "Release20/20 andASANUBSAN20/20; existing dependencies reused",
-    "python_targeted": "101 passed: 22 retirement, 75 focused/reporting, 4 record evidence; unchanged source hashes checked against stored manifests",
-    "previous_validation": "validation/20261023-f2-integration.json retained as version-specific record",
-    "documentation": "38 bash blocks and6 Python heredocs parsed; 1005 local links/41 diagrams/browser passed"
+    "manifest": "validation/20261023-h-integration.json",
+    "scope": "local timer timestamp reuse, bounded progress-aware retirement, probe and profile identity; hardware changes await I",
+    "native": "47 core scenarios;7 native suites including ASAN with fixture cleanup; final combined8 ctest+5 RPC/benchmark; adapter Release/ASAN each20",
+    "previous_validation": "validation/20261023-g-followup/validation.json retained",
+    "sdk": "native shared export/install/relocated consumers passed; Provider and Core consumers require rebuild",
+    "python": "59 tests passed:21 profile+29 plans+9 evidence;12 printed retirement endpoints independently checked",
+    "documentation": "39 bash blocks,8 Python heredocs;1025 local links,41 diagrams andbrowser passed",
+    "source_scope": "final hashes verified; two comment-only Core lines after compilation separately recorded"
   },
   "hardware_execution": {
     "performed": true,
-    "executor": "operator returned terminal logs",
-    "evidence": [
-      "evidence/20261023-g-retirement.json",
-      "evidence/20261023-g-timer.json",
-      "evidence/20261023-g-record.json"
-    ],
-    "tested_runtime_commit": "a759218cbf",
-    "acceptance": "G1server6/6resource returned; client terminal observation incomplete; G3sixcontrolsgood",
+    "executor": "operator; terminal only",
+    "evidence": "../../tmp_log/20261023/1548-016",
+    "tested_runtime_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
+    "acceptance": "31 functional; six retirement conditions both endpoints20completions and zero resources; six idle-cap controls",
     "new_changes_hardware_tested": false,
-    "new_changes_scope": "optional final client wait, resource acceptance gate, idle-cap candidate, metadata skip empty reset",
+    "new_changes_scope": "timer timestamp reuse and bounded progress-aware retirement",
     "direct_target_action_this_turn": false
   },
   "next_steps": [
-    "GuideH: idle check,update/build31functional,then6retirementcases client5000ms terminalwait andsummary-only",
-    "Require independent resource acceptance (serverafter_serve,clientafter_retirement_wait pluswaitresult); missing/timeout/fault nonzero; do not continue tuning onfailure",
-    "If accepted,adaptive baseline1ms cap andcandidate10us cap each3controls using same newbinary; min/spin/turn/workload unchanged",
-    "Print identity/cpu/transport/threads only; no G2 replay or fullOS/stat/BPF matrix",
-    "If parameterfails, resolve specific original buildid symbols/callchains; do not repeatedly expand allTopN"
+    "GuideI: idle check, update/build31functional; read-only module parameter probe on both hosts",
+    "Run6retirement conditions with5000ms final observation; require independent resource acceptance",
+    "On success run only2perf-record cases: SEND64B C64K4 adaptive1ms/10us; preserve saved workload/profile contracts",
+    "Print identity and Top8 symbols/Top4 TIDs for both record cases with512KiB bound; no fullmatrix or extra control",
+    "Use Hcontrol for throughput; new record only for CPU-path attribution; no driver setting change"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -201,43 +196,38 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "report": "35-20261023-g-retirement-and-timer.md",
-    "source": "../../tmp_log/20261023/1500-015",
+    "report": "36-20261023-h-retirement-and-idle-cap.md",
+    "source": "../../tmp_log/20261023/1548-016",
     "evidence": [
-      "evidence/20261023-g-retirement.json",
-      "evidence/20261023-g-timer.json",
-      "evidence/20261023-g-record.json"
+      "evidence/20261023-h-retirement.json",
+      "evidence/20261023-h-timer.json"
     ],
-    "status": "G_completed_server_retired_client_terminal_unobserved_busy_tradeoff_measured",
+    "status": "completed",
     "counts": {
+      "new_executions": 43,
       "functional": 31,
       "retirement": 6,
       "control": 6,
-      "new_executions": 43,
-      "old_record_reprints": 7
+      "new_profiles": 0
     },
-    "tested_runtime_commit": "a759218cbf",
+    "tested_runtime_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
     "binary_sha256": {
-      "server": "d99e132ebcb7dc2c9931d6db74f75811c970a3a38d966c9e825876c810e37c1f",
-      "client": "c01cc4ffe6cfbbf6dc4509320076fa1eea7a6ad77a324baa542b894810b3f43d"
+      "server": "59d1ad069685052d9d2513d3013ca9613f75ca57f7ef17ec95737b4a847d2fda",
+      "client": "cdb000085bdb8d3e1bad4b44a94514e9a38d0b0c5e10dc1f3fb0a9953012ea36"
     },
-    "outputs": {
-      "retirement": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/retirement",
-      "functional": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/functional",
-      "timer": "/home/bty/fbthrift_diag/send-k4-timer-XUivjzSA/run",
-      "old_record": "/home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after"
-    },
+    "outputs": [
+      "/home/bty/fbthrift_diag/retire-final-cap-fDlMFihc"
+    ],
     "findings": [
-      "server6/6 completion20,active/window/quarantine/import refs0",
-      "client5completion0,1completion4; lastafter_workers_destroyed has no final retirement wait, not proof of leak or final success",
-      "same-binary six controls:busy QPS+56.75percent,P99-50.76percent,client approximate CPU/RPC+67.61percent; max not uniformly improved",
-      "seven saved89bd profiles expanded with298old symbols preserved and438newly shown, no new sampling"
+      "all12 terminal endpoints passed; client final wait566..1042ms is not per-connection retirement latency",
+      "adaptive cap1ms->10us QPS+50.88%,client CPU/RPC+29.96%; system CPU/RPC+107.54%; per-runmax not consistently improved",
+      "actual timer request mean10us; repeated wakes/context switches remain",
+      "16notification batches work but fixed2ms background backoff persists; driver always-arm source hypothesis unverified on target"
     ],
     "comparison_limits": [
-      "G2 profiles89bd notcurrenta759 busy profile",
-      "G3 no app/PMU/OS/BPF/record; do not import historicalwindows",
-      "server lifecycle CPU is notsame15srequestwindow",
-      "no cross-host monotonic subtraction or sum of per-stage/tail percentiles"
+      "G busy has different binary; not H controlled comparison",
+      "no H app/record/PMU/BPF/OS; no old-window substitution",
+      "new code hardware gain unknown"
     ]
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
@@ -388,8 +378,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "35-20261023-g-retirement-and-timer.md",
-  "latest_hardware_validation": "evidence/20261023-g-retirement.json",
+  "latest_results_report": "36-20261023-h-retirement-and-idle-cap.md",
+  "latest_hardware_validation": "evidence/20261023-h-retirement.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -431,50 +421,45 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "report": "35-20261023-g-retirement-and-timer.md",
-    "source": "../../tmp_log/20261023/1500-015",
+    "report": "36-20261023-h-retirement-and-idle-cap.md",
+    "source": "../../tmp_log/20261023/1548-016",
     "evidence": [
-      "evidence/20261023-g-retirement.json",
-      "evidence/20261023-g-timer.json",
-      "evidence/20261023-g-record.json"
+      "evidence/20261023-h-retirement.json",
+      "evidence/20261023-h-timer.json"
     ],
-    "status": "G_completed_server_retired_client_terminal_unobserved_busy_tradeoff_measured",
+    "status": "completed",
     "counts": {
+      "new_executions": 43,
       "functional": 31,
       "retirement": 6,
       "control": 6,
-      "new_executions": 43,
-      "old_record_reprints": 7
+      "new_profiles": 0
     },
-    "tested_runtime_commit": "a759218cbf",
+    "tested_runtime_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
     "binary_sha256": {
-      "server": "d99e132ebcb7dc2c9931d6db74f75811c970a3a38d966c9e825876c810e37c1f",
-      "client": "c01cc4ffe6cfbbf6dc4509320076fa1eea7a6ad77a324baa542b894810b3f43d"
+      "server": "59d1ad069685052d9d2513d3013ca9613f75ca57f7ef17ec95737b4a847d2fda",
+      "client": "cdb000085bdb8d3e1bad4b44a94514e9a38d0b0c5e10dc1f3fb0a9953012ea36"
     },
-    "outputs": {
-      "retirement": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/retirement",
-      "functional": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/functional",
-      "timer": "/home/bty/fbthrift_diag/send-k4-timer-XUivjzSA/run",
-      "old_record": "/home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after"
-    },
+    "outputs": [
+      "/home/bty/fbthrift_diag/retire-final-cap-fDlMFihc"
+    ],
     "findings": [
-      "server6/6 completion20,active/window/quarantine/import refs0",
-      "client5completion0,1completion4; lastafter_workers_destroyed has no final retirement wait, not proof of leak or final success",
-      "same-binary six controls:busy QPS+56.75percent,P99-50.76percent,client approximate CPU/RPC+67.61percent; max not uniformly improved",
-      "seven saved89bd profiles expanded with298old symbols preserved and438newly shown, no new sampling"
+      "all12 terminal endpoints passed; client final wait566..1042ms is not per-connection retirement latency",
+      "adaptive cap1ms->10us QPS+50.88%,client CPU/RPC+29.96%; system CPU/RPC+107.54%; per-runmax not consistently improved",
+      "actual timer request mean10us; repeated wakes/context switches remain",
+      "16notification batches work but fixed2ms background backoff persists; driver always-arm source hypothesis unverified on target"
     ],
     "comparison_limits": [
-      "G2 profiles89bd notcurrenta759 busy profile",
-      "G3 no app/PMU/OS/BPF/record; do not import historicalwindows",
-      "server lifecycle CPU is notsame15srequestwindow",
-      "no cross-host monotonic subtraction or sum of per-stage/tail percentiles"
+      "G busy has different binary; not H controlled comparison",
+      "no H app/record/PMU/BPF/OS; no old-window substitution",
+      "new code hardware gain unknown"
     ]
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
     "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "Gcomplete_targeted_H_terminalwait_idlecap_next",
+    "status": "H_complete_next_I_only_retirement_and_two_timer_profiles",
     "recommended_first_point": "GuideH:31functional+6retirementterminalproof ->6idlecap controls; no recordreprint",
     "recommended_first_suites": [],
     "automatic_uninstrumented_control": true,
@@ -587,23 +572,24 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "35-20261023-g-retirement-and-timer.md",
+    "current_report": "36-20261023-h-retirement-and-idle-cap.md",
     "module_redis_review": "33-generic-sdk-redis-review.md",
-    "source": "1500 G1+G2+G3 log and source/software review",
+    "source": "../../tmp_log/20261023/1548-016",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "knowledge_review": {
-    "updated": "2026-10-23",
+    "updated": "2026-10-23 H",
     "basis": [
-      "../../tmp_log/20261023/1500-015"
+      "evidence/20261023-h-retirement.json",
+      "evidence/20261023-h-timer.json"
     ],
     "obsolete_current_claims": [
-      "all12endpoints stillzero retirement completions",
-      "quota16 hasnohardware effect",
-      "clientearlylastsnapshot proves permanentleak",
-      "seven savedrecord prints stillmissing",
-      "busy gain is free CPU or alltail latency improves",
-      "capture exit0 proves resourceacceptance"
+      "H client terminal unobserved or leaking",
+      "idle max10us untested",
+      "no application arm means no driver-generated notifications",
+      "G busy and H cap are same-binary controlled experiment",
+      "zero terminal gauges proves long-soak/failure capacity",
+      "new fast retry removes actual notification ACK work"
     ],
     "preserved_limits": [
       "newclientfinalwait andidlecap candidate untestedonURMA",
@@ -755,24 +741,17 @@
   },
   "terminal_evidence_workflow": {
     "guide": "19-performance-diagnostics-workflow.md",
-    "current_step": "H",
+    "current_step": "I",
     "default_full_rerun": false,
-    "completed_supplement": [
-      "35oldOS projections",
-      "7selectedoldF2recordprints"
-    ],
-    "resource_acceptance": "separate exit gate; not inferred from capture0",
+    "completed_supplement": "G2 seven old records already printed",
+    "resource_acceptance": "H all12endpoints passed; new scheduler requires I",
     "new_retirement_runs": 6,
     "client_wait_budget_ms": 5000,
-    "new_control_runs": 6,
-    "new_control_print_sections": [
-      "identity",
-      "cpu",
-      "transport",
-      "threads"
-    ],
+    "new_control_runs": 0,
+    "new_record_runs": 2,
     "retirement_print_mode": "summary-only",
-    "full_stat_bpf_matrix_needed": false
+    "record_print": "identity then2runs Top8/Top4,512KiB and explicit idle min/max",
+    "new_functional_runs": 31
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1033,11 +1012,11 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "status": "G1_G2_G3_completed",
+    "status": "H_complete",
     "results_returned": true,
-    "latest_terminal_log": "../../tmp_log/20261023/1500-015",
+    "latest_terminal_log": "../../tmp_log/20261023/1548-016",
     "target_updates_allowed_now": "only after active runner check and test resource availability",
-    "new_candidate_results_returned": false
+    "new_candidate_results_returned": true
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1752,8 +1731,8 @@
     "historical1256_memory_anomaly_resolved_cause": false
   },
   "latest_analysis_validation": {
-    "manifest": "validation/20261023-g-followup/validation.json",
-    "scope": "offline evidence, source fixes, targeted software anddocumentation",
+    "manifest": "validation/20261023-h-integration.json",
+    "scope": "H terminal evidence reproduction with contract/mutation checks",
     "target_access": false
   },
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
@@ -2016,7 +1995,10 @@
     "wire_protocol_changed": false,
     "default_polling_changed": false,
     "hot_consume_events_changed": false,
-    "target_validation": "a759 G1server6/6returned resources;clientterminalnotobserved; targetquota16verified",
+    "target_validation": {
+      "status": "H both endpoints retirement passed; G server-only proof retained historically",
+      "source": "../../tmp_log/20261023/1548-016"
+    },
     "local_validation": "validation/20261023-f2-integration.json"
   },
   "historical_performance_diagnostics_before_20261023_f2": {
@@ -2357,7 +2339,170 @@
     "wire_protocol_changed": false,
     "default_polling_changed": false,
     "native_quota_changed": false,
-    "target_validation": "pending",
+    "target_validation": {
+      "status": "H passed31functional+6dual-endpoint retirement+6capcontrols",
+      "source": "../../tmp_log/20261023/1548-016",
+      "metadata_speedup_isolated": false
+    },
     "local_validation": "validation/20261023-g-followup/validation.json"
+  },
+  "historical_status_before_20261023_h": "G_completed_server_retired_client_terminal_unobserved_busy_tradeoff_measured",
+  "historical_validation_before_20261023_h": "validation/20261023-g-followup/validation.json",
+  "historical_latest_validation_before_20261023_h": {
+    "manifest": "validation/20261023-g-followup/validation.json",
+    "scope": "local client terminal observation, resource gate, idle-cap selection, metadata empty-reset; no new target run",
+    "client_wait_scenarios": 17,
+    "client_full_native_build": "passed",
+    "client_default_TCP": "two rounds18439 successes before metadata edit; no final-wait record",
+    "metadata_adapter": "Release20/20 andASANUBSAN20/20; existing dependencies reused",
+    "python_targeted": "101 passed: 22 retirement, 75 focused/reporting, 4 record evidence; unchanged source hashes checked against stored manifests",
+    "previous_validation": "validation/20261023-f2-integration.json retained as version-specific record",
+    "documentation": "38 bash blocks and6 Python heredocs parsed; 1005 local links/41 diagrams/browser passed"
+  },
+  "historical_hardware_execution_before_20261023_h": {
+    "performed": true,
+    "executor": "operator returned terminal logs",
+    "evidence": [
+      "evidence/20261023-g-retirement.json",
+      "evidence/20261023-g-timer.json",
+      "evidence/20261023-g-record.json"
+    ],
+    "tested_runtime_commit": "a759218cbf",
+    "acceptance": "G1server6/6resource returned; client terminal observation incomplete; G3sixcontrolsgood",
+    "new_changes_hardware_tested": false,
+    "new_changes_scope": "optional final client wait, resource acceptance gate, idle-cap candidate, metadata skip empty reset",
+    "direct_target_action_this_turn": false
+  },
+  "historical_latest_operator_run_before_20261023_h": {
+    "report": "35-20261023-g-retirement-and-timer.md",
+    "source": "../../tmp_log/20261023/1500-015",
+    "evidence": [
+      "evidence/20261023-g-retirement.json",
+      "evidence/20261023-g-timer.json",
+      "evidence/20261023-g-record.json"
+    ],
+    "status": "G_completed_server_retired_client_terminal_unobserved_busy_tradeoff_measured",
+    "counts": {
+      "functional": 31,
+      "retirement": 6,
+      "control": 6,
+      "new_executions": 43,
+      "old_record_reprints": 7
+    },
+    "tested_runtime_commit": "a759218cbf",
+    "binary_sha256": {
+      "server": "d99e132ebcb7dc2c9931d6db74f75811c970a3a38d966c9e825876c810e37c1f",
+      "client": "c01cc4ffe6cfbbf6dc4509320076fa1eea7a6ad77a324baa542b894810b3f43d"
+    },
+    "outputs": {
+      "retirement": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/retirement",
+      "functional": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/functional",
+      "timer": "/home/bty/fbthrift_diag/send-k4-timer-XUivjzSA/run",
+      "old_record": "/home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after"
+    },
+    "findings": [
+      "server6/6 completion20,active/window/quarantine/import refs0",
+      "client5completion0,1completion4; lastafter_workers_destroyed has no final retirement wait, not proof of leak or final success",
+      "same-binary six controls:busy QPS+56.75percent,P99-50.76percent,client approximate CPU/RPC+67.61percent; max not uniformly improved",
+      "seven saved89bd profiles expanded with298old symbols preserved and438newly shown, no new sampling"
+    ],
+    "comparison_limits": [
+      "G2 profiles89bd notcurrenta759 busy profile",
+      "G3 no app/PMU/OS/BPF/record; do not import historicalwindows",
+      "server lifecycle CPU is notsame15srequestwindow",
+      "no cross-host monotonic subtraction or sum of per-stage/tail percentiles"
+    ]
+  },
+  "historical_latest_performance_run_before_20261023_h": {
+    "report": "35-20261023-g-retirement-and-timer.md",
+    "source": "../../tmp_log/20261023/1500-015",
+    "evidence": [
+      "evidence/20261023-g-retirement.json",
+      "evidence/20261023-g-timer.json",
+      "evidence/20261023-g-record.json"
+    ],
+    "status": "G_completed_server_retired_client_terminal_unobserved_busy_tradeoff_measured",
+    "counts": {
+      "functional": 31,
+      "retirement": 6,
+      "control": 6,
+      "new_executions": 43,
+      "old_record_reprints": 7
+    },
+    "tested_runtime_commit": "a759218cbf",
+    "binary_sha256": {
+      "server": "d99e132ebcb7dc2c9931d6db74f75811c970a3a38d966c9e825876c810e37c1f",
+      "client": "c01cc4ffe6cfbbf6dc4509320076fa1eea7a6ad77a324baa542b894810b3f43d"
+    },
+    "outputs": {
+      "retirement": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/retirement",
+      "functional": "/home/bty/fbthrift_diag/retire-notify-VxaK9eoc/functional",
+      "timer": "/home/bty/fbthrift_diag/send-k4-timer-XUivjzSA/run",
+      "old_record": "/home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after"
+    },
+    "findings": [
+      "server6/6 completion20,active/window/quarantine/import refs0",
+      "client5completion0,1completion4; lastafter_workers_destroyed has no final retirement wait, not proof of leak or final success",
+      "same-binary six controls:busy QPS+56.75percent,P99-50.76percent,client approximate CPU/RPC+67.61percent; max not uniformly improved",
+      "seven saved89bd profiles expanded with298old symbols preserved and438newly shown, no new sampling"
+    ],
+    "comparison_limits": [
+      "G2 profiles89bd notcurrenta759 busy profile",
+      "G3 no app/PMU/OS/BPF/record; do not import historicalwindows",
+      "server lifecycle CPU is notsame15srequestwindow",
+      "no cross-host monotonic subtraction or sum of per-stage/tail percentiles"
+    ]
+  },
+  "historical_latest_results_report_before_20261023_h": "35-20261023-g-retirement-and-timer.md",
+  "historical_latest_hardware_validation_before_20261023_h": "evidence/20261023-g-retirement.json",
+  "historical_terminal_evidence_workflow_before_20261023_h": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "current_step": "H",
+    "default_full_rerun": false,
+    "completed_supplement": [
+      "35oldOS projections",
+      "7selectedoldF2recordprints"
+    ],
+    "resource_acceptance": "separate exit gate; not inferred from capture0",
+    "new_retirement_runs": 6,
+    "client_wait_budget_ms": 5000,
+    "new_control_runs": 6,
+    "new_control_print_sections": [
+      "identity",
+      "cpu",
+      "transport",
+      "threads"
+    ],
+    "retirement_print_mode": "summary-only",
+    "full_stat_bpf_matrix_needed": false
+  },
+  "historical_latest_analysis_validation_before_20261023_h": {
+    "manifest": "validation/20261023-g-followup/validation.json",
+    "scope": "offline evidence, source fixes, targeted software anddocumentation",
+    "target_access": false
+  },
+  "historical_next_steps_before_20261023_h": [
+    "GuideH: idle check,update/build31functional,then6retirementcases client5000ms terminalwait andsummary-only",
+    "Require independent resource acceptance (serverafter_serve,clientafter_retirement_wait pluswaitresult); missing/timeout/fault nonzero; do not continue tuning onfailure",
+    "If accepted,adaptive baseline1ms cap andcandidate10us cap each3controls using same newbinary; min/spin/turn/workload unchanged",
+    "Print identity/cpu/transport/threads only; no G2 replay or fullOS/stat/BPF matrix",
+    "If parameterfails, resolve specific original buildid symbols/callchains; do not repeatedly expand allTopN"
+  ],
+  "h_followup_20261023": {
+    "base_commit": "679aee170b",
+    "implementation": [
+      "timer scheduling reuses afterPoll timestamp",
+      "retirement progress hint with32call/250us turn budget and persistentcursor;2ms no-progress retry",
+      "first and every native wait checksFDready; finalCQ/flush/FD empty proof unchanged",
+      "read-only loaded driver notification parameter probe",
+      "profile output includes idle cap labels"
+    ],
+    "wire_protocol_changed": false,
+    "default_polling_changed": false,
+    "dma_release_conditions_relaxed": false,
+    "provider_binary_ABI_compatible": false,
+    "sdk_consumer_rebuild_required": true,
+    "target_validation": "pending I; H is prior227250e code",
+    "local_validation": "validation/20261023-h-integration.json"
   }
 }

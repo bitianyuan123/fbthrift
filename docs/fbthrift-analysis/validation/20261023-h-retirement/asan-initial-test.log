@@ -1,0 +1,82 @@
+Internal ctest changing into directory: /tmp/fbthrift-native-retirement-asan-20261023
+Test project /tmp/fbthrift-native-retirement-asan-20261023
+    Start 1: urmalab_free_slots_test
+1/7 Test #1: urmalab_free_slots_test ..........   Passed    0.41 sec
+    Start 2: urmalab_arena_test
+2/7 Test #2: urmalab_arena_test ...............   Passed    0.04 sec
+    Start 3: urmalab_core_test
+3/7 Test #3: urmalab_core_test ................***Failed    0.28 sec
+==2635041==WARNING: invalid path to external symbolizer!
+==2635041==WARNING: Failed to use and restart external symbolizer!
+
+=================================================================
+==2635041==ERROR: LeakSanitizer: detected memory leaks
+
+Direct leak of 16320 byte(s) in 40 object(s) allocated from:
+    #0 0x55ab19650b31  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1a0b31) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #1 0x55ab196b0c08  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x200c08) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #2 0x55ab1969bc53  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1ebc53) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #3 0x55ab196537e3  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1a37e3) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #4 0x7f7ae7f45ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+Indirect leak of 61440 byte(s) in 40 object(s) allocated from:
+    #0 0x55ab1960febb  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x15febb) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #1 0x55ab19767dc1  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x2b7dc1) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #2 0x55ab197660a9  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x2b60a9) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #3 0x55ab1974e9d3  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x29e9d3) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #4 0x55ab1974c633  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x29c633) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #5 0x55ab1974b69d  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x29b69d) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #6 0x55ab1974aec0  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x29aec0) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #7 0x55ab1974ab12  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x29ab12) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #8 0x55ab1974a9a2  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x29a9a2) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #9 0x55ab197270ed  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x2770ed) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #10 0x55ab196eb087  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x23b087) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #11 0x55ab196c0764  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x210764) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #12 0x55ab1969c356  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1ec356) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #13 0x55ab196537e3  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1a37e3) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #14 0x7f7ae7f45ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+Indirect leak of 30720 byte(s) in 40 object(s) allocated from:
+    #0 0x55ab19650b31  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1a0b31) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #1 0x55ab196e42c4  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x2342c4) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #2 0x55ab196e3ad1  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x233ad1) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #3 0x55ab196e2aa8  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x232aa8) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #4 0x55ab196dd72d  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x22d72d) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #5 0x55ab196d21ed  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x2221ed) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #6 0x55ab196ee579  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x23e579) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #7 0x55ab196c0764  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x210764) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #8 0x55ab1969c356  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1ec356) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #9 0x55ab196537e3  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1a37e3) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #10 0x7f7ae7f45ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+Indirect leak of 5120 byte(s) in 40 object(s) allocated from:
+    #0 0x55ab19650b31  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1a0b31) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #1 0x55ab196e1ef7  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x231ef7) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #2 0x55ab196e1601  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x231601) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #3 0x55ab196e05c2  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x2305c2) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #4 0x55ab196dd55d  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x22d55d) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #5 0x55ab196d204d  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x22204d) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #6 0x55ab196ee579  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x23e579) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #7 0x55ab196c0764  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x210764) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #8 0x55ab1969c356  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1ec356) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #9 0x55ab196537e3  (/tmp/fbthrift-native-retirement-asan-20261023/urmalab_core_test+0x1a37e3) (BuildId: 2dab9620464cf47d4fa8f24b4b8d11204953e260)
+    #10 0x7f7ae7f45ca7  (/lib/x86_64-linux-gnu/libc.so.6+0x29ca7) (BuildId: 5e5b51f4c39af9ac589408c1dc432ba390a273cc)
+
+SUMMARY: AddressSanitizer: 113600 byte(s) leaked in 160 allocation(s).
+
+    Start 4: urmalab_process_pool_test
+4/7 Test #4: urmalab_process_pool_test ........   Passed    0.04 sec
+    Start 5: urmalab_polling_test
+5/7 Test #5: urmalab_polling_test .............   Passed    0.01 sec
+    Start 6: urmalab_native_load_test
+6/7 Test #6: urmalab_native_load_test .........   Passed    0.01 sec
+    Start 7: urmalab_native_api_test
+7/7 Test #7: urmalab_native_api_test ..........   Passed    0.07 sec
+
+86% tests passed, 1 tests failed out of 7
+
+Total Test time (real) =   0.87 sec
+
+The following tests FAILED:
+	  3 - urmalab_core_test (Failed)
+Errors while running CTest

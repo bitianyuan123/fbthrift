@@ -1,19 +1,83 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：1500确认G.1/G.2/G.3完成，当前只执行H。**
-[35章](35-20261023-g-retirement-and-timer.md)保留本批43次新执行与七项旧record展开：六个server均完成20次退役且资源归零；client最后快照未等待后台退役，终态尚未证明。SEND64B/C64/K4 busy吞吐+56.75%、P99约减半，client CPU/RPC增加67.61%，默认不改busy。
+**2026-10-23：1548确认H轮全部完成，当前执行I。** [36章](36-20261023-h-retirement-and-idle-cap.md)记录43次新执行：31功能、六项双端退役终态、六轮cap对照均通过。SEND64B/C64/K4的10µs上限使QPS提高50.88%、client CPU/RPC增加29.96%；H的控制实验已足够，不重跑全景或继续扫描timer参数。
 
-| 已完成 | 状态 | 不再重复 |
-|---|---|---|
-| 553全景、A–F、35个旧OS补打印 | 历史身份/窗口见29–34章 | 不重跑全矩阵或补旧OS |
-| G.1 `retire-notify-VxaK9eoc` | 功能31通过；server回收，client缺最终等待 | 不用旧末快照判断永久泄漏 |
-| G.2 F.2七个record | 双端打印完整，无新采样；仍为89bd制品 | 不再次TopN展开整批 |
-| G.3 `send-k4-timer-XUivjzSA/run` | 六个control完成，adaptive/busy有明确吞吐/CPU取舍 | 不重复busy组，不追加全量stat/BPF |
+所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；H及更早步骤保留为历史。
 
-所有目标操作在server1执行；文件只进不出，回传终端文本。先检查本项目采集结束且测试资源空闲。开发分支推送不自动修改目标，运行期间保持工具与二进制不变。
-[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅。下面H是当前步骤；G及更早章节是历史参数/恢复参考。
+## I. 当前一键步骤：新退役调度验收，再采两项timer record
 
-## H. 当前一键步骤：退役终态通过后，六轮idle cap对照
+本次源码减少一次重复时钟读取，并使后台退役在有进展时有界快重试、无进展时退避。默认轮询配置不变，DMA/最后引用条件不放宽。先31功能及六项退役检查，再运行SEND64B/C64/K4的1ms/10µs各一次record。两组均使用新制品，只比较采样CPU构成；吞吐取舍继续以H control为准。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_I_IDLE'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目runner仍在执行；先等待结束，不更新采集中的工具')
+PY_I_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_I_ROOT=$(mktemp -d /home/bty/fbthrift_diag/retire-progress-profile-XXXXXXXX)
+  printf 'RETIRE_PROGRESS_PROFILE_ROOT=%s\n' "$LAB_I_ROOT"
+  git rev-parse HEAD
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --output "$LAB_I_ROOT/functional" >"$LAB_I_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_I_ROOT/functional"
+  else
+    tail -n 80 "$LAB_I_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/urma_notification_probe.py
+  ssh -o BatchMode=yes -o ConnectTimeout=15 "$LAB_PEER" \
+    'python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/urma_notification_probe.py'
+  python3 -B tools/fbthrift-lab/retirement_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --retirement-wait-ms 5000 --summary-only \
+    --output "$LAB_I_ROOT/retirement" --execute
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after \
+    --group multi --variant send --idle-poll-max-ns 10000 \
+    --layers perf-record --print-section identity \
+    --output "$LAB_I_ROOT/profile" --execute
+  python3 -B - "$LAB_I_ROOT/profile/results/focus-perf-record" <<'PY_I_PRINT'
+import json, sys
+from pathlib import Path
+sys.path.insert(0, 'tools/fbthrift-lab')
+import profile_terminal
+terminal = {}
+def emit(line):
+    print(line, flush=True)
+    row = json.loads(line)
+    if row.get('event') == 'profile_end':
+        terminal.update(row)
+rc = profile_terminal.print_report(Path(sys.argv[1]), 'perf-record', 0, 2,
+    max_bytes=524288, top=8, thread_limit=4, symbol_chars=1024, output=emit)
+if rc or terminal.get('completed_run_records') != 2 or terminal.get('remaining_runs') != 0:
+    raise SystemExit('定向record打印未完整；保留目录并回传profile_end，不重跑负载')
+PY_I_PRINT
+  printf 'RETIRE_PROGRESS_PROFILE_COMPLETE=%s\n' "$LAB_I_ROOT"
+)
+```
+
+前台执行一次，31功能+6退役+2 record；新负载仅39次。功能重测是为了本轮C++改动，不代表H失败。退役业务窗下界合计3秒，client额外观察预算各5秒；两项record业务窗下界34秒（每项2秒warmup+15秒measure，perf采样窗口继承原计划）。构建、启动、退出、解码另计，不承诺固定总耗时。
+
+只回传上述终端及`RETIRE_PROGRESS_PROFILE_ROOT`。通知探针每端一条JSON，参数缺失明确unknown；它不修改驱动。退役只有身份/终态/关键计数，必须`resource_acceptance=passed`。record只打印两个run的双端Top8符号×Top4线程，输出预算512KiB，名称截断与线程/符号省略数保留；这不是全调用链导出。
+
+重点核对：所有在用/隔离/待退役资源归零；通知总数仍如实保存，末等待是否减少；新两组profile中timerfd、read/epoll、时钟、provider poll与交接队列的CPU权重。源码改动尚未实测，不预设短链耗时或吞吐收益。若参数为0，只能结合匹配模块源码解释，不能直接修改为1、卸载模块或重置设备。
+
+H已证明10µs配置适用于已测SEND64B/C64/K4；其他负载、真正空闲连接及长时间连接抖动尚未完成同样验收，不将其改成全局默认。无需再打印旧G七项record、旧OS或重跑H六轮control。若record仍缺等待归因，再针对一项调用路径补off-CPU，不自动追加所有层。
+
+## H. 已完成：双端退役终态通过，六轮idle cap对照
 
 本次编译增加客户端**所有round/worker结束后**的退役观察，默认0；只在六项共享池专项启用5000ms。它不进入RPC测量窗，不放宽DMA/lease回收条件。工具分别报告capture与resource验收；未知、超时、故障都返回非零，自动停止后续性能步骤。
 

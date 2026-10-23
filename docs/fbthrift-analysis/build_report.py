@@ -66,6 +66,7 @@ DOCS = [
     "33-generic-sdk-redis-review.md",
     "34-20261023-f2-performance-and-next.md",
     "35-20261023-g-retirement-and-timer.md",
+    "36-20261023-h-retirement-and-idle-cap.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
@@ -284,7 +285,7 @@ with sync_playwright() as p:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>fbthrift 架构与组件性能分析</title><style>' + css + '</style>'
         '<aside><strong>fbthrift</strong><p>架构 · 流程 · 性能 · URMA<br>'
-        '2026 年 10 月 23 日<br>G轮实测 · 退役与轮询 · SDK复审</p>' +
+        '2026 年 10 月 23 日<br>H轮实测 · 退役与timer成本 · SDK复审</p>' +
         "".join(navigation) + '</aside><main>' + "".join(sections) +
         '</main></html>'
     )

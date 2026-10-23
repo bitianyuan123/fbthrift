@@ -1,5 +1,7 @@
 # URMA 传输组件的独立交付：现有代码、接口与应用接入
 
+2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
+
 2026-10-23。实现基于本仓库 `thrift/transport/urmalab`，保留原命名空间和 wire v3。
 本轮已增加独立源码导出、CMake 安装/导出、静态/共享库构建和迁移安装目录后的外部消费者检查。
 这是 **Linux C++20 core/native SDK 原型**；没有新增稳定 C ABI，也没有迁移 Redis 现有协议。

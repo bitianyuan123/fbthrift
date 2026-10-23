@@ -1,5 +1,7 @@
 # 35. G轮实测：服务端退役完成，busy提高吞吐但增加CPU
 
+后续H已完成双端退役终态与10µs cap对照，当前结论见[36章](36-20261023-h-retirement-and-idle-cap.md)；本章保留G当时的证据和不确定项。
+
 输入：[1500-015](../../tmp_log/20261023/1500-015)，867KiB、1681行；日志入库基点`1a0c10d9dc`。本轮只分析返回终端，未连接目标、部署或启动负载。证据分别保存在[退役](evidence/20261023-g-retirement.json)、[六轮timer对照](evidence/20261023-g-timer.json)、[七项旧record](evidence/20261023-g-record.json)。[34章](34-20261023-f2-performance-and-next.md)保留上一批F.2，不把G.2补打印算新实验。
 
 ## 35.1 执行与身份

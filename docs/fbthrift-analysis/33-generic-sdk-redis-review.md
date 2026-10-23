@@ -1,5 +1,7 @@
 # 独立 SDK 接入复审：Redis GET/SET、跨线程释放与短连接
 
+2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
+
 2026-10-23。源码审阅基点：fbthrift `63764b54afe313c8eb7cceefe01d17b2c3fc5f7d`，
 平级 Redis `d06076e7ac125b41bf938220af15cf0238be37af`。本章的 SDK 包装和软件示例是后续修改；
 包中 `SOURCE.json` 的逐文件哈希用于确定实际构建内容，不能只用 Git 基点代替修改后源码。

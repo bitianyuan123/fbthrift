@@ -88,13 +88,16 @@ void checkRetirementDiagnostics(const char* path, void* library) {
       const auto endpoint = provider->endpoint();
       CHECK(provider->connect(endpoint));
       provider->peerQuiesced();
-      if (operation == SHIM_RETIRE_WAIT_INTERRUPTED || operation == SHIM_RETIRE_WAIT_AGAIN)
+      if (operation == SHIM_RETIRE_WAIT_INTERRUPTED || operation == SHIM_RETIRE_WAIT_AGAIN ||
+          operation == SHIM_RETIRE_WAIT_ERROR)
         CHECK(notify(get32(endpoint.data() + 28), 1) == 0);
       const auto baseline = pool->snapshotStats();
       const auto live = stat(SHIM_LIVE_OBJECTS);
       fault(operation, 2);
       for (unsigned attempt = 1; attempt <= 2; ++attempt) {
         CHECK(!provider->retire());
+        CHECK(provider->retirementRetryReady() ==
+              (operation == SHIM_RETIRE_POLL_FULL || operation == SHIM_RETIRE_FLUSH_FULL));
         const auto snapshot = pool->snapshotStats();
         CHECK(snapshot.retireAttempts == baseline.retireAttempts + attempt);
         CHECK(snapshot.retireCompletions == completed);
@@ -105,6 +108,7 @@ void checkRetirementDiagnostics(const char* path, void* library) {
         CHECK(snapshot.connectionsActive == 1);
       }
       CHECK(provider->retire());
+      CHECK(!provider->retirementRetryReady());
       ++completed;
       const auto after = pool->snapshotStats();
       CHECK(after.retireCompletions == completed);
@@ -132,7 +136,7 @@ void checkRetirementDiagnostics(const char* path, void* library) {
       const auto baseline = pool->snapshotStats();
       const auto live = stat(SHIM_LIVE_OBJECTS);
       if (scenario == 0) {
-        CHECK(notify(get32(endpoint.data() + 28), 0) == 0);
+        CHECK(notify(get32(endpoint.data() + 28), 1) == 0);
         fault(SHIM_RETIRE_WAIT_UNTIL_POLL, 100);
         const auto polls = stat(SHIM_POLL_CALLS), flushes = stat(SHIM_FLUSH_CALLS);
         CHECK(provider->retire()); // A positive notification cannot starve CQ progress.
@@ -166,10 +170,13 @@ void checkRetirementDiagnostics(const char* path, void* library) {
         CHECK(stat(SHIM_LIVE_OBJECTS) == live);
         CHECK(provider->retire());
       } else if (scenario == 4) {
+        const auto waits = stat(SHIM_WAIT_CALLS);
         fault(SHIM_RETIRE_WAIT_INTERRUPTED, 1);
-        CHECK(provider->retire()); // Independent FD proof, not errno, establishes emptiness.
-        CHECK(pool->snapshotStats().retireWaitInterrupted == baseline.retireWaitInterrupted + 1);
+        CHECK(provider->retire()); // An empty first FD must never call the SDK wait.
+        CHECK(stat(SHIM_WAIT_CALLS) == waits);
+        CHECK(pool->snapshotStats().retireWaitInterrupted == baseline.retireWaitInterrupted);
         CHECK(pool->snapshotStats().retireNotifyFdEmpty == baseline.retireNotifyFdEmpty + 1);
+        fault(0, 0);
       } else {
         // Bonding may return one event even though the caller requested 16.
         // A short positive batch must not force another service sleep, but
@@ -180,6 +187,7 @@ void checkRetirementDiagnostics(const char* path, void* library) {
         const auto polls = stat(SHIM_POLL_CALLS), flushes = stat(SHIM_FLUSH_CALLS);
         for (unsigned attempt = 1; attempt <= 2; ++attempt) {
           CHECK(!provider->retire());
+          CHECK(provider->retirementRetryReady());
           CHECK(stat(SHIM_WAIT_CALLS) == waits + 16 * attempt);
           CHECK(stat(SHIM_ACKED_EVENTS) == acks + 16 * attempt);
           CHECK(stat(SHIM_POLL_CALLS) == polls + attempt);

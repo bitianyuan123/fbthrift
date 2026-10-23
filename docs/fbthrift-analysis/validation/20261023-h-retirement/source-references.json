@@ -1,0 +1,56 @@
+[
+  {
+    "repository": "kernel",
+    "git_head": "b4dd2fe430c3639bee54ae12d50b7db124211a04",
+    "file": "drivers/ub/urma/hw/udma/udma_jfc.c",
+    "local_path": "/root/redis_dev/kernel/drivers/ub/urma/hw/udma/udma_jfc.c",
+    "line": 23,
+    "sha256": "e350e7a117f0403eb1750097fa44280d6ff4020c03a84daf45e504f81d66698a",
+    "scope": "local source mechanism; not verified as deployed exact driver/provider revision"
+  },
+  {
+    "repository": "kernel",
+    "git_head": "b4dd2fe430c3639bee54ae12d50b7db124211a04",
+    "file": "drivers/ub/urma/hw/udma/udma_main.c",
+    "local_path": "/root/redis_dev/kernel/drivers/ub/urma/hw/udma/udma_main.c",
+    "line": 1710,
+    "sha256": "bd5681cfbcf212b198aab942eed98bd79215b511388cd634d5a4fd84c9228455",
+    "scope": "local source mechanism; not verified as deployed exact driver/provider revision"
+  },
+  {
+    "repository": "kernel",
+    "git_head": "b4dd2fe430c3639bee54ae12d50b7db124211a04",
+    "file": "drivers/ub/urma/uburma/uburma_event.c",
+    "local_path": "/root/redis_dev/kernel/drivers/ub/urma/uburma/uburma_event.c",
+    "line": 65,
+    "sha256": "4d9ebd258a6440da62d89680efead7edf09c58c3d3a8b29f731c1ff2ec934580",
+    "scope": "local source mechanism; not verified as deployed exact driver/provider revision"
+  },
+  {
+    "repository": "umdk",
+    "git_head": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+    "file": "src/urma/lib/urma/bond/bondp_api.c",
+    "local_path": "/root/redis_dev/umdk/src/urma/lib/urma/bond/bondp_api.c",
+    "line": 2383,
+    "sha256": "1af0fba287d80dcdc5f4a3521f61d78da4efdfaf47c0e32b2fdae285117c3cfc",
+    "scope": "local source mechanism; not verified as deployed exact driver/provider revision"
+  },
+  {
+    "repository": "umdk",
+    "git_head": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+    "file": "src/urma/lib/urma/core/urma_cmd.c",
+    "local_path": "/root/redis_dev/umdk/src/urma/lib/urma/core/urma_cmd.c",
+    "line": 2545,
+    "sha256": "fbf19012c8df70d1e6f751082a6b7e310822cf31f41320e14be6371ad3c7c957",
+    "scope": "local source mechanism; not verified as deployed exact driver/provider revision"
+  },
+  {
+    "repository": "umdk",
+    "git_head": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+    "file": "src/urma/hw/udma/udma_u_jfc.c",
+    "local_path": "/root/redis_dev/umdk/src/urma/hw/udma/udma_u_jfc.c",
+    "line": 822,
+    "sha256": "c09c090f44707ef0645214be774e0a053906cb6382f923a0e09608dea990c061",
+    "scope": "local source mechanism; not verified as deployed exact driver/provider revision"
+  }
+]

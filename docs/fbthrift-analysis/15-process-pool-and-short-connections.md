@@ -1,5 +1,7 @@
 # 15. 进程级注册内存池与短连接
 
+2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
+
 2026-10-23 G轮更新：server六条件completion20且资源归零，client最后after_workers_destroyed不是后台退役终态。本轮补默认0的主线程有界等待及独立资源判定，quota和DMA条件不变。详见[35章](35-20261023-g-retirement-and-timer.md)；当前操作见19章H。
 
 本章对应 2026-10-20 夜间的工程修改，取代第 14 章“每连接独立 arena/segment”作为唯一实现的描述。保留独立连接模式用于对照；共享模式由 `--urma_process_pool=1` 启用。真实 UB 设备结果与本地软件验证分别记录，不用软件模拟的耗时推断硬件建链收益。

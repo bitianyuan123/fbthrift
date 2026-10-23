@@ -22,6 +22,9 @@ class FakeProvider final : public Provider {
   bool consumeEvents() noexcept override;
   int eventFd() const noexcept override { return fd_; }
   bool retire() noexcept override;
+  bool retirementRetryReady() const noexcept override {
+    return retireProgressHint.load() && failRetire.load();
+  }
   void peerQuiesced() noexcept override { peerQuiesced_ = true; }
   const char* name() const noexcept override { return "deterministic-fake"; }
   void pair(FakeProvider* peer) { peer_ = peer; }
@@ -30,6 +33,9 @@ class FakeProvider final : public Provider {
   bool blockSend{false}, blockReceive{false}, uncertainSend{false}, failPrepare{false},
       reverseCq{false}, zeroWriteNotification{false};
   std::atomic<bool> failRetire{false};
+  std::atomic<bool> retireProgressHint{false};
+  void (*retireHook)(void*) noexcept{nullptr};
+  void* retireHookContext{nullptr};
   uint64_t sendCalls{0}, receiveCalls{0}, batchCalls{0}, receiveBatchCalls{0};
   mutable uint64_t endpointCalls{0};
   uint64_t lastBatchFirstId{0};

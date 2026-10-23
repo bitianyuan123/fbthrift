@@ -130,6 +130,11 @@ class Provider {
   // Control thread only. True proves queues cannot access the arena again.
   // Failed deletion never authorizes unregister/free or replay.
   virtual bool retire() noexcept = 0;
+  // Scheduling hint from the preceding failed retire(), never DMA-safety proof.
+  // True means bounded notification/CQ/flush work progressed and can be retried
+  // promptly. Legacy providers, errors and peer/lease waits keep normal backoff.
+  // Adding this virtual requires rebuilding binary SDK consumers/providers.
+  virtual bool retirementRetryReady() const noexcept { return false; }
   virtual const char* name() const noexcept = 0;
   virtual std::string diagnostic() const { return name(); }
 };
@@ -265,7 +270,8 @@ class Core {
   void recordTxCopy(size_t n) noexcept { counters_.copiedTxBytes += n; }
   // Transfer the full resource closure to an external retirement worker.
   std::shared_ptr<Resources> resources() const noexcept { return resources_; }
-  static bool retireResources(const std::shared_ptr<Resources>&) noexcept;
+  static bool retireResources(
+      const std::shared_ptr<Resources>&, bool* retryReady = nullptr) noexcept;
 
  private:
   struct Part {
