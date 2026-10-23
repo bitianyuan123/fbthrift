@@ -1,6 +1,6 @@
 # 31. 2026-10-23 轮询预算、wire验收与退役阻塞
 
-本章只读取[1102](../../tmp_log/20261023/1102-007)、[1107](../../tmp_log/20261023/1107-008)、[1113](../../tmp_log/20261023/1113-009)、[1115](../../tmp_log/20261023/1115-010)、[1130](../../tmp_log/20261023/1130-011)。目标环境被其他工作占用，本轮没有连接目标或执行负载。[结构化证据](evidence/20261023-poll-wire-summary.json)保留源文件SHA256、结束状态、每轮数字及各自观察窗；[30章](30-20261023-focused-performance-analysis.md)的原证据不回写。
+31.1–31.6依据[1102](../../tmp_log/20261023/1102-007)、[1107](../../tmp_log/20261023/1107-008)、[1113](../../tmp_log/20261023/1113-009)、[1115](../../tmp_log/20261023/1115-010)、[1130](../../tmp_log/20261023/1130-011)，保留当时环境占用及待验收状态。[结构化证据](evidence/20261023-poll-wire-summary.json)保留源文件SHA256、结束状态、每轮数字及各自观察窗；[30章](30-20261023-focused-performance-analysis.md)的原证据不回写。最新[1256](../../tmp_log/20261023/1256-012)只读补打印分析见31.7；用户已开始F.2，本地没有连接目标、部署或执行负载。
 
 结论分三项。**D的90轮执行完成，但23轮OS打印不完整；固定宽wire修改已通过目标功能，新大包三重复未显示明确吞吐收益；六项短链的RPC全部完成，provider退役在观察窗内却没有完成，阻塞集中在notification-empty阶段。** “任务完成”“打印成功”“资源已经回收”必须分别判断。
 
@@ -127,6 +127,8 @@ wire-after的12个OS run、24端点无报告省略；已打印的swap、major fa
 
 **after全部24端点的`MemAvailable`在终端表内恒为0，同时`MemFree`仍约180–208GiB。** 原数字保留，并标为需核对原meminfo的计量异常；既不能据0宣布内存耗尽，也不能悄悄用MemFree替换Available。D/before MemAvailable最低分别约210.88/209.95GiB，但before的VM/TCP字段已被挤掉，不能将两轮写成完整同口径内存压力A/B。PSI继续not_found；不补成零stall。
 
+1256已返回首轮两端首末meminfo，确认0存在于原文，并发现两端MemTotal前后均减少4GiB；更新解释见31.7，原来的“待核原件”不再作为当前结论。
+
 业务进程IO与全主机磁盘/网络分开：终端文件写入和其他进程磁盘IO不代表RPC数据走磁盘。新after所见TCP retrans/timeout为0，before未知项保留未知。没有新PMU/BPF或UB带宽/retry/congestion计数；29章旧制品的BPF/PMU只能作为调查线索，不能冒充新版本指标。
 
 ### CQ event为0仍不等于无设备IRQ
@@ -175,3 +177,74 @@ python3 -B tools/fbthrift-lab/poll_wire_terminal_analysis.py \
 ```
 
 `sources`分开保存工作执行与打印结束标记；`poll_conditions/poll_runs`保留三重复和线程累计值；`wire`保留control/app/record；`os_projection`保留缺字段、窗口及数据异常；`retirement`保存新六项，`saved_old_pool`只作旧打印记录。`issues=[]`表示离线解析无语法/身份冲突，**不表示原OS打印或资源退役全部成功**。
+
+## 31.7 1256补充：旧OS重复打印与内存状态变化
+
+用户报告F.2正在执行；[1256-012](../../tmp_log/20261023/1256-012)没有该轮进度、制品身份或结束结果。它包含102条旧OS汇总和8条新打印的历史meminfo原文。按`(source, run_id)`逐字段比较，102条与1102的D90、1113的before12完全相同：新增0、遗漏0、重复0、变化0。不能增加本章159次执行总数，也没有新RTT、阶段、CPU热点或CQE结果。[可复现证据](evidence/20261023-os-supplement-1256.json)
+
+### 补打印仍未恢复缺项
+
+| 范围 | OS运行/端点 | partial运行/端点 | 缺VM/TCP关键字段的端点 |
+|---|---:|---:|---:|
+| D | 90 / 180 | 23 / 31 | 29 |
+| wire-before | 12 / 24 | 12 / 24 | 24 |
+
+关键字段为`pgmajfault`、`RetransSegs`、`TCPTimeouts`，表中计数按三项中至少一项缺失，不表示全部VM/TCP指标都缺失。原件读取仍是`read_errors={}`、`read_truncated=false`。106次`os_scope`（包含预算重试）全部显示共用`metrics_per_segment=512`，没有修复版的核心/网络独立预算字段；204端点也没有新版network元数据。两个节结束均`printed_with_errors`，最终`OS_REPRINT_EXIT=2`。[D结束](../../tmp_log/20261023/1256-012#L406)、[before结束](../../tmp_log/20261023/1256-012#L477)
+
+这是**旧reporter行为的证据**。日志开头复用`report-args.sh`，但没有打印实际模块路径、提交或哈希，不能指定它是哪一个旧提交。增大stdout的32/64/128KiB预算只防止终端截断，不能改变内部512指标容量。新指南F.1从已提交源码导出独立目录，核验实际导入模块、预算常量和SHA256后，仅补D索引67–89和before索引0–11，共35轮。全部等F.2结束后再执行；不重跑RPC。
+
+IRQ未出现新的解析失败：204端点均追踪1981个IRQ身份、输出Top16、省略1965，delta不完整数和身份上限溢出数均0。before的CEQ主机增量中位server/client为SEND423,973/500,963、WRITE115,397/115,396、READ137,757/137,760，与原打印相同。它们属于各端约18–19秒主机窗，不是15秒业务测量窗的独占IRQ；TCP未进入Top16也不等于0。所有204端点的PSI仍为`not_found`，修打印不能补出未采集的指标。
+
+### 原始内存：零值真实存在，但不能据此宣布内存耗尽
+
+8条原文只覆盖before/after各自**首个control运行、两端、首末采样**，不是全批新的raw meminfo。Linux meminfo的`kB`按KiB换算：[before原文](../../tmp_log/20261023/1256-012#L512)、[after原文](../../tmp_log/20261023/1256-012#L516)。
+
+| 首采样字段 | server before → after | client before → after |
+|---|---:|---:|
+| MemTotal，KiB | 261,446,828 → 257,252,524 | 261,446,760 → 257,252,456 |
+| MemTotal变化 | −4,194,304KiB = −4GiB | −4,194,304KiB = −4GiB |
+| MemAvailable，KiB | 221,379,700 → 0 | 224,979,840 → 0 |
+| after MemFree | 183.47GiB | 207.60GiB |
+| SwapFree，KiB | 4,194,300 → 4,194,300 | 4,194,300 → 4,194,300 |
+
+同一运行的末采样确认上述MemTotal和after Available0。另核对已有1113/1130的24个control运行、48端点：各组所有MemTotal观察值均保持对应水平；host `Hugetlb`均为18,874,368,000字节（17.578125GiB），**不是增加4GiB**。两端before/after boot UUID及btime相同。这些旧窗口也保存在补充JSON，避免把8条raw原文的覆盖扩大为全部原件已回传。
+
+由此可确认两件事：①内核报告的总RAM状态发生变化；②after的可用内存估算异常确实来自原文。两件事是否由同一操作造成，现有证据不能证明。不能据此直接命名为进程池泄漏、注册内存耗尽、HugeTLB多分配4GiB、驱动故障或内存下线。首个after运行的已打印`allocstall_*`、`pgscan_*`、`pgsteal_*`增量均0；结合高MemFree，没有支持全局回收风暴的证据。PSI未知，仍不排除局部NUMA/zone约束或未覆盖时段的压力。
+
+### 内核机制限定下一次取证范围
+
+本地kernel提交`b4dd2fe430c3639bee54ae12d50b7db124211a04`的[si_mem_available](../../../kernel/mm/show_mem.c#L33)与[si_meminfo](../../../kernel/mm/show_mem.c#L79)可作机制参考；**尚未证明它与目标`6.6.0-666.0.7.138.oe2403sp3.aarch64+`实现完全一致**。源码按页计算：
+
+```cpp
+// 机制等价式；不是用现有六行meminfo就能重建全部输入。
+F = NR_FREE_PAGES;
+R = totalreserve_pages;
+P = Active_file_pages + Inactive_file_pages;
+K = slab_reclaimable_pages + kernel_misc_reclaimable_pages;
+L = sum_zone_low_watermarks;
+MemAvailable_pages = max(0, F - R + P - min(P / 2, L)
+                                      + K - min(K / 2, L));
+MemTotal_bytes = totalram_pages() * PAGE_SIZE;
+```
+
+正常计数范围内，两个可回收项非负；单独提高`L`不会直接扣除`F`。高MemFree仍得到0，应先核对`R`、zone保护/高水位和目标实现，不能笼统归因“缓存太多”。参考[calculate_totalreserve_pages](../../../kernel/mm/page_alloc.c#L6243)：每zone以`min(managed, high_watermark + max(lowmem_reserve[]))`计入总reserve；[水位计算](../../../kernel/mm/page_alloc.c#L6313)与`min_free_kbytes`、`watermark_scale_factor`相关。
+
+普通malloc或对已有页的URMA注册，不因“占用了这些页”就直接从MemTotal扣减等量字节。参考[adjust_managed_page_count](../../../kernel/mm/page_alloc.c#L6141)与[offline_pages](../../../kernel/mm/memory_hotplug.c#L2045)，managed/totalram变更需要追踪相应管理路径；它们说明应查什么，不证明目标发生了memory offline。HugeTLB总量前后不变也不足以证明整个内存配置没变。
+
+F.2结束后先读已有完整meminfo、`host.memory_pages`和vmstat；必要时每端只读一次当前zoneinfo、水位sysctl、页大小/boot，最后才按时窗查memory block状态和内核日志。当前值不能倒推出历史参数；不以修改sysctl、重配大页或重载驱动代替取证。[执行顺序与字段](19-performance-diagnostics-workflow.md#f3-f2结束后怎样判断环境与收益)
+
+### 对性能结论和当前实验的影响
+
+- 31.2的poll预算判断不变；默认8仍有数据依据。1256没有补齐D调度离群的来源，也不能将其删除。
+- wire前后吞吐范围仍重叠，没有明确收益。现在还需注明两端MemTotal不同；同内核、同boot不等于同内存环境，不能把亚百分比变化单独归因补丁，也不据此作废所有测量值。
+- 时延分解仍使用31.3的独立app轮。1256没有新的阶段计时，不能把内存状态变化换算成某个RPC阶段的微秒数。
+- 已实现owner-turn/RX链/退役推进修复保持候选状态。F.2先验功能、退役completion与窗口回收，再判断组合补丁的吞吐、CPU/RPC、P99和线程调度。旧退役计数不能判断新轮健康或失败。
+
+本次不改传输热路径、默认配置或运行中的工具。没有证据支持因此再增poll预算、改allocator或关闭设备IRQ。补充数据的价值是缩小未知项、纠正比较条件，不能强行生成新的优化收益。
+
+离线复现（不访问目标，输出必须新建）：
+
+```bash
+python3 -B docs/fbthrift-analysis/validation/20261023-os-supplement/reproduce.py \
+  --output /tmp/20261023-os-supplement-1256.json
+```

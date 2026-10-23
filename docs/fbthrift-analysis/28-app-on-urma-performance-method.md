@@ -4,7 +4,9 @@
 
 源码审阅基线为 fbthrift `3626c9fe2c`、平级 Redis `d06076e7a`；10月23日后续实测见[29](29-20261023-performance-analysis.md)、[30](30-20261023-focused-performance-analysis.md)、[31](31-20261023-poll-wire-retirement-analysis.md)。
 全景与A–E定向已完成，包括客户端BPF；scratch/元数据合槽/wire补丁已回传目标结果。最新owner-turn/RX链/退役进度修复只有本地验证。
-Redis实测来自各自固定负载和窗口，不做跨应用速度排名。目标环境暂被占用，本轮没有远程操作。
+Redis实测来自各自固定负载和窗口，不做跨应用速度排名。用户已开始新修复的F.2，结果尚未回传；本地分析没有远程操作。
+
+1256补打印另说明两条检查不能省略：报表源码更新不等于实际调用了新reporter，应打印导入文件路径、版本、哈希及预算；同内核/boot也不等于同内存环境，wire前后两端MemTotal各少4GiB，而HugeTLB总量不变。应保留环境差异与未知原因，不把原始Available0解释成耗尽、不把亚百分比变化归功于补丁。[证据与内核计算](31-20261023-poll-wire-retirement-analysis.md#317-1256补充旧os重复打印与内存状态变化)
 
 Redis 引用指向工作区平级 `redis/`，其当前入口为 [URMA.md](../../../redis/docs/URMA.md)，不能用早期 `/docs/redis-urma-design.md` 的“拟议/未实现”覆盖后来的实现和验收。
 

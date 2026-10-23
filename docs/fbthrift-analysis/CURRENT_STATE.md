@@ -1,16 +1,19 @@
 # 当前工程与性能状态
 
 核对日期：2026-10-23，Asia/Shanghai。分支：`dev/urma-two-host-perf-20261021`。
-本轮修改基于用户日志提交`94b8502b46`。目标最新制品为server `cfd1f457…`、client `98f8e93d…`，
-对应wire优化/退役诊断；**不包含本轮owner-turn、RX合链、退役推进修复**。
+最新补充分析基于用户日志提交`7337f11898`；运行时修改已提交`89bd640bf3`。
+最近已回传并确认的历史制品为server `cfd1f457…`、client `98f8e93d…`，
+对应wire优化/退役诊断；**不包含89bd的owner-turn、RX合链、退役推进修复**。当前F.2具体阶段和安装制品尚未回传。
 完整SHA256、内核/boot、窗口与逐轮数值见[31章](31-20261023-poll-wire-retirement-analysis.md)。
 
-**A–E及六项退役采集已完成，测试环境暂被其他人占用。** 本轮没有SSH、部署或目标负载。
+**A–E及六项退役采集已完成；用户已开始F.2。** 保持运行中的checkout、agent、二进制与环境参数不变。本轮没有SSH、部署或目标负载。
 五份新日志共有159次新执行：D90、wire-before12、功能31、wire-after20、退役6；1107只读补打印不重复计数。
 D的23轮/31端点、before的12轮/24端点OS指标省略，是网络接口挤占报告预算，不是RPC失败。
-wire-after打印完整但MemAvailable恒0异常，需只读核对保存meminfo，不能解释成内存耗尽。
+1256的102条OS汇总与原打印逐字段相同，35轮缺项尚未补回；没有新增RPC执行或F.2结果。
+8条保存meminfo已确认首个after control两端首末MemAvailable=0，且两端MemTotal前后各减少4GiB。
+已有全组窗口显示HugeTLB总量未变，同boot不能证明内存环境未变；原因待查，不能解释成RPC内存耗尽。
 
-本轮已完成三项传输源码修改：有界turn内合并release通知守护、已就绪连续RX片组成≤16节点IOBuf链、
+89bd已完成三项传输源码修改：有界turn内合并release通知守护、已就绪连续RX片组成≤16节点IOBuf链、
 退役时通知/CQ/flush有界推进并在删除前独立检查通知FD。另修OS预算，增加9个退役诊断计数器，
 交付可单独构建/安装的core/native SDK原型。**本地软件通过不等于目标功能或性能已通过。**
 
@@ -89,7 +92,7 @@ SEND仍约516数据WR/2MiB transport write、15.6 WR/post，批量与选择完�
 旧54池数值支持注册/import复用，prepared4后续建链可到约0.67–0.72ms但预热在计时外。
 新6条件的12端点`retire_completions=0`，6个server有20个notification-empty pending，
 attempts与blocked约1.52万–1.63万，**不能通过持续短链资源验收**。
-本轮已修源码中通知前置门槛阻止CQ/flush进度的问题；目标具体wait/errno/FD行为及修复效果仍待验证。
+89bd已修源码中通知前置门槛阻止CQ/flush进度的问题；F.2正在验证，目标具体wait/errno/FD行为及修复效果尚未回传。
 
 ## 5. 新代码、验证与交付边界
 
@@ -112,7 +115,12 @@ attempts与blocked约1.52万–1.63万，**不能通过持续短链资源验收*
 
 ## 6. 下一步
 
-机器恢复可用后按19章F：只读补D/before OS和meminfo原件；保留当前二进制48 control对照，构建部署31功能，
-6个退役专项及80个hotpath+large定向。打印和RPC成功不等于退役归零，按快照stage判断server最终回收与client最后连接。
+继续已启动的19章F.2：48 control对照、构建部署31功能、6退役专项及80个hotpath+large定向，不重复启动。
+结束后再按F.1核验独立reporter并补D末23轮/before12轮OS；8条meminfo已有，不再重复打印。
+F.3先核对新轮内存环境是否一致，必要时只读取zone水位/保留参数；当前状态不能代替历史窗口。
+打印和RPC成功不等于退役归零，按快照stage判断server最终回收与client最后连接。
 不重跑D90/全景553；组合补丁结果只评价组合，需要单项归因再做同源单项构建消融。
 默认8、SDK锁/IRQ、allocator不同时调整。后续CEQ/栈/FD/allocator专项分别补证据；跨负载广覆盖和长稳在候选稳定后进行。
+
+1256的范围、原始内存与内核参考见[31.7](31-20261023-poll-wire-retirement-analysis.md#317-1256补充旧os重复打印与内存状态变化)及
+[补充证据](evidence/20261023-os-supplement-1256.json)。本轮仅分析、文档和离线复现检查，未重做89bd的运行时测试，未宣称新目标收益。

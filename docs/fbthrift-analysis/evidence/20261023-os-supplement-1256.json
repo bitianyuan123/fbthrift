@@ -1,0 +1,5705 @@
+{
+  "schema_version": 1,
+  "sources": {
+    "1102-007": {
+      "path": "tmp_log/20261023/1102-007",
+      "sha256": "3eee8c3d5e633090a46cbc8637afd9bb582a51ac48a8c6123671b8376f7e5d25",
+      "bytes": 10852339
+    },
+    "1113-009": {
+      "path": "tmp_log/20261023/1113-009",
+      "sha256": "8cd980138792f4b07889e7b1216e7220fdbe5cf2e0b218d2c717f9d39fb28e19",
+      "bytes": 1674519
+    },
+    "1130-011": {
+      "path": "tmp_log/20261023/1130-011",
+      "sha256": "ce7862df2dfd99e0b47f1b85a03acf12a325bb0c8c4871bee3f03df5cb4d5a21",
+      "bytes": 1995560
+    },
+    "1256-012": {
+      "path": "tmp_log/20261023/1256-012",
+      "sha256": "d20a7c33b16f0f61bd092abed435ea7950a5abf97d4bbb72da851aeac1c01a90",
+      "bytes": 10777198
+    }
+  },
+  "event_counts": {
+    "next_step_scope": 2,
+    "next_step_page": 106,
+    "os_scope": 106,
+    "os_end": 106,
+    "budget_adjust": 4,
+    "os_run": 102,
+    "next_step_page_warning": 35,
+    "next_step_section_end": 2,
+    "next_step_end": 2,
+    "saved_meminfo": 8
+  },
+  "scope": "Read-only comparison; 1256 contains no new RPC execution or F.2 result. 8 raw meminfo observations cover first/last of the first control run per workflow/endpoint only.",
+  "new_os_runs": 0,
+  "unchanged_os_runs": 102,
+  "groups": {
+    "1102-007": {
+      "runs": 90,
+      "segments": 180,
+      "partial_runs": 23,
+      "partial_segments": 31,
+      "missing_vm_tcp_segments": 29,
+      "raw_read_errors": 0,
+      "raw_truncated_runs": 0
+    },
+    "1113-009": {
+      "runs": 12,
+      "segments": 24,
+      "partial_runs": 12,
+      "partial_segments": 24,
+      "missing_vm_tcp_segments": 24,
+      "raw_read_errors": 0,
+      "raw_truncated_runs": 0
+    }
+  },
+  "comparison": [
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0000-6e09f245b1/proc.jsonl",
+      "run_id": "0000-6e09f245b1",
+      "line": 25,
+      "previous_log": "1102-007",
+      "previous_line": 7755,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0001-2cd5d5f6ec/proc.jsonl",
+      "run_id": "0001-2cd5d5f6ec",
+      "line": 29,
+      "previous_log": "1102-007",
+      "previous_line": 7759,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0002-1b393065fb/proc.jsonl",
+      "run_id": "0002-1b393065fb",
+      "line": 33,
+      "previous_log": "1102-007",
+      "previous_line": 7763,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0003-a8133e7a33/proc.jsonl",
+      "run_id": "0003-a8133e7a33",
+      "line": 37,
+      "previous_log": "1102-007",
+      "previous_line": 7767,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0004-4db9a9095a/proc.jsonl",
+      "run_id": "0004-4db9a9095a",
+      "line": 41,
+      "previous_log": "1102-007",
+      "previous_line": 7771,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0005-16f33c5d77/proc.jsonl",
+      "run_id": "0005-16f33c5d77",
+      "line": 45,
+      "previous_log": "1102-007",
+      "previous_line": 7775,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0006-4d6a3078a2/proc.jsonl",
+      "run_id": "0006-4d6a3078a2",
+      "line": 49,
+      "previous_log": "1102-007",
+      "previous_line": 7779,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0007-bdca355b0a/proc.jsonl",
+      "run_id": "0007-bdca355b0a",
+      "line": 53,
+      "previous_log": "1102-007",
+      "previous_line": 7783,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0008-da310f7a93/proc.jsonl",
+      "run_id": "0008-da310f7a93",
+      "line": 57,
+      "previous_log": "1102-007",
+      "previous_line": 7787,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0009-6f7383b784/proc.jsonl",
+      "run_id": "0009-6f7383b784",
+      "line": 61,
+      "previous_log": "1102-007",
+      "previous_line": 7791,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0010-47af64ac9f/proc.jsonl",
+      "run_id": "0010-47af64ac9f",
+      "line": 65,
+      "previous_log": "1102-007",
+      "previous_line": 7795,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0011-22fd00f189/proc.jsonl",
+      "run_id": "0011-22fd00f189",
+      "line": 69,
+      "previous_log": "1102-007",
+      "previous_line": 7799,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0012-6e19bd785f/proc.jsonl",
+      "run_id": "0012-6e19bd785f",
+      "line": 73,
+      "previous_log": "1102-007",
+      "previous_line": 7803,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0013-6ab358bb03/proc.jsonl",
+      "run_id": "0013-6ab358bb03",
+      "line": 77,
+      "previous_log": "1102-007",
+      "previous_line": 7807,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0014-3b86c8cca1/proc.jsonl",
+      "run_id": "0014-3b86c8cca1",
+      "line": 81,
+      "previous_log": "1102-007",
+      "previous_line": 7811,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0015-9002eb694a/proc.jsonl",
+      "run_id": "0015-9002eb694a",
+      "line": 85,
+      "previous_log": "1102-007",
+      "previous_line": 7815,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0016-f4da1b60e2/proc.jsonl",
+      "run_id": "0016-f4da1b60e2",
+      "line": 89,
+      "previous_log": "1102-007",
+      "previous_line": 7819,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0017-8814b5bbde/proc.jsonl",
+      "run_id": "0017-8814b5bbde",
+      "line": 93,
+      "previous_log": "1102-007",
+      "previous_line": 7823,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0018-f7d45c9320/proc.jsonl",
+      "run_id": "0018-f7d45c9320",
+      "line": 97,
+      "previous_log": "1102-007",
+      "previous_line": 7827,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0019-008c376e87/proc.jsonl",
+      "run_id": "0019-008c376e87",
+      "line": 101,
+      "previous_log": "1102-007",
+      "previous_line": 7831,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0020-516d69b3e8/proc.jsonl",
+      "run_id": "0020-516d69b3e8",
+      "line": 105,
+      "previous_log": "1102-007",
+      "previous_line": 7835,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0021-a33cc12f93/proc.jsonl",
+      "run_id": "0021-a33cc12f93",
+      "line": 109,
+      "previous_log": "1102-007",
+      "previous_line": 7839,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0022-7214114844/proc.jsonl",
+      "run_id": "0022-7214114844",
+      "line": 113,
+      "previous_log": "1102-007",
+      "previous_line": 7843,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0023-20877bbbfd/proc.jsonl",
+      "run_id": "0023-20877bbbfd",
+      "line": 117,
+      "previous_log": "1102-007",
+      "previous_line": 7847,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0024-ac54231a93/proc.jsonl",
+      "run_id": "0024-ac54231a93",
+      "line": 121,
+      "previous_log": "1102-007",
+      "previous_line": 7851,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0025-7151f04683/proc.jsonl",
+      "run_id": "0025-7151f04683",
+      "line": 125,
+      "previous_log": "1102-007",
+      "previous_line": 7855,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0026-0929b3185e/proc.jsonl",
+      "run_id": "0026-0929b3185e",
+      "line": 129,
+      "previous_log": "1102-007",
+      "previous_line": 7859,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0027-b09cee8a28/proc.jsonl",
+      "run_id": "0027-b09cee8a28",
+      "line": 133,
+      "previous_log": "1102-007",
+      "previous_line": 7863,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0028-6ef26509eb/proc.jsonl",
+      "run_id": "0028-6ef26509eb",
+      "line": 137,
+      "previous_log": "1102-007",
+      "previous_line": 7867,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0029-1a6114259a/proc.jsonl",
+      "run_id": "0029-1a6114259a",
+      "line": 141,
+      "previous_log": "1102-007",
+      "previous_line": 7871,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0030-7005947613/proc.jsonl",
+      "run_id": "0030-7005947613",
+      "line": 145,
+      "previous_log": "1102-007",
+      "previous_line": 7875,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0031-dfe7a1bc86/proc.jsonl",
+      "run_id": "0031-dfe7a1bc86",
+      "line": 149,
+      "previous_log": "1102-007",
+      "previous_line": 7879,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0032-8aeadce1fc/proc.jsonl",
+      "run_id": "0032-8aeadce1fc",
+      "line": 153,
+      "previous_log": "1102-007",
+      "previous_line": 7883,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0033-8eb83fe764/proc.jsonl",
+      "run_id": "0033-8eb83fe764",
+      "line": 157,
+      "previous_log": "1102-007",
+      "previous_line": 7887,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0034-0ca7fd535d/proc.jsonl",
+      "run_id": "0034-0ca7fd535d",
+      "line": 161,
+      "previous_log": "1102-007",
+      "previous_line": 7891,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0035-e3f1f3043a/proc.jsonl",
+      "run_id": "0035-e3f1f3043a",
+      "line": 165,
+      "previous_log": "1102-007",
+      "previous_line": 7895,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0036-483c6e365d/proc.jsonl",
+      "run_id": "0036-483c6e365d",
+      "line": 169,
+      "previous_log": "1102-007",
+      "previous_line": 7899,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0037-e99a0d35f5/proc.jsonl",
+      "run_id": "0037-e99a0d35f5",
+      "line": 173,
+      "previous_log": "1102-007",
+      "previous_line": 7903,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0038-04ae237f7a/proc.jsonl",
+      "run_id": "0038-04ae237f7a",
+      "line": 177,
+      "previous_log": "1102-007",
+      "previous_line": 7907,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0039-3f284ee594/proc.jsonl",
+      "run_id": "0039-3f284ee594",
+      "line": 181,
+      "previous_log": "1102-007",
+      "previous_line": 7911,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0040-4f130b5c63/proc.jsonl",
+      "run_id": "0040-4f130b5c63",
+      "line": 185,
+      "previous_log": "1102-007",
+      "previous_line": 7915,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0041-ff99fdc1c5/proc.jsonl",
+      "run_id": "0041-ff99fdc1c5",
+      "line": 189,
+      "previous_log": "1102-007",
+      "previous_line": 7919,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0042-2d4a626e1f/proc.jsonl",
+      "run_id": "0042-2d4a626e1f",
+      "line": 193,
+      "previous_log": "1102-007",
+      "previous_line": 7923,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0043-4cb103e649/proc.jsonl",
+      "run_id": "0043-4cb103e649",
+      "line": 197,
+      "previous_log": "1102-007",
+      "previous_line": 7927,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0044-7b013c1e8d/proc.jsonl",
+      "run_id": "0044-7b013c1e8d",
+      "line": 201,
+      "previous_log": "1102-007",
+      "previous_line": 7931,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0045-c9db7e4fc3/proc.jsonl",
+      "run_id": "0045-c9db7e4fc3",
+      "line": 205,
+      "previous_log": "1102-007",
+      "previous_line": 7935,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0046-2aaf90b3f8/proc.jsonl",
+      "run_id": "0046-2aaf90b3f8",
+      "line": 209,
+      "previous_log": "1102-007",
+      "previous_line": 7939,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0047-9a77032599/proc.jsonl",
+      "run_id": "0047-9a77032599",
+      "line": 213,
+      "previous_log": "1102-007",
+      "previous_line": 7943,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0048-c9eec7f457/proc.jsonl",
+      "run_id": "0048-c9eec7f457",
+      "line": 217,
+      "previous_log": "1102-007",
+      "previous_line": 7947,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0049-62413ebe36/proc.jsonl",
+      "run_id": "0049-62413ebe36",
+      "line": 221,
+      "previous_log": "1102-007",
+      "previous_line": 7951,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0050-c06c22c17c/proc.jsonl",
+      "run_id": "0050-c06c22c17c",
+      "line": 225,
+      "previous_log": "1102-007",
+      "previous_line": 7955,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0051-749f8b572a/proc.jsonl",
+      "run_id": "0051-749f8b572a",
+      "line": 229,
+      "previous_log": "1102-007",
+      "previous_line": 7959,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0052-fbdd25cdcd/proc.jsonl",
+      "run_id": "0052-fbdd25cdcd",
+      "line": 233,
+      "previous_log": "1102-007",
+      "previous_line": 7963,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0053-48deabf0ca/proc.jsonl",
+      "run_id": "0053-48deabf0ca",
+      "line": 237,
+      "previous_log": "1102-007",
+      "previous_line": 7967,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0054-ff52f1de5f/proc.jsonl",
+      "run_id": "0054-ff52f1de5f",
+      "line": 241,
+      "previous_log": "1102-007",
+      "previous_line": 7971,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0055-834bc9ff03/proc.jsonl",
+      "run_id": "0055-834bc9ff03",
+      "line": 245,
+      "previous_log": "1102-007",
+      "previous_line": 7975,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0056-f69c5678af/proc.jsonl",
+      "run_id": "0056-f69c5678af",
+      "line": 249,
+      "previous_log": "1102-007",
+      "previous_line": 7979,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0057-b5c531cf70/proc.jsonl",
+      "run_id": "0057-b5c531cf70",
+      "line": 253,
+      "previous_log": "1102-007",
+      "previous_line": 7983,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0058-2131e95622/proc.jsonl",
+      "run_id": "0058-2131e95622",
+      "line": 257,
+      "previous_log": "1102-007",
+      "previous_line": 7987,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0059-5b4185ef69/proc.jsonl",
+      "run_id": "0059-5b4185ef69",
+      "line": 261,
+      "previous_log": "1102-007",
+      "previous_line": 7991,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0060-9d7440a4f9/proc.jsonl",
+      "run_id": "0060-9d7440a4f9",
+      "line": 265,
+      "previous_log": "1102-007",
+      "previous_line": 7995,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0061-5023cdf38b/proc.jsonl",
+      "run_id": "0061-5023cdf38b",
+      "line": 269,
+      "previous_log": "1102-007",
+      "previous_line": 7999,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0062-84436721da/proc.jsonl",
+      "run_id": "0062-84436721da",
+      "line": 273,
+      "previous_log": "1102-007",
+      "previous_line": 8003,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0063-e89c1caf4e/proc.jsonl",
+      "run_id": "0063-e89c1caf4e",
+      "line": 277,
+      "previous_log": "1102-007",
+      "previous_line": 8007,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0064-e2ef953141/proc.jsonl",
+      "run_id": "0064-e2ef953141",
+      "line": 281,
+      "previous_log": "1102-007",
+      "previous_line": 8011,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0065-d4fc361204/proc.jsonl",
+      "run_id": "0065-d4fc361204",
+      "line": 285,
+      "previous_log": "1102-007",
+      "previous_line": 8015,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0066-3b2f253f6f/proc.jsonl",
+      "run_id": "0066-3b2f253f6f",
+      "line": 289,
+      "previous_log": "1102-007",
+      "previous_line": 8019,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0067-d35d6ffc1d/proc.jsonl",
+      "run_id": "0067-d35d6ffc1d",
+      "line": 293,
+      "previous_log": "1102-007",
+      "previous_line": 8023,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0068-72e659e73c/proc.jsonl",
+      "run_id": "0068-72e659e73c",
+      "line": 298,
+      "previous_log": "1102-007",
+      "previous_line": 8028,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0069-a6238ca4a9/proc.jsonl",
+      "run_id": "0069-a6238ca4a9",
+      "line": 303,
+      "previous_log": "1102-007",
+      "previous_line": 8033,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0070-2131e862dc/proc.jsonl",
+      "run_id": "0070-2131e862dc",
+      "line": 308,
+      "previous_log": "1102-007",
+      "previous_line": 8038,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0071-f9c81f29d8/proc.jsonl",
+      "run_id": "0071-f9c81f29d8",
+      "line": 313,
+      "previous_log": "1102-007",
+      "previous_line": 8043,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0072-571fe2bbbe/proc.jsonl",
+      "run_id": "0072-571fe2bbbe",
+      "line": 318,
+      "previous_log": "1102-007",
+      "previous_line": 8048,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0073-1196151b61/proc.jsonl",
+      "run_id": "0073-1196151b61",
+      "line": 323,
+      "previous_log": "1102-007",
+      "previous_line": 8053,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0074-ee0442c193/proc.jsonl",
+      "run_id": "0074-ee0442c193",
+      "line": 328,
+      "previous_log": "1102-007",
+      "previous_line": 8058,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0075-5475648f67/proc.jsonl",
+      "run_id": "0075-5475648f67",
+      "line": 333,
+      "previous_log": "1102-007",
+      "previous_line": 8063,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0076-ab070b36c8/proc.jsonl",
+      "run_id": "0076-ab070b36c8",
+      "line": 338,
+      "previous_log": "1102-007",
+      "previous_line": 8068,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0077-273d0dc47b/proc.jsonl",
+      "run_id": "0077-273d0dc47b",
+      "line": 343,
+      "previous_log": "1102-007",
+      "previous_line": 8073,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0078-5f882a3f16/proc.jsonl",
+      "run_id": "0078-5f882a3f16",
+      "line": 348,
+      "previous_log": "1102-007",
+      "previous_line": 8078,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0079-5bcc764202/proc.jsonl",
+      "run_id": "0079-5bcc764202",
+      "line": 353,
+      "previous_log": "1102-007",
+      "previous_line": 8083,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0080-2d4a299817/proc.jsonl",
+      "run_id": "0080-2d4a299817",
+      "line": 358,
+      "previous_log": "1102-007",
+      "previous_line": 8088,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0081-338c39be6d/proc.jsonl",
+      "run_id": "0081-338c39be6d",
+      "line": 363,
+      "previous_log": "1102-007",
+      "previous_line": 8093,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0082-65b7b54c78/proc.jsonl",
+      "run_id": "0082-65b7b54c78",
+      "line": 368,
+      "previous_log": "1102-007",
+      "previous_line": 8098,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0083-afb4331069/proc.jsonl",
+      "run_id": "0083-afb4331069",
+      "line": 373,
+      "previous_log": "1102-007",
+      "previous_line": 8103,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0084-6dc8c690c7/proc.jsonl",
+      "run_id": "0084-6dc8c690c7",
+      "line": 378,
+      "previous_log": "1102-007",
+      "previous_line": 8108,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0085-2325eeb213/proc.jsonl",
+      "run_id": "0085-2325eeb213",
+      "line": 383,
+      "previous_log": "1102-007",
+      "previous_line": 8113,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0086-bd5c3b8d9e/proc.jsonl",
+      "run_id": "0086-bd5c3b8d9e",
+      "line": 388,
+      "previous_log": "1102-007",
+      "previous_line": 8118,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0087-2405bb4f24/proc.jsonl",
+      "run_id": "0087-2405bb4f24",
+      "line": 393,
+      "previous_log": "1102-007",
+      "previous_line": 8123,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0088-4d42b169f4/proc.jsonl",
+      "run_id": "0088-4d42b169f4",
+      "line": 398,
+      "previous_log": "1102-007",
+      "previous_line": 8128,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control/0089-917dbcc684/proc.jsonl",
+      "run_id": "0089-917dbcc684",
+      "line": 403,
+      "previous_log": "1102-007",
+      "previous_line": 8133,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0000-3fe602fb2a/proc.jsonl",
+      "run_id": "0000-3fe602fb2a",
+      "line": 419,
+      "previous_log": "1113-009",
+      "previous_line": 1104,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0001-82576b8522/proc.jsonl",
+      "run_id": "0001-82576b8522",
+      "line": 424,
+      "previous_log": "1113-009",
+      "previous_line": 1109,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0002-13783508b0/proc.jsonl",
+      "run_id": "0002-13783508b0",
+      "line": 429,
+      "previous_log": "1113-009",
+      "previous_line": 1114,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0003-ad88fdb71e/proc.jsonl",
+      "run_id": "0003-ad88fdb71e",
+      "line": 434,
+      "previous_log": "1113-009",
+      "previous_line": 1119,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0004-e5c0eaa416/proc.jsonl",
+      "run_id": "0004-e5c0eaa416",
+      "line": 439,
+      "previous_log": "1113-009",
+      "previous_line": 1124,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0005-df1dd190c5/proc.jsonl",
+      "run_id": "0005-df1dd190c5",
+      "line": 444,
+      "previous_log": "1113-009",
+      "previous_line": 1129,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0006-751bf86925/proc.jsonl",
+      "run_id": "0006-751bf86925",
+      "line": 449,
+      "previous_log": "1113-009",
+      "previous_line": 1134,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0007-826ac3f23c/proc.jsonl",
+      "run_id": "0007-826ac3f23c",
+      "line": 454,
+      "previous_log": "1113-009",
+      "previous_line": 1139,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0008-5ad65c9dde/proc.jsonl",
+      "run_id": "0008-5ad65c9dde",
+      "line": 459,
+      "previous_log": "1113-009",
+      "previous_line": 1144,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0009-9949182c7e/proc.jsonl",
+      "run_id": "0009-9949182c7e",
+      "line": 464,
+      "previous_log": "1113-009",
+      "previous_line": 1149,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0010-04ef13278c/proc.jsonl",
+      "run_id": "0010-04ef13278c",
+      "line": 469,
+      "previous_log": "1113-009",
+      "previous_line": 1154,
+      "changed_fields": []
+    },
+    {
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0011-57ef0e4403/proc.jsonl",
+      "run_id": "0011-57ef0e4403",
+      "line": 474,
+      "previous_log": "1113-009",
+      "previous_line": 1159,
+      "changed_fields": []
+    }
+  ],
+  "reporter_scopes": [
+    {
+      "line": 16,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 20,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 24,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 28,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 32,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 36,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 40,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 44,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 48,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 52,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 56,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 60,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 64,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 68,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 72,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 76,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 80,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 84,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 88,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 92,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 96,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 100,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 104,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 108,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 112,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 116,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 120,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 124,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 128,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 132,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 136,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 140,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 144,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 148,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 152,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 156,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 160,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 164,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 168,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 172,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 176,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 180,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 184,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 188,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 192,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 196,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 200,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 204,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 208,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 212,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 216,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 220,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 224,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 228,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 232,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 236,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 240,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 244,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 248,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 252,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 256,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 260,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 264,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 268,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 272,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 276,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 280,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 284,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 288,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 292,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 297,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 302,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 307,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 312,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 317,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 322,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 327,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 332,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 337,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 342,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 347,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 352,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 357,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 362,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 367,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 372,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 377,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 382,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 387,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 392,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 397,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 402,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 410,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 414,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 418,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 423,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 428,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 433,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 438,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 443,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 448,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 453,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 458,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 463,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 468,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    },
+    {
+      "line": 473,
+      "limits": {
+        "file_bytes": 268435456,
+        "line_bytes": 16777216,
+        "metadata_bytes": 16777216,
+        "segments_per_run": 32,
+        "metrics_per_segment": 512,
+        "device_identities_per_kind_segment": 4096,
+        "device_records_per_kind_segment": 16
+      }
+    }
+  ],
+  "end_markers": [
+    {
+      "line": 406,
+      "event": "next_step_section_end",
+      "section": "os:focus-diagnostic-control",
+      "status": "printed_with_errors",
+      "pages": 92
+    },
+    {
+      "line": 407,
+      "event": "next_step_end",
+      "action": "print-workflow",
+      "workflow": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run",
+      "sections": {
+        "os:focus-diagnostic-control": 2
+      },
+      "scope": "Exit codes describe saved-evidence printing; unselected layers are not failures."
+    },
+    {
+      "line": 477,
+      "event": "next_step_section_end",
+      "section": "os:focus-diagnostic-control",
+      "status": "printed_with_errors",
+      "pages": 14
+    },
+    {
+      "line": 478,
+      "event": "next_step_end",
+      "action": "print-workflow",
+      "workflow": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run",
+      "sections": {
+        "os:focus-diagnostic-control": 2
+      },
+      "scope": "Exit codes describe saved-evidence printing; unselected layers are not failures."
+    }
+  ],
+  "raw_meminfo": [
+    {
+      "line": 512,
+      "event": "saved_meminfo",
+      "sample": "first",
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0000-3fe602fb2a/proc.jsonl",
+      "host_id": "server1",
+      "role": "server",
+      "begin_ns": 49671969950831,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       261446828 kB",
+        "MemFree:        192876992 kB",
+        "MemAvailable:   221379700 kB",
+        "Cached:         35345752 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     787988 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 261446828,
+        "MemFree": 192876992,
+        "MemAvailable": 221379700,
+        "Cached": 35345752,
+        "SwapFree": 4194300,
+        "SReclaimable": 787988
+      }
+    },
+    {
+      "line": 513,
+      "event": "saved_meminfo",
+      "sample": "last",
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0000-3fe602fb2a/proc.jsonl",
+      "host_id": "server1",
+      "role": "server",
+      "begin_ns": 49690484523707,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       261446828 kB",
+        "MemFree:        192458876 kB",
+        "MemAvailable:   220993932 kB",
+        "Cached:         35370068 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     794996 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 261446828,
+        "MemFree": 192458876,
+        "MemAvailable": 220993932,
+        "Cached": 35370068,
+        "SwapFree": 4194300,
+        "SReclaimable": 794996
+      }
+    },
+    {
+      "line": 514,
+      "event": "saved_meminfo",
+      "sample": "first",
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0000-3fe602fb2a/proc.jsonl",
+      "host_id": "agent1",
+      "role": "client",
+      "begin_ns": 49676263665106,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       261446760 kB",
+        "MemFree:        216791480 kB",
+        "MemAvailable:   224979840 kB",
+        "Cached:         14013988 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     506148 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 261446760,
+        "MemFree": 216791480,
+        "MemAvailable": 224979840,
+        "Cached": 14013988,
+        "SwapFree": 4194300,
+        "SReclaimable": 506148
+      }
+    },
+    {
+      "line": 515,
+      "event": "saved_meminfo",
+      "sample": "last",
+      "source": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control/0000-3fe602fb2a/proc.jsonl",
+      "host_id": "agent1",
+      "role": "client",
+      "begin_ns": 49694853549591,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       261446760 kB",
+        "MemFree:        216256476 kB",
+        "MemAvailable:   224465160 kB",
+        "Cached:         14029320 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     514020 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 261446760,
+        "MemFree": 216256476,
+        "MemAvailable": 224465160,
+        "Cached": 14029320,
+        "SwapFree": 4194300,
+        "SReclaimable": 514020
+      }
+    },
+    {
+      "line": 516,
+      "event": "saved_meminfo",
+      "sample": "first",
+      "source": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run/results/focus-diagnostic-control/0000-bfd2e4f481/proc.jsonl",
+      "host_id": "server1",
+      "role": "server",
+      "begin_ns": 50222949109077,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       257252524 kB",
+        "MemFree:        192379412 kB",
+        "MemAvailable:          0 kB",
+        "Cached:         32470492 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     780204 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 257252524,
+        "MemFree": 192379412,
+        "MemAvailable": 0,
+        "Cached": 32470492,
+        "SwapFree": 4194300,
+        "SReclaimable": 780204
+      }
+    },
+    {
+      "line": 517,
+      "event": "saved_meminfo",
+      "sample": "last",
+      "source": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run/results/focus-diagnostic-control/0000-bfd2e4f481/proc.jsonl",
+      "host_id": "server1",
+      "role": "server",
+      "begin_ns": 50241395285011,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       257252524 kB",
+        "MemFree:        192491944 kB",
+        "MemAvailable:          0 kB",
+        "Cached:         32479888 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     780232 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 257252524,
+        "MemFree": 192491944,
+        "MemAvailable": 0,
+        "Cached": 32479888,
+        "SwapFree": 4194300,
+        "SReclaimable": 780232
+      }
+    },
+    {
+      "line": 518,
+      "event": "saved_meminfo",
+      "sample": "first",
+      "source": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run/results/focus-diagnostic-control/0000-bfd2e4f481/proc.jsonl",
+      "host_id": "agent1",
+      "role": "client",
+      "begin_ns": 50227242732655,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       257252456 kB",
+        "MemFree:        217689008 kB",
+        "MemAvailable:          0 kB",
+        "Cached:          9854772 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     492032 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 257252456,
+        "MemFree": 217689008,
+        "MemAvailable": 0,
+        "Cached": 9854772,
+        "SwapFree": 4194300,
+        "SReclaimable": 492032
+      }
+    },
+    {
+      "line": 519,
+      "event": "saved_meminfo",
+      "sample": "last",
+      "source": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run/results/focus-diagnostic-control/0000-bfd2e4f481/proc.jsonl",
+      "host_id": "agent1",
+      "role": "client",
+      "begin_ns": 50245756630388,
+      "status": "valid",
+      "truncated": null,
+      "raw_lines": [
+        "MemTotal:       257252456 kB",
+        "MemFree:        217699364 kB",
+        "MemAvailable:          0 kB",
+        "Cached:          9854792 kB",
+        "SwapFree:        4194300 kB",
+        "SReclaimable:     492032 kB"
+      ],
+      "values_KiB": {
+        "MemTotal": 257252456,
+        "MemFree": 217699364,
+        "MemAvailable": 0,
+        "Cached": 9854792,
+        "SwapFree": 4194300,
+        "SReclaimable": 492032
+      }
+    }
+  ],
+  "memory_comparison": [
+    {
+      "role": "server",
+      "before_line": 512,
+      "after_line": 516,
+      "memtotal_delta_bytes": -4294967296,
+      "before_memtotal_GiB": 249.33512496948242,
+      "after_memtotal_GiB": 245.33512496948242,
+      "after_memfree_GiB": 183.46730422973633,
+      "after_memavailable_bytes": 0
+    },
+    {
+      "role": "client",
+      "before_line": 514,
+      "after_line": 518,
+      "memtotal_delta_bytes": -4294967296,
+      "before_memtotal_GiB": 249.3350601196289,
+      "after_memtotal_GiB": 245.3350601196289,
+      "after_memfree_GiB": 207.6044158935547,
+      "after_memavailable_bytes": 0
+    }
+  ],
+  "existing_wire_memory_windows": {
+    "1113-009": [
+      {
+        "line": 1104,
+        "run_id": "0000-3fe602fb2a",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1559673,
+          "start_ticks": 4967191,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49671969950831,
+              49690484523707
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 197077889024,
+            "maximum": 197599420416,
+            "first": 197506039808,
+            "last": 197077889024,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49671969950831,
+              49690484523707
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 226297786368,
+            "maximum": 226788323328,
+            "first": 226692812800,
+            "last": 226297786368,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49671969950831,
+              49690484523707
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49671969950831,
+              49690484523707
+            ]
+          }
+        }
+      },
+      {
+        "line": 1104,
+        "run_id": "0000-3fe602fb2a",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 166248,
+          "start_ticks": 4967626,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49676263665106,
+              49694853549591
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 221394128896,
+            "maximum": 221994475520,
+            "first": 221994475520,
+            "last": 221446631424,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49676263665106,
+              49694853549591
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 229799784448,
+            "maximum": 230379356160,
+            "first": 230379356160,
+            "last": 229852323840,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49676263665106,
+              49694853549591
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49676263665106,
+              49694853549591
+            ]
+          }
+        }
+      },
+      {
+        "line": 1109,
+        "run_id": "0001-82576b8522",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1562496,
+          "start_ticks": 4969274,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49692804479731,
+              49711177521478
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 196946411520,
+            "maximum": 197351743488,
+            "first": 197096890368,
+            "last": 197347979264,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49692804479731,
+              49711177521478
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 226180173824,
+            "maximum": 226594959360,
+            "first": 226330034176,
+            "last": 226591776768,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49692804479731,
+              49711177521478
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49692804479731,
+              49711177521478
+            ]
+          }
+        }
+      },
+      {
+        "line": 1109,
+        "run_id": "0001-82576b8522",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169037,
+          "start_ticks": 4969709,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49697098101579,
+              49715543603088
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 221315203072,
+            "maximum": 221697093632,
+            "first": 221478547456,
+            "last": 221697093632,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49697098101579,
+              49715543603088
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 229720932352,
+            "maximum": 230102974464,
+            "first": 229884272640,
+            "last": 230102974464,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49697098101579,
+              49715543603088
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49697098101579,
+              49715543603088
+            ]
+          }
+        }
+      },
+      {
+        "line": 1114,
+        "run_id": "0002-13783508b0",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1562734,
+          "start_ticks": 4971344,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49713501670586,
+              49732133341068
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196842233856,
+            "maximum": 197311209472,
+            "first": 197311209472,
+            "last": 196857659392,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49713501670586,
+              49732133341068
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 226110189568,
+            "maximum": 226567720960,
+            "first": 226567720960,
+            "last": 226126778368,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49713501670586,
+              49732133341068
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49713501670586,
+              49732133341068
+            ]
+          }
+        }
+      },
+      {
+        "line": 1114,
+        "run_id": "0002-13783508b0",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169143,
+          "start_ticks": 4971779,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49717795245776,
+              49736500174673
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 221322670080,
+            "maximum": 221772615680,
+            "first": 221705043968,
+            "last": 221772615680,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49717795245776,
+              49736500174673
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 229728813056,
+            "maximum": 230178758656,
+            "first": 230110408704,
+            "last": 230178758656,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49717795245776,
+              49736500174673
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49717795245776,
+              49736500174673
+            ]
+          }
+        }
+      },
+      {
+        "line": 1119,
+        "run_id": "0003-ad88fdb71e",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1563096,
+          "start_ticks": 4973460,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49734664366261,
+              49751743122789
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 196141854720,
+            "maximum": 197233831936,
+            "first": 197233831936,
+            "last": 196334764032,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49734664366261,
+              49751743122789
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 225427943424,
+            "maximum": 226516238336,
+            "first": 226516238336,
+            "last": 225626861568,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49734664366261,
+              49751743122789
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49734664366261,
+              49751743122789
+            ]
+          }
+        }
+      },
+      {
+        "line": 1119,
+        "run_id": "0003-ad88fdb71e",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169259,
+          "start_ticks": 4973895,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49738958126574,
+              49756110229875
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 221744525312,
+            "maximum": 221840359424,
+            "first": 221752795136,
+            "last": 221840359424,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49738958126574,
+              49756110229875
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 230150696960,
+            "maximum": 230246596608,
+            "first": 230158954496,
+            "last": 230246596608,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49738958126574,
+              49756110229875
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49738958126574,
+              49756110229875
+            ]
+          }
+        }
+      },
+      {
+        "line": 1124,
+        "run_id": "0004-e5c0eaa416",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1563369,
+          "start_ticks": 4975288,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49752943371542,
+              49771554337219
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196298014720,
+            "maximum": 196406259712,
+            "first": 196315881472,
+            "last": 196406259712,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49752943371542,
+              49771554337219
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 225605115904,
+            "maximum": 225722617856,
+            "first": 225620656128,
+            "last": 225722617856,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49752943371542,
+              49771554337219
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49752943371542,
+              49771554337219
+            ]
+          }
+        }
+      },
+      {
+        "line": 1124,
+        "run_id": "0004-e5c0eaa416",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169357,
+          "start_ticks": 4975723,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49757237043756,
+              49775920569172
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 221408256000,
+            "maximum": 221833478144,
+            "first": 221773377536,
+            "last": 221833478144,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49757237043756,
+              49775920569172
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 229814587392,
+            "maximum": 230239805440,
+            "first": 230179639296,
+            "last": 230239805440,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49757237043756,
+              49775920569172
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49757237043756,
+              49775920569172
+            ]
+          }
+        }
+      },
+      {
+        "line": 1129,
+        "run_id": "0005-df1dd190c5",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1563613,
+          "start_ticks": 4977401,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49774072521735,
+              49792662576159
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196819918848,
+            "maximum": 196903493632,
+            "first": 196872904704,
+            "last": 196825845760,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49774072521735,
+              49792662576159
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 226159247360,
+            "maximum": 226237186048,
+            "first": 226202472448,
+            "last": 226166337536,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49774072521735,
+              49792662576159
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49774072521735,
+              49792662576159
+            ]
+          }
+        }
+      },
+      {
+        "line": 1129,
+        "run_id": "0005-df1dd190c5",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169464,
+          "start_ticks": 4977836,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49778366064905,
+              49797028835772
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 221415501824,
+            "maximum": 221841690624,
+            "first": 221841690624,
+            "last": 221838770176,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49778366064905,
+              49797028835772
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 229821931520,
+            "maximum": 230248034304,
+            "first": 230248034304,
+            "last": 230245199872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49778366064905,
+              49797028835772
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49778366064905,
+              49797028835772
+            ]
+          }
+        }
+      },
+      {
+        "line": 1134,
+        "run_id": "0006-751bf86925",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1563873,
+          "start_ticks": 4979512,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49795182262550,
+              49813594530512
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 197196378112,
+            "maximum": 197307506688,
+            "first": 197220524032,
+            "last": 197307506688,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49795182262550,
+              49813594530512
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 226550775808,
+            "maximum": 226672549888,
+            "first": 226574254080,
+            "last": 226672549888,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49795182262550,
+              49813594530512
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49795182262550,
+              49813594530512
+            ]
+          }
+        }
+      },
+      {
+        "line": 1134,
+        "run_id": "0006-751bf86925",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169577,
+          "start_ticks": 4979947,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49799475841188,
+              49817960693882
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 221617233920,
+            "maximum": 221845364736,
+            "first": 221815033856,
+            "last": 221845364736,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49799475841188,
+              49817960693882
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 230023712768,
+            "maximum": 230251888640,
+            "first": 230221488128,
+            "last": 230251888640,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49799475841188,
+              49817960693882
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49799475841188,
+              49817960693882
+            ]
+          }
+        }
+      },
+      {
+        "line": 1139,
+        "run_id": "0007-826ac3f23c",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1564123,
+          "start_ticks": 4981584,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49815903719621,
+              49834330367193
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 197074931712,
+            "maximum": 197260591104,
+            "first": 197260591104,
+            "last": 197247500288,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49815903719621,
+              49834330367193
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 226454990848,
+            "maximum": 226639634432,
+            "first": 226639634432,
+            "last": 226638802944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49815903719621,
+              49834330367193
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49815903719621,
+              49834330367193
+            ]
+          }
+        }
+      },
+      {
+        "line": 1139,
+        "run_id": "0007-826ac3f23c",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169683,
+          "start_ticks": 4982019,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49820197493843,
+              49838697134063
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 221684465664,
+            "maximum": 221875929088,
+            "first": 221843628032,
+            "last": 221875929088,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49820197493843,
+              49838697134063
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 230090997760,
+            "maximum": 230282559488,
+            "first": 230250160128,
+            "last": 230282559488,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49820197493843,
+              49838697134063
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49820197493843,
+              49838697134063
+            ]
+          }
+        }
+      },
+      {
+        "line": 1144,
+        "run_id": "0008-5ad65c9dde",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1564370,
+          "start_ticks": 4983659,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49836654609364,
+              49853718037652
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 196222472192,
+            "maximum": 197208899584,
+            "first": 197208899584,
+            "last": 196308664320,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49836654609364,
+              49853718037652
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 225633402880,
+            "maximum": 226612969472,
+            "first": 226612969472,
+            "last": 225723822080,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49836654609364,
+              49853718037652
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49836654609364,
+              49853718037652
+            ]
+          }
+        }
+      },
+      {
+        "line": 1144,
+        "run_id": "0008-5ad65c9dde",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169791,
+          "start_ticks": 4984094,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49840948073114,
+              49858085558076
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 221822660608,
+            "maximum": 221878743040,
+            "first": 221831671808,
+            "last": 221878743040,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49840948073114,
+              49858085558076
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 230229274624,
+            "maximum": 230285410304,
+            "first": 230238302208,
+            "last": 230285410304,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49840948073114,
+              49858085558076
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49840948073114,
+              49858085558076
+            ]
+          }
+        }
+      },
+      {
+        "line": 1149,
+        "run_id": "0009-9949182c7e",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1564599,
+          "start_ticks": 4985486,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49854918092064,
+              49873360258007
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 196016312320,
+            "maximum": 196631924736,
+            "first": 196295000064,
+            "last": 196631924736,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49854918092064,
+              49873360258007
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 225445543936,
+            "maximum": 226071527424,
+            "first": 225723469824,
+            "last": 226071527424,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49854918092064,
+              49873360258007
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49854918092064,
+              49873360258007
+            ]
+          }
+        }
+      },
+      {
+        "line": 1149,
+        "run_id": "0009-9949182c7e",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 169970,
+          "start_ticks": 4985920,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49859211589598,
+              49877729563503
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 221504442368,
+            "maximum": 221815386112,
+            "first": 221815386112,
+            "last": 221734125568,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49859211589598,
+              49877729563503
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 229911117824,
+            "maximum": 230222061568,
+            "first": 230222061568,
+            "last": 230140903424,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49859211589598,
+              49877729563503
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49859211589598,
+              49877729563503
+            ]
+          }
+        }
+      },
+      {
+        "line": 1154,
+        "run_id": "0010-04ef13278c",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1564861,
+          "start_ticks": 4987562,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49875685539873,
+              49894089319942
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 196703174656,
+            "maximum": 197100523520,
+            "first": 196872519680,
+            "last": 197100523520,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49875685539873,
+              49894089319942
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 226156617728,
+            "maximum": 226574880768,
+            "first": 226325348352,
+            "last": 226574880768,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49875685539873,
+              49894089319942
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49875685539873,
+              49894089319942
+            ]
+          }
+        }
+      },
+      {
+        "line": 1154,
+        "run_id": "0010-04ef13278c",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 170117,
+          "start_ticks": 4987997,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 18,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49879978947592,
+              49898455885019
+            ]
+          },
+          "MemFree": {
+            "samples": 18,
+            "minimum": 221542924288,
+            "maximum": 221890191360,
+            "first": 221708308480,
+            "last": 221890191360,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49879978947592,
+              49898455885019
+            ]
+          },
+          "MemAvailable": {
+            "samples": 18,
+            "minimum": 229949710336,
+            "maximum": 230297063424,
+            "first": 230115094528,
+            "last": 230297063424,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49879978947592,
+              49898455885019
+            ]
+          },
+          "Hugetlb": {
+            "samples": 18,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49879978947592,
+              49898455885019
+            ]
+          }
+        }
+      },
+      {
+        "line": 1159,
+        "run_id": "0011-57ef0e4403",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1565101,
+          "start_ticks": 4989633,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 267721551872,
+            "maximum": 267721551872,
+            "first": 267721551872,
+            "last": 267721551872,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49896393804573,
+              49913437027072
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 196162220032,
+            "maximum": 197135212544,
+            "first": 197135212544,
+            "last": 196229505024,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49896393804573,
+              49913437027072
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 225655848960,
+            "maximum": 226622808064,
+            "first": 226622808064,
+            "last": 225726771200,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49896393804573,
+              49913437027072
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49896393804573,
+              49913437027072
+            ]
+          }
+        }
+      },
+      {
+        "line": 1159,
+        "run_id": "0011-57ef0e4403",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 170223,
+          "start_ticks": 4990068,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 267721482240,
+            "maximum": 267721482240,
+            "first": 267721482240,
+            "last": 267721482240,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49900687378663,
+              49917803460515
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 221868580864,
+            "maximum": 221886394368,
+            "first": 221868580864,
+            "last": 221884809216,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49900687378663,
+              49917803460515
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 230275452928,
+            "maximum": 230293311488,
+            "first": 230275452928,
+            "last": 230291755008,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49900687378663,
+              49917803460515
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              49900687378663,
+              49917803460515
+            ]
+          }
+        }
+      }
+    ],
+    "1130-011": [
+      {
+        "line": 1486,
+        "run_id": "0000-bfd2e4f481",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1580876,
+          "start_ticks": 5022289,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50222949109077,
+              50241395285011
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196966940672,
+            "maximum": 197112918016,
+            "first": 196996517888,
+            "last": 197111750656,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50222949109077,
+              50241395285011
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50222949109077,
+              50241395285011
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50222949109077,
+              50241395285011
+            ]
+          }
+        }
+      },
+      {
+        "line": 1486,
+        "run_id": "0000-bfd2e4f481",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 183438,
+          "start_ticks": 5022723,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50227242732655,
+              50245756630388
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222726184960,
+            "maximum": 222924148736,
+            "first": 222913544192,
+            "last": 222924148736,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50227242732655,
+              50245756630388
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50227242732655,
+              50245756630388
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50227242732655,
+              50245756630388
+            ]
+          }
+        }
+      },
+      {
+        "line": 1490,
+        "run_id": "0001-ad6eb1bdea",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1581122,
+          "start_ticks": 5024361,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50243675639055,
+              50262118156904
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 197029302272,
+            "maximum": 197108768768,
+            "first": 197059952640,
+            "last": 197108768768,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50243675639055,
+              50262118156904
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50243675639055,
+              50262118156904
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50243675639055,
+              50262118156904
+            ]
+          }
+        }
+      },
+      {
+        "line": 1490,
+        "run_id": "0001-ad6eb1bdea",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 183546,
+          "start_ticks": 5024796,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50247969190806,
+              50266478969347
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222711889920,
+            "maximum": 222928494592,
+            "first": 222916243456,
+            "last": 222928494592,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50247969190806,
+              50266478969347
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50247969190806,
+              50266478969347
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50247969190806,
+              50266478969347
+            ]
+          }
+        }
+      },
+      {
+        "line": 1494,
+        "run_id": "0002-983a7c2c5a",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1581362,
+          "start_ticks": 5026432,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50264383161869,
+              50282995303682
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196611715072,
+            "maximum": 197085274112,
+            "first": 197085274112,
+            "last": 196612984832,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50264383161869,
+              50282995303682
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50264383161869,
+              50282995303682
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50264383161869,
+              50282995303682
+            ]
+          }
+        }
+      },
+      {
+        "line": 1494,
+        "run_id": "0002-983a7c2c5a",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 183652,
+          "start_ticks": 5026867,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50268676808788,
+              50287355376921
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222498070528,
+            "maximum": 222958051328,
+            "first": 222892716032,
+            "last": 222958051328,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50268676808788,
+              50287355376921
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50268676808788,
+              50287355376921
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50268676808788,
+              50287355376921
+            ]
+          }
+        }
+      },
+      {
+        "line": 1498,
+        "run_id": "0003-d9beea7029",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1581618,
+          "start_ticks": 5028541,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50285474678959,
+              50302526903032
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 196363280384,
+            "maximum": 197017403392,
+            "first": 197017403392,
+            "last": 196399607808,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50285474678959,
+              50302526903032
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50285474678959,
+              50302526903032
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50285474678959,
+              50302526903032
+            ]
+          }
+        }
+      },
+      {
+        "line": 1498,
+        "run_id": "0003-d9beea7029",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 183765,
+          "start_ticks": 5028976,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50289768276249,
+              50306888224978
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 222899232768,
+            "maximum": 222945959936,
+            "first": 222926532608,
+            "last": 222945959936,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50289768276249,
+              50306888224978
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50289768276249,
+              50306888224978
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50289768276249,
+              50306888224978
+            ]
+          }
+        }
+      },
+      {
+        "line": 1502,
+        "run_id": "0004-73f3d4eff8",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1581835,
+          "start_ticks": 5030364,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50303699713437,
+              50322308228997
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196114714624,
+            "maximum": 196325040128,
+            "first": 196325040128,
+            "last": 196198621184,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50303699713437,
+              50322308228997
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50303699713437,
+              50322308228997
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50303699713437,
+              50322308228997
+            ]
+          }
+        }
+      },
+      {
+        "line": 1502,
+        "run_id": "0004-73f3d4eff8",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 183863,
+          "start_ticks": 5030799,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50307993361712,
+              50326668780160
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222464737280,
+            "maximum": 222915485696,
+            "first": 222886277120,
+            "last": 222915485696,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50307993361712,
+              50326668780160
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50307993361712,
+              50326668780160
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50307993361712,
+              50326668780160
+            ]
+          }
+        }
+      },
+      {
+        "line": 1506,
+        "run_id": "0005-46fc32baff",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1582083,
+          "start_ticks": 5032477,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50324829523808,
+              50343451758013
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196393328640,
+            "maximum": 196682227712,
+            "first": 196682227712,
+            "last": 196454424576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50324829523808,
+              50343451758013
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50324829523808,
+              50343451758013
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50324829523808,
+              50343451758013
+            ]
+          }
+        }
+      },
+      {
+        "line": 1506,
+        "run_id": "0005-46fc32baff",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 183972,
+          "start_ticks": 5032912,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50329123118628,
+              50347811885957
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222465576960,
+            "maximum": 222904147968,
+            "first": 222904147968,
+            "last": 222896467968,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50329123118628,
+              50347811885957
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50329123118628,
+              50347811885957
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50329123118628,
+              50347811885957
+            ]
+          }
+        }
+      },
+      {
+        "line": 1510,
+        "run_id": "0006-921f8c0414",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1582347,
+          "start_ticks": 5034591,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50345966514600,
+              50364386166011
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196866744320,
+            "maximum": 196937814016,
+            "first": 196896489472,
+            "last": 196937674752,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50345966514600,
+              50364386166011
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50345966514600,
+              50364386166011
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50345966514600,
+              50364386166011
+            ]
+          }
+        }
+      },
+      {
+        "line": 1510,
+        "run_id": "0006-921f8c0414",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 184087,
+          "start_ticks": 5035025,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50350260042545,
+              50368746121807
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222707355648,
+            "maximum": 222902177792,
+            "first": 222873665536,
+            "last": 222902177792,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50350260042545,
+              50368746121807
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50350260042545,
+              50368746121807
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50350260042545,
+              50368746121807
+            ]
+          }
+        }
+      },
+      {
+        "line": 1514,
+        "run_id": "0007-bec30aa315",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1582594,
+          "start_ticks": 5036660,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50366657879394,
+              50385079498477
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196840587264,
+            "maximum": 196933332992,
+            "first": 196893368320,
+            "last": 196933332992,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50366657879394,
+              50385079498477
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50366657879394,
+              50385079498477
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50366657879394,
+              50385079498477
+            ]
+          }
+        }
+      },
+      {
+        "line": 1514,
+        "run_id": "0007-bec30aa315",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 184195,
+          "start_ticks": 5037094,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50370951288584,
+              50389440505261
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222724108288,
+            "maximum": 222893723648,
+            "first": 222893551616,
+            "last": 222893723648,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50370951288584,
+              50389440505261
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50370951288584,
+              50389440505261
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50370951288584,
+              50389440505261
+            ]
+          }
+        }
+      },
+      {
+        "line": 1518,
+        "run_id": "0008-982bb96511",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1582875,
+          "start_ticks": 5038729,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50387350556644,
+              50404430097536
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 195871559680,
+            "maximum": 196848332800,
+            "first": 196848332800,
+            "last": 196230819840,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50387350556644,
+              50404430097536
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50387350556644,
+              50404430097536
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50387350556644,
+              50404430097536
+            ]
+          }
+        }
+      },
+      {
+        "line": 1518,
+        "run_id": "0008-982bb96511",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 184307,
+          "start_ticks": 5039164,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50391644202136,
+              50408791309669
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 222865260544,
+            "maximum": 222911950848,
+            "first": 222877323264,
+            "last": 222911950848,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50391644202136,
+              50408791309669
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50391644202136,
+              50408791309669
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50391644202136,
+              50408791309669
+            ]
+          }
+        }
+      },
+      {
+        "line": 1522,
+        "run_id": "0009-33c2a27e34",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1583088,
+          "start_ticks": 5040551,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50405570146320,
+              50424050349846
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 195810734080,
+            "maximum": 196272001024,
+            "first": 196170481664,
+            "last": 196272001024,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50405570146320,
+              50424050349846
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50405570146320,
+              50424050349846
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50405570146320,
+              50424050349846
+            ]
+          }
+        }
+      },
+      {
+        "line": 1522,
+        "run_id": "0009-33c2a27e34",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 184405,
+          "start_ticks": 5040986,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50409863707450,
+              50428410930803
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222584635392,
+            "maximum": 222902603776,
+            "first": 222902603776,
+            "last": 222763233280,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50409863707450,
+              50428410930803
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50409863707450,
+              50428410930803
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50409863707450,
+              50428410930803
+            ]
+          }
+        }
+      },
+      {
+        "line": 1526,
+        "run_id": "0010-713515cd9c",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1583332,
+          "start_ticks": 5042625,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50426315266403,
+              50444751685272
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 196284436480,
+            "maximum": 196656881664,
+            "first": 196469780480,
+            "last": 196656881664,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50426315266403,
+              50444751685272
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50426315266403,
+              50444751685272
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50426315266403,
+              50444751685272
+            ]
+          }
+        }
+      },
+      {
+        "line": 1526,
+        "run_id": "0010-713515cd9c",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 184513,
+          "start_ticks": 5043060,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 19,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50430608714686,
+              50449116932702
+            ]
+          },
+          "MemFree": {
+            "samples": 19,
+            "minimum": 222584377344,
+            "maximum": 222908059648,
+            "first": 222773858304,
+            "last": 222908059648,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50430608714686,
+              50449116932702
+            ]
+          },
+          "MemAvailable": {
+            "samples": 19,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50430608714686,
+              50449116932702
+            ]
+          },
+          "Hugetlb": {
+            "samples": 19,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50430608714686,
+              50449116932702
+            ]
+          }
+        }
+      },
+      {
+        "line": 1530,
+        "run_id": "0011-763be909b1",
+        "identity": {
+          "role": "server",
+          "host_id": "server1",
+          "hostname": "server1",
+          "metadata_boot_id": "72547bba-d0d4-4aad-acef-a8e5ab542a51",
+          "btime": 1792675275,
+          "pid": 1583591,
+          "start_ticks": 5044703,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 263426584576,
+            "maximum": 263426584576,
+            "first": 263426584576,
+            "last": 263426584576,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50447089889850,
+              50464155536535
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 195769524224,
+            "maximum": 196635602944,
+            "first": 196635602944,
+            "last": 195801272320,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50447089889850,
+              50464155536535
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50447089889850,
+              50464155536535
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50447089889850,
+              50464155536535
+            ]
+          }
+        }
+      },
+      {
+        "line": 1530,
+        "run_id": "0011-763be909b1",
+        "identity": {
+          "role": "client",
+          "host_id": "agent1",
+          "hostname": "agent1",
+          "metadata_boot_id": "ed89d32c-26ea-477c-bb03-0c06572939fa",
+          "btime": 1792675270,
+          "pid": 184627,
+          "start_ticks": 5045138,
+          "clock_ticks_per_second": 100
+        },
+        "metrics": {
+          "MemTotal": {
+            "samples": 17,
+            "minimum": 263426514944,
+            "maximum": 263426514944,
+            "first": 263426514944,
+            "last": 263426514944,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50451383439015,
+              50468516350562
+            ]
+          },
+          "MemFree": {
+            "samples": 17,
+            "minimum": 222893502464,
+            "maximum": 222916562944,
+            "first": 222900666368,
+            "last": 222895894528,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50451383439015,
+              50468516350562
+            ]
+          },
+          "MemAvailable": {
+            "samples": 17,
+            "minimum": 0,
+            "maximum": 0,
+            "first": 0,
+            "last": 0,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50451383439015,
+              50468516350562
+            ]
+          },
+          "Hugetlb": {
+            "samples": 17,
+            "minimum": 18874368000,
+            "maximum": 18874368000,
+            "first": 18874368000,
+            "last": 18874368000,
+            "unit": "bytes",
+            "status": "sampled_range",
+            "window": [
+              50451383439015,
+              50468516350562
+            ]
+          }
+        }
+      }
+    ]
+  },
+  "boundaries": [
+    "OS gaps remain; unchanged old reporter projection",
+    "raw after MemAvailable0 confirmed, not proof of memory exhaustion",
+    "MemTotal4GiB drop is a changed reported managed-RAM state, cause unproven",
+    "same boot does not prove unchanged memory accounting/configuration",
+    "F.2 running by user statement; current stage, binary and result unknown"
+  ]
+}

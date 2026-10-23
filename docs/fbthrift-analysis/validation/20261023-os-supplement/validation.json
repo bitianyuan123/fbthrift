@@ -1,0 +1,62 @@
+{
+  "date": "2026-10-23",
+  "evidence_reproduced_identically": true,
+  "evidence_sha256": "b68c4a8507db4984184347bba29143b25f32603f07bd32cf68152bf91de68aa8",
+  "reproducer_sha256": "c6d25175b36eaf1a80c8b3d91140941336520174d4c5ee314073536f9bc58799",
+  "guide_bash_syntax_blocks": 33,
+  "guide_embedded_python_parsed": [
+    "PY_REPORT_VERSION",
+    "PY_MEMINFO",
+    "PY",
+    "PY"
+  ],
+  "reporter_version_guard": {
+    "fixed": {
+      "commit": "7337f11898bc8ed6d381b1b9ce787e92d55d5cbe",
+      "returncode": 0,
+      "stdout": "{\"event\": \"reporter_identity\", \"source_commit\": \"HEAD\", \"path\": \"/tmp/fbthrift-os-supplement-puj5blol/fixed/tools/fbthrift-lab/os_terminal.py\", \"sha256\": \"87c24fea268881af97843fb9297b513f42743f1fae76923c3ee5eafb2a5be5bf\", \"budgets\": {\"MAX_SERIES\": 512, \"MAX_NET_INTERFACES\": 1024, \"NET_INTERFACE_LIMIT\": 16}}",
+      "stderr": ""
+    },
+    "old": {
+      "commit": "94b8502b46a82d3ccef3060fb90ac1adbc033265",
+      "returncode": 1,
+      "stdout": "",
+      "stderr": "stale/unsupported OS reporter: {'MAX_SERIES': 512, 'MAX_NET_INTERFACES': None, 'NET_INTERFACE_LIMIT': None}"
+    }
+  },
+  "guard_scope": "Actual archived modules: accepted fixed reporter and rejected pre-fix module; target saved-directory count check not executed locally",
+  "runtime_source_changed": false,
+  "runtime_tests_repeated": false,
+  "target_access": false,
+  "peer_review": [
+    "OS count/meminfo source-window match independently checked",
+    "Guide API/offsets/exit-status reviewed; status0 completeness claim corrected"
+  ],
+  "documentation": {
+    "local_links": 951,
+    "external_workspace_references": 225,
+    "diagrams": 41,
+    "browser": {
+      "title": "fbthrift 架构与组件性能分析",
+      "headings": 515,
+      "diagrams": 41,
+      "documentWidth": 1600,
+      "viewportWidth": 1600,
+      "brokenAnchors": [],
+      "missingImages": 0,
+      "errors": []
+    }
+  },
+  "kernel_reference": {
+    "repository": "../../../kernel",
+    "commit": "b4dd2fe430c3639bee54ae12d50b7db124211a04",
+    "target_source_equivalence": "unproven",
+    "files": {
+      "mm/show_mem.c": "5cbd1682af034289a4cde19a328ca69613324d814de11a3c3d3144056503507d",
+      "mm/page_alloc.c": "d12dc9883c7438a5118705cb927e44731572b67924dce0e6c05bcbe28bcb486a",
+      "mm/memory_hotplug.c": "14ec6688aec4686c41e985cd439b8b0fe02d4df50337f732697173f3ea041744",
+      "mm/dynamic_pool.c": "532034d1cfd6cc43025ac8678d0de02a089dfe7048b7a3cb503ae572349dc220"
+    },
+    "dynamic_pool_review": "Read-only source review found no direct totalram/totalreserve change in dynamic_pool.c; include alone does not identify cause. Target feature configuration remains unknown."
+  }
+}

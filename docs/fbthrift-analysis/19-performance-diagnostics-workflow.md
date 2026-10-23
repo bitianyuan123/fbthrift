@@ -1,6 +1,7 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：A–E 已完成；测试环境暂被其他人占用。当前不执行远程操作。**
+**2026-10-23：A–E 已完成，用户正在执行F.2。保持本次checkout、agent、二进制及环境参数不变。**
+[1256补充分析](31-20261023-poll-wire-retirement-analysis.md#317-1256补充旧os重复打印与内存状态变化)确认F.1仍用了旧reporter、原始MemAvailable为0且两端MemTotal各少4GiB；本日志没有F.2进度/完成证据。
 先读[31章](31-20261023-poll-wire-retirement-analysis.md)的性能与证据边界；本轮新代码为owner-turn/RX链合并、Native退役进度修复和OS报表分预算。
 源码交付与SDK离线检查见[32章](32-independent-urma-sdk.md)，当前软件验证见[验证清单](validation/20261023-modular-optimization.json)。
 
@@ -11,40 +12,76 @@
 | D轮询预算8/32/64 | `poll-budget-joWHMO8o/run`，1102 | 90执行完成；末23轮OS打印partial，31端点有省略 |
 | E wire-before | `wire-before-4rShLkrr/run`，1113 | 12 control完成；OS12轮/24端点partial |
 | E构建/功能 | `focus-functional-A8NgudSs/run`，1115 | 31功能通过 |
-| E wire-after | `wire-after-IMxSl0k9/run`，1130 | 20执行/打印完成；2MiB吞吐无明确改善，MemAvailable=0异常待核原件 |
+| E wire-after | `wire-after-IMxSl0k9/run`，1130 | 20执行/打印完成；2MiB吞吐无明确改善，1256确认原始MemAvailable=0；两端MemTotal各少4GiB，原因待查 |
 | E退役原因 | `retirement-VdxAHlSw/run`，1130 | 6项RPC完成，12端点retire_completions均0；不是资源生命周期验收通过 |
 
 不再全量重采553项，也不重跑D的90项来修复打印。默认poll预算保持8；大预算影响C1/多连接公平性。
-所有目标命令在 **server1** 执行，等待测试资源可用；原件留在环境内，只回传终端文本。
-本地提交/推送不自动更新目标；采集中更新agent/工具/二进制可能混版，不能在别人的工作期间执行以下块。
+所有目标命令在 **server1** 执行；当前F.2继续运行，不叠加补打印或采样。原件留在环境内，只回传终端文本。
+本地提交/推送不自动更新目标；采集中更新agent/工具/二进制可能混版，以下补打印和系统状态核对均等F.2结束后执行。
 
 [构建依赖/在线与离线](../../tools/fbthrift-build/README.md)、[benchmark连接/线程/负载](../../thrift/benchmark/transport_lab/README.md)、
-[统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。以下F是当前待办；后面的A–E及0–4为历史步骤/专项参考。
+[统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。F.2已在执行，不重复启动；F.1剩余补打印放在它结束后。后面的A–E及0–4为历史步骤/专项参考。
 
-## F. 环境恢复后的有限验收
+## F. 当前有限验收与结束后的补打印
 
 ### F.1 只读补旧OS与异常meminfo
 
-先按A的“独立报告目录”块准备**包含本轮修复**的`LAB_REPORT_TOOLS`，不替换目标二进制。网络接口独立预算后，重新读取保存的proc.jsonl即可恢复核心指标。
-下面只打印D与wire-before的OS节；不会启动RPC/perf/BPF，不更新原件，读完退出。耗时取决于原件大小与终端速度。
-每节保留退出码，任一partial也继续下一节；这是读盘工作，同样等机器空闲再做。
+1256已经完整遍历D90和before12，但102个OS记录与原日志逐字段相同；仍有35个partial run。
+旧块复用了`report-args.sh`，实际输出仍是旧工具特征，但没有打印工具路径/提交。本轮改成**从当前已提交源码导出独立工具目录并核验模块和SHA256**，不再依赖旧变量文件。
+网络预算修复在`89bd640bf3`中；F.2若已从该提交或后续提交开始，结束后可直接导出，不用联网、不更新checkout、不构建。
+导出的版本缺少修复时，检查会在打印前停止；不要为了通过检查在F.2中途更新代码。
+
+只补原来缺项的D索引67–89（23轮）和before索引0–11（12轮）。已有完整的前67轮不再重复打印。
+每轮最多1MiB；读取失败、预算截断和指标省略仍返回非零，不能以扩大stdout预算修复旧512指标预算。
+`not_found`、`insufficient_samples`或`counter_decreased`仍可能退出0，必须检查字段的`availability/status`，不能把退出0当作全部有效。
+这个块只读取保存原件，写新的临时工具目录，不启动RPC/perf/BPF、不改原件。前台运行，读完退出；耗时取决于原件和终端速度。
 
 ```bash
 (
-  cd /home/bty/dev_fbthrift || exit
-  source .fbthrift-lab-results/report-args.sh || exit
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_REPORT_REV=$(git rev-parse HEAD)
+  LAB_REPORT_PARENT=$(mktemp -d /home/bty/fbthrift_diag/os-reprint-XXXXXXXX)
+  git archive "$LAB_REPORT_REV" tools/fbthrift-lab | tar -x -C "$LAB_REPORT_PARENT"
+  LAB_REPORT_TOOLS="$LAB_REPORT_PARENT/tools/fbthrift-lab"
+  python3 -B - "$LAB_REPORT_TOOLS" "$LAB_REPORT_REV" <<'PY_REPORT_VERSION'
+import hashlib, json, sys
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import os_terminal as report
+expected = {'MAX_SERIES': 512, 'MAX_NET_INTERFACES': 1024, 'NET_INTERFACE_LIMIT': 16}
+actual = {key: getattr(report, key, None) for key in expected}
+if actual != expected:
+    raise SystemExit('stale/unsupported OS reporter: ' + repr(actual))
+path = Path(report.__file__).resolve()
+print(json.dumps({'event': 'reporter_identity', 'source_commit': sys.argv[2],
+                  'path': str(path), 'sha256': hashlib.sha256(path.read_bytes()).hexdigest(),
+                  'budgets': actual}))
+for name, expected_runs in (('poll-budget-joWHMO8o', 90), ('wire-before-4rShLkrr', 12)):
+    root = Path('/home/bty/fbthrift_diag') / name / 'run/results/focus-diagnostic-control'
+    if len(report.discover(root)) != expected_runs:
+        raise SystemExit('saved run count changed; review index selection: ' + str(root))
+PY_REPORT_VERSION
   LAB_OS_RC=0
-  for LAB_OS_WORK in /home/bty/fbthrift_diag/poll-budget-joWHMO8o/run /home/bty/fbthrift_diag/wire-before-4rShLkrr/run; do
-    python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-workflow \
-      --workflow "$LAB_OS_WORK" --section os \
-      --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab || LAB_OS_RC=2
+  for LAB_OFFSET in $(seq 67 89); do
+    python3 -B "$LAB_REPORT_TOOLS/os_terminal.py" \
+      /home/bty/fbthrift_diag/poll-budget-joWHMO8o/run/results/focus-diagnostic-control \
+      --offset "$LAB_OFFSET" --limit 1 --compact --max-bytes 1048576 || LAB_OS_RC=2
+  done
+  for LAB_OFFSET in $(seq 0 11); do
+    python3 -B "$LAB_REPORT_TOOLS/os_terminal.py" \
+      /home/bty/fbthrift_diag/wire-before-4rShLkrr/run/results/focus-diagnostic-control \
+      --offset "$LAB_OFFSET" --limit 1 --compact --max-bytes 1048576 || LAB_OS_RC=2
   done
   printf 'OS_REPRINT_EXIT=%s\n' "$LAB_OS_RC"
   exit "$LAB_OS_RC"
 )
 ```
 
-MemAvailable异常只读两批首个control的两端首末原始meminfo；不重新采主机当前状态冒充旧窗口。
+应看到`os_scope.limits`包含`core_metrics_per_segment=512`、`network_tracked_interfaces_per_segment=1024`和`network_printed_interfaces_per_segment=16`。
+本步骤只补缺字段，PSI原始`not_found`、UB计数缺失等仍不能恢复为有效数据。35轮打印结束不代表整个系统画像没有缺口。
+
+**下列8条meminfo已在1256行512–519返回，不再重复执行。** 保留此块作为读取方法参考；零值已确认存在于保存原文。后续核对水位/内存上下线见F.3，不重新采当前状态冒充旧窗口。
 以下最多8条摘要，每条保留原始字段行、host/role、本地时间、状态与截断标记；缺失明确失败。
 
 ```bash
@@ -84,7 +121,7 @@ D调度离群已有TID证据；上述补打印不能消除当时的调度干扰�
 
 ### F.2 一键保留对照、构建功能、新退役与定向性能
 
-下面在机器空闲后运行一次：更新代码/工具但先保留当前安装制品的16条件×3=48 control；再构建部署与31功能；
+**本块用户已在执行，不重复运行，不中途修改。** 原顺序为：更新代码/工具但先保留当前安装制品的16条件×3=48 control；再构建部署与31功能；
 之后六项退役专项；最后hotpath+large共80项（48 control+16 app+16 record）。不修改poll预算/SDK锁/IRQ/allocator。
 此轮评价的是组合补丁；若需归因owner-turn与RX各自收益，再做两个同源单项构建对照，不能用组合结果给单项记功。
 
@@ -143,6 +180,21 @@ python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/next_step.py print-workflow
   --workflow /填写OPTIMIZATION_ROOT/after \
   --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab
 ```
+
+### F.3 F.2结束后怎样判断环境与收益
+
+先收齐现有脚本输出的before、functional、retirement、after目录及结束标记；1256没有这些新结果，不能据它宣称F.2健康或失败。
+只读比较新before/after的host/boot、MemTotal、MemAvailable、HugeTLB、NUMA和TID runqueue；若同一组内部仍变化，则按环境变化分开解释，不能只看二进制SHA判成单变量。
+不因为旧wire两组内存状态不同就作废全部结果，也不把两端少4GiB直接归因于进程池或wire补丁；完整解释见31.7。
+
+内存排查先读取已有原件中完整meminfo、`host.memory_pages`和vmstat，保留采样时间；只在F.2结束后再补一次每端当前只读状态：
+
+- `/proc/zoneinfo`中的zone、free、managed/present、min/low/high、boost和protection。
+- `/proc/sys/vm/min_free_kbytes`、`watermark_scale_factor`、`watermark_boost_factor`、`lowmem_reserve_ratio`；页大小、内核版本和boot ID。
+- 如上述仍解释不闭合，再看memory block online/offline与对应时窗内核日志。
+
+这些是后续取证项，不是修改sysctl、重配大页、重载驱动或离线内存的操作。当前值不能恢复旧wire运行时未保存的参数。
+F.2性能结果先评价组合补丁；server退役completion/窗口回收需单独判定，不能因RPC退出0就自动通过。
 
 以下A–E保留历史操作与参数解释，**本次不按顺序再执行一次**。
 

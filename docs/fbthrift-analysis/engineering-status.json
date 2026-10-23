@@ -2,7 +2,7 @@
   "schema_version": 11,
   "updated_date": "2026-10-23",
   "timezone": "Asia/Shanghai",
-  "status": "A_E_complete_local_owner_rx_retirement_and_sdk_validated_target_occupied_new_changes_pending_target",
+  "status": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "occupied by other users; no target SSH, deployment or load this turn"
+    "current_availability": "operator reports F.2 running; no target access/deployment/profiling by this analysis"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -158,15 +158,17 @@
     "executor": "operator on server1/agent1 before environment occupied",
     "evidence": "evidence/20261023-poll-wire-summary.json",
     "acceptance": "159 new workload executions completed, some saved OS projections partial, zero retire completions in6 cases",
-    "new_changes_hardware_tested": false,
-    "new_changes_scope": "owner-turn release batch, ready RX chain, native retirement progress/readiness; SDK install/export"
+    "new_changes_hardware_tested": null,
+    "new_changes_scope": "owner-turn release batch, ready RX chain, native retirement progress/readiness; SDK install/export",
+    "new_changes_status": "unknown current progress; F.2 reported running, no returned results validating89bd runtime changes"
   },
   "next_steps": [
-    "Wait for target availability; no current remote action",
-    "Read-only old D/before OS and meminfo; no workload rerun for printing",
-    "Preserve current48 controls, build31 functional, test6 retirement and80 focused with default8",
-    "Check actual retire completions/window/refs by snapshot stage; RPC/pass is not lifetime acceptance",
-    "Attribute CEQ/sendto/unknown libc and allocator independently; broaden once candidate passes"
+    "Keep current F.2 uninterrupted; no checkout/agent/binary/sysctl changes or overlapping profiling/printing",
+    "Collect existing F.2 before/functional/retirement/after outputs and end markers; compare actual identities and windows",
+    "After F.2 completes, guideF.1 exports committed tools and verifies imported reporter budgets/SHA before reprinting D67..89 and before0..11 only",
+    "Raw8 meminfo already returned; compare new F.2 MemTotal/Available/Hugetlb/NUMA/runqueue before claiming isolated patch effect",
+    "If needed after F.2, read saved full meminfo/memory_pages/vmstat, then current zoneinfo/watermark parameters; do not infer old state from current state",
+    "Accept retire completion/window release separately from RPC success; evaluate combined hotpath changes, then targeted attribution only"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -605,7 +607,7 @@
     "entry": "CURRENT_STATE.md",
     "current_report": "31-20261023-poll-wire-retirement-analysis.md",
     "module_delivery": "32-independent-urma-sdk.md",
-    "source": "five operator logs, local source reviews/tests/package checks",
+    "source": "five original operator logs plus1256 read-only supplement; local analysis and documentation validation",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "knowledge_review": {
@@ -615,14 +617,19 @@
       "../../tmp_log/20261023/1107-008",
       "../../tmp_log/20261023/1113-009",
       "../../tmp_log/20261023/1115-010",
-      "../../tmp_log/20261023/1130-011"
+      "../../tmp_log/20261023/1130-011",
+      "../../tmp_log/20261023/1256-012"
     ],
     "obsolete_current_claims": [
       "D still running/results absent",
       "wire helper untested on target",
       "wire helper microbenchmark predicts RPC gain",
       "short-chain quarantine only post-retire external references",
-      "new generic module still documentation-only"
+      "new generic module still documentation-only",
+      "F.2 has not started/environment still only occupied",
+      "1256 OS reprint repaired35 partial runs",
+      "raw MemAvailable0 remains unconfirmed",
+      "same boot/kernel proves same managed memory environment"
     ],
     "preserved_limits": [
       "new runtime patch target pending",
@@ -631,7 +638,9 @@
       "unknown libc and SDK sendto origin",
       "UB port and JFC/CEQ attribution",
       "strict same-window per-WR latency",
-      "no C ABI/Redis interoperability"
+      "no C ABI/Redis interoperability",
+      "F.2 stage/current binary/completion unknown; not present in1256",
+      "cause of4GiB MemTotal change and raw MemAvailable0 unknown"
     ],
     "hardware_gains_not_code_only": true
   },
@@ -776,15 +785,16 @@
     }
   },
   "terminal_evidence_workflow": {
-    "guide": "19-performance-diagnostics-workflow.md#f-环境恢复后的有限验收",
+    "guide": "19-performance-diagnostics-workflow.md#f-当前有限验收与结束后的补打印",
     "default_full_rerun": false,
     "remaining_readonly_sections": [
-      "saved D/before OS using updated reporter",
-      "first/last raw meminfo before/after"
+      "D67..89 and wire-before0..11 OS with isolated verified reporter after F.2"
     ],
-    "after_environment_available": "before48 controls ->31 functional ->6 retirement ->80 focused",
+    "after_environment_available": "historical planned sequence now running; stage unknown",
     "targeted_execution": "focused_workflow.py / retirement_workflow.py --execute",
-    "prints_existing_only_without_execute": true
+    "prints_existing_only_without_execute": true,
+    "raw_meminfo_status": "8 required first-run first/last observations returned in1256",
+    "execution_now": "F.2 already started by operator; do not repeat"
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1036,15 +1046,14 @@
   },
   "operator_reported_current_capture": {
     "date": "2026-10-23",
-    "status": "completed D and wire/retirement; target now occupied",
-    "results_returned": true,
+    "status": "F.2 running by user statement",
+    "results_returned": false,
     "target_updates_allowed_now": false,
-    "outputs": {
-      "D": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run",
-      "wire_before": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run",
-      "wire_after": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run",
-      "retirement": "/home/bty/fbthrift_diag/retirement-VdxAHlSw/run"
-    }
+    "current_stage": "unknown",
+    "current_binary_identity": "not returned",
+    "latest_terminal_log": "../../tmp_log/20261023/1256-012",
+    "log_scope": "old D/before OS reprint and saved raw meminfo only; no F.2 progress/result",
+    "planned_sequence": "48 before controls -> build/deploy31 functional ->6 retirement ->80 focused; do not restart"
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1674,5 +1683,104 @@
     "poll_default_changed": false,
     "dma_release_conditions_relaxed": false,
     "delivery": "32-independent-urma-sdk.md"
+  },
+  "historical_status_before_20261023_1256": "A_E_complete_local_owner_rx_retirement_and_sdk_validated_target_occupied_new_changes_pending_target",
+  "historical_operator_reported_current_capture_before_20261023_1256": {
+    "date": "2026-10-23",
+    "status": "completed D and wire/retirement; target now occupied",
+    "results_returned": true,
+    "target_updates_allowed_now": false,
+    "outputs": {
+      "D": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run",
+      "wire_before": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run",
+      "wire_after": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run",
+      "retirement": "/home/bty/fbthrift_diag/retirement-VdxAHlSw/run"
+    }
+  },
+  "historical_knowledge_review_before_20261023_1256": {
+    "updated": "2026-10-23",
+    "basis": [
+      "../../tmp_log/20261023/1102-007",
+      "../../tmp_log/20261023/1107-008",
+      "../../tmp_log/20261023/1113-009",
+      "../../tmp_log/20261023/1115-010",
+      "../../tmp_log/20261023/1130-011"
+    ],
+    "obsolete_current_claims": [
+      "D still running/results absent",
+      "wire helper untested on target",
+      "wire helper microbenchmark predicts RPC gain",
+      "short-chain quarantine only post-retire external references",
+      "new generic module still documentation-only"
+    ],
+    "preserved_limits": [
+      "new runtime patch target pending",
+      "PSI absent",
+      "MemAvailable anomalous0",
+      "unknown libc and SDK sendto origin",
+      "UB port and JFC/CEQ attribution",
+      "strict same-window per-WR latency",
+      "no C ABI/Redis interoperability"
+    ],
+    "hardware_gains_not_code_only": true
+  },
+  "historical_next_steps_before_20261023_1256": [
+    "Wait for target availability; no current remote action",
+    "Read-only old D/before OS and meminfo; no workload rerun for printing",
+    "Preserve current48 controls, build31 functional, test6 retirement and80 focused with default8",
+    "Check actual retire completions/window/refs by snapshot stage; RPC/pass is not lifetime acceptance",
+    "Attribute CEQ/sendto/unknown libc and allocator independently; broaden once candidate passes"
+  ],
+  "historical_terminal_evidence_workflow_before_20261023_1256": {
+    "guide": "19-performance-diagnostics-workflow.md#f-环境恢复后的有限验收",
+    "default_full_rerun": false,
+    "remaining_readonly_sections": [
+      "saved D/before OS using updated reporter",
+      "first/last raw meminfo before/after"
+    ],
+    "after_environment_available": "before48 controls ->31 functional ->6 retirement ->80 focused",
+    "targeted_execution": "focused_workflow.py / retirement_workflow.py --execute",
+    "prints_existing_only_without_execute": true
+  },
+  "historical_current_context_before_20261023_1256": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "31-20261023-poll-wire-retirement-analysis.md",
+    "module_delivery": "32-independent-urma-sdk.md",
+    "source": "five operator logs, local source reviews/tests/package checks",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
+  },
+  "latest_supplemental_evidence": {
+    "source": "../../tmp_log/20261023/1256-012",
+    "report": "31-20261023-poll-wire-retirement-analysis.md#317-1256补充旧os重复打印与内存状态变化",
+    "evidence": "evidence/20261023-os-supplement-1256.json",
+    "reproducer": "validation/20261023-os-supplement/reproduce.py",
+    "source_checkout": "7337f11898",
+    "runtime_change_commit": "89bd640bf3",
+    "new_rpc_executions": 0,
+    "unchanged_old_os_runs": 102,
+    "partial_runs_remaining": 35,
+    "raw_meminfo_observations": 8,
+    "raw_scope": "first/last of first control run per before/after workflow and endpoint",
+    "memtotal_delta_bytes_per_endpoint": -4294967296,
+    "after_raw_memavailable_bytes": 0,
+    "existing_wire_hugetlb_bytes": 18874368000,
+    "hugetlb_scope": "all48 endpoint windows of existing before/after12 control runs each",
+    "findings": [
+      "old reporter512 shared metric budget behavior; exact reporter revision/path not printed",
+      "raw MemAvailable0 is not a report parser artifact and is not proof of exhaustion",
+      "MemTotal reduced4GiB per host with same boot; cause and relationship to Available0 unproven",
+      "Hugetlb host total unchanged; no new RPC timing or performance gain evidence"
+    ],
+    "kernel_reference": {
+      "repository": "../../../kernel",
+      "commit": "b4dd2fe430c3639bee54ae12d50b7db124211a04",
+      "scope": "mechanism only, target source equivalence unproven"
+    }
+  },
+  "latest_analysis_validation": {
+    "manifest": "validation/20261023-os-supplement/validation.json",
+    "scope": "offline evidence reproduction, guide syntax/version guard and documentation; no runtime changes",
+    "target_access": false,
+    "runtime_tests_repeated": false
   }
 }

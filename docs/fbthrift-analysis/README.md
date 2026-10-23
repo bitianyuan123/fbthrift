@@ -1,12 +1,12 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-23：D与wire验收完成；测试环境暂被占用，已完成本地优化与模块交付。** 阅读顺序：
+**2026-10-23：D与wire验收完成，用户正在执行F.2；1256补充分析已完成。** 102条OS汇总仍是旧版重复打印，8条原始meminfo确认after Available0及两端MemTotal各减少4GiB，原因待查。保持F.2不变，结束后补35轮OS缺项。阅读顺序：
 
 1. [最新性能分析31](31-20261023-poll-wire-retirement-analysis.md)：159次新执行、轮询预算、wire前后对照、阶段/CPU/OS、退役阻塞和未确定项。
 2. [当前流程26](26-current-flow-and-load-model.md)：线程交接、CQ、内存/零拷贝、时延口径与最新修改位置。
 3. [独立模块交付32](32-independent-urma-sdk.md)：core/native源码包和安装SDK、真实API、六个应用接入合同、未实现的C ABI/Redis迁移。
 4. [通用适配27](27-reusable-urma-adapter-design.md)、[方法与经验28](28-app-on-urma-performance-method.md)：结合Redis、fbthrift及本地brpc/UBSocket/Datasystem源码。
-5. [下一步指南19](19-performance-diagnostics-workflow.md)：等待环境恢复后只读补OS原件、31功能、6退役与定向性能，不重复全景。
+5. [下一步指南19](19-performance-diagnostics-workflow.md)：F.2继续执行；结束后核验独立reporter，仅补35轮OS原件并核对内存环境，不重复全景。
 6. [当前状态](CURRENT_STATE.md)及[本地验证](validation/20261023-modular-optimization.json)：实现、软件检查、目标功能、目标收益分别记账。
 
 默认poll预算保持8；小包C1增大预算明显退化，K4 SEND只见吞吐/CPU取舍。wire固定宽编解码通过目标功能，大包吞吐没有明确改善。
