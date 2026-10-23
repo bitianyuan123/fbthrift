@@ -4,9 +4,9 @@
 
 J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29cd…`；client没有独立仓库身份，12端点二进制身份齐全。新日志入库提交`30b1d5c86b`。只读取终端原件，未连接或部署目标。I退役/record、H短cap、F.2跨传输比较分别保留，不混制品与窗口。
 
-当前汇报：[独立HTML](urma-adaptation-briefing.html#method)、[J逐运行证据](evidence/20261023-j-briefing.json)；[I专题37](37-20261023-i-retirement-and-timer-profile.md)保留退役与采样。19.J已经完成，命令仅供复现；目前无需重复全景采集或I退役/record。共享timer只有本地验证的旧状态已由J更新。
+当前分析：[内部共享timer报告38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)；[I专题37](37-20261023-i-retirement-and-timer-profile.md)保留退役与采样。19.J已经完成，命令仅供复现；目前无需重复全景采集或I退役/record。共享timer只有本地验证的旧状态已由J更新。
 
-应用接入与性能合同仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次只更新文档与证据，未修改运行时代码或默认配置。
+面向汇报的[独立HTML](urma-adaptation-briefing.html)以连接/RPC流程、开发视图、性能方法与UBSocket对比组织；定位进展不再放在汇报正文。应用接入与性能合同仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次只更新文档与证据，未修改运行时代码或默认配置。
 
 ## 2. 已实现的传输与资源机制
 

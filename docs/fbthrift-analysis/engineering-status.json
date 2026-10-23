@@ -201,7 +201,7 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "report": "urma-adaptation-briefing.html#method",
+    "report": "38-20261023-shared-timer-results.md",
     "source": "../../tmp_log/20261023/1719-018",
     "evidence": [
       "evidence/20261023-j-briefing.json"
@@ -382,7 +382,7 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "urma-adaptation-briefing.html#method",
+  "latest_results_report": "38-20261023-shared-timer-results.md",
   "latest_hardware_validation": "evidence/20261023-j-briefing.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
@@ -425,7 +425,7 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "report": "urma-adaptation-briefing.html#method",
+    "report": "38-20261023-shared-timer-results.md",
     "source": "../../tmp_log/20261023/1719-018",
     "evidence": [
       "evidence/20261023-j-briefing.json"
@@ -486,7 +486,7 @@
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
     "latest_local_validation": "validation/20261023-modular-optimization.json",
     "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite.",
-    "latest_report": "urma-adaptation-briefing.html#method",
+    "latest_report": "38-20261023-shared-timer-results.md",
     "full_matrix_scope": "historical initial panorama design, not current requested execution"
   },
   "historical_operator_run_1600": {
@@ -575,7 +575,7 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "urma-adaptation-briefing.html#method",
+    "current_report": "38-20261023-shared-timer-results.md",
     "module_redis_review": "33-generic-sdk-redis-review.md",
     "source": "../../tmp_log/20261023/1719-018",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
@@ -3017,5 +3017,13 @@
     "new_changes_hardware_tested": false,
     "new_changes_scope": "optional shared EventBase polling timer",
     "direct_target_action_this_turn": false
+  },
+  "reporting_material": {
+    "artifact": "urma-adaptation-briefing.html",
+    "structure": "original TCP connection and Rocket RPC; URMA connection/data flow; modified modules; performance and measurement; standalone SDK; generic integration and UBSocket comparison",
+    "slides": 13,
+    "internal_detail_report": "38-20261023-shared-timer-results.md",
+    "validation": "validation/20261023-urma-briefing-scenarios.json",
+    "runtime_changes": false
   }
 }

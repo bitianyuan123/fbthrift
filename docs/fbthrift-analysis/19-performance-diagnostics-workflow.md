@@ -1,6 +1,6 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：J已完成，不重复执行。** [1719-018](../../tmp_log/20261023/1719-018)包含31功能和6同制品control；[汇报第15页](urma-adaptation-briefing.html#method)、[逐运行证据](evidence/20261023-j-briefing.json)记录shared0/1比较。client CPU/RPC −4.83%，物理timer调用减少；QPS中位+1.82%但范围重叠，自愿切换+160.26%。保留默认0；后续仅围绕owner调度与切换补针对性证据，不预先重跑全量profiling。以下J命令保留为复现入口；I及更早步骤保留历史。
+**2026-10-23：J已完成，不重复执行。** [1719-018](../../tmp_log/20261023/1719-018)包含31功能和6同制品control；[内部分析38](38-20261023-shared-timer-results.md)、[逐运行证据](evidence/20261023-j-briefing.json)记录shared0/1比较。client CPU/RPC −4.83%，物理timer调用减少；QPS中位+1.82%但范围重叠，自愿切换+160.26%。保留默认0；后续仅围绕owner调度与切换补针对性证据，不预先重跑全量profiling。以下J命令保留为复现入口；I及更早步骤保留历史。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 

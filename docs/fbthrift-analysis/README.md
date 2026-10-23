@@ -1,10 +1,10 @@
 # fbthrift 架构、传输与双机性能实验
 
-**汇报与经验交流材料：** [fbthrift on URMA：改造、效果与独立 SDK](urma-adaptation-briefing.html)。16 页独立 HTML，支持离线阅读、演示翻页与横向 A4 打印；涵盖修改落点、F.2/H/I/J 实测取舍、六项接入合同、C++/Folly/Redis 生态改造和交付方式。所有图表与样式内嵌，证据链接指向本目录；已纳入新增 J 结果：client CPU/RPC −4.83%，吞吐范围仍重叠，自愿切换增加。[页面校验记录](validation/20261023-urma-briefing.json)。
+**汇报与经验交流材料：** [fbthrift on URMA：通信流程、性能与独立交付](urma-adaptation-briefing.html)。13 页独立 HTML，以原有建链、RPC 线程流程和修改模块为主线，说明注册内存、CQ 处理、性能分析方法、通用组件、应用接入及 UBSocket 对比；支持离线阅读、演示与横向 A4 打印。逐轮测量和定位进展保留在内部报告。[页面校验记录](validation/20261023-urma-briefing-scenarios.json)。
 
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
-1. [汇报第15页](urma-adaptation-briefing.html#method)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
+1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
 2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；下一项只围绕切换/owner调度补针对性证据。
 3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
