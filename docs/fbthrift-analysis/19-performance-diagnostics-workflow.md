@@ -1,10 +1,10 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：1619确认I轮39次执行完成，当前执行J。** [37章](37-20261023-i-retirement-and-timer-profile.md)记录31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms，通知工作量仍在。新热点支持验证同EventBase共享timer，停止重复全景采集。
+**2026-10-23：J已完成，不重复执行。** [1719-018](../../tmp_log/20261023/1719-018)包含31功能和6同制品control；[汇报第15页](urma-adaptation-briefing.html#method)、[逐运行证据](evidence/20261023-j-briefing.json)记录shared0/1比较。client CPU/RPC −4.83%，物理timer调用减少；QPS中位+1.82%但范围重叠，自愿切换+160.26%。保留默认0；后续仅围绕owner调度与切换补针对性证据，不预先重跑全量profiling。以下J命令保留为复现入口；I及更早步骤保留历史。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
-## J. 当前一键步骤：共享timer功能验收与六轮同制品对照
+## J. 已完成实验的复现入口：共享timer功能验收与六轮同制品对照
 
 新开关`--urma_shared_poll_timer=1`让同EventBase连接共用timerfd；默认0仍走原路径。先31功能直接验共享模式，再固定min=max10µs，shared=0/1各三轮control。两端、同一制品、同负载，只有共享开关不同。保持batch/signal16、turn8次/25µs及spin50/8µs；不叠加驱动参数或JFCE改动。
 

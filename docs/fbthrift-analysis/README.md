@@ -1,16 +1,16 @@
 # fbthrift 架构、传输与双机性能实验
 
-**汇报与经验交流材料：** [fbthrift on URMA：改造、效果与独立 SDK](urma-adaptation-briefing.html)。16 页独立 HTML，支持离线阅读、演示翻页与横向 A4 打印；涵盖修改落点、F.2/H/I 实测取舍、六项接入合同、C++/Folly/Redis 生态改造和交付方式。所有图表与样式内嵌，证据链接指向本目录；共享 timer 的目标收益仍待 J 验证。[页面校验记录](validation/20261023-urma-briefing.json)。
+**汇报与经验交流材料：** [fbthrift on URMA：改造、效果与独立 SDK](urma-adaptation-briefing.html)。16 页独立 HTML，支持离线阅读、演示翻页与横向 A4 打印；涵盖修改落点、F.2/H/I/J 实测取舍、六项接入合同、C++/Folly/Redis 生态改造和交付方式。所有图表与样式内嵌，证据链接指向本目录；已纳入新增 J 结果：client CPU/RPC −4.83%，吞吐范围仍重叠，自愿切换增加。[页面校验记录](validation/20261023-urma-briefing.json)。
 
-**2026-10-23：I轮39次执行完成，六项双端退役和两项record均有效。** 退役收尾从566–1042ms降到30.5–46.3ms；真实通知工作量未下降。短周期timer系统调用进入热点，下一项验证同EventBase共享timer。
+**2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
-1. [最新分析37](37-20261023-i-retirement-and-timer-profile.md)：完整性、退役、CPU路径、时延边界和共享timer设计。
-2. [下一步指南19.J](19-performance-diagnostics-workflow.md)：shared=1的31功能+同制品六轮control；不再全景采集或重复record。
-3. [当前状态](CURRENT_STATE.md)、[本轮验证](validation/20261023-i-integration.json)、[工程状态](engineering-status.json)：I已验前轮退役修改，新共享timer只有本地验证。
+1. [汇报第15页](urma-adaptation-briefing.html#method)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
+2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；下一项只围绕切换/owner调度补针对性证据。
+3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
 5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。
 
-最近无profiler吞吐仍是[H](36-20261023-h-retirement-and-idle-cap.md)：SEND K4短cap吞吐+50.88%、client CPU/RPC+29.96%；I record不替代control。I制品219f6fa、H227250e、G busy a759、F.2 record89bd，各自保留窗口与身份。
+[I分析37](37-20261023-i-retirement-and-timer-profile.md)保留39次功能/退役/record，退役收尾30.5–46.3ms而真实通知量未下降。[H分析36](36-20261023-h-retirement-and-idle-cap.md)保留短cap吞吐+50.88%、client CPU/RPC+29.96%。J3ec3ca2、I219f6fa、H227250e、G busy a759、F.2 89bd各保留自己的窗口与制品，不跨轮相乘或拼接成同批对照。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。

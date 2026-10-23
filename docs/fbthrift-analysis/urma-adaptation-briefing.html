@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
-<meta name="description" content="fbthrift on URMA：修改方案、双机实测、跨应用经验及独立适配层与SDK交付。证据截至2026年10月23日I轮。">
+<meta name="description" content="fbthrift on URMA：修改方案、双机实测、跨应用经验及独立适配层与SDK交付。证据截至2026年10月23日J轮。">
 <title>fbthrift on URMA · 改造、效果与独立 SDK</title>
 <style>
 :root{--ink:#182b3a;--muted:#526574;--paper:#fff;--bg:#e8edf1;--navy:#102c41;--teal:#087f83;--teal-soft:#e5f3f1;--blue:#365fa8;--blue-soft:#edf2fb;--amber:#8d580a;--amber-soft:#fff4dc;--red:#a44136;--line:#d7e1e8;--mono:ui-monospace,"Cascadia Code",Consolas,monospace;--sans:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
@@ -44,10 +44,10 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
   <p class="lead">将设备能力接入 RPC，关键在于让事件推进、注册内存和请求寿命相互配合。已有性能收益，也有多连接、通知和应用对象接管方面的明确边界。</p>
   <div class="grid three">
     <div class="card"><span class="tag">双机实测 · F.2</span><h3>收益取决于负载</h3><p>64 B / 单并发 SEND 达 TCP 的 <b>2.72×</b>；2 MiB WRITE 为 <b>7.31×</b>。小包 C64 / K4 仍低于 TCP。</p></div>
-    <div class="card"><span class="tag">调优实测 · H / I</span><h3>等待和 CPU 必须一起看</h3><p>短退避吞吐 <b>+50.88%</b>，client CPU/RPC <b>+29.96%</b>；退役收尾缩短，但通知工作量未减少。</p></div>
+    <div class="card"><span class="tag">调优实测 · H / I / J</span><h3>等待和 CPU 必须一起看</h3><p>短退避吞吐 <b>+50.88%</b>，client CPU/RPC <b>+29.96%</b>；共享 timer 的 CPU/RPC <b>−4.83%</b>，自愿切换增多。</p></div>
     <div class="card"><span class="tag">独立交付 · 已有软件验收</span><h3>可复用传输核心</h3><p>core/native 已有独立包和 CMake 接口。应用需接入六项合同；Redis 与纯 Folly 桥接仍需开发。</p></div>
   </div>
-  <div class="page-foot"><span>2026-10-23 · 证据截至 I 轮（1619-017）<br>源码审阅基点 3ec3ca2b0f；各实测保留各自制品身份</span><span>单文件离线材料 · 阅读 / 演示 / 打印<br>箭头键翻页 · Esc 退出演示</span></div>
+  <div class="page-foot"><span>2026-10-23 · 证据截至 J 轮（1719-018）<br>源码审阅基点 3ec3ca2b0f；各实测保留各自制品身份</span><span>单文件离线材料 · 阅读 / 演示 / 打印<br>箭头键翻页 · Esc 退出演示</span></div>
 </section>
 
 <section class="page" id="architecture" data-title="修改方案：沿真实请求路径落点">
@@ -92,14 +92,14 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
       <tr><td>event / busy / adaptive</td><td>event 用 poll → arm → poll 关闭通知竞态；busy / adaptive 在 owner 有界推进并让出。</td><td><span class="tag device">已实现 / 已测</span><br>RPC 工厂默认 adaptive/timer。busy 不是专用线程无限自旋；策略 arms=0 不证明设备 IRQ=0。</td></tr>
       <tr><td>减少重复推进与搬运</td><td>owner turn 内合并 RX-release 通知；复用 ready RX 链；缓冲区与 CQ 状态按实际进展推进。</td><td><span class="tag device">F.2 组合改动已测</span><br>SEND 吞吐约 +3.3%～3.6%，K4 区间重叠；不能分配每条 patch 的独立收益。</td></tr>
       <tr><td>退役按进展重试</td><td>有实际进展立即重试；无进展才退避；预算和 cursor 保留多连接公平性。</td><td><span class="tag device">I 轮已测</span><br>减少等待，通知与 SDK 调用数量没有相应下降。</td></tr>
-      <tr><td>同 EventBase 共享 timer</td><td>一个 timerfd 管理各连接 deadline；节点冷分配，调度 O(log K)，减少重复 settime/read。</td><td><span class="tag">本地测试通过</span><span class="tag pending">目标收益待 J</span><br>默认关闭；不是共享 CQ，不增加每连接忙轮询预算。</td></tr>
+      <tr><td>同 EventBase 共享 timer</td><td>一个 timerfd 管理各连接 deadline；节点冷分配，调度 O(log K)，减少重复 settime/read。</td><td><span class="tag device">J 目标功能与对照通过</span><br>client CPU/RPC −4.83%，吞吐范围仍重叠；默认关闭，不共享 CQ 或增加忙轮询预算。</td></tr>
     </tbody></table>
   </div>
   <div class="grid two section-gap tight">
     <div class="card tint"><h3>目前保留的成本</h3><p>通知 wait / ACK、注册内存的占用、跨线程引用释放、每连接 credit 与生命周期判断。删除它们需要替代语义，不能只凭热点百分比。</p></div>
     <div class="card amber"><h3>尚未使能的方向及原因</h3><p>无 JFCE 路径需显式能力和无 FD 退役验收；共享 CQ 需重做完成归属与隔离；未解析 SDK 锁缺调用链，暂不能判定安全删减。均不计入已获收益。</p></div>
   </div>
-  <div class="page-foot"><span>共享 timer：每回调最多派发 16 个到期连接；每连接 8 次 / 25 μs 预算不等于整个回调的 25 μs 上限。</span><a href="#sources-perf">实现和实测依据 [P1、P3]</a></div>
+  <div class="page-foot"><span>共享 timer：每回调最多派发 16 个到期连接；每连接 8 次 / 25 μs 预算不等于整个回调的 25 μs 上限。</span><a href="#sources-perf">实现和实测依据 [P1、P3、P4]</a></div>
 </section>
 
 <section class="page" id="f2" data-title="效果：TCP / URMA 同批对比">
@@ -138,7 +138,7 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
     <div class="card"><h3>分位数改善不等于所有尾部改善</h3><p>P99 桶：<b>1,081.343 → 679.935 μs</b>。</p><p>各次最大值的中位数：<b>1.727 → 5.274 ms</b>，没有改善。</p><p class="small muted">短 cap 仅在这一负载得到验证；不推广为所有应用、并发和 CPU 预算的默认最优值。</p></div>
     <div class="card"><h3>新成本已有采样支持</h3><p>H 的 client 逻辑 timer 请求约增至 5.3 倍，自愿上下文切换约增至 5.1 倍。I 的同负载 record 采到 <code>timerfd_settime</code> 与 syscall 入口成本。</p><p class="small muted">I 权重不能乘以 H 的 CPU 秒数；无调用链不能断言 system 增量全部由 timer 引起。</p></div>
   </div>
-  <div class="callout"><b>下一项工程改动：合并同一 EventBase 的物理定时器。</b> 保持每连接 deadline 和轮询预算，测试能否减少实际 settime/read 与 CPU/RPC。代码已完成、本地通过；尚无目标机性能收益。</div>
+  <div class="callout"><b>后续 J 已完成共享 timer 对照。</b> 保持每连接 deadline 和轮询预算，client CPU/RPC 下降 4.83%，物理 timer 调用减少；自愿切换增加，吞吐范围仍重叠。详见第 15 页，J 与本页 H 分开比较。</div>
   <div class="page-foot"><span>H 基点 227250e176；min=10 μs，turn=8 poll / 25 μs，spin=50 / 8 μs。与 F.2 TCP 不能拼成一次同批 A/B。</span><a href="#sources-perf">H 对照与 I 采样 [P2、P3]</a></div>
 </section>
 
@@ -334,8 +334,8 @@ python3 tools/urma-package/package.py \
 </section>
 
 <section class="page" id="method" data-title="通用方法与下一步验收">
-  <div class="page-head"><span class="eyebrow">14 · 经验 / 下一步</span><span class="page-no">15 / 16</span></div>
-  <h2>把复用能力写成合同，把性能结论落到同窗对照</h2>
+  <div class="page-head"><span class="eyebrow">14 · 经验 / 最新 J 验证</span><span class="page-no">15 / 16</span></div>
+  <h2>J 验证了物理调用减少，也保留了调度代价</h2>
   <div class="grid two">
     <div class="card teal"><h3>适用于下一种应用的工作顺序</h3>
       <div class="step"><b>1</b><p><b>画出真实路径。</b> 连接、事件源、线程交接、buffer 来源、最后引用、peer 静默；先识别可复用点。</p></div>
@@ -343,15 +343,20 @@ python3 tools/urma-package/package.py \
       <div class="step"><b>3</b><p><b>把正确性做成验收。</b> credit 耗尽、Unposted/Uncertain、取消、跨线程释放、断链、短连接与退出都要覆盖。</p></div>
       <div class="step"><b>4</b><p><b>先建立负载面，再缩小实验。</b> 大小包、C/K、CPU/EVB、稳态/抖动；发现候选后单变量 control，按需采样。</p></div>
     </div>
-    <div class="card"><h3>当前下一步已经收敛</h3><span class="tag">共享 timer 已实现</span><span class="tag pending">J 目标对照待执行</span>
-      <p>同一新制品：31 项 shared=1 功能，再固定 min=max 10 μs，shared=0/1 各 3 次 control，共 37 次执行。</p>
-      <p>同时比较 QPS、RTT/P99/max、CPU/RPC、两端 CPU、逻辑 timer 请求与物理 settime/read、迟到和错误。</p>
-      <p class="small muted">无需预先重跑全量 app/perf/BPF/OS。只有出现解释不了的差额，再围绕一个候选补调用链或 syscall 计数。</p><hr class="rule">
-      <h3>独立 SDK 下一项交付门槛</h3><p class="small">当前源码重新打包及消费者验收 → 纯 Folly 桥的独立构建 → Redis C harness / transport / 对象合同分阶段落地 → 真实双机、并行业务与长时间连接抖动。</p>
+    <div class="card"><h3>J：同制品 shared=0 → 1</h3><span class="tag device">31 功能 + 6 control 完成</span>
+      <p class="small">SEND 64 B / C64 / K4，固定 min=max 10 μs；各 3 次。下表各列独立取中位。</p>
+      <div class="table-wrap small-table compact"><table><thead><tr><th>指标</th><th class="num">独立 timer</th><th class="num">共享 timer</th></tr></thead><tbody>
+        <tr><td>QPS</td><td class="num">113,256.7</td><td class="num">115,319.5</td></tr>
+        <tr><td>RTT 均值 / μs</td><td class="num">505.893</td><td class="num">494.472</td></tr>
+        <tr><td>client CPU/RPC / μs</td><td class="num">6.663</td><td class="num good">6.341</td></tr>
+        <tr><td>client 自愿切换</td><td class="num">568,481</td><td class="num bad">1,479,501</td></tr>
+      </tbody></table></div>
+      <p class="small">client / server 的 settime 中位数分别 <b>−35.47% / −52.43%</b>，read <b>−32.25% / −45.62%</b>。这些是含预热/排空的连接寿命计数，不能除以业务窗 RPC 数。</p>
+      <p class="small muted">QPS 中位 +1.82%，三重复范围仍重叠；client CPU/RPC −4.83%，自愿切换 +160.26%。物理调用下降不等于所有唤醒/调度成本下降。</p>
     </div>
   </div>
-  <div class="callout warn"><b>保留不成立的优化结论。</b> 小包 K4 未赢 TCP、短 cap 增加 CPU 与 max、退役通知量未降、共享 timer 尚无目标收益，这些都是下一步设计输入。优化目标应明确为吞吐、RTT、CPU 或资源，而不是只追求一个更大的 QPS。</div>
-  <div class="page-foot"><span>SDK 共用机制，应用负责合同；不同场景复审边界，避免把单一 benchmark 的最优配置复制到所有系统。</span><a href="#sources-method">方法、当前状态与操作指南 [M1、M2]</a></div>
+  <div class="callout warn"><b>下一步只补能解释差额的证据。</b> J 已完成，不重复全量采集；保留 shared 默认关闭，围绕自愿切换/owner 调度补针对性归因。SDK 则重新打包当前源码，按纯 Folly、Redis C bridge 与对象合同逐项验收。</div>
+  <div class="page-foot"><span>J 基点 3ec3ca2b0f；业务 CPU 近似同窗，仅 client 可算 CPU/RPC。三重复不是置信区间；未新增 app/perf/BPF/OS。</span><a href="#sources-method">J 证据 [P4] · 方法与当前状态 [M1、M2]</a></div>
 </section>
 
 <section class="page" id="sources" data-title="证据与源码索引">
@@ -361,11 +366,12 @@ python3 tools/urma-package/package.py \
   <div class="source-grid">
     <div class="source" id="sources-perf"><b>[P1] F.2：同批 TCP / URMA 与阶段、OS</b><p><a href="34-20261023-f2-performance-and-next.md">34 · F.2 性能分析</a> · <a href="evidence/20261023-f2-performance.json">performance JSON</a> · <a href="evidence/20261023-f2-os.json">OS JSON</a></p><p>制品基点 89bd640bf3；server 381a8cc4… / client 48411eb6…。旧新制品与区间在原件完整保存。</p></div>
     <div class="source"><b>[P2] H：timer cap 的吞吐 / CPU 对照</b><p><a href="36-20261023-h-retirement-and-idle-cap.md">36 · H 退役与短 cap</a></p><p>制品基点 227250e176；同 H 制品 1 ms / 10 μs 各 3 次 control。不得用 F.2 TCP 拼作同期 baseline。</p></div>
-    <div class="source"><b>[P3] I：退役与定时器采样；J 是新工程</b><p><a href="37-20261023-i-retirement-and-timer-profile.md">37 · I 轮分析</a> · <a href="evidence/20261023-i-retirement.json">retirement JSON</a> · <a href="evidence/20261023-i-record.json">record JSON</a></p><p>I 制品 219f6fa14b；39 次执行通过。共享 timer 在此后实现，26 项 Release 与 26 项 ASAN/UBSAN 本地场景通过，目标收益待测。</p></div>
+    <div class="source"><b>[P3] I：退役与定时器采样；J 是新工程</b><p><a href="37-20261023-i-retirement-and-timer-profile.md">37 · I 轮分析</a> · <a href="evidence/20261023-i-retirement.json">retirement JSON</a> · <a href="evidence/20261023-i-record.json">record JSON</a></p><p>I 制品 219f6fa14b；39 次执行通过。共享 timer 在此后实现，本地 26 项 Release 与 26 项 ASAN/UBSAN 通过；目标结果见 J。</p></div>
     <div class="source" id="sources-code"><b>[S1–S2] 流程、设备核心与内存</b><p><a href="26-current-flow-and-load-model.md">26 · 流程与负载模型</a> · <a href="../../thrift/transport/urmalab/Core.h">Core.h</a> · <a href="../../thrift/transport/urmalab/NativeProvider.h">NativeProvider.h</a> · <a href="../../thrift/transport/urmalab/ProcessMemoryPool.h">ProcessMemoryPool.h</a></p><p><a href="../../thrift/transport/urmalab/UrmaAsyncTransport.h">UrmaAsyncTransport.h</a> · <a href="../../thrift/transport/urma_rpc/TransportFactory.cpp">TransportFactory.cpp</a></p></div>
     <div class="source"><b>[S3–S4] 注册输出与资源准备</b><p><a href="13-serialization-and-registered-memory.md">13 · 序列化与注册内存</a> · <a href="15-process-pool-and-short-connections.md">15 · 进程池与短连接</a> · <a href="17-memory-allocation.md">17 · 分配与大页</a></p><p><a href="../../thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h">ResponseIOBufFactory.h</a> · <a href="../../thrift/lib/cpp2/transport/rocket/payload/DefaultPayloadSerializerStrategy.h">DefaultPayloadSerializerStrategy.h</a></p></div>
     <div class="source" id="sources-sdk"><b>[D1–D3] SDK 的真实能力、包与 Redis 差距</b><p><a href="32-independent-urma-sdk.md">32 · 独立交付</a> · <a href="33-generic-sdk-redis-review.md">33 · SDK / Redis 复审</a> · <a href="../../thrift/transport/urmalab/SDK.md">SDK.md</a></p><p><a href="../../tools/urma-package/README.md">打包说明</a> · <a href="../../thrift/transport/urmalab/examples/stream_consumer/main.cpp">软件 stream_consumer</a> · <a href="validation/20261023-sdk-redis-review.json">历史包验证清单</a></p></div>
-    <div class="source" id="sources-method"><b>[M1–M2] 方法、当前状态与后续操作</b><p><a href="28-app-on-urma-performance-method.md">28 · app on URMA 方法</a> · <a href="CURRENT_STATE.md">CURRENT_STATE</a> · <a href="19-performance-diagnostics-workflow.md">19.J · 下一步指南</a> · <a href="validation/20261023-i-integration.json">I 后集成清单</a></p><p>最新代码基点 3ec3ca2b0f；工程变更与前轮硬件成绩分别记录。</p></div>
+    <div class="source"><b>[P4] J：共享 timer 同制品对照</b><p><a href="../../tmp_log/20261023/1719-018">1719-018 终端原件</a> · <a href="evidence/20261023-j-briefing.json">逐运行解码与汇总</a></p><p>基点 3ec3ca2b0f；server ef2a1d1f… / client 14b4e29cd…。31 功能 + 6 control 完成；18 条线程明细省略，无新 profiler。</p></div>
+    <div class="source" id="sources-method"><b>[M1–M2] 方法、当前状态与后续操作</b><p><a href="28-app-on-urma-performance-method.md">28 · app on URMA 方法</a> · <a href="CURRENT_STATE.md">CURRENT_STATE</a> · <a href="19-performance-diagnostics-workflow.md">19.J · 下一步指南</a> · <a href="validation/20261023-i-integration.json">I 后集成清单</a></p><p>J 目标代码基点 3ec3ca2b0f；F.2/H/I/J 的成绩、窗口和制品分别记录。</p></div>
     <div class="source"><b>阅读口径</b><p><span class="tag device">目标实测</span> 指标仅对注明配置/窗口/制品有效。<span class="tag">本地验证</span> 不替代 UB 设备验收。<span class="tag pending">待开发 / 待测</span> 不计入已获效果。</p><p>来源为本地源码、已归档终端和分析文档；不新增实验、不改运行配置、不把未测能力写成性能收益。</p></div>
   </div>
   <div class="page-foot"><span>汇报主线：应用路径 → 实测取舍 → 六项接入合同 → SDK 交付与验收</span><a href="#overview">回到封面 ↑</a></div>
@@ -414,13 +420,16 @@ python3 tools/urma-package/package.py \
   document.getElementById('next').addEventListener('click', () => navigate(active + 1));
   document.getElementById('print').addEventListener('click', () => window.print());
   document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && presenting) {
+      event.preventDefault(); toggleMode(false); return;
+    }
     if (event.target.closest('input,textarea,select,button,[contenteditable]')) return;
     if (event.altKey || event.ctrlKey || event.metaKey) return;
     if (event.key === 'ArrowRight' || (presenting && event.key === 'PageDown')) {
       event.preventDefault(); navigate(active + 1);
     } else if (event.key === 'ArrowLeft' || (presenting && event.key === 'PageUp')) {
       event.preventDefault(); navigate(active - 1);
-    } else if (event.key === 'Escape' && presenting) toggleMode(false);
+    }
   });
   function indexForHash(hash) {
     const target = document.getElementById(decodeURIComponent(hash.slice(1)));

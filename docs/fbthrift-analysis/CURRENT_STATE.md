@@ -1,12 +1,12 @@
 # 当前工程与性能状态
 
-核对日期：2026-10-23，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。最新[1619-017](../../tmp_log/20261023/1619-017)已完成I轮：**39次执行（31功能+6退役+2 record），双端资源终态与采样/解码均通过。** client剩余退役等待从H的566–1042ms降到30.5–46.3ms；实际通知工作量没有消除。
+核对日期：2026-10-23，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。最新[1719-018](../../tmp_log/20261023/1719-018)完成J轮：**31功能+6同制品control，错误/超时/取消均0，传输与特征验证通过。** 共享timer减少实际settime/read；client近似业务窗CPU/RPC下降4.83%，吞吐中位+1.82%但范围重叠，自愿切换增加160.26%。默认仍false。
 
-I实测`219f6fa14b`，server SHA `2ac90014…`、client `d9855c7f…`；日志入库基点`f970a1e87c`。仅从返回终端分析，未连接或部署目标。H control为227250e，G busy为a759，F.2旧record为89bd，不混合制品或窗口。
+J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29cd…`；client没有独立仓库身份，12端点二进制身份齐全。新日志入库提交`30b1d5c86b`。只读取终端原件，未连接或部署目标。I退役/record、H短cap、F.2跨传输比较分别保留，不混制品与窗口。
 
-本轮工程：新增同EventBase共享polling timer，可显式A/B；默认仍每连接timer。I已经验证前轮时钟复用及按进展退役，本轮新共享timer只有本地软件验证，设备收益待J。吞吐最近无采样对照仍取H，不用I采样权重替代。
+当前汇报：[独立HTML](urma-adaptation-briefing.html#method)、[J逐运行证据](evidence/20261023-j-briefing.json)；[I专题37](37-20261023-i-retirement-and-timer-profile.md)保留退役与采样。19.J已经完成，命令仅供复现；目前无需重复全景采集或I退役/record。共享timer只有本地验证的旧状态已由J更新。
 
-当前入口：[最新分析37](37-20261023-i-retirement-and-timer-profile.md)、[当前操作19.J](19-performance-diagnostics-workflow.md)、[工程状态](engineering-status.json)。[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)保留应用接入与性能合同。
+应用接入与性能合同仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次只更新文档与证据，未修改运行时代码或默认配置。
 
 ## 2. 已实现的传输与资源机制
 
@@ -14,7 +14,7 @@ I实测`219f6fa14b`，server SHA `2ac90014…`、client `d9855c7f…`；日志�
 |---|---|---|
 | 批量与 CQE | TX/RX 批量 post、选择性发送完成、批次尾 signaled、通知合并/调节 | 配置 batch/signal 不等于实际每批数量；策略计数不等于设备 IRQ 数 |
 | 轮询 | `busy`、`adaptive`、`event`；RPC factory/benchmark 默认 adaptive/timer | 直接构造适配器不传策略时默认 event；busy 在连接 EventBase 上按次数/时间预算推进并让出，不是独占线程无限自旋；event arm 后重查 CQ 防漏唤醒 |
-| 共享timer | 可选同EventBase共用timerfd，每连接策略/截止时间独立 | 默认false；不是共享CQ，不承诺K倍收益；目标性能待J |
+| 共享timer | 可选同EventBase共用timerfd，每连接策略/截止时间独立 | 默认false；不是共享CQ；J的功能及同制品对照通过，收益限已测SEND K4 |
 | 大块传输 | SEND、WRITE_IMM、READ | 当前模式在建链时选定，未按消息大小自动切换；READ 有 offer/ACK 和源内存寿命要求 |
 | 注册池 | 可选进程池共享 arena、context、local/exported segment；全局 TX 槽 | `--urma_process_pool=1` 启用，默认关闭；可按设备/NUMA/权限域建立不同池，不是全系统单池 |
 | 连接资源 | RX/control window、Jetty、JFR、JFC/JFCE 和信用仍属于连接 | 共享 context 不等于共享 CQ；承诺给远端的 RX 窗口容量不能同时重复借出 |
@@ -52,6 +52,12 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
+J固定SEND64B/C64/K4、min=max10µs，各3次，shared0→1：QPS113,256.7→115,319.5（+1.82%），RTT505.893→494.472µs，P99桶712.703→704.511µs，各次max中位5.112→3.794ms。QPS范围重叠，不作显著吞吐收益或长期尾延迟承诺。client近似业务窗CPU/RPC6.662888→6.341395µs（−4.83%），system2.591064→2.236959µs，user3.974613→4.104436µs；各列独立取中位，不能把user/system中位相加重建total。server无同业务窗CPU/RPC。
+
+client/server的settime中位分别−35.47%/−52.43%，read−32.25%/−45.62%；逻辑timer请求反而+5.01%/+6.01%。client自愿切换568,481→1,479,501（+160.26%），需进一步归因。物理timer计数含预热/排空且不含部分销毁收尾，不能当业务窗syscall速率。CPU/transport打印完整，线程续页完成但累计省略18条明细。未新增app/record/BPF/OS，不把I采样权重乘J CPU。证据包含每次读数、源行号及原件哈希。
+
+以下H是退避上限单变量对照，不再称最新control：
+
 H的SEND64B/C64/K4，adaptive cap1ms→10µs三轮中位：QPS75,631.8→114,114.9（+50.88%），RTT790.359→504.798µs，P99桶1081.343→679.935µs；client近似业务窗CPU/RPC5.068→6.586µs（+29.96%）。client/server生命周期平均0.309/0.632→0.608/1.013核；client系统态CPU/RPC1.278→2.653µs，用户态3.789→3.933µs。额外成本主要在系统态，max没有一致改善。
 
 两端实际timer请求均值已变10µs，client/server迟到均值仍约5–6/8–9µs。client timer请求约50.7万→269.7万，自愿切换约5倍；迟到包含内核唤醒、调度和EventBase安排，不能相加为RTT。I另有新record；H仍没有同窗app/record/OS，不能跨制品相乘得CPU耗时或相减拼RTT。10µs只作为已测SENDK4明确配置，不全局改变空闲连接的轮询默认。
@@ -83,14 +89,14 @@ I六组server/client均完成20次、FD empty20，active连接、RX/TX、quarant
 
 RetirementService有进展快重试、无进展2ms退避已经在I验收，32次/250µs预算仍仅在provider调用之间检查。Native最终独立判空、ACK、peer静默、DMA及最后lease条件保留。原G/F.2失败与观察缺口按版本保存。
 
-本轮共享timer采用owner内有序节点、绝对deadline、到期有界派发和取消/销毁/迁移保护；不修改Core/native/wire。物理FD操作只归属单个连接，和逻辑timer请求分别计数；新代码本地验证见[本轮清单](validation/20261023-i-integration.json)，目标结果待J。公共PollingConfig布局变化需要相关C++消费者重编译。
+本轮共享timer采用owner内有序节点、绝对deadline、到期有界派发和取消/销毁/迁移保护；不修改Core/native/wire。物理FD操作只归属单个连接，和逻辑timer请求分别计数；新代码本地验证见[本轮清单](validation/20261023-i-integration.json)，目标功能和六control现已由J验证。公共PollingConfig布局变化需要相关C++消费者重编译。
 
 按JFC不绑定JFCE有参考实现路径，但公开头Required、provider能力和无FD退役合同尚未验收；不能直接设默认或宣称硬件免中断。SDK bonding physical wait固定请求1，应用不能绕开ACK直接读物理FD。[具体源码/实现前提](validation/20261023-i-retirement/README.md)
 
 ## 6. 下一步
 
-执行19章J：空闲检查→更新/构建→31功能显式shared=1→固定10µs、shared0/1各三轮control。共37次执行；control业务窗下界102秒，构建/功能/启动/退出另计。只回传身份、CPU、transport、threads摘要，不重跑全量性能层、I退役或record。
+19.J的37次执行已完成；不重复启动全量性能层、I退役或record。下一项只针对共享timer下client自愿切换增加做owner调度/系统调用路径归因，需相同制品、负载和窗口；没有新证据前不把增加归到某个特定调用。
 
-检查CPU/RPC、吞吐、P99/max及实际timer操作能否同时改善；没有目标收益前默认仍0。未知libc/锁/网络队列的精确来源需调用链，不凭名字删锁。无JFCE独立功能候选留有明确合同，后续单独验证，避免叠加实验。
+现有结果支持降低物理timer成本与client CPU/RPC，但不足以推广所有场景；默认仍0。未知libc/锁/网络队列的精确来源需调用链，不凭名字删锁。无JFCE独立功能候选留有明确合同，后续单独验证，避免叠加实验。
 
-SDK边界仍按33章：同Core TXLease、无任意注册对象发送API、无通用C ABI/Redis桥。共享timer属于Folly适配器，不能直接作为Redis事件循环实现；I没有新增Redis设备结果。
+SDK边界仍按33章：同Core TXLease、无任意注册对象发送API、无通用C ABI/Redis桥。共享timer属于Folly适配器，不能直接作为Redis事件循环实现；J没有新增Redis设备结果。
