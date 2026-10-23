@@ -1,0 +1,70 @@
+{
+  "scope": "native provider cold retirement diagnostics, not a target hardware performance result",
+  "source_base_head": "552323e72a52a71b0a7ae9de839df4b868ad51d2",
+  "source_sha256": {
+    "thrift/transport/urmalab/NativeProvider.h": "7181e76483746b73938f8b33a7fd3ca92c27115ca269f84dc9eab9cbf97d5d13",
+    "thrift/transport/urmalab/NativeProvider.cpp": "9ead3ce7486c800ec3cd2addf0435bfc3ac8fdcdc0bf7e6d1c475979ec2723ef",
+    "thrift/benchmark/transport_lab/TransportConfig.h": "3f59baa93025b86eb40d474681cc6d9451469a64241af6c1bc06dfb36bcb1147",
+    "thrift/transport/urmalab/tests/NativeShim.h": "c33d6bd68a18c3858f8d004c2a0549ad21bb2cc13212b0dc1e0509a5bdbf1b1e",
+    "thrift/transport/urmalab/tests/NativeShim.cpp": "e0f857e1732b598aaafdc43a4c4b093b6bb2d5bb21652b50af2e7687963ad79e",
+    "thrift/transport/urmalab/tests/NativeLoadTest.cpp": "d84560a1f4071f475fa248b7ac312ad8ab29a53638494bfd764c7648b2d2d63d"
+  },
+  "builds": [
+    {
+      "kind": "RelWithDebInfo",
+      "directory": "/tmp/fbthrift-native-retirement-20261023",
+      "ctest_regex": "urmalab_native",
+      "passed": 2,
+      "failed": 0
+    },
+    {
+      "kind": "ASAN+UBSAN Debug",
+      "directory": "/tmp/fbthrift-native-retirement-asan-20261023",
+      "ctest_regex": "urmalab_native",
+      "passed": 2,
+      "failed": 0,
+      "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1",
+      "leak_detection_limit": "Existing final async-consumer-death test intentionally retains unacknowledged SDK objects and context until process exit; no claim of full leak testing"
+    }
+  ],
+  "new_cases": {
+    "modes": [
+      "send",
+      "write_imm",
+      "read"
+    ],
+    "injected_failures_each_mode": [
+      "modify_jetty",
+      "wait_jfc_error",
+      "wait_jfc_zero_ERESTARTSYS512",
+      "poll_jfc_error",
+      "poll_jfc_full_batch",
+      "flush_jetty_error",
+      "flush_jetty_full_batch",
+      "unbind_jetty",
+      "delete_jetty"
+    ],
+    "consecutive_failures_per_case": 2,
+    "additional": [
+      "all injected failures preserve SDK live object count",
+      "retry completes and releases current stage gauge",
+      "success does not inflate attempts/completions",
+      "two providers share peer_quiescence gauge without retry inflation (bulk modes)",
+      "19 notification records require bounded drains and then explicit empty proof",
+      "async consumer death exposes reason and does not delete/unregister"
+    ]
+  },
+  "diagnostic_semantics": {
+    "retire_attempts": "shared-pool provider calls before first success, including retries; may include failed preparations",
+    "retire_completions": "shared-pool providers first successful retirement; not equal to reclaimed windows",
+    "retire_pending_STAGE": "gauge of providers whose current retirement stage is STAGE; updated before a potentially blocking SDK call; a snapshot cannot distinguish active call from returned failure alone",
+    "retire_blocked_STAGE": "cumulative attempts returning false at STAGE, not count of distinct failing connections",
+    "locks": "retirementMutex only on cold retirement/stage changes and snapshot; never in post/poll data paths; never held across SDK call",
+    "consistency": "retirement metrics form one locked snapshot; membership/cache/memory groups are separate instants",
+    "scope_limit": "process pool snapshots only; private-pool metrics are disabled/unavailable; async ACK shutdown of entire pool is not covered by connection-stage counters"
+  },
+  "target_execution": "none",
+  "hardware_throughput_claim": "none",
+  "initial_test_correction": "First local test wrongly expected SEND endpoint() to require a peer DMA-quiescence proof. Existing NativeProvider sets exposed_ only for bulk exported regions. Corrected test to enforce peer proof on WRITE/READ; no production logic changed for that correction."
+}

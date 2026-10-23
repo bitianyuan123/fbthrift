@@ -1,5 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #pragma once
+#include <array>
 #include <string>
 #include "Core.h"
 
@@ -19,12 +20,29 @@ struct NativeConfig {
   int32_t cqModerationCount{-1};
   int32_t cqModerationPeriodUs{-1};
 };
+// Cold retirement stages. A pending provider may be inside an SDK call or
+// waiting to retry that stage. Blocked counts are attempts, not connections.
+enum class NativeRetireStage : size_t {
+  AsyncConsumerDead, PeerQuiescence, JettyError,
+  NotificationDrain, NotificationEmpty, CqDrain, CqEmpty, Flush, FlushEmpty,
+  Unbind, DeleteJetty, UnimportJetty, DeleteJfr, UnimportSegment,
+  UnregisterSegment, DeleteJfc, DeleteJfce, DeleteContext, Count
+};
+inline constexpr std::array<const char*, size_t(NativeRetireStage::Count)>
+    kNativeRetireStageNames{
+        "async_consumer_dead", "peer_quiescence", "jetty_error",
+        "notification_drain", "notification_empty", "cq_drain", "cq_empty",
+        "flush", "flush_empty", "unbind", "delete_jetty", "unimport_jetty",
+        "delete_jfr", "unimport_segment", "unregister_segment", "delete_jfc",
+        "delete_jfce", "delete_context"};
 struct NativePoolSnapshot {
   uint64_t contextsCreated{}, registrations{}, registeredBytes{};
   uint64_t importHits{}, importMisses{}, importEvictions{}, importFailures{};
   uint64_t importCalls{}, importSuccesses{};
   uint64_t importedEntries{}, importedActiveRefs{}, connectionsActive{};
   uint64_t asyncEvents{}, asyncFaults{};
+  uint64_t retireAttempts{}, retireCompletions{};
+  std::array<uint64_t, size_t(NativeRetireStage::Count)> retirePending{}, retireBlocked{};
   bool failed{false};
   bool asyncConsumerDead{false};
 };

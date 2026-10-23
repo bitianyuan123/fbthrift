@@ -8,6 +8,7 @@
 #include <sys/eventfd.h>
 #include <unistd.h>
 #include <algorithm>
+#include <bit>
 #include <cassert>
 #include <chrono>
 #include <cerrno>
@@ -47,21 +48,54 @@ Config checkedConfig(Config c, bool processPool = false) {
 }
 } // namespace
 uint32_t get32(const std::byte* p) noexcept {
+  // Wire headers need not be naturally aligned. memcpy permits an exact-width
+  // load without alignment or aliasing assumptions; byteswap preserves network
+  // byte order. Keep the byte path for a mixed-endian target.
+  if constexpr (std::endian::native == std::endian::little ||
+                std::endian::native == std::endian::big) {
+    uint32_t n;
+    std::memcpy(&n, p, sizeof(n));
+    if constexpr (std::endian::native == std::endian::little)
+      n = __builtin_bswap32(n);
+    return n;
+  }
   uint32_t n = 0;
   for (unsigned i = 0; i < 4; ++i)
     n = (n << 8) | uint8_t(p[i]);
   return n;
 }
 uint64_t get64(const std::byte* p) noexcept {
+  if constexpr (std::endian::native == std::endian::little ||
+                std::endian::native == std::endian::big) {
+    uint64_t n;
+    std::memcpy(&n, p, sizeof(n));
+    if constexpr (std::endian::native == std::endian::little)
+      n = __builtin_bswap64(n);
+    return n;
+  }
   return (uint64_t(get32(p)) << 32) | get32(p + 4);
 }
 void put32(std::byte* p, uint32_t n) noexcept {
+  if constexpr (std::endian::native == std::endian::little ||
+                std::endian::native == std::endian::big) {
+    if constexpr (std::endian::native == std::endian::little)
+      n = __builtin_bswap32(n);
+    std::memcpy(p, &n, sizeof(n));
+    return;
+  }
   for (int i = 3; i >= 0; --i) {
     p[i] = std::byte(n & 255);
     n >>= 8;
   }
 }
 void put64(std::byte* p, uint64_t n) noexcept {
+  if constexpr (std::endian::native == std::endian::little ||
+                std::endian::native == std::endian::big) {
+    if constexpr (std::endian::native == std::endian::little)
+      n = __builtin_bswap64(n);
+    std::memcpy(p, &n, sizeof(n));
+    return;
+  }
   put32(p, uint32_t(n >> 32));
   put32(p + 4, uint32_t(n));
 }

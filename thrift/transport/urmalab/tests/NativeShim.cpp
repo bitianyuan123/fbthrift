@@ -45,6 +45,12 @@ uint32_t pendingNotifications = 0;
 uint32_t nullNotificationIndex = UINT32_MAX;
 urma_cr_t completion{};
 bool completionPending = false;
+uint32_t retireFault = 0, retireFaultCount = 0;
+bool failRetirement(uint32_t operation) {
+  if (retireFault != operation || !retireFaultCount) return false;
+  --retireFaultCount;
+  return true;
+}
 
 bool check(bool valid) {
   if (!valid)
@@ -125,6 +131,7 @@ void urmalab_shim_reset() {
   notificationJfc = nullptr; pendingNotifications = 0;
   nullNotificationIndex = UINT32_MAX;
   completion = {}; completionPending = false;
+  retireFault = retireFaultCount = 0;
 }
 void urmalab_shim_expect(
     uint32_t opcode, uint32_t count, uint32_t signal_mask, uint32_t fence) {
@@ -184,6 +191,11 @@ void urmalab_shim_cleanup_errno(int32_t error) {
 void urmalab_shim_fail_async_get(int32_t enabled) {
   std::lock_guard guard(mutex);
   failAsyncGet = enabled != 0;
+}
+void urmalab_shim_retire_fault(uint32_t operation, uint32_t count) {
+  std::lock_guard guard(mutex);
+  retireFault = operation;
+  retireFaultCount = count;
 }
 void urmalab_shim_limits(uint64_t message, uint32_t read, uint32_t write) {
   std::lock_guard guard(mutex);
@@ -335,12 +347,14 @@ urma_jetty_t* urma_create_jetty(urma_context_t* c, urma_jetty_cfg_t* config) {
 }
 urma_status_t urma_modify_jetty(urma_jetty_t* j, urma_jetty_attr_t* attr) {
   std::lock_guard guard(mutex);
+  if (failRetirement(SHIM_RETIRE_MODIFY_JETTY)) return URMA_FAIL;
   return check(j && attr && (attr->mask & JETTY_STATE) &&
                attr->state == URMA_JETTY_STATE_ERROR) ? URMA_SUCCESS : URMA_EINVAL;
 }
 urma_status_t urma_delete_jetty(urma_jetty_t* j) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_JETTY_DELETE_CALLS];
+  if (failRetirement(SHIM_RETIRE_DELETE_JETTY)) return URMA_FAIL;
   check(j && !j->remote_jetty);
   for (const auto& record : events)
     if (record.state && record.event.element.jetty == j) return URMA_FAIL;
@@ -379,14 +393,17 @@ urma_status_t urma_bind_jetty(urma_jetty_t* j, urma_target_jetty_t* r) {
 urma_status_t urma_unbind_jetty(urma_jetty_t* j) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_UNBIND_CALLS];
+  if (failRetirement(SHIM_RETIRE_UNBIND)) return URMA_FAIL;
   if (!check(j && j->remote_jetty))
     return URMA_EINVAL;
   j->remote_jetty = nullptr;
   return URMA_SUCCESS;
 }
-int urma_flush_jetty(urma_jetty_t*, int, urma_cr_t*) {
+int urma_flush_jetty(urma_jetty_t*, int count, urma_cr_t*) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_FLUSH_CALLS];
+  if (failRetirement(SHIM_RETIRE_FLUSH_ERROR)) return -1;
+  if (failRetirement(SHIM_RETIRE_FLUSH_FULL)) return count;
   return 0;
 }
 urma_target_seg_t* urma_register_seg(urma_context_t* c, urma_seg_cfg_t* config) {
@@ -560,6 +577,8 @@ urma_status_t urma_post_jfr_wr(
 int urma_poll_jfc(urma_jfc_t*, int capacity, urma_cr_t* out) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_POLL_CALLS];
+  if (failRetirement(SHIM_RETIRE_POLL_ERROR)) return -1;
+  if (failRetirement(SHIM_RETIRE_POLL_FULL)) return capacity;
   if (completionPending && capacity > 0) {
     out[0].user_ctx = completion.user_ctx;
     out[0].completion_len = completion.completion_len;
@@ -585,6 +604,9 @@ int urma_wait_jfc(urma_jfce_t* jfce, uint32_t capacity, int timeout, urma_jfc_t*
   ++stats[SHIM_WAIT_CALLS];
   stats[SHIM_LAST_WAIT_CAPACITY] = capacity;
   check(timeout == 0);
+  if (failRetirement(SHIM_RETIRE_WAIT_ERROR)) { errno = EIO; return -1; }
+  // URMA documents zero plus ERESTARTSYS as interrupted, not an empty proof.
+  if (failRetirement(SHIM_RETIRE_WAIT_INTERRUPTED)) { errno = 512; return 0; }
   if (!notificationJfc || notificationJfc->jfc_cfg.jfce != jfce) return 0;
   auto n = std::min(capacity, pendingNotifications);
   for (uint32_t i = 0; i < n; ++i)

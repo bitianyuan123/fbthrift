@@ -502,7 +502,14 @@ POOL_COUNTERS = {
     "import_hits", "import_misses", "import_evictions", "import_failures",
     "import_calls", "import_successes",
     "async_events", "async_faults", "tx_acquire_misses", "receive_window_misses",
-}
+    "retire_attempts", "retire_completions",
+} | {"retire_blocked_" + stage for stage in (
+    "async_consumer_dead", "peer_quiescence", "jetty_error",
+    "notification_drain", "notification_empty", "cq_drain", "cq_empty",
+    "flush", "flush_empty", "unbind", "delete_jetty", "unimport_jetty",
+    "delete_jfr", "unimport_segment", "unregister_segment", "delete_jfc",
+    "delete_jfce", "delete_context",
+)}
 
 
 def pool_snapshots(records):
@@ -598,6 +605,11 @@ def pool_snapshots(records):
                                       and r.get("enabled") is False for r in records),
             "counter_semantics": {
                 "contexts_created": "successful SDK create_context calls",
+                "retire_attempts": "provider retirement calls before first success; retries included",
+                "retire_completions": "first successful provider retire; may include incomplete prepare; not equal to released RX windows",
+                "retire_blocked": "cumulative attempts returning false at the named stage; not failed connection counts",
+                "retire_pending": "gauge of providers in or waiting at the named stage; may be inside a synchronous SDK call",
+                "quarantined_receive_windows": "retained windows after a retirement failure; successful retirement can still retain external references",
                 "registrations": "successful SDK register_seg calls; not call attempts",
                 "registered_bytes": "cumulative registered ranges; overlapping LOCAL_ONLY/exported ranges are counted twice",
                 "import_hits_misses": "cache lookup counters; not assumed to equal SDK import calls",
@@ -634,7 +646,7 @@ def process_memory(records):
     processes = []
     for (host, role, pid, start_ticks), snapshots in sorted(groups.items()):
         fields = {}
-        for field in ("VmRSS", "VmHWM", "VmSize", "VmLck", "VmHugetlb", "Pss",
+        for field in ("VmRSS", "VmHWM", "VmSize", "VmLck", "HugetlbPages", "Pss",
                       "Shared_Hugetlb", "Private_Hugetlb"):
             values = [r[field] for r in snapshots if type(r.get(field)) is int]
             fields[field] = {
@@ -646,7 +658,7 @@ def process_memory(records):
         processes.append({"host_id": host, "role": role, "pid": pid, "start_ticks": start_ticks,
                           "snapshots": len(snapshots), "fields": fields})
     return {"status": "observed" if processes else "not_collected", "processes": processes,
-            "note": "VmHWM includes startup/prewarm; RSS/PSS do not include all hugetlb memory, read VmHugetlb and smaps hugetlb fields separately; samples can miss peaks; independent process peaks are not summed"}
+            "note": "VmHWM includes startup/prewarm; RSS/PSS do not include all hugetlb memory, read status HugetlbPages and smaps hugetlb fields separately (do not add them together); samples can miss peaks; independent process peaks are not summed"}
 
 
 def read_jsonl(path):

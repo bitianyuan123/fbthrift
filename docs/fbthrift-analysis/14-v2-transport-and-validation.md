@@ -357,5 +357,26 @@ returnSlot(slot):
 跨线程位图原子、pool强引用和lease发布顺序均保留。Folly升级若改变单次PMR分配尺寸/次数，会显式失败，不隐式回退到热路径heap。
 两个新增寿命回归及错误提前发布变异见[本地验证](validation/20261023-targeted-optimization.json)。
 
-这两项不改变Rocket帧、SEND/WRITE/READ控制消息、信用、池注册和默认轮询；目标性能收益需要19章定向对照，
-不能借当前旧制品的record百分比推导。IRQ解析和打印工具修复不改变传输协议，旧IRQ partial仍保留原状。
+这两项不改变Rocket帧、SEND/WRITE/READ控制消息、信用、池注册和默认轮询。0925/0949已完成目标功能及定向对照，
+小包C1改善、K4 SEND基本不变，见30章；不能借旧制品的record百分比推导独立收益。IRQ解析目标已有效，旧partial原件仍保留原状。
+
+## 14.10 20261023 定向验收后的协议字段读写
+
+[30章](30-20261023-focused-performance-analysis.md)的新制品record显示2MiB SEND的`get64`仍占client5.53%、server3.79% self。
+SEND每个小片段都要解析协议头；批量post和选择性CQE减少提交/完成次数，但不消除逐片头部处理。
+[Core](../../thrift/transport/urmalab/Core.cpp)将固定宽整数读写改为以下形式：
+
+```cpp
+// 代码节选；mixed-endian保留原逐字节回退。
+uint64_t n;
+std::memcpy(&n, p, sizeof(n));  // 允许非自然对齐，不把byte*强转为uint64_t*
+if constexpr (std::endian::native == std::endian::little)
+  n = __builtin_bswap64(n);
+return n;
+```
+
+32位及put方向同理。读取宽度仍严格为4/8字节，没有改变wire格式、校验、消息次数或payload拷贝。
+这不是免序列化；普通Thrift对象仍按协议编码。`memcpy`在此是固定宽安全访问的C++表达，不是新增大块staging。
+[测试](../../thrift/transport/urmalab/tests/CoreTest.cpp)使用文字黄金字节、16种偏移、边界值和写入哨兵，不只检验互逆round-trip。
+[局部微基准](validation/20261023-core-wire-integers/README.md)在x86上减少helper成本；不作为ARM/UB或RPC收益证明。
+上一14.9补丁已由0925/0949目标日志验收；本节新代码尚待19章E目标对照。

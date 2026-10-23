@@ -262,3 +262,35 @@ PROF/perf/BPF 应分别采集 setup executor、owner EventBase 和后台回收/�
 本轮最终构建包含 client/server、ProtocolBench 和全部相关测试目标。最终二进制的 9 次测试运行、15 项 TCP 功能回归、6 项无硬件握手检查均通过；共享池/Core、Native SDK shim、预备连接容器另通过 ASAN/UBSAN 检查。51 项采集工具测试、11 项部署入口测试通过。完整记录见 [工程状态](engineering-status.json) 和 [本轮验证清单](/root/redis_dev/.build-fbthrift-lab/process-pool-validation/validation.json)。
 
 Native shim 在每种模式的 25 次短连接测试中检查到：同一进程池只创建 1 个 context；SEND 注册 1 次，READ/WRITE 注册 2 次；同一远端池的大块传输 segment 只导入 1 次。这些是 SDK 调用次数断言，不是设备耗时测量。195 组计划目前仅完成生成与参数校验，所用 base 是本地验证 fixture；在目标机执行前，必须从该机已经成功的双机计划重新生成。
+
+## 15.10 20261023 池数值与退役诊断
+
+[30章](30-20261023-focused-performance-analysis.md)补回旧54项池数值。共享pool的context=1、SEND注册1/bulk注册2，
+bulk 20次建链仅一次成功segment import、19次cache hit；prepared连接将后续setup降到约0.67–0.72ms。
+该计时不包含进程prewarm，setup也不等于首RPC。不同peer/权限域仍需独立导入。
+
+churn K4末快照`receive_windows_in_use=20`、`quarantined_receive_windows=16`，
+不能从关闭成功判定全部内存已回收，也不能只凭末态判永久泄漏。
+`Resources`首次retire失败会增加隔离窗口数，成功retire后若外部lease/IOBuf引用仍在，窗口直到最终析构才归还。
+
+[NativeProvider](../../thrift/transport/urmalab/NativeProvider.cpp)和[benchmark输出](../../thrift/benchmark/transport_lab/TransportConfig.h)
+新增进程池冷路径诊断：
+
+```cpp
+retire_attempts++;                     // 含重试；成功后再次调用不累加
+stage(delete_jetty);                   // 进入可能同步等待的SDK调用前发布阶段
+if (delete_jetty(...) != success) {
+  retire_blocked_delete_jetty++;        // 事件累计，不是失败连接数
+  return false;                       // 保留DMA隔离，不假装资源已经安全
+}
+// 所有原有条件满足：清除pending阶段，retire_completions++，只记首次成功。
+```
+
+阶段覆盖peer quiescence、异步事件消费者、jetty转ERROR、通知排空、CQ排空、flush、unbind和各SDK对象删除。
+`retire_pending_*`是当前阶段gauge，既包括等待下一次重试，也包括正在SDK调用中；`retire_blocked_*`是返回false累计数。
+completion包括未完成prepare的provider，因此不能直接与接收窗口相减。快照和状态迁移使用独立冷路径mutex；
+post/poll热路径不增加锁或原子，原完成、ACK、故障隔离条件均保留。
+
+[六条件工具](../../tools/fbthrift-lab/retirement_workflow.py)沿用旧K4共享池churn/churn-pause合同，
+默认只生成，显式`--execute`串行运行并打印identity/pool。它用于确定阻塞阶段，不是长稳验收；
+完成后再决定是否需要延长停止后观测或修复具体回收路径。操作与生命周期见[19章E](19-performance-diagnostics-workflow.md)。

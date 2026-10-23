@@ -510,3 +510,17 @@ Rocket SETUP/RPC，TCP 本地 close 和 URMA 协议关闭回调也不是同一�
 - `tuning_plans.py CONTROL_PLAN --kind io-threads|allocator --output NEW`：只生成新计划与预算；增加 `--execute` 才启动双机、分析并分页打印。三次重复、固定全局负载、两端配置身份与失败状态均保留。完整执行块、依赖、运行时间及 allocator 对照限制见[指南第 4 节](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#4-本轮优化后的线程与分配器对照)。
 
 新完整工作流结束后执行 `next_step.py print-workflow --workflow RESULT`，按该目录自身的选中计划自动打印全部数值及缺项；不使用旧 `terminal-next-step.json`。可以按 `--section cpu|app|transport|threads|os|record|bpf-syscalls|bpf-offcpu|identity` 分节回传。详见[指南 1.1](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#11-新工作流结束后一键打印完整数值)。
+
+
+### 2026-10-23 定向验收与短链原因
+
+[30章](../../docs/fbthrift-analysis/30-20261023-focused-performance-analysis.md)读取四份A–C终端日志，
+`focused_terminal_analysis.py`按source/run identity区分control、app、OS和record，不合并P99。
+D轮询8/32/64正在执行，当前不要更新目标工具、二进制或启动并行负载。
+
+`retirement_workflow.py SAVED_WORKFLOW --output NEW_DIRECTORY`只生成6项计划：
+原v3-churn/churn-pause中K4、共享池、prepared0的SEND/WRITE/READ，保持原连接轮数、pause和业务合同。
+显式`--execute`串行运行、打印identity和池数值，首个runner失败后停止后续计划；源目录/原件不改。
+新诊断字段`retire_pending_*`为gauge，`retire_blocked_*`/attempts/completions为累计counter，缺失不补零。
+内存读取真实`HugetlbPages`，与smaps的Hugetlb字段分别呈现、不相加。
+[操作及生命周期](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)给出D结束后衔接步骤。

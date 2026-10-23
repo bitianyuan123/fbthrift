@@ -1,0 +1,931 @@
+{
+  "scope": "wire integer helpers without LTO; not ARM/UB RPC performance",
+  "baseline": "552323e72a52a71b0a7ae9de839df4b868ad51d2",
+  "compiler": "c++ (Debian 14.2.0-19) 14.2.0",
+  "flags": [
+    "-std=c++20",
+    "-O2",
+    "-g1",
+    "-fno-omit-frame-pointer",
+    "-pthread"
+  ],
+  "host": "x86_64",
+  "cpu_affinity": [
+    0
+  ],
+  "benchmark_sha256": "eea784ec85566c044be220238848cdca58574a3e1fb48ce804bd33ef9f6d11f1",
+  "current_head": "552323e72a52a71b0a7ae9de839df4b868ad51d2",
+  "execution_order": [
+    "before",
+    "after",
+    "after",
+    "before",
+    "before",
+    "after"
+  ],
+  "runs": {
+    "before": [
+      {
+        "operation": "get32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.60231,
+          2.58973,
+          2.61103,
+          2.59398,
+          2.58941,
+          2.59292,
+          2.59291
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.60351,
+          2.58998,
+          2.60247,
+          2.59313,
+          2.58783,
+          2.59318,
+          2.59306
+        ],
+        "checksum": 42662259343715000,
+        "execution_sequence": 0
+      },
+      {
+        "operation": "get64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          3.6084,
+          3.88455,
+          3.8829,
+          4.59646,
+          5.6499,
+          5.30958,
+          4.54208
+        ],
+        "thread_cpu_ns_per_operation": [
+          3.5943,
+          3.88473,
+          3.88325,
+          4.59702,
+          5.65076,
+          5.23643,
+          4.54243
+        ],
+        "checksum": 5631186003267146104,
+        "execution_sequence": 0
+      },
+      {
+        "operation": "put32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.61976,
+          2.63509,
+          2.59647,
+          2.59164,
+          2.59003,
+          2.59067,
+          2.59214
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.62,
+          2.63556,
+          2.59678,
+          2.59188,
+          2.59022,
+          2.59084,
+          2.59262
+        ],
+        "checksum": 0,
+        "execution_sequence": 0
+      },
+      {
+        "operation": "put64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.91368,
+          3.23526,
+          3.28327,
+          3.26889,
+          3.26478,
+          3.23564,
+          3.24935
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.91395,
+          3.23541,
+          3.28083,
+          3.26922,
+          3.26523,
+          3.23582,
+          3.23463
+        ],
+        "checksum": 21010000,
+        "execution_sequence": 0
+      },
+      {
+        "operation": "send_header_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          11.3342,
+          11.6527,
+          11.7455,
+          11.6689,
+          11.6403,
+          11.6891,
+          11.6688
+        ],
+        "thread_cpu_ns_per_operation": [
+          11.3345,
+          11.6531,
+          11.7459,
+          11.6691,
+          11.6408,
+          11.6719,
+          11.6693
+        ],
+        "checksum": 17818736709080427680,
+        "execution_sequence": 0
+      },
+      {
+        "operation": "read_offer_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          21.3669,
+          21.6787,
+          21.7582,
+          21.7487,
+          21.8958,
+          25.6393,
+          22.1835
+        ],
+        "thread_cpu_ns_per_operation": [
+          21.3675,
+          21.6794,
+          21.744,
+          21.7493,
+          21.8621,
+          25.6227,
+          22.1801
+        ],
+        "checksum": 8987733647341592840,
+        "execution_sequence": 0
+      },
+      {
+        "operation": "get32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.60486,
+          3.0007,
+          2.59914,
+          2.59145,
+          2.62674,
+          2.6005,
+          2.59655
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.60657,
+          3.00119,
+          2.59953,
+          2.59162,
+          2.61923,
+          2.60079,
+          2.59687
+        ],
+        "checksum": 42662259343715000,
+        "execution_sequence": 3
+      },
+      {
+        "operation": "get64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          3.58504,
+          3.89389,
+          3.88249,
+          3.87654,
+          3.88156,
+          3.89001,
+          3.88281
+        ],
+        "thread_cpu_ns_per_operation": [
+          3.58258,
+          3.89408,
+          3.88281,
+          3.87676,
+          3.88171,
+          3.89023,
+          3.88306
+        ],
+        "checksum": 5631186003267146104,
+        "execution_sequence": 3
+      },
+      {
+        "operation": "put32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.58952,
+          2.6073,
+          2.58606,
+          2.58601,
+          2.59352,
+          2.5855,
+          2.77089
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.58984,
+          2.59173,
+          2.58621,
+          2.58625,
+          2.59388,
+          2.58568,
+          2.70293
+        ],
+        "checksum": 0,
+        "execution_sequence": 3
+      },
+      {
+        "operation": "put64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          4.03232,
+          4.12656,
+          4.32119,
+          4.33235,
+          3.24523,
+          3.25958,
+          3.26175
+        ],
+        "thread_cpu_ns_per_operation": [
+          4.03307,
+          4.12736,
+          4.32197,
+          4.333,
+          3.24551,
+          3.25992,
+          3.26197
+        ],
+        "checksum": 21010000,
+        "execution_sequence": 3
+      },
+      {
+        "operation": "send_header_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          11.351,
+          11.6544,
+          12.0779,
+          11.677,
+          11.9965,
+          11.7999,
+          11.6532
+        ],
+        "thread_cpu_ns_per_operation": [
+          11.3514,
+          11.6548,
+          12.0623,
+          11.6774,
+          11.9971,
+          11.7979,
+          11.6537
+        ],
+        "checksum": 17818736709080427680,
+        "execution_sequence": 3
+      },
+      {
+        "operation": "read_offer_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          21.4561,
+          21.7004,
+          21.7297,
+          21.7511,
+          21.7193,
+          22.7645,
+          22.0376
+        ],
+        "thread_cpu_ns_per_operation": [
+          21.4374,
+          21.7009,
+          21.7301,
+          21.7366,
+          21.7199,
+          22.6951,
+          22.0216
+        ],
+        "checksum": 8987733647341592840,
+        "execution_sequence": 3
+      },
+      {
+        "operation": "get32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.59767,
+          2.6157,
+          2.59513,
+          2.58796,
+          2.58781,
+          2.59891,
+          2.5912
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.59883,
+          2.60799,
+          2.59532,
+          2.58818,
+          2.58799,
+          2.59717,
+          2.58934
+        ],
+        "checksum": 42662259343715000,
+        "execution_sequence": 4
+      },
+      {
+        "operation": "get64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          3.56969,
+          4.21217,
+          3.88406,
+          3.90533,
+          3.90435,
+          3.88988,
+          3.87937
+        ],
+        "thread_cpu_ns_per_operation": [
+          3.56988,
+          4.21263,
+          3.88437,
+          3.90569,
+          3.90475,
+          3.89008,
+          3.87961
+        ],
+        "checksum": 5631186003267146104,
+        "execution_sequence": 4
+      },
+      {
+        "operation": "put32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.59109,
+          2.58953,
+          2.58605,
+          2.59336,
+          2.92559,
+          2.5956,
+          2.61536
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.59142,
+          2.58981,
+          2.58619,
+          2.59385,
+          2.92598,
+          2.59585,
+          2.60008
+        ],
+        "checksum": 0,
+        "execution_sequence": 4
+      },
+      {
+        "operation": "put64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          2.91692,
+          3.24091,
+          3.23494,
+          3.23274,
+          3.23635,
+          3.24338,
+          3.25012
+        ],
+        "thread_cpu_ns_per_operation": [
+          2.91726,
+          3.23921,
+          3.23516,
+          3.23296,
+          3.23652,
+          3.24374,
+          3.25035
+        ],
+        "checksum": 21010000,
+        "execution_sequence": 4
+      },
+      {
+        "operation": "send_header_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          11.8331,
+          11.6716,
+          11.6734,
+          11.6913,
+          11.6788,
+          11.6779,
+          11.6649
+        ],
+        "thread_cpu_ns_per_operation": [
+          11.8338,
+          11.6719,
+          11.6706,
+          11.677,
+          11.6766,
+          11.6782,
+          11.6654
+        ],
+        "checksum": 17818736709080427680,
+        "execution_sequence": 4
+      },
+      {
+        "operation": "read_offer_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          21.3746,
+          21.752,
+          21.7212,
+          21.7258,
+          21.8637,
+          22.8457,
+          21.7128
+        ],
+        "thread_cpu_ns_per_operation": [
+          21.3752,
+          21.7374,
+          21.719,
+          21.7266,
+          21.8493,
+          22.8426,
+          21.7133
+        ],
+        "checksum": 8987733647341592840,
+        "execution_sequence": 4
+      }
+    ],
+    "after": [
+      {
+        "operation": "get32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.63177,
+          1.62671,
+          1.62334,
+          1.62502,
+          1.64237,
+          1.62127,
+          1.62048
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.63313,
+          1.6227,
+          1.62353,
+          1.62519,
+          1.63796,
+          1.62148,
+          1.62071
+        ],
+        "checksum": 42662259343715000,
+        "execution_sequence": 1
+      },
+      {
+        "operation": "get64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.62877,
+          1.95114,
+          1.94739,
+          1.96693,
+          2.15077,
+          2.38783,
+          2.37861
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.62893,
+          1.95137,
+          1.9477,
+          1.96726,
+          2.15179,
+          2.3885,
+          2.37927
+        ],
+        "checksum": 5631186003267146104,
+        "execution_sequence": 1
+      },
+      {
+        "operation": "put32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.66765,
+          1.72518,
+          1.63367,
+          1.63472,
+          1.6177,
+          1.62016,
+          1.62237
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.66831,
+          1.72553,
+          1.63399,
+          1.61846,
+          1.6181,
+          1.61861,
+          1.62253
+        ],
+        "checksum": 0,
+        "execution_sequence": 1
+      },
+      {
+        "operation": "put64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.61849,
+          1.95664,
+          1.94287,
+          1.93976,
+          1.94335,
+          1.93834,
+          1.94123
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.61877,
+          1.957,
+          1.94314,
+          1.94005,
+          1.94357,
+          1.93848,
+          1.94135
+        ],
+        "checksum": 21010000,
+        "execution_sequence": 1
+      },
+      {
+        "operation": "send_header_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          5.50471,
+          5.87522,
+          5.8282,
+          5.82098,
+          5.82454,
+          5.8224,
+          5.81799
+        ],
+        "thread_cpu_ns_per_operation": [
+          5.50138,
+          5.87568,
+          5.82849,
+          5.82133,
+          5.82479,
+          5.82271,
+          5.81826
+        ],
+        "checksum": 17818736709080427680,
+        "execution_sequence": 1
+      },
+      {
+        "operation": "read_offer_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          9.71331,
+          10.032,
+          10.0217,
+          10.0324,
+          10.0442,
+          10.0442,
+          10.0316
+        ],
+        "thread_cpu_ns_per_operation": [
+          9.69787,
+          10.0305,
+          10.0221,
+          10.0301,
+          10.0448,
+          10.0448,
+          10.032
+        ],
+        "checksum": 8987733647341592840,
+        "execution_sequence": 1
+      },
+      {
+        "operation": "get32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.62943,
+          1.62038,
+          1.64197,
+          1.67245,
+          1.62844,
+          1.61658,
+          1.63209
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.63065,
+          1.62056,
+          1.63717,
+          1.65704,
+          1.62872,
+          1.61672,
+          1.6325
+        ],
+        "checksum": 42662259343715000,
+        "execution_sequence": 2
+      },
+      {
+        "operation": "get64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.73581,
+          1.94116,
+          1.94919,
+          1.94253,
+          1.94104,
+          1.95947,
+          1.94321
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.73621,
+          1.94138,
+          1.9494,
+          1.94273,
+          1.9412,
+          1.95992,
+          1.94342
+        ],
+        "checksum": 5631186003267146104,
+        "execution_sequence": 2
+      },
+      {
+        "operation": "put32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.62318,
+          1.62264,
+          1.62704,
+          1.63013,
+          1.62755,
+          1.64091,
+          1.63476
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.62355,
+          1.62304,
+          1.62739,
+          1.63033,
+          1.62776,
+          1.64128,
+          1.63504
+        ],
+        "checksum": 0,
+        "execution_sequence": 2
+      },
+      {
+        "operation": "put64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.65257,
+          1.95215,
+          1.93823,
+          1.94496,
+          1.94513,
+          1.94014,
+          1.93764
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.65277,
+          1.9524,
+          1.93848,
+          1.9423,
+          1.94541,
+          1.94036,
+          1.93779
+        ],
+        "checksum": 21010000,
+        "execution_sequence": 2
+      },
+      {
+        "operation": "send_header_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          5.49796,
+          5.82162,
+          5.85137,
+          5.82353,
+          5.83426,
+          5.81822,
+          5.81944
+        ],
+        "thread_cpu_ns_per_operation": [
+          5.49673,
+          5.82181,
+          5.85167,
+          5.82384,
+          5.81996,
+          5.81847,
+          5.81977
+        ],
+        "checksum": 17818736709080427680,
+        "execution_sequence": 2
+      },
+      {
+        "operation": "read_offer_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          9.79023,
+          10.0352,
+          10.2991,
+          10.0478,
+          10.126,
+          10.0693,
+          10.0311
+        ],
+        "thread_cpu_ns_per_operation": [
+          9.79075,
+          10.0356,
+          10.2217,
+          10.0483,
+          10.1265,
+          10.0539,
+          10.0315
+        ],
+        "checksum": 8987733647341592840,
+        "execution_sequence": 2
+      },
+      {
+        "operation": "get32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.61821,
+          1.61655,
+          1.62248,
+          1.72394,
+          1.67306,
+          1.6327,
+          1.62337
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.61949,
+          1.61673,
+          1.62282,
+          1.7188,
+          1.67335,
+          1.63308,
+          1.62364
+        ],
+        "checksum": 42662259343715000,
+        "execution_sequence": 5
+      },
+      {
+        "operation": "get64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.64141,
+          1.95262,
+          1.93987,
+          1.94193,
+          1.94041,
+          1.94703,
+          1.9387
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.62596,
+          1.95295,
+          1.94012,
+          1.94208,
+          1.94063,
+          1.9472,
+          1.93895
+        ],
+        "checksum": 5631186003267146104,
+        "execution_sequence": 5
+      },
+      {
+        "operation": "put32",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.61608,
+          1.61987,
+          1.61648,
+          1.6165,
+          1.61549,
+          1.6209,
+          1.61782
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.61624,
+          1.62003,
+          1.61663,
+          1.61667,
+          1.61569,
+          1.62111,
+          1.61804
+        ],
+        "checksum": 0,
+        "execution_sequence": 5
+      },
+      {
+        "operation": "put64",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          1.61587,
+          1.9415,
+          2.2389,
+          2.04907,
+          1.94782,
+          2.00018,
+          1.95798
+        ],
+        "thread_cpu_ns_per_operation": [
+          1.61602,
+          1.94169,
+          2.23984,
+          2.04688,
+          1.9481,
+          2.00056,
+          1.95824
+        ],
+        "checksum": 21010000,
+        "execution_sequence": 5
+      },
+      {
+        "operation": "send_header_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          5.50989,
+          5.84834,
+          5.84315,
+          5.82366,
+          5.82414,
+          5.877,
+          5.93247
+        ],
+        "thread_cpu_ns_per_operation": [
+          5.51011,
+          5.84864,
+          5.84341,
+          5.82402,
+          5.82437,
+          5.86091,
+          5.86789
+        ],
+        "checksum": 17818736709080427680,
+        "execution_sequence": 5
+      },
+      {
+        "operation": "read_offer_decode",
+        "iterations": 3000000,
+        "ns_per_operation": [
+          9.72676,
+          10.8399,
+          10.5346,
+          10.0249,
+          10.0413,
+          10.1181,
+          10.0619
+        ],
+        "thread_cpu_ns_per_operation": [
+          9.72728,
+          10.8408,
+          10.5353,
+          10.0253,
+          10.0417,
+          10.1033,
+          10.0624
+        ],
+        "checksum": 8987733647341592840,
+        "execution_sequence": 5
+      }
+    ]
+  },
+  "before_compile_argv": [
+    "c++",
+    "-std=c++20",
+    "-O2",
+    "-g1",
+    "-fno-omit-frame-pointer",
+    "-pthread",
+    "-I/tmp/fbthrift-core-wire-u4eyrq6u/before",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/before/Core.cpp",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/before/ArenaMemory.cpp",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/before/ProcessMemoryPool.cpp",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/before/benchmark.cpp",
+    "-o",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/before/benchmark"
+  ],
+  "before_source_sha256": "acd87ac662a2a5d39e00ea72212b848d53cb5ad803aafef912f95275e6106305",
+  "before_header_sha256": "0a13dc7ad8dce19d46d92396f8e23df525c5b1e55353d11a6be1d98bfa01778d",
+  "after_compile_argv": [
+    "c++",
+    "-std=c++20",
+    "-O2",
+    "-g1",
+    "-fno-omit-frame-pointer",
+    "-pthread",
+    "-I/tmp/fbthrift-core-wire-u4eyrq6u/after",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/after/Core.cpp",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/after/ArenaMemory.cpp",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/after/ProcessMemoryPool.cpp",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/after/benchmark.cpp",
+    "-o",
+    "/tmp/fbthrift-core-wire-u4eyrq6u/after/benchmark"
+  ],
+  "after_source_sha256": "005425c83c9916296ad654c8dcd7c24b9fd308b06dec868c75cddb444ada584b",
+  "after_header_sha256": "0a13dc7ad8dce19d46d92396f8e23df525c5b1e55353d11a6be1d98bfa01778d",
+  "checksums_match": true
+}

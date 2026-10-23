@@ -234,6 +234,52 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(client["fields"]["VmHWM"]["max_bytes"], 40 * 1024)
         self.assertNotIn("total_peak_bytes", result)
 
+    def test_retirement_retries_are_counters_pending_is_gauge(self):
+        result = lab.pool_snapshots([
+            snapshot(1, {"retire_attempts": 3, "retire_blocked_cq_empty": 2,
+                         "retire_pending_cq_empty": 1, "retire_completions": 0}),
+            snapshot(2, {"retire_attempts": 5, "retire_blocked_cq_empty": 3,
+                         "retire_pending_cq_empty": 0, "retire_completions": 1}),
+        ])
+        fields = result["pools"][0]["fields"]
+        self.assertEqual(fields["retire_attempts"]["delta"], 2)
+        self.assertEqual(fields["retire_blocked_cq_empty"]["delta"], 1)
+        self.assertEqual(fields["retire_completions"]["delta"], 1)
+        self.assertEqual(fields["retire_pending_cq_empty"]["last"], 0)
+        self.assertEqual(fields["retire_pending_cq_empty"]["sampled_max"], 1)
+        self.assertNotIn("delta", fields["retire_pending_cq_empty"])
+        self.assertNotIn("retire_blocked_delete_jetty", fields)
+        reset = lab.pool_snapshots([
+            snapshot(1, {"retire_blocked_delete_jetty": 2}),
+            snapshot(2, {"retire_blocked_delete_jetty": 1})])
+        reset_field = reset["pools"][0]["fields"]["retire_blocked_delete_jetty"]
+        self.assertEqual(reset_field["status"], "counter_reset_or_invalid")
+        self.assertIsNone(reset_field["delta"])
+
+    def test_linux_hugetlb_status_field_and_missing_are_distinct(self):
+        def proc(status, smaps=""):
+            return {"host_id": "host", "processes": {"client": {
+                "record_type": "proc_snapshot", "pid": 100,
+                "files": {"stat": {"values": {"start_ticks": 10}},
+                          "status": {"text": status},
+                          "smaps_rollup": {"text": smaps}}}}}
+        result = lab.process_memory([
+            proc("HugetlbPages: 2048 kB\n", "Private_Hugetlb: 2048 kB\n"),
+            proc("HugetlbPages: 4096 kB\n", "Private_Hugetlb: 4096 kB\n"),
+            proc("VmRSS: 1024 kB\n"),
+        ])
+        fields = result["processes"][0]["fields"]
+        self.assertEqual(fields["HugetlbPages"]["status"], "observed")
+        self.assertEqual(fields["HugetlbPages"]["max_bytes"], 4096 * 1024)
+        self.assertEqual(fields["Private_Hugetlb"]["max_bytes"], 4096 * 1024)
+        self.assertNotIn("VmHugetlb", fields)
+        absent = lab.process_memory([proc("VmRSS: 1024 kB\n")])["processes"][0]["fields"]
+        self.assertEqual(absent["HugetlbPages"]["status"], "not_collected")
+        self.assertIsNone(absent["HugetlbPages"]["max_bytes"])
+        zero = lab.process_memory([proc("HugetlbPages: 0 kB\n")])["processes"][0]["fields"]
+        self.assertEqual(zero["HugetlbPages"]["status"], "observed")
+        self.assertEqual(zero["HugetlbPages"]["max_bytes"], 0)
+
 
 class PlanTests(unittest.TestCase):
     def setUp(self):

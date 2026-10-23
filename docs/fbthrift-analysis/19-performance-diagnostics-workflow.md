@@ -1,19 +1,50 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：全景已完成，下一步改为只读补打印和定向验收。**
-[0837](../../tmp_log/20261023/0837-001) / [0840](../../tmp_log/20261023/0840-002) 对应
-`/home/bty/fbthrift_diag/panorama-MKmv3gTz/run`：31 功能、54 池实验、78 条件×6 层，共 553 项通过；
-record 和两层 BPF 都有双端有效结果。[29 章](29-20261023-performance-analysis.md)给出数值、时延区间、OS 与热点分析。
-不再默认执行下方历史全景启动块，也不重复打印已回传的 78 条件九节报告。
+**2026-10-23：A–C 已完成；D 正在执行轮询预算 8/32/64。** 当前分析见
+[30 章](30-20261023-focused-performance-analysis.md)；前一轮全景保留在[29 章](29-20261023-performance-analysis.md)。
 
-所有命令在 **server1** 执行，文件留在测试环境，只回传终端文本。负载运行期间保持两端 checkout、agent 和二进制稳定；
-开发端推送本身不会更新测试机。以下文件扫描、构建、部署与新实验均安排在现有采集结束之后。
-[构建依赖/在线与离线](../../tools/fbthrift-build/README.md)、[负载与同步/异步模式](../../thrift/benchmark/transport_lab/README.md)、
+| 步骤 | 已返回证据 | 当前动作 |
+|---|---|---|
+| A 只读补打印 | [0906](../../tmp_log/20261023/0906-003)：54 池数值、16 条件扩展 record、六层 936 端点身份 | 完成，不再整批打印 |
+| B 旧二进制对照 | [0921](../../tmp_log/20261023/0921-004)：12 条件×3=36 control | 完成；源码 HEAD 已更新但二进制仍旧，以 SHA256 为准 |
+| B 构建/部署/功能 | [0925](../../tmp_log/20261023/0925-005)：31 功能通过 | 完成，不能再把上一补丁写成“未目标验证” |
+| C 新二进制定向 | [0949](../../tmp_log/20261023/0949-006)：hotpath60 + large20，采集/打印均成功 | 完成；large 缺旧二进制三重复，不能当作完整前后对照 |
+| D 单变量轮询预算 | 用户确认正在跑 8/32/64；以上文件无 D 结果 | 让原任务完成，保存终端和实际输出目录；不重复启动 |
+
+所有命令在 **server1** 执行，原件留在测试环境，只回传终端文本。D 期间保持两端 checkout、agent、二进制和设备配置稳定。
+本地修改和推送不会自动更新测试机；**暂不在目标机 pull、构建、部署、同步工具或叠加 profiler**。
+[构建依赖/在线与离线](../../tools/fbthrift-build/README.md)、[benchmark 连接/线程/负载](../../thrift/benchmark/transport_lab/README.md)、
 [统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。
+
+## 当前执行顺序
+
+1. D 完成后先保存其自动打印：`focused_end`、每轮状态、两端制品/内核、预算条件、control 三重复、CPU、P99、OS/IRQ。
+   若当前命令仅选 control，不会自动追加 app/record/BPF；现阶段不用补齐全部六层。
+2. 先判断 8/32/64 的吞吐、CPU/RPC、P99 与公平性；同时受 25µs 时间预算限制，不能把次数上限当成实际完成轮数。
+   本轮不预先改默认值。没有 D 日志，不能判断它是否完成、是否健康或哪档最优。
+3. 新增协议整数编解码优化和退役原因计数，等待 D 结束后再按下面 E 验收；不同补丁与轮询参数分开比较。
+4. 优先处理短链隔离积压和 `ubase2-ceq-0` 中断归因。SDK spinlock 有后台恢复线程参与，不能直接开启 lock-free。
+   IRQ 是主机行级计数，不能把全部增量直接记到本 RPC 的 JFC；应用 `cq_event=0` 也不表示无设备中断。
+
+**D 的打印若已完整，不执行下面块。** 若终端被截断，用 D 实际启动输出中的目录，仅补打印一次。
+变量故意不自动选择“最新目录”，避免把其他实验当成 D。此步骤前台只读，读完退出，不启动 RPC/perf/BPF；读盘和终端输出也安排在 D 结束后。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_D_WORKFLOW=/填写本次D实际输出目录/run
+  test -f "$LAB_D_WORKFLOW/workflow-index.json"
+  python3 -B tools/fbthrift-lab/next_step.py print-workflow \
+    --workflow "$LAB_D_WORKFLOW" --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab
+)
+```
+
+不要执行旧 A–C 来“继续 D”。下面 A–C 保留为可复用的构建/对照步骤；这次实际完成情况以上表为准。
 
 ## A. 补打印已有证据，不重跑负载
 
-需要补的是 BPF 制品身份、54 项池实验的数值、IRQ partial 原因，以及重点条件更多符号。
+本节已在 0906 执行完成。以下解释和命令保留作参考，不作为当前待办。补打印内容是 BPF 制品身份、54 项池实验的数值、IRQ partial 原因，以及重点条件更多符号。
 旧打印的 identity 只覆盖前四层；新入口覆盖全部六层，完整时应读到 936 个端点元数据。
 池输出保留 setup/close 分布、每池注册/import/缓存/预备连接计数与窗口、进程 RSS/PSS/HugeTLB。
 原始 snapshot 不重复打印；每池逐轮增量最多保留第一轮与最后三轮，省略量明确给出。
@@ -65,7 +96,7 @@ IRQ 只读首个 control 的两端保存状态，不能把旧 partial 文件修�
 
 ## B. 新代码验收：先保留同内核对照，再构建和部署
 
-本轮运行代码修改是 Core 完成数组复用和 IOBuf 元数据合槽；本地软件验证见
+本节的 Core 完成数组复用和 IOBuf 元数据合槽已在 0925/0949 完成功能和性能验收；本地软件验证见
 [验证记录](validation/20261023-targeted-optimization.json)。10 月 22/23 日之间内核也变化，历史跨日涨幅不能直接算补丁收益。
 这次在**相同内核、CPU/NUMA、SDK、采集工具**下保存旧二进制 control，再部署新二进制，才能评价新增优化。
 
@@ -164,7 +195,7 @@ record 的 Self 是采样份额，不是CPU利用率；函数退出Top不代表�
 
 ## D. 根据瓶颈再做单变量实验
 
-当前优先顺序：小包K4推进/等待 → SEND adaptive预算 → 2MiB普通对象与TCP触页 → 池/短链冷路径。
+当前 8/32/64 已在执行，以下启动块不要重复运行。完成后优先分析其结果，再处理短链退役和 CEQ 中断来源；2MiB 普通对象与 TCP 触页另作单变量实验。
 BPF syscall层本轮相对control的QPS变化中位约−6.6%，不把带BPF的吞吐作为性能验收。
 
 | 问题 | 操作 | 判定/停止条件 |
@@ -174,7 +205,7 @@ BPF syscall层本轮相对control的QPS变化中位约−6.6%，不把带BPF的�
 | TCP malloc/chain与未知libc | A的iobuf扩展；必要时沿下方历史0.2使用原perf.data、匹配原DSO离线解码 | libc未知地址不能先写成memcpy；长度校验仍属于实际负载 |
 | TCP大包缺页 | 第4节allocator对照，先独立做allocator，不同时增加I/O线程 | 比较fault/system CPU/RSS/PSS/RTT，阈值收益未证实前不改全局环境 |
 | K4伸缩 | 第4节I/O线程1/2对照 | 增加线程不能扩大总C或减少业务工作，检查每owner负载与NUMA |
-| IRQ/PSI/UB端口 | A打印IRQ原因；新control验证Err兼容；PSI缺失保持缺失 | 无设备端口计数不声明UB链路饱和，不由软件CQ计数改IRQ亲和性 |
+| IRQ/PSI/UB端口 | 新 control 两端 IRQ 已有效；定位 `ubase2-ceq-0` 的设备/驱动/CPU、空闲增量与负载增量；PSI 缺失保持缺失 | 未归属到本进程/JFC前不关闭或搬迁 IRQ；无 UB 端口计数不声明链路饱和 |
 
 显式轮询预算实验，一次只变 `urma_polls_per_turn`，不改其他策略。每个业务点保留一组TCP，URMA三个传输各8/32/64：
 30条件，control三重复90轮，业务窗口下界 **25分30秒**。若需要阶段再加 `,app`，共120轮/34分钟下界。
@@ -214,6 +245,81 @@ AF_UNIX本地socket路径不等于目的路径。若证实正确性告警高频�
 
 **何时才再做全量：** 定向结果确认改善且功能通过后，进行一次版本级全矩阵回归；或者传输协议、内核/SDK、
 注册池/拓扑/负载合同发生影响广泛的变化时重建画像。不在每个局部补丁之后重采553项。
+
+## E. D 结束后验收本轮补丁（不与轮询参数一起改）
+
+本轮传输修改是网络序整数的固定宽度读写；其目标是 SEND 大包逐片解析成本。
+退役原因计数只增加冷路径观测，不声称已经解决旧短链隔离积压。[30 章](30-20261023-focused-performance-analysis.md)列出依据及不能直接开启 SDK lock-free 的原因。
+先保存 D 结果，再执行以下各块；默认预算保持 8，不能顺便改为 D 中某个候选档。
+
+### E.1 保留当前二进制的大包三重复基线
+
+当前 C 大包三重复可以作为历史参照；以下在部署前再测同一安装制品，缩短时间间隔。
+先更新源码/工具，不构建，保留当前二进制。不能在已部署本轮新制品后把它称为“旧版本”。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  git pull --ff-only
+  scp tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_WIRE_BEFORE=$(mktemp -d /home/bty/fbthrift_diag/wire-before-XXXXXXXX)
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --group large --layers diagnostic-control --repeats 3 \
+    --output "$LAB_WIRE_BEFORE/run" --execute
+)
+```
+
+4 传输×3=12 轮，2 秒预热+15 秒业务窗口下界 **3 分 24 秒**；还有建链、排空、OS 采集与打印时间。
+命令前台串行，失败停止，不覆盖旧结果。之后执行 **B 中“仅构建、部署并跑功能套件”的块一次**，
+31 功能必须通过；无需重跑 B 的旧 36 control 或 C 的 80 轮。
+
+### E.2 新制品的大包与退役专项
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_WIRE_AFTER=$(mktemp -d /home/bty/fbthrift_diag/wire-after-XXXXXXXX)
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --group large --layers diagnostic-control,app,perf-record --repeats 3 \
+    --output "$LAB_WIRE_AFTER/run" --execute
+  LAB_RETIRE=$(mktemp -d /home/bty/fbthrift_diag/retirement-XXXXXXXX)
+  python3 -B tools/fbthrift-lab/retirement_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --output "$LAB_RETIRE/run" --execute
+)
+```
+
+前半段 12 control+4 app+4 record=20 轮，业务窗口下界 **5 分 40 秒**，另有解码/退出/打印时间。
+后半段只选原 `v3-churn` / `v3-churn-pause` 中 K4、process pool、prepared0 的 SEND/WRITE/READ，**6 个进程对实验**。
+每项沿用原 5 次 connect/load/drain/close、每轮 100ms 业务、0/20ms pause 和超时；不改为长稳或 connect-only 测试。
+业务窗口之和仅 3 秒，不能把它当成完整执行时长：建链、关闭和退役等待可能占主要时间，超时仍按原计划执行。
+工具默认只生成计划；`--execute` 才执行，串行且首个 runner 失败后停止后续计划，不自动重跑。
+保留 `retirement_plan`、`retirement_end`、完整 identity/pool 输出和退出码；检测到同路径 runner 活动会拒绝。
+该检查不能替代核对其他账户/checkout 上的负载。
+
+读结果时先检查两端 `retire_attempts`、`retire_completions`、`retire_pending_*`（当前数量）与
+`retire_blocked_*`（累计重试事件），再看 `receive_windows_in_use`、`quarantined_receive_windows` 与 import active refs。
+一次连接可能多次失败重试，blocked 累计数不能当作失败连接数；quarantine 不归零也可能是设备已退役但外部引用仍未释放。
+不能靠增加池容量、误认 SDK 等待错误为空队列、或提前释放 DMA 内存来消除告警。
+
+新报告使用 Linux `/proc/PID/status` 的 `HugetlbPages`，修复原 `VmHugetlb` 字段名。
+旧 0906 的 `Private_Hugetlb` 仍有效；没有必要因此重跑 54 个池条件。
+仅当需要复核旧总额时，用更新后的独立报告工具执行 A 的 `saved_supplement.py --section pool` 只读重印。
+`HugetlbPages` 与 smaps HugeTLB 是同类内存的不同视图，不能相加；缺失不记为零。
+
+### E.3 IRQ 与 SDK 锁：先确认归属再调参数
+
+现有 B/C control 已有有效主机 IRQ 增量，暂不重新采全量 perf-stat/BPF。
+先用 D 的同机同窗数据检查预算改变是否同时改变 CEQ 次数、host IRQ CPU 与进程 CPU；主机计数包含其他进程和设备活动。
+下一次专项需保留该 IRQ 的设备/驱动、亲和性、每 CPU 增量和相邻无 RPC 窗口，结合驱动处理函数及 CQ/JFC 身份。
+只有明确为本实验可控的通知来源，才做通知合并/IRQ 亲和性单变量对照。不能仅因 `cq_event=0` 就关闭中断。
+SDK `pthread_spin_lock` 还用于后台恢复/清理 CQ；当前不启用 lock-free。若要删除这部分成本，须先证明恢复线程与 owner
+访问互斥，或引入有明确寿命和故障合同的 owner 调度，随后验证异常恢复，不能只测稳态吞吐。
 
 以下第0—4节是历史恢复与扩展操作参考；其中第1节的553项启动块已在0837完成，当前不要重复执行。
 

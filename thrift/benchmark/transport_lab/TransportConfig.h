@@ -259,6 +259,13 @@ inline void writeProcessPoolSnapshot(
     out << ",\"async_faults\":" << native.asyncFaults;
     out << ",\"async_consumer_dead\":"
         << (native.asyncConsumerDead ? "true" : "false");
+    out << ",\"retire_attempts\":" << native.retireAttempts;
+    out << ",\"retire_completions\":" << native.retireCompletions;
+    for (size_t i = 0; i < urmalab::kNativeRetireStageNames.size(); ++i) {
+      const auto* name = urmalab::kNativeRetireStageNames[i];
+      out << ",\"retire_pending_" << name << "\":" << native.retirePending[i];
+      out << ",\"retire_blocked_" << name << "\":" << native.retireBlocked[i];
+    }
     out << ",\"capacity_bytes\":" << memory.capacityBytes;
     out << ",\"tx_capacity\":" << memory.txCapacity;
     out << ",\"tx_in_use\":" << memory.txInUse;

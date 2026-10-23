@@ -60,6 +60,12 @@ enum UrmalabShimStat {
   SHIM_LIVE_OBJECTS,
   SHIM_STAT_COUNT
 };
+enum UrmalabShimRetireFault {
+  SHIM_RETIRE_MODIFY_JETTY = 1, SHIM_RETIRE_WAIT_ERROR,
+  SHIM_RETIRE_WAIT_INTERRUPTED, SHIM_RETIRE_POLL_ERROR, SHIM_RETIRE_POLL_FULL,
+  SHIM_RETIRE_FLUSH_ERROR, SHIM_RETIRE_FLUSH_FULL, SHIM_RETIRE_UNBIND,
+  SHIM_RETIRE_DELETE_JETTY
+};
 
 #ifdef __cplusplus
 extern "C" {
@@ -89,6 +95,8 @@ void urmalab_shim_register_extension(
 // Successful destruction overwrites errno to expose late diagnostic reads.
 void urmalab_shim_cleanup_errno(int32_t error_number);
 void urmalab_shim_fail_async_get(int32_t enabled);
+// Inject this cold retirement operation's next count failures; 0 disables.
+void urmalab_shim_retire_fault(uint32_t operation, uint32_t count);
 // Inject a bounded notification count for the Jetty's send CQ.
 int32_t urmalab_shim_notify(uint32_t jetty_id, uint32_t count);
 // Replace one entry of the next nonempty notification batch with nullptr.

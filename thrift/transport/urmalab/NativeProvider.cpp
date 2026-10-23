@@ -192,6 +192,10 @@ struct NativeProcessPool::Impl {
   mutable std::mutex mutex, cacheMutex;
   std::mutex setupMutex, coldImportMutex;
   NativePoolSnapshot counters, cacheCounters;
+  // Only retirement and diagnostic snapshots touch these counters. No extra
+  // lock or atomic operation is added to post/poll/receive processing.
+  mutable std::mutex retirementMutex;
+  NativePoolSnapshot retirementCounters;
   std::atomic<bool> failed{false}, stop{false};
   std::atomic<bool> asyncConsumerDead{false};
   std::atomic<uint64_t> asyncEvents{0}, asyncFaults{0};
@@ -501,6 +505,11 @@ struct NativeProcessPool::Impl {
       result.importFailures = cacheCounters.importFailures;
       result.importedEntries = cacheCounters.importedEntries;
       result.importedActiveRefs = cacheCounters.importedActiveRefs; }
+    { std::lock_guard guard(retirementMutex);
+      result.retireAttempts = retirementCounters.retireAttempts;
+      result.retireCompletions = retirementCounters.retireCompletions;
+      result.retirePending = retirementCounters.retirePending;
+      result.retireBlocked = retirementCounters.retireBlocked; }
     result.failed = failed.load(std::memory_order_acquire);
     result.asyncConsumerDead = asyncConsumerDead.load(std::memory_order_acquire);
     result.asyncEvents = asyncEvents.load(std::memory_order_relaxed);
@@ -1130,76 +1139,115 @@ class NativeProvider final : public Provider {
   }
   void peerQuiesced() noexcept override { peerQuiesced_ = true; }
   bool retire() noexcept override {
+    // Repeated successful retire calls are idempotent, including diagnostics.
+    if (retirementComplete_) return true;
+    if (shared_) {
+      std::lock_guard guard(shared_->retirementMutex);
+      ++shared_->retirementCounters.retireAttempts;
+    }
     if (shared_ && shared_->asyncConsumerDead.load(std::memory_order_acquire))
-      return false;
-    if (exposed_ && !peerQuiesced_) return false;
+      return retirementBlocked(NativeRetireStage::AsyncConsumerDead);
+    if (exposed_ && !peerQuiesced_)
+      return retirementBlocked(NativeRetireStage::PeerQuiescence);
     if (context_)
       (void)consumeAsyncEvents();
     if (jetty_ && !errorMode_) {
+      retirementStage(NativeRetireStage::JettyError);
       urma_jetty_attr_t attr{};
       attr.mask = JETTY_STATE;
       attr.state = URMA_JETTY_STATE_ERROR;
       if (api_->modify_jetty(jetty_, &attr) != URMA_SUCCESS)
-        return false;
+        return retirementBlocked(NativeRetireStage::JettyError);
       errorMode_ = true;
     }
-    if (jfce_ && !consumeEvents())
-      return false;
+    if (jfce_) {
+      retirementStage(NativeRetireStage::NotificationDrain);
+      if (!consumeEvents())
+        return retirementBlocked(NativeRetireStage::NotificationDrain);
+    }
     // Do not enter a potentially waiting delete until an empty event drain
     // was observed. A bounded hot-path batch need not empty the SDK queue.
-    if (jfce_ && !notificationsDrained_) return false;
+    if (jfce_ && !notificationsDrained_)
+      return retirementBlocked(NativeRetireStage::NotificationEmpty);
     if (jfc_) {
+      retirementStage(NativeRetireStage::CqDrain);
       urma_cr_t cr[kPollBatch]{};
       int n = api_->poll_jfc(jfc_, int(kPollBatch), cr);
-      if (n < 0 || n == int(kPollBatch))
-        return false;
+      if (n < 0) return retirementBlocked(NativeRetireStage::CqDrain);
+      if (n == int(kPollBatch)) return retirementBlocked(NativeRetireStage::CqEmpty);
     }
     if (jetty_) {
+      retirementStage(NativeRetireStage::Flush);
       urma_cr_t flushed[kPollBatch]{};
       int count =
           int(std::min<size_t>(kPollBatch, jetty_->jetty_cfg.jfs_cfg.depth));
       if (!count)
-        return false;
+        return retirementBlocked(NativeRetireStage::Flush);
       int n = api_->flush_jetty(jetty_, count, flushed);
-      if (n < 0 || n == count)
-        return false;
+      if (n < 0) return retirementBlocked(NativeRetireStage::Flush);
+      if (n == count) return retirementBlocked(NativeRetireStage::FlushEmpty);
     }
     if (bound_) {
+      retirementStage(NativeRetireStage::Unbind);
       if (api_->unbind_jetty(jetty_) != URMA_SUCCESS)
-        return false;
+        return retirementBlocked(NativeRetireStage::Unbind);
       bound_ = false;
     }
-#define DELETE_RESOURCE(field, fn)       \
+#define DELETE_RESOURCE(field, fn, stage) \
   if (field) {                           \
+    retirementStage(NativeRetireStage::stage); \
     if (api_->fn(field) != URMA_SUCCESS) \
-      return false;                      \
+      return retirementBlocked(NativeRetireStage::stage); \
     field = nullptr;                     \
   }
-    DELETE_RESOURCE(jetty_, delete_jetty)
-    DELETE_RESOURCE(target_, unimport_jetty)
-    DELETE_RESOURCE(jfr_, delete_jfr)
+    DELETE_RESOURCE(jetty_, delete_jetty, DeleteJetty)
+    DELETE_RESOURCE(target_, unimport_jetty, UnimportJetty)
+    DELETE_RESOURCE(jfr_, delete_jfr, DeleteJfr)
     if (shared_) {
       if (remoteSegment_) shared_->releaseImport(remoteSegment_);
       remoteSegment_ = exported_ = segment_ = nullptr;
     } else {
-      DELETE_RESOURCE(remoteSegment_, unimport_seg)
-      DELETE_RESOURCE(exported_, unregister_seg)
-      DELETE_RESOURCE(segment_, unregister_seg)
+      DELETE_RESOURCE(remoteSegment_, unimport_seg, UnimportSegment)
+      DELETE_RESOURCE(exported_, unregister_seg, UnregisterSegment)
+      DELETE_RESOURCE(segment_, unregister_seg, UnregisterSegment)
     }
-    DELETE_RESOURCE(jfc_, delete_jfc)
-    DELETE_RESOURCE(jfce_, delete_jfce)
+    DELETE_RESOURCE(jfc_, delete_jfc, DeleteJfc)
+    DELETE_RESOURCE(jfce_, delete_jfce, DeleteJfce)
     if (shared_) {
       if (route_) shared_->detach(route_);
       route_ = nullptr;
       context_ = nullptr;
     } else {
-      DELETE_RESOURCE(context_, delete_context)
+      DELETE_RESOURCE(context_, delete_context, DeleteContext)
     }
 #undef DELETE_RESOURCE
+    retirementStage(NativeRetireStage::Count);
+    if (shared_) {
+      std::lock_guard guard(shared_->retirementMutex);
+      ++shared_->retirementCounters.retireCompletions;
+    }
+    retirementComplete_ = true;
     return true;
   }
 
  private:
+  void retirementStage(NativeRetireStage stage) noexcept {
+    if (!shared_ || retirementStage_ == stage) return;
+    std::lock_guard guard(shared_->retirementMutex);
+    if (retirementStage_ != NativeRetireStage::Count)
+      --shared_->retirementCounters.retirePending[size_t(retirementStage_)];
+    if (stage != NativeRetireStage::Count)
+      ++shared_->retirementCounters.retirePending[size_t(stage)];
+    retirementStage_ = stage;
+  }
+  bool retirementBlocked(NativeRetireStage stage) noexcept {
+    retirementStage(stage);
+    if (shared_) {
+      std::lock_guard guard(shared_->retirementMutex);
+      ++shared_->retirementCounters.retireBlocked[size_t(stage)];
+    }
+    return false;
+  }
   bool contains(const void* p, size_t n) const noexcept {
     uintptr_t a = reinterpret_cast<uintptr_t>(p),
               base = reinterpret_cast<uintptr_t>(arena_);
@@ -1233,6 +1281,8 @@ class NativeProvider final : public Provider {
   std::byte* arena_{nullptr};
   size_t arenaBytes_{0};
   bool bound_{false}, errorMode_{false};
+  NativeRetireStage retirementStage_{NativeRetireStage::Count};
+  bool retirementComplete_{false};
   const char* stage_{"configuration"};
   uint64_t frameBytes_{0}, maxMessage_{0}, maxRead_{0}, maxWrite_{0};
 };

@@ -7,6 +7,7 @@
 #include <cstring>
 #include <cerrno>
 #include <vector>
+#include <numeric>
 #include <poll.h>
 #include <thread>
 #include <future>
@@ -45,6 +46,93 @@ Function symbol(void* library, const char* name) {
   auto ptr = reinterpret_cast<Function>(dlsym(library, name));
   CHECK(ptr != nullptr);
   return ptr;
+}
+void checkRetirementDiagnostics(const char* path, void* library) {
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  auto fault = symbol<decltype(&urmalab_shim_retire_fault)>(library, "urmalab_shim_retire_fault");
+  auto notify = symbol<decltype(&urmalab_shim_notify)>(library, "urmalab_shim_notify");
+  NativeConfig native;
+  native.library = path; native.device = "urmalab-test-only";
+  using Stage = NativeRetireStage;
+  const std::pair<uint32_t, Stage> cases[]{
+      {SHIM_RETIRE_MODIFY_JETTY, Stage::JettyError},
+      {SHIM_RETIRE_WAIT_ERROR, Stage::NotificationDrain},
+      {SHIM_RETIRE_WAIT_INTERRUPTED, Stage::NotificationEmpty},
+      {SHIM_RETIRE_POLL_ERROR, Stage::CqDrain},
+      {SHIM_RETIRE_POLL_FULL, Stage::CqEmpty},
+      {SHIM_RETIRE_FLUSH_ERROR, Stage::Flush},
+      {SHIM_RETIRE_FLUSH_FULL, Stage::FlushEmpty},
+      {SHIM_RETIRE_UNBIND, Stage::Unbind},
+      {SHIM_RETIRE_DELETE_JETTY, Stage::DeleteJetty}};
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    reset();
+    PoolConfig config;
+    config.connection = Config{4, 2, 8192, 4};
+    config.connection.transferMode = mode;
+    config.txSlots = 12; config.receiveWindows = 3;
+    auto memory = std::make_shared<ProcessMemoryPool>(config);
+    auto pool = std::make_shared<NativeProcessPool>(native, memory, 2);
+    pool->prewarm();
+    uint64_t completed = 0;
+    for (auto [operation, stage] : cases) {
+      auto provider = makeNativeProvider(native, pool);
+      CHECK(provider->preparePool(memory->region(0), config.connection));
+      CHECK(provider->connect(provider->endpoint()));
+      provider->peerQuiesced();
+      const auto baseline = pool->snapshotStats();
+      const auto live = stat(SHIM_LIVE_OBJECTS);
+      fault(operation, 2);
+      for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+        CHECK(!provider->retire());
+        const auto snapshot = pool->snapshotStats();
+        CHECK(snapshot.retireAttempts == baseline.retireAttempts + attempt);
+        CHECK(snapshot.retireCompletions == completed);
+        CHECK(snapshot.retirePending[size_t(stage)] == 1);
+        CHECK(std::accumulate(snapshot.retirePending.begin(), snapshot.retirePending.end(), 0ULL) == 1);
+        CHECK(snapshot.retireBlocked[size_t(stage)] == baseline.retireBlocked[size_t(stage)] + attempt);
+        CHECK(stat(SHIM_LIVE_OBJECTS) == live); // All faults precede deletion.
+        CHECK(snapshot.connectionsActive == 1);
+      }
+      CHECK(provider->retire());
+      ++completed;
+      const auto after = pool->snapshotStats();
+      CHECK(after.retireCompletions == completed);
+      CHECK(after.retireAttempts == baseline.retireAttempts + 3);
+      CHECK(std::accumulate(after.retirePending.begin(), after.retirePending.end(), 0ULL) == 0);
+      CHECK(after.connectionsActive == 0 && after.importedActiveRefs == 0);
+      CHECK(provider->retire());
+      CHECK(pool->snapshotStats().retireAttempts == after.retireAttempts);
+      CHECK(pool->snapshotStats().retireCompletions == completed);
+    }
+    // Gauges count providers; retries do not inflate their population.
+    auto first = makeNativeProvider(native, pool);
+    auto second = makeNativeProvider(native, pool);
+    CHECK(first->preparePool(memory->region(0), config.connection));
+    CHECK(second->preparePool(memory->region(1), config.connection));
+    const auto endpoint = first->endpoint();
+    (void)second->endpoint();
+    if (mode != TransferMode::Send) {
+      CHECK(!first->retire() && !first->retire() && !second->retire());
+      CHECK(pool->snapshotStats().retirePending[size_t(Stage::PeerQuiescence)] == 2);
+    }
+    first->peerQuiesced();
+    CHECK(notify(get32(endpoint.data() + 28), 19) == 0);
+    CHECK(!first->retire());
+    CHECK(pool->snapshotStats().retirePending[size_t(Stage::PeerQuiescence)] ==
+        (mode == TransferMode::Send ? 0 : 1));
+    CHECK(pool->snapshotStats().retirePending[size_t(Stage::NotificationEmpty)] == 1);
+    CHECK(!first->retire());
+    CHECK(first->retire());
+    second->peerQuiesced(); CHECK(second->retire());
+    const auto after = pool->snapshotStats();
+    CHECK(after.retireCompletions == completed + 2);
+    CHECK(std::accumulate(after.retirePending.begin(), after.retirePending.end(), 0ULL) == 0);
+    first.reset(); second.reset(); pool.reset();
+    CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  }
+  std::cout << "native retirement diagnostics: 3 modes, 9 injected blockers twice, "
+               "peer proof, notification drain, stage transitions and retry recovery passed\n";
 }
 void checkProcessPoolAbi(const char* path, void* library) {
   auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
@@ -371,6 +459,8 @@ void checkProcessPoolAbi(const char* path, void* library) {
   CHECK(pool->snapshotStats().failed && pool->snapshotStats().asyncConsumerDead);
   first->peerQuiesced();
   CHECK(!first->retire()); // Known-dead ACK worker forbids SDK deletion.
+  CHECK(pool->snapshotStats().retirePending[size_t(NativeRetireStage::AsyncConsumerDead)] == 1);
+  CHECK(pool->snapshotStats().retireBlocked[size_t(NativeRetireStage::AsyncConsumerDead)] == 1);
   CHECK(stat(SHIM_JETTY_DELETE_CALLS) == 0 && stat(SHIM_JFR_DELETE_CALLS) == 0);
   CHECK(stat(SHIM_UNREGISTER_CALLS) == 0 && stat(SHIM_ASYNC_ACK_CALLS) == 0);
   first.reset(); pool.reset(); // The bounded global pool registry retains it.
@@ -716,6 +806,7 @@ void checkNativeAbi(const char* path) {
   checkBulkCapacityDiagnostics(path, library);
   checkRegistrationDiagnostics(path, library);
   checkRegistrationAlignment(path, library);
+  checkRetirementDiagnostics(path, library);
   checkProcessPoolAbi(path, library);
   dlclose(library); // Native sharedApi retains its process-scoped library ref.
   std::cout << "native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, "

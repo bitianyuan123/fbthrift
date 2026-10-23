@@ -1,5 +1,9 @@
 # 当前处理流程、线程交接与负载模型
 
+2026-10-23定向结果更新：同内核B/C与有效IRQ、池数值以[30章](30-20261023-focused-performance-analysis.md)为准。
+K4推进等待尚未解决；大包SEND逐片WR/头部成本仍在，CQ event=0不等于设备IRQ=0。
+本章线程/所有权/阶段流程继续适用；最新固定宽字段实现和退役诊断见[14.10](14-v2-transport-and-validation.md)与[15.10](15-process-pool-and-short-connections.md)。
+
 源码基准：`3626c9fe2c4c403dd33f66deed01b937d075c4dc`，2026-10-22；函数/行号按此版本核对，图表示代码语义。该版目标结果现已回传，见[29章](29-20261023-performance-analysis.md)；本轮空poll scratch和元数据合槽增补见[14.9](14-v2-transport-and-validation.md#149-20261023-空轮询与-iobuf-元数据)。图的协议/线程/寿命语义保持适用。
 
 协议字段见[14 章](14-v2-transport-and-validation.md)，进程池容量见[15 章](15-process-pool-and-short-connections.md)，执行入口仍为[19 章](19-performance-diagnostics-workflow.md)。

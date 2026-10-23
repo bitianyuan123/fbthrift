@@ -20,6 +20,50 @@
 using namespace apache::thrift::urmalab;
 using namespace apache::thrift::urmalab::test;
 namespace {
+void wireIntegersMatchNetworkBytesAtEveryAlignment() {
+  // Expected bytes are literal protocol fixtures, not get/put round-trips.
+  struct Fixture {
+    uint64_t value;
+    std::array<std::byte, 8> bytes;
+  };
+  const Fixture fixtures[]{
+      {0, {}},
+      {UINT64_MAX, {std::byte{0xff}, std::byte{0xff}, std::byte{0xff}, std::byte{0xff},
+                    std::byte{0xff}, std::byte{0xff}, std::byte{0xff}, std::byte{0xff}}},
+      {0x0123456789abcdefULL,
+       {std::byte{0x01}, std::byte{0x23}, std::byte{0x45}, std::byte{0x67},
+        std::byte{0x89}, std::byte{0xab}, std::byte{0xcd}, std::byte{0xef}}},
+      {0x8000000000000001ULL,
+       {std::byte{0x80}, std::byte{0}, std::byte{0}, std::byte{0},
+        std::byte{0}, std::byte{0}, std::byte{0}, std::byte{1}}},
+  };
+  for (const auto& fixture : fixtures) {
+    // Exact-size inputs also let ASan check an accidental widened read.
+    std::byte input32[4], input64[8];
+    std::memcpy(input32, fixture.bytes.data() + 4, sizeof(input32));
+    std::memcpy(input64, fixture.bytes.data(), sizeof(input64));
+    REQUIRE(get32(input32) == uint32_t(fixture.value));
+    REQUIRE(get64(input64) == fixture.value);
+    for (size_t offset = 0; offset < 16; ++offset) {
+      for (size_t width : {size_t(4), size_t(8)}) {
+        std::array<std::byte, 40> buffer;
+        buffer.fill(std::byte{0xa5});
+        auto* data = buffer.data() + offset + 1;
+        const auto* expected = fixture.bytes.data() + 8 - width;
+        std::memcpy(data, expected, width);
+        REQUIRE((width == 4 ? get32(data) : get64(data)) ==
+                (width == 4 ? uint32_t(fixture.value) : fixture.value));
+        buffer.fill(std::byte{0xa5});
+        if (width == 4) put32(data, uint32_t(fixture.value));
+        else put64(data, fixture.value);
+        for (size_t i = 0; i < buffer.size(); ++i) {
+          REQUIRE(buffer[i] == (i >= offset + 1 && i < offset + 1 + width
+              ? expected[i - offset - 1] : std::byte{0xa5}));
+        }
+      }
+    }
+  }
+}
 struct Pair {
   FakeProvider* leftProvider;
   FakeProvider* rightProvider;
@@ -1324,6 +1368,7 @@ int main(int argc, char** argv) {
     return 0;
   }
   nestedProgressPreservesOuterCompletions();
+  wireIntegersMatchNetworkBytesAtEveryAlignment();
   retainedWriteAccountingTracksOwnershipAndReentrancy();
   queuedReadOffersRejectEitherNeighborAndPermitAdjacency();
   unpostedReadBatchRestoresOrderedReservations();
@@ -1367,5 +1412,5 @@ int main(int argc, char** argv) {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "43 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "44 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }
