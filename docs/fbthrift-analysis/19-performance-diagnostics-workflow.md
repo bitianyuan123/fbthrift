@@ -1,26 +1,221 @@
 # TCP / URMA 性能画像：操作指南
 
-本页用于当前 **server1 / agent1**，除明确标注外，所有命令在 **server1** 执行。比较 TCP、URMA SEND、WRITE_IMM、READ 的负载和系统开销；现有 control/app/stat、73 项新 record 和 control OS 已完成回传，当前进行源码优化及下一版验收准备。
+**2026-10-23：全景已完成，下一步改为只读补打印和定向验收。**
+[0837](../../tmp_log/20261023/0837-001) / [0840](../../tmp_log/20261023/0840-002) 对应
+`/home/bty/fbthrift_diag/panorama-MKmv3gTz/run`：31 功能、54 池实验、78 条件×6 层，共 553 项通过；
+record 和两层 BPF 都有双端有效结果。[29 章](29-20261023-performance-analysis.md)给出数值、时延区间、OS 与热点分析。
+不再默认执行下方历史全景启动块，也不重复打印已回传的 78 条件九节报告。
 
-本页只给操作。完整矩阵、分析产物和扩展实验见[全景实验设计](21-performance-panorama.md)，字段、时延边界和工具局限见[分析参考](20-performance-diagnostics-reference.md)。环境恢复及功能验收沿用[双机操作指南](16-two-host-workflow.md)。
+所有命令在 **server1** 执行，文件留在测试环境，只回传终端文本。负载运行期间保持两端 checkout、agent 和二进制稳定；
+开发端推送本身不会更新测试机。以下文件扫描、构建、部署与新实验均安排在现有采集结束之后。
+[构建依赖/在线与离线](../../tools/fbthrift-build/README.md)、[负载与同步/异步模式](../../thrift/benchmark/transport_lab/README.md)、
+[统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。
 
-**当前依据 [1356-004](../../tmp_log/20261022/1356-004)：78 个 control 的双端 OS、73 项新 record 的双端热点已全部打印返回，两个打印节均退出 0。** 联合 1215/1310 已可分析吞吐、时延阶段、线程、采样热点和 OS 压力，见[25 章](25-20261022-os-record-analysis.md)。客户端 BPF 仍未采到，旧 IRQ 文件全部截断，PSI 不存在；这些是真实缺口，不再要求重复打印整批 OS/record。
+## A. 补打印已有证据，不重跑负载
 
-**操作者最新报告正在执行测试采集；本轮仅更新文档。** 保持该轮运行 checkout、二进制和配置稳定，不因本次文档推送再启动第 1 节或第二套采集。等当前任务结束，从第 1.1 节对实际结果目录打印；第 4 节对照仅在当前计划尚未覆盖且资源空闲时执行。未来需要新版本全套验收时才从第 1 节开始。第 0 节保留历史读取/恢复操作，只有明确需要展开旧符号或恢复旧失败时使用。开发端提交/推送不会自动修改测试机；活动 checkout 更新、同步 agent 或替换二进制仍会影响后续 case。
+需要补的是 BPF 制品身份、54 项池实验的数值、IRQ partial 原因，以及重点条件更多符号。
+旧打印的 identity 只覆盖前四层；新入口覆盖全部六层，完整时应读到 936 个端点元数据。
+池输出保留 setup/close 分布、每池注册/import/缓存/预备连接计数与窗口、进程 RSS/PSS/HugeTLB。
+原始 snapshot 不重复打印；每池逐轮增量最多保留第一轮与最后三轮，省略量明确给出。
+IRQ 只读首个 control 的两端保存状态，不能把旧 partial 文件修复成有效差分。
 
-本轮新增持有槽计数、完成游标、READ 邻居校验、重入推进合并、IOBuf 单次校验遍历，并修复 IRQ 保存格式；前一轮 CQ 订阅、通知批量 ACK 和提交游标也尚未获目标机优化验收。1356 使用新版报告工具读取旧二进制的保存数据，不能算这些优化已获收益。
-测试环境只能回传终端文本。本页以有界终端打印为交付方式，不要求复制 JSONL、perf.data 或压缩包出测试环境。现有文件保留在原机，报告打印具体指标和覆盖信息。
+下面准备独立工具目录，不修改活动工作树。clone 需要访问 bty；离线时将同一提交的整个 `tools/fbthrift-lab`
+目录送入独立路径，再把 `LAB_REPORT_TOOLS` 指向它。无需构建 Folly/fbthrift、IDL 或 benchmark。
 
-本次继续执行顺序如下；表中“打印”只读保存文件，不启动 RPC。所有产物留在测试环境，回传完整终端文本及末尾退出状态。
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  mkdir -p /home/bty/fbthrift_diag .fbthrift-lab-results
+  LAB_REPORT_PARENT=$(mktemp -d /home/bty/fbthrift_diag/report-20261023-XXXXXXXX)
+  git clone --depth 1 --single-branch --branch dev/urma-two-host-perf-20261021 \
+    git@gitcode.com:m0_55516326/fbthrift.git "$LAB_REPORT_PARENT/repo"
+  LAB_REPORT_TOOLS="$LAB_REPORT_PARENT/repo/tools/fbthrift-lab"
+  printf 'export LAB_REPORT_TOOLS=%q\n' "$LAB_REPORT_TOOLS" > .fbthrift-lab-results/report-args.sh
+  git -C "$LAB_REPORT_PARENT/repo" rev-parse HEAD
+)
+```
 
-| 顺序 | 执行位置 | 工作及时间 |
+一键补打印；任一节失败仍继续打印其他节，末尾保留退出码。使用终端文本日志功能保存完整输出。
+
+```bash
+(
+  cd /home/bty/dev_fbthrift || exit
+  source .fbthrift-lab-results/report-args.sh || exit
+  LAB_SAVED=/home/bty/fbthrift_diag/panorama-MKmv3gTz/run
+  LAB_PRINT_RC=0
+  python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-workflow \
+    --workflow "$LAB_SAVED" --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab \
+    --section identity || LAB_PRINT_RC=2
+  python3 -B "$LAB_REPORT_TOOLS/saved_supplement.py" "$LAB_SAVED" \
+    --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab || LAB_PRINT_RC=2
+  python3 -B "$LAB_REPORT_TOOLS/focused_workflow.py" "$LAB_SAVED" \
+    --group hotpath --group large --layers perf-record --print-existing \
+    --top 20 --thread-limit 8 \
+    --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab || LAB_PRINT_RC=2
+  printf 'SUPPLEMENT_EXIT=%s\n' "$LAB_PRINT_RC"
+  exit "$LAB_PRINT_RC"
+)
+```
+
+寿命：前台运行，读完退出，不启动 RPC/perf/BPF，不改写原件。不设虚假的固定“几秒完成”；耗时取决于保存数据与终端速度。
+重点 record 为 16 个条件，每端的self/children每张表最多 8 TID×20 符号；保留省略计数，仍不是完整调用链。单轮输出预算 1 MiB，超限报错，
+不静默删除整轮。只补一类时使用 `saved_supplement.py --section pool` / `--section irq`；
+展开 IOBuf/TCP 方法热点将 `--group hotpath --group large` 换为 `--group iobuf`。
+
+## B. 新代码验收：先保留同内核对照，再构建和部署
+
+本轮运行代码修改是 Core 完成数组复用和 IOBuf 元数据合槽；本地软件验证见
+[验证记录](validation/20261023-targeted-optimization.json)。10 月 22/23 日之间内核也变化，历史跨日涨幅不能直接算补丁收益。
+这次在**相同内核、CPU/NUMA、SDK、采集工具**下保存旧二进制 control，再部署新二进制，才能评价新增优化。
+
+先确认原采集结束。更新源码和 Python 工具本身不重建已安装的 RPC 二进制，下面可先取得旧二进制三重复对照。
+这一步的源码 HEAD 会比二进制新，必须以打印的二进制 SHA256 区分；若已替换安装制品，则这轮只能称当前版本基线。
+不要把新基线冒充旧版本。A 的原件/符号展开应在覆盖旧制品之前完成。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  git pull --ff-only
+  scp tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  sha256sum install/bin/fbthrift_transport_lab_server
+  ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
+    'sha256sum /home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client'
+  LAB_BASE_PARENT=$(mktemp -d /home/bty/fbthrift_diag/focus-before-XXXXXXXX)
+  printf 'BEFORE_PATH=%s\n' "$LAB_BASE_PARENT/run"
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --group hotpath --layers diagnostic-control --repeats 3 \
+    --output "$LAB_BASE_PARENT/run" --execute
+)
+```
+
+本次 before 默认 12 条件×3=36 轮，2 秒预热+15 秒测量的下界 **10 分 12 秒**。
+不加载应用采样或 perf/BPF；OS 采样保持原计划。工具不会主动构建或部署，也不会恢复失败实验。
+同用户已知路径 runner 活动时会拒绝执行，但不能发现其他账户、其他 checkout 或手动负载，测试资源仍须独占安排。
+
+然后仅构建、部署并跑功能套件。复用已安装依赖/构建缓存，不清缓存；`--jobs` 按原机资源设置。
+本命令不启动 78 条件全景，quick 功能预计 31 项，实际数量以 overview 为准。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  source .fbthrift-lab-results/host-args.sh
+  LAB_FUNCTIONAL_PARENT=$(mktemp -d /home/bty/fbthrift_diag/focus-functional-XXXXXXXX)
+  printf 'FUNCTIONAL_PATH=%s\n' "$LAB_FUNCTIONAL_PARENT/run"
+  bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+    --stages preflight,build,deploy,run,analyze \
+    --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+    --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+    --output "$LAB_FUNCTIONAL_PARENT/run"
+  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_FUNCTIONAL_PARENT/run"
+)
+```
+
+功能失败先处理失败，不继续性能验收。构建耗时取决于依赖和缓存，没有固定分钟承诺。
+保留本步源码/制品/SDK身份、输出目录及退出码；不重启或重配内核、IRQ、大页、SDK日志等级。
+
+## C. 一键定向采集、分析和打印
+
+默认选 `serialize_cpu` 的三个点：64 B/C1/K1、64 B/C64/K4、64 KiB/C4/K1；每点 TCP、SEND、WRITE_IMM、READ，共 12 条件。
+C 为客户端总在途上限，K 为连接数，闭环异步补充请求；线程数、核绑定、池容量、batch16/signal16、adaptive/timer、
+`serialize_copy`、预热/测量窗口、实际端点命令都继承已保存计划。源层业务配置不一致、条件缺失或重复会拒绝生成。
+`large` 增加 2 MiB/C1 的四传输；`iobuf` 增加 64 KiB/C4 的 echo_cpu/echo_evb 四传输。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_FOCUS_PARENT=$(mktemp -d /home/bty/fbthrift_diag/focus-after-XXXXXXXX)
+  printf 'FOCUS_PATH=%s\n' "$LAB_FOCUS_PARENT/run"
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --group hotpath --layers diagnostic-control,app,perf-record --repeats 3 \
+    --output "$LAB_FOCUS_PARENT/run" --execute
+)
+```
+
+默认 36 control +12 app +12 record=**60 轮，业务窗口下界 17 分钟**；另加启动、建链、排空、采样回收/解码和打印。
+增加 `--group large` 为80轮/22分40秒下界。去掉 `--execute` 只生成可检查的计划；输出目录必须全新且在原workflow之外。
+这不是恢复旧实验：新轮次使用当前安装二进制，原结果不改写。
+
+生命周期：生成 → control → app → record → 按实际保存内容分析/九节打印 → 退出。
+第一层控制实验三次重复，采样层各一次；任一采集/分析失败停止后续层，仍尝试打印已保存证据，不自动重跑。
+前台运行，保持终端；中断时向本工具启动的 runner 发 SIGINT 并限时等待，清理不明确时先核对进程/状态再继续。
+原计划的每轮超时、排空和解码预算原样保留，不用扩大超时掩盖退化。
+
+回传完整终端输出，至少保留 source SHA、两端二进制/内核、各轮状态、QPS/mean/P99、CPU时间/每请求近似值、阶段、
+传输计数、线程、OS与record Top。`workflow-index.json` 记录源计划 SHA、选中条件和状态。
+打印中断后只执行以下块，不重启采集：
+
+```bash
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/next_step.py print-workflow \
+  --workflow /上一步打印的FOCUS_PATH \
+  --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab
+```
+
+判定优化要求：错误/超时/取消、资源关闭和严格传输验证不退化；比较三次 control 的分布及波动，同时读 CPU、P99、内存。
+record 的 Self 是采样份额，不是CPU利用率；函数退出Top不代表成本为0。app阶段总体均值/P99不能逐项相加，
+也不从 control RTT 减去另一次 app 阶段推导“网络延迟”。10秒profiler不能除以15秒RPC数。
+
+## D. 根据瓶颈再做单变量实验
+
+当前优先顺序：小包K4推进/等待 → SEND adaptive预算 → 2MiB普通对象与TCP触页 → 池/短链冷路径。
+BPF syscall层本轮相对control的QPS变化中位约−6.6%，不把带BPF的吞吐作为性能验收。
+
+| 问题 | 操作 | 判定/停止条件 |
 |---|---|---|
-| 已完成 | 0.1 | OS 与新 73 项 record 已在 1356 全部返回；不重复执行 |
-| B | 1 | 补齐两端 bpftrace，空闲期更新、增量构建、部署；31 功能 + 54 池 + 78 条件×6 层，诊断业务时间至少 2 小时 12 分 36 秒 |
-| C | 1.1 | `print-workflow` 自动打印 B 产生的新目录：身份、CPU、阶段、传输、线程、OS、record、两层 BPF；成功或失败都读已有证据 |
-| D | 4 | I/O 线程及 glibc 分配阈值各三次重复，自动分析/打印五节；业务时间至少 54 分 24 秒 |
+| 空poll成本、每turn频繁进入epoll | 下方8/32/64预算实验；保留25µs时间预算 | 同时看C1孤立请求与K4公平性、P99、CPU；不先统一改busy默认 |
+| sendto/getpid/gettid三联 | 对明确PID采10秒用户栈、fd/socket和日志级别；见后续定向说明 | 确认SDK日志、通知或其他来源后改；若是错误告警先修原因，不能关日志隐藏 |
+| TCP malloc/chain与未知libc | A的iobuf扩展；必要时沿下方历史0.2使用原perf.data、匹配原DSO离线解码 | libc未知地址不能先写成memcpy；长度校验仍属于实际负载 |
+| TCP大包缺页 | 第4节allocator对照，先独立做allocator，不同时增加I/O线程 | 比较fault/system CPU/RSS/PSS/RTT，阈值收益未证实前不改全局环境 |
+| K4伸缩 | 第4节I/O线程1/2对照 | 增加线程不能扩大总C或减少业务工作，检查每owner负载与NUMA |
+| IRQ/PSI/UB端口 | A打印IRQ原因；新control验证Err兼容；PSI缺失保持缺失 | 无设备端口计数不声明UB链路饱和，不由软件CQ计数改IRQ亲和性 |
 
-B+D 的业务时间下限合计 **3 小时 7 分钟**；另加构建、功能/池、启动/排空、采集器与报告耗时。第一次保持 B 的 78 条件覆盖；D 是重点配置对照，不将它冒充全部 78 条件三重复。没有测到的客户端 BPF 必须补齐，新旧版本分开分析。
+显式轮询预算实验，一次只变 `urma_polls_per_turn`，不改其他策略。每个业务点保留一组TCP，URMA三个传输各8/32/64：
+30条件，control三重复90轮，业务窗口下界 **25分30秒**。若需要阶段再加 `,app`，共120轮/34分钟下界。
+新参数纳入终端条件身份，不能混在一起求平均。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_POLL_PARENT=$(mktemp -d /home/bty/fbthrift_diag/poll-budget-XXXXXXXX)
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --group hotpath --layers diagnostic-control --repeats 3 --polls-per-turn 8,32,64 \
+    --output "$LAB_POLL_PARENT/run" --execute
+)
+```
+
+### D.1 按需定位sendto来源，不叠加到正式对照上
+
+工具及完整边界见[定向sendto说明](../../tools/fbthrift-lab/syscall_focus.md)。单独启动能复现64B/C64/K4现象的诊断负载，
+保留两端原业务参数、CPU/NUMA，为进程留约90秒寿命；记录这次明确启动产生的PID。不要在正式control/app/stat/record/BPF队列上叠加此工具。
+以下工具不自动找进程、也不启动/停止RPC；仅显式`--capture`附加BPF。
+
+```bash
+cd /home/bty/dev_fbthrift
+# 填本次独立诊断负载产生的真实PID；先核对inspect输出的exe/start_ticks。
+LAB_DIAG_PID=123456
+python3 -B tools/fbthrift-lab/syscall_focus.py "$LAB_DIAG_PID"
+python3 -B tools/fbthrift-lab/syscall_focus.py "$LAB_DIAG_PID" --capture
+```
+
+采10秒sendto的TID/comm/fd/字节/errno及每TID前4个用户栈，配合socket表和两个SDK日志变量白名单。
+启动/采集监督上限45秒，各工具预检查最多10秒；目标退出/PID变化即拒绝结果，即使bpftrace返回0。
+状态`captured_review_required`表示工具完成，仍须检查helper警告、裸地址、map/终端截断；它不自动判定syslog来源。
+AF_UNIX本地socket路径不等于目的路径。若证实正确性告警高频，应修告警原因；不能通过关闭错误日志换取表面吞吐。
+该工具本地x86/bpftrace0.23.2已验证，目标0.19.1仍需其实际字段/能力检查。此负载的QPS不得混入control。
+
+**何时才再做全量：** 定向结果确认改善且功能通过后，进行一次版本级全矩阵回归；或者传输协议、内核/SDK、
+注册池/拓扑/负载合同发生影响广泛的变化时重建画像。不在每个局部补丁之后重采553项。
+
+以下第0—4节是历史恢复与扩展操作参考；其中第1节的553项启动块已在0837完成，当前不要重复执行。
 
 ## 0. 历史证据读取和恢复参考（当前不重复整批执行）
 
@@ -541,7 +736,7 @@ python3 -B "$LAB_REPORT_TOOLS/profile_terminal.py" "$BPF_CASE" \
 
 ## 4. 本轮优化后的线程与分配器对照
 
-先完成第 1 节新版本构建、部署和功能验收。下面两个实验复用该轮保存的 **无采样 control 计划**，保持双机、NUMA/CPU 集、全局 C/K、方法、报文、轮询、batch/signal 和预热/测量时长；只改表中变量。每条件三次，随机顺序，结果进入独立目录。TCP/URMA 都使用同一版本 benchmark；不把采样层的 QPS 混入成绩。
+先完成当前B节的新版本构建、部署和功能验收，不执行历史第1节全景。以下按需选一种实验，复用已完成MKmv3gTz的 **无采样control完整计划**，保持双机、NUMA/CPU 集、全局 C/K、方法、报文、轮询、batch/signal 和预热/测量时长；只改表中变量。每条件三次，随机顺序，结果进入独立目录。TCP/URMA 都使用同一版本 benchmark；不把采样层的 QPS 混入成绩。
 
 | 实验 | 条件与变量 | 运行次数；17 秒/轮的业务时间下限 |
 |---|---|---|
@@ -552,29 +747,27 @@ python3 -B "$LAB_REPORT_TOOLS/profile_terminal.py" "$BPF_CASE" \
 
 分配实验通过每个业务进程的 `GLIBC_TUNABLES` 设置 `glibc.malloc.mmap_threshold` 与 `glibc.malloc.trim_threshold`；默认组为整个 tunable 字符串为空，不把两个 `MALLOC_*` 的空值误当默认。显式阈值会关闭相应动态调整，阈值不是 RSS 上限，也不保证阈值以下绝不 mmap。测量系统态 CPU、minor fault、RSS/PSS 与吞吐后决定是否采用，不能用“减少缺页”单独判优。[glibc 分配参数语义](https://sourceware.org/glibc/manual/latest/html_node/Memory-Allocation-Tunables.html)
 
-**一键生成、执行、分析并自动分页打印两个实验。** 每个实验自动打印 CPU、app（未采样则明确为空）、transport、threads、OS 五节；OS 包含已保存的 PSS/NUMA/主机背景及可用性，不能只看 RSS 判定 allocator 代价。 保持前台终端连接；先记录 `TUNING_PATH`，所有文本可由终端日志保存。只读报告和原件留在测试环境。`--execute` 明确启动负载，去掉它则仅生成计划，不访问双机、不执行 workload。输出目录必须不存在；生成后的目录不能原地追加 `--execute`，执行时另用新目录。源计划的每个选中条件必须明确关闭应用和外部采样，否则在创建结果前拒绝。
+**一键生成、执行、分析并自动分页打印一种实验。** 每个实验自动打印 CPU、app（未采样则明确为空）、transport、threads、OS 五节；OS 包含已保存的 PSS/NUMA/主机背景及可用性，不能只看 RSS 判定 allocator 代价。 保持前台终端连接；先记录 `TUNING_PATH`，所有文本可由终端日志保存。只读报告和原件留在测试环境。`--execute` 明确启动负载，去掉它则仅生成计划，不访问双机、不执行 workload。输出目录必须不存在；生成后的目录不能原地追加 `--execute`，执行时另用新目录。源计划的每个选中条件必须明确关闭应用和外部采样，否则在创建结果前拒绝。
 
 ```bash
 (
   set -euo pipefail
   cd /home/bty/dev_fbthrift
-  LAB_NEW_RUN=$(cat .fbthrift-lab-results/latest-profile-run-path.txt)
-  LAB_CONTROL_PLAN="$LAB_NEW_RUN/v2-plans/diagnostic-control.json"
+  LAB_CONTROL_PLAN=/home/bty/fbthrift_diag/panorama-MKmv3gTz/run/results/v2-diagnostic-control/plan.json
+  LAB_KIND=allocator  # 另开实验时可改为io-threads，不同时执行两类
   test -r "$LAB_CONTROL_PLAN"
   LAB_TUNING_PARENT=$(mktemp -d /home/bty/fbthrift_diag/tuning-XXXXXXXX)
   printf 'TUNING_PATH=%s\nCONTROL_PLAN=%s\n' "$LAB_TUNING_PARENT" "$LAB_CONTROL_PLAN"
   printf '%s\n' "$LAB_TUNING_PARENT" > .fbthrift-lab-results/latest-tuning-path.txt
-  for LAB_KIND in io-threads allocator; do
-    python3 -B tools/fbthrift-lab/tuning_plans.py "$LAB_CONTROL_PLAN" \
-      --kind "$LAB_KIND" --repeats 3 --output "$LAB_TUNING_PARENT/$LAB_KIND" --execute
-  done
+  python3 -B tools/fbthrift-lab/tuning_plans.py "$LAB_CONTROL_PLAN" \
+    --kind "$LAB_KIND" --repeats 3 --output "$LAB_TUNING_PARENT/$LAB_KIND" --execute
 )
 ```
 
-不要用旧 10 月 22 日改前计划中的二进制路径误测新结果；第 1 节新工作流的制品身份才是本轮验收对象。可只运行表中一类：将循环替换为所需的单个 `--kind` 命令。总业务时间下限约 **54 分 24 秒**，另加建链、退出、分析与打印。工具不执行构建、部署、全局 malloc 配置或 profiler；需补热点时按第 2 节针对条件另开采样，保持无采样成绩独立。
+复用源计划不代表复用旧制品；确认其端点路径仍指向B节新安装的二进制，以实际SHA256验收。不要把历史带采样层或缩小到12点的focused计划作为完整IO/allocator矩阵的源。默认allocator为 **13分36秒** 业务下界；另选io-threads为40分48秒。另加建链、退出、分析与打印。工具不执行构建、部署、全局 malloc 配置或 profiler；需补热点时按第 2 节针对条件另开采样，保持无采样成绩独立。
 
 执行前会拒绝已知工具路径下的活动 runner；它无法发现所有其他账户或独立启动的负载，仍须保证两机空闲。allocator 另做双端只读检查：需 glibc、动态依赖可检查、无继承的 `MALLOC_*`/非空 `GLIBC_TUNABLES`、无 preload/audit 或检测到的替代分配器；失败保存 `allocator-preflight.json` 并在负载前停止。它不能证明未知静态 allocator 未被链接，构建时自定义 malloc 的制品不得用于该 glibc 对照。
 
-`workflow-index.json` 记录执行/分析/打印状态；`results/tuning-*/` 和 `analysis/tuning-*.json` 保留每次轮次，条件含两端线程数或分配策略，不会合并成同一成绩。业务失败立即停止后续轮次，仍尝试分析已经保存的结果并保留非零退出码；外层块因 `set -e` 不会在失败后自动启动第二类实验。中断只通知本次自有子进程，需确认清理完成后再重启新目录，不覆盖旧结果。
+`workflow-index.json` 记录执行/分析/打印状态；`results/tuning-*/` 和 `analysis/tuning-*.json` 保留每次轮次，条件含两端线程数或分配策略，不会合并成同一成绩。业务失败立即停止后续轮次，仍尝试分析已经保存的结果并保留非零退出码；本块只选一种实验，失败不会自动追加第二类。中断只通知本次自有子进程，需确认清理完成后再重启新目录，不覆盖旧结果。
 
 验收同时满足：功能/传输/关闭成功、同配置重复无回归、QPS/P99/两端 CPU 有可重复改善、注册/复制/池耗尽计数未恶化。此次把可以验证的配置优化落实为可执行实验；未取得目标收益之前不静默修改所有应用的线程数或 allocator 默认值。

@@ -1,12 +1,12 @@
 {
-  "schema_version": 8,
-  "updated_date": "2026-10-22",
+  "schema_version": 9,
+  "updated_date": "2026-10-23",
   "timezone": "Asia/Shanghai",
-  "status": "1356_os_record_analyzed_five_hotpath_optimizations_and_sparse_irq_capture_locally_validated_target_unavailable",
+  "status": "553_run_campaign_complete_targeted_optimization_locally_validated_pending_target_AB",
   "development_branch": "dev/urma-two-host-perf-20261021",
-  "guide": "16-two-host-workflow.md",
+  "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261022-os-record-optimization.json",
+  "validation": "validation/20261023-targeted-optimization.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "operator_reports_tests_and_capture_running_20261022; no target connection or live probe this documentation turn"
+    "current_availability": "operator_returned_complete_20261023_campaign; no developer target connection or new hardware execution this turn"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -78,12 +78,14 @@
     "pre_optimization_hardware_execution_observed": true,
     "post_optimization_hardware_validated": false,
     "complete_capability_matrix_hardware_validated": false,
-    "hardware_validation_scope": "Earlier ARM/UB functional, repeated baseline and panorama executions observed. The f6725f75c6 hotpath changes and full capability/long stability matrix are not yet hardware accepted.",
+    "hardware_validation_scope": "Captured clean server checkout3626 and new binary hashes accompany553 passed scenarios. Current Core CQ scratch/metadata changes are local-software-only; full capability, fault and long stability matrices remain unaccepted.",
     "cq_watcher_policy_gated": true,
     "bounded_batch_jfce_wait_ack": true,
     "cold_cq_and_submission_scratch": true,
     "unsubmitted_operation_cursor": true,
-    "sdk_lock_free_enabled": false
+    "sdk_lock_free_enabled": false,
+    "core_completion_scratch_reentry_safe": true,
+    "paired_iobuf_metadata_slots": true
   },
   "workflow": {
     "default_stages": [
@@ -112,38 +114,33 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "python_tooling": 324,
-    "build_deployment_tooling": 98,
-    "cpp_transport_test_programs": 7,
-    "additional_cpp_test_programs": 4,
-    "core_scenarios": 42,
-    "adapter_scenarios": 15,
-    "standalone_asan_ubsan_test_programs": 7,
-    "adapter_asan_ubsan": true,
+    "python_tooling": 356,
+    "integrated_cpp_programs": 11,
+    "core_scenarios": 43,
+    "adapter_scenarios": 17,
     "tcp_functional": 15,
     "hardware_free_handshake": 6,
-    "collector_tcp_runs": 1,
-    "evidence_parser_tests": 7,
-    "hotpath_validation": "validation/20261022-os-record-optimization.json",
-    "scope": "Local software validation only; target ARM/UB unavailable; detailed logs/hashes and sanitizer startup caveat in validation",
-    "documentation_checks": 281
+    "core_release_ctest": 5,
+    "core_asan_ubsan_ctest": 7,
+    "adapter_asan_ubsan_scenarios": 17,
+    "focused_tcp_end_to_end": 1,
+    "validation": "validation/20261023-targeted-optimization.json",
+    "scope": "local x86 software; no new target hardware gain claim",
+    "syscall_focus_af_unix_fixtures": 2
   },
   "hardware_execution": {
     "performed": true,
     "executor": "operator on server1 / agent1",
-    "evidence": "evidence/20261022-os-record-summary.json",
-    "acceptance": "Historical control/app/stat plus156 OS segments and146 new-record endpoints returned; clientBPF absent, IRQ partial, PSI absent, unknown libc addresses remain. No new optimization target acceptance.",
-    "development_host_execution": false,
-    "development_host_access_note": "Previous direct SSH attempts timed out; this review uses operator console evidence.",
-    "historical_panorama_evidence": "validation/20261021-panorama-diag2.json"
+    "evidence": "evidence/20261023-performance-summary.json",
+    "acceptance": "553 saved executions passed; current local changes not deployed/tested by developer",
+    "new_changes_hardware_tested": false
   },
   "next_steps": [
-    "Keep the current operator-run capture unchanged; documentation-only changes do not require target update or another campaign.",
-    "After completion use guide19 section1.1 to print the actual workflow directory via terminal, including identity, coverage, numeric metrics and errors; no file export.",
-    "Pair new results with old evidence by method/payload/C/K/threads/poll/memory and profiler windows; source commit alone does not identify a binary.",
-    "Validate64B C16/C64 K1/K4 getter and EVB costs;64KiB C4 WRITE/READ;2MiB C1 TCP copies/faults and URMA HugeTLB separately.",
-    "Only if not already covered, use tuning_plans.py randomized three-repeat IO-thread and allocator comparisons after the current campaign; judge QPS/P99/CPU/faults/RSS together.",
-    "Common URMA library is a design proposal: fix source/SDK contracts first, then extract with ownership, backpressure, event-loop and failure validation; do not change active test code."
+    "Read-only: six-layer binary identity, saved54 pool numeric results, IRQ partial/error reason, selected record top20×8TIDs",
+    "After active runs finish, keep same kernel/SDK/affinity and collect existing-binary control3 repeats before rebuilding",
+    "Build/deploy/functionals; hotpath12 cases×(control3+app1+record1)=60 runs,17min load-window lower bound",
+    "Explicit polls-per-turn8/32/64 A/B; isolated I/O thread and allocator tests; targeted sendto stacks/fd and symbol decode as needed",
+    "Do not repeat553 each patch; perform version-level full regression after focused acceptance or broad protocol/SDK/kernel changes"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -189,47 +186,44 @@
     "scope": "Previous operator execution, not hardware validation of the SSH report fix."
   },
   "latest_smoke_validation": "validation/20261021-smoke-timeout.json",
-  "operation_guide": "16-two-host-workflow.md",
+  "operation_guide": "19-performance-diagnostics-workflow.md",
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
+    "output": "/home/bty/fbthrift_diag/panorama-MKmv3gTz/run",
+    "status": "553_passed_all_selected_layers_finished",
     "sources": [
-      "../../tmp_log/20261022/1215-002",
-      "../../tmp_log/20261022/1310-003",
-      "../../tmp_log/20261022/1356-004"
+      "../../tmp_log/20261023/0837-001",
+      "../../tmp_log/20261023/0840-002"
     ],
-    "evidence": "evidence/20261022-performance-summary.json",
-    "original": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
-    "record_supplement": "/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results",
-    "bpf_root": "/home/bty/fbthrift_diag/terminal-bpf-6w__nw3v",
-    "control_app_stat_unique_runs": 234,
-    "business_conditions": 78,
-    "record_supplement_runs_completed": 73,
-    "record_supplement_numeric_hotspots_returned": true,
-    "bpf_runs_by_layer": {
-      "bpf-syscalls": 78,
-      "bpf-offcpu": 78
-    },
-    "bpf_endpoints": {
-      "server_parsed": 156,
-      "client_not_started": 156,
-      "client_reason": "bpftrace not installed"
-    },
-    "queue_status": "queue_finished; old runner exit0 is not proof of both-endpoint BPF acceptance",
-    "os_detail_returned": true,
-    "old_failed_record_runs_preserved": 5,
-    "old_server_redecode_successes_printed": 5,
+    "evidence": "evidence/20261023-performance-summary.json",
+    "server_checkout": "3626c9fe2c4c403dd33f66deed01b937d075c4dc",
+    "server_checkout_dirty": false,
     "binary_sha256": {
-      "server": "f21f3a512d1d80a28b681e71e41ff7b89ecd6ef5d063ed9c83afee1f5a163932",
-      "client": "fa7e9a1557db8074d9868079f148ff36001182b2cca744f0a23ef09da650abeb"
+      "server": "d5646f1b5b97571d6a3e3aef70d26545745acd762b19ac500d4d349c68725713",
+      "client": "445aefe29559c3d3bd56f02fc4ff2f4a9bd056c54971772c6d4fb9af42d7ff13"
     },
-    "identity_scope": "Old234 and new73 record endpoint binary hashes each consistent; source HEAD does not establish compiled commit; no post-fix target results",
-    "additional_evidence": "evidence/20261022-os-record-summary.json",
-    "os_control_segments": 156,
-    "record_supplement_decoded_endpoints": 146,
-    "irq_detail": "all_old_captures_partial",
-    "psi": "not_found",
-    "target_post_optimization_run": false
+    "kernel_both": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
+    "counts": {
+      "functional": 31,
+      "pool": 54,
+      "conditions": 78,
+      "diagnostic_layers": 6,
+      "diagnostic_runs": 468,
+      "total_runs": 553,
+      "record_valid_endpoint_decodes": 156,
+      "bpf_valid_endpoint_tools": 312
+    },
+    "identity_scope": "624 capture-time metadata records for control/app/stat/record printed; BPF identities require supplemental read-only print",
+    "pending_evidence": [
+      "54 pool numeric reports",
+      "valid IRQ deltas (saved captures partial)",
+      "PSI absent",
+      "libc unknown symbols",
+      "UB port and exact per-WR/phase-aligned counters"
+    ],
+    "repeats_per_condition": 1,
+    "comparison_limit": "Previous campaign kernel and binaries both changed. Cross-day gains are observations, not code-only causal effects."
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -379,8 +373,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "25-20261022-os-record-analysis.md",
-  "latest_hardware_validation": "validation/20261022-terminal-evidence.json",
+  "latest_results_report": "29-20261023-performance-analysis.md",
+  "latest_hardware_validation": "evidence/20261023-performance-summary.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -422,22 +416,48 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "report": "25-20261022-os-record-analysis.md",
-    "evidence": "evidence/20261022-performance-summary.json",
-    "repeats_per_condition": 1,
-    "findings": [
-      "2MiB C1K1 SEND663.33/TCP184.2 QPS; supersedes old-batch slower-SEND claim for current batch",
-      "64B C16 K1 to K4 URMA QPS drops36-45percent; CPU rises; single EVB and reply progression prioritized",
-      "busy/adaptive timer had cq_event callbacks despite zero arm; millions of server epoll/ioctl in independent BPF windows",
-      "TCP2MiB server minor faults4712271 and system CPU8.51s in17.041s proc observation",
-      "Executor wait/run and EVB busy/write intervals have distinct populations; not an additive per-RPC trace",
-      "64B C64K4 retainedWriteBytes self30.68-35.89percent; actual128x272 preallocatedpart scan perquery replaced byO1 counter",
-      "TCP2MiB copy_to_user/pagehandling onCPU; no observed swap/directreclaim/allocstall; no evidence of wholehost memory exhaustion",
-      "URMA2MiB perendpoint Private_Hugetlb70MiB SEND/130MiB WRITE READ independent of VmRSS/PSS",
-      "Old IRQ1MiB truncation repaired for future capture; missing PSI and clientBPF remain unavailable notzero"
+    "report": "29-20261023-performance-analysis.md",
+    "output": "/home/bty/fbthrift_diag/panorama-MKmv3gTz/run",
+    "status": "553_passed_all_selected_layers_finished",
+    "sources": [
+      "../../tmp_log/20261023/0837-001",
+      "../../tmp_log/20261023/0840-002"
     ],
-    "target_optimization_gains_verified": false,
-    "additional_evidence": "evidence/20261022-os-record-summary.json"
+    "evidence": "evidence/20261023-performance-summary.json",
+    "server_checkout": "3626c9fe2c4c403dd33f66deed01b937d075c4dc",
+    "server_checkout_dirty": false,
+    "binary_sha256": {
+      "server": "d5646f1b5b97571d6a3e3aef70d26545745acd762b19ac500d4d349c68725713",
+      "client": "445aefe29559c3d3bd56f02fc4ff2f4a9bd056c54971772c6d4fb9af42d7ff13"
+    },
+    "kernel_both": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
+    "counts": {
+      "functional": 31,
+      "pool": 54,
+      "conditions": 78,
+      "diagnostic_layers": 6,
+      "diagnostic_runs": 468,
+      "total_runs": 553,
+      "record_valid_endpoint_decodes": 156,
+      "bpf_valid_endpoint_tools": 312
+    },
+    "identity_scope": "624 capture-time metadata records for control/app/stat/record printed; BPF identities require supplemental read-only print",
+    "pending_evidence": [
+      "54 pool numeric reports",
+      "valid IRQ deltas (saved captures partial)",
+      "PSI absent",
+      "libc unknown symbols",
+      "UB port and exact per-WR/phase-aligned counters"
+    ],
+    "repeats_per_condition": 1,
+    "comparison_limit": "Previous campaign kernel and binaries both changed. Cross-day gains are observations, not code-only causal effects.",
+    "findings": [
+      "64KiB C4K1 WRITE/READ50.24k/58.26k QPS vs TCP13.44k",
+      "64B C64K4 SEND72.78k/WRITE114.48k/READ110.10k vs TCP166.86k",
+      "2MiB C1 SEND656/WRITE1359/READ1355 vs TCP186; no broad large-payload improvement",
+      "getter absent from printed Top; non-event CQ arm/event0; empty poll and owner progression remain",
+      "sendto/getpid/gettid needs fd/ustack attribution; TCP chain hotspots are not URMA adapter hotspots"
+    ]
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
@@ -473,7 +493,8 @@
     "target_evidence": "validation/20261022-terminal-evidence.json",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
     "latest_local_validation": "validation/20261022-terminal-evidence.json",
-    "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite."
+    "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite.",
+    "latest_report": "29-20261023-performance-analysis.md"
   },
   "historical_operator_run_1600": {
     "evidence": "validation/20261021-functional-baseline-1600.json",
@@ -547,7 +568,8 @@
     "wire_protocol_changed": false,
     "default_polling_changed": false,
     "hardware_speedup_claimed": false,
-    "commit": "f6725f75c6b8eb04872f97f14fcd0e6443228f2e"
+    "commit": "f6725f75c6b8eb04872f97f14fcd0e6443228f2e",
+    "latest_hardware_observation": "20261023 clean3626 checkout + recorded new binaries,553 passed; old/new kernel differs; see29 for mechanism observations, no isolated causal speedup"
   },
   "historical_workflow_validation": "validation/20261021-workflow.json",
   "historical_workflow_test_counts": {
@@ -560,33 +582,32 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "25-20261022-os-record-analysis.md",
-    "source": "terminal logs plus current source and local software tests",
-    "target_evidence_only_via_terminal": true,
-    "documentation": [
-      "26-current-flow-and-load-model.md",
-      "27-reusable-urma-adapter-design.md",
-      "28-app-on-urma-performance-method.md"
-    ]
+    "current_report": "29-20261023-performance-analysis.md",
+    "source": "two terminal logs, committed history, current source and local validation",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "knowledge_review": {
-    "updated": "2026-10-22",
+    "updated": "2026-10-23",
     "basis": [
-      "1215-002",
-      "1310-003",
-      "SDK/source inspection",
-      "1356-004"
+      "0837-001",
+      "0840-002",
+      "source and git history"
     ],
     "obsolete_current_claims": [
-      "BPF not started",
-      "target binary hashes unknown",
-      "current2MiB SEND slower than TCP",
-      "queue exit0 implies client BPF captured",
-      "OS/record numeric evidence still missing",
-      "ordinary RSS equals URMA total physical memory",
-      "report-tool d866 revision proves benchmark contains446 hotpath fixes"
+      "client BPF missing",
+      "new capture still running/no identity",
+      "all IRQ absence due to old1MiB truncation",
+      "all URMA small-packet failures are sustained IO CPU saturation",
+      "this turn changes documentation only"
     ],
-    "boundary": "Historical original files preserved; source HEAD is not compiled identity; hardware gains await retest"
+    "preserved_limits": [
+      "54 pool numeric reports",
+      "valid IRQ deltas (saved captures partial)",
+      "PSI absent",
+      "libc unknown symbols",
+      "UB port and exact per-WR/phase-aligned counters"
+    ],
+    "hardware_gains_not_code_only": true
   },
   "historical_repeated_baseline_1630": {
     "output": "/home/bty/fbthrift_diag/baseline-WlxbhkFp/run",
@@ -730,14 +751,20 @@
   },
   "terminal_evidence_workflow": {
     "guide": "19-performance-diagnostics-workflow.md",
-    "remaining_readonly_sections": [],
-    "do_not_restart": "old collect-bpf state/queue",
-    "new_work": "User is running capture; preserve its code/configuration. After completion print its actual workflow directory via guide19 section1.1; supplement only identified gaps.",
-    "new_full_workflow_report": "next_step.py print-workflow --workflow RESULT [--section SECTION]; selected plans only; no old state dependency",
-    "completed_readonly_sections_in_1356": [
-      "os",
-      "record-new"
-    ]
+    "read_only_tools": [
+      "next_step.py print-workflow --section identity",
+      "saved_supplement.py",
+      "focused_workflow.py --print-existing"
+    ],
+    "targeted_execution": "focused_workflow.py --execute",
+    "default_full_rerun": false,
+    "remaining_readonly_sections": [
+      "BPF identity",
+      "54 pool metrics",
+      "IRQ reason",
+      "focused symbols"
+    ],
+    "prints_existing_only_without_execute": true
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -933,7 +960,8 @@
       "weaker_lease_atomic": "would require a new no-lost-wakeup proof",
       "remove_progress_reschedule": "superseded in1356 change: explicit pending-request state preserves Unposted retry and callback reentry; not naive suppression",
       "shared_cq": "requires demux/credits/recovery ownership change, no isolated per-CQ cost measurement yet"
-    }
+    },
+    "latest_hardware_observation": "20261023 clean3626 checkout + recorded new binaries,553 passed; old/new kernel differs; see29 for mechanism observations, no isolated causal speedup"
   },
   "previous_validation_before_1356": "validation/20261022-hotpath-validation.json",
   "historical_local_validation_before_1356": {
@@ -983,16 +1011,46 @@
       "shared_cq": "requires crossconnection demux/recovery and separate evidence",
       "string_zero_copy": "normal string materialization is benchmark/APIcontract; changing handler is notsameworkload optimization"
     },
-    "report": "25-20261022-os-record-analysis.md"
+    "report": "25-20261022-os-record-analysis.md",
+    "latest_hardware_observation": "20261023 clean3626 checkout + recorded new binaries,553 passed; old/new kernel differs; see29 for mechanism observations, no isolated causal speedup"
   },
   "operator_reported_current_capture": {
-    "date": "2026-10-22",
-    "status": "running_per_user",
-    "result_path": null,
-    "binary_sha256": null,
-    "runtime_source_commit": null,
-    "results_returned": false,
-    "scope": "User activity report, not proof of source deployment or functional/performance acceptance."
+    "date": "2026-10-23",
+    "output": "/home/bty/fbthrift_diag/panorama-MKmv3gTz/run",
+    "status": "553_passed_all_selected_layers_finished",
+    "sources": [
+      "../../tmp_log/20261023/0837-001",
+      "../../tmp_log/20261023/0840-002"
+    ],
+    "evidence": "evidence/20261023-performance-summary.json",
+    "server_checkout": "3626c9fe2c4c403dd33f66deed01b937d075c4dc",
+    "server_checkout_dirty": false,
+    "binary_sha256": {
+      "server": "d5646f1b5b97571d6a3e3aef70d26545745acd762b19ac500d4d349c68725713",
+      "client": "445aefe29559c3d3bd56f02fc4ff2f4a9bd056c54971772c6d4fb9af42d7ff13"
+    },
+    "kernel_both": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
+    "counts": {
+      "functional": 31,
+      "pool": 54,
+      "conditions": 78,
+      "diagnostic_layers": 6,
+      "diagnostic_runs": 468,
+      "total_runs": 553,
+      "record_valid_endpoint_decodes": 156,
+      "bpf_valid_endpoint_tools": 312
+    },
+    "identity_scope": "624 capture-time metadata records for control/app/stat/record printed; BPF identities require supplemental read-only print",
+    "pending_evidence": [
+      "54 pool numeric reports",
+      "valid IRQ deltas (saved captures partial)",
+      "PSI absent",
+      "libc unknown symbols",
+      "UB port and exact per-WR/phase-aligned counters"
+    ],
+    "repeats_per_condition": 1,
+    "comparison_limit": "Previous campaign kernel and binaries both changed. Cross-day gains are observations, not code-only causal effects.",
+    "results_returned": true
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1013,6 +1071,162 @@
       "selective_completion_scope",
       "cold_path_allocation_boundary",
       "proposed_library_not_implemented"
+    ]
+  },
+  "historical_latest_validation_before_20261023": {
+    "python_tooling": 324,
+    "build_deployment_tooling": 98,
+    "cpp_transport_test_programs": 7,
+    "additional_cpp_test_programs": 4,
+    "core_scenarios": 42,
+    "adapter_scenarios": 15,
+    "standalone_asan_ubsan_test_programs": 7,
+    "adapter_asan_ubsan": true,
+    "tcp_functional": 15,
+    "hardware_free_handshake": 6,
+    "collector_tcp_runs": 1,
+    "evidence_parser_tests": 7,
+    "hotpath_validation": "validation/20261022-os-record-optimization.json",
+    "scope": "Local software validation only; target ARM/UB unavailable; detailed logs/hashes and sanitizer startup caveat in validation",
+    "documentation_checks": 281
+  },
+  "historical_hardware_execution_before_20261023": {
+    "performed": true,
+    "executor": "operator on server1 / agent1",
+    "evidence": "evidence/20261022-os-record-summary.json",
+    "acceptance": "Historical control/app/stat plus156 OS segments and146 new-record endpoints returned; clientBPF absent, IRQ partial, PSI absent, unknown libc addresses remain. No new optimization target acceptance.",
+    "development_host_execution": false,
+    "development_host_access_note": "Previous direct SSH attempts timed out; this review uses operator console evidence.",
+    "historical_panorama_evidence": "validation/20261021-panorama-diag2.json"
+  },
+  "historical_latest_operator_run_before_20261023": {
+    "sources": [
+      "../../tmp_log/20261022/1215-002",
+      "../../tmp_log/20261022/1310-003",
+      "../../tmp_log/20261022/1356-004"
+    ],
+    "evidence": "evidence/20261022-performance-summary.json",
+    "original": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
+    "record_supplement": "/home/bty/fbthrift_diag/record-missing-r4Wd9RXz/results",
+    "bpf_root": "/home/bty/fbthrift_diag/terminal-bpf-6w__nw3v",
+    "control_app_stat_unique_runs": 234,
+    "business_conditions": 78,
+    "record_supplement_runs_completed": 73,
+    "record_supplement_numeric_hotspots_returned": true,
+    "bpf_runs_by_layer": {
+      "bpf-syscalls": 78,
+      "bpf-offcpu": 78
+    },
+    "bpf_endpoints": {
+      "server_parsed": 156,
+      "client_not_started": 156,
+      "client_reason": "bpftrace not installed"
+    },
+    "queue_status": "queue_finished; old runner exit0 is not proof of both-endpoint BPF acceptance",
+    "os_detail_returned": true,
+    "old_failed_record_runs_preserved": 5,
+    "old_server_redecode_successes_printed": 5,
+    "binary_sha256": {
+      "server": "f21f3a512d1d80a28b681e71e41ff7b89ecd6ef5d063ed9c83afee1f5a163932",
+      "client": "fa7e9a1557db8074d9868079f148ff36001182b2cca744f0a23ef09da650abeb"
+    },
+    "identity_scope": "Old234 and new73 record endpoint binary hashes each consistent; source HEAD does not establish compiled commit; no post-fix target results",
+    "additional_evidence": "evidence/20261022-os-record-summary.json",
+    "os_control_segments": 156,
+    "record_supplement_decoded_endpoints": 146,
+    "irq_detail": "all_old_captures_partial",
+    "psi": "not_found",
+    "target_post_optimization_run": false
+  },
+  "historical_latest_performance_run_before_20261023": {
+    "report": "25-20261022-os-record-analysis.md",
+    "evidence": "evidence/20261022-performance-summary.json",
+    "repeats_per_condition": 1,
+    "findings": [
+      "2MiB C1K1 SEND663.33/TCP184.2 QPS; supersedes old-batch slower-SEND claim for current batch",
+      "64B C16 K1 to K4 URMA QPS drops36-45percent; CPU rises; single EVB and reply progression prioritized",
+      "busy/adaptive timer had cq_event callbacks despite zero arm; millions of server epoll/ioctl in independent BPF windows",
+      "TCP2MiB server minor faults4712271 and system CPU8.51s in17.041s proc observation",
+      "Executor wait/run and EVB busy/write intervals have distinct populations; not an additive per-RPC trace",
+      "64B C64K4 retainedWriteBytes self30.68-35.89percent; actual128x272 preallocatedpart scan perquery replaced byO1 counter",
+      "TCP2MiB copy_to_user/pagehandling onCPU; no observed swap/directreclaim/allocstall; no evidence of wholehost memory exhaustion",
+      "URMA2MiB perendpoint Private_Hugetlb70MiB SEND/130MiB WRITE READ independent of VmRSS/PSS",
+      "Old IRQ1MiB truncation repaired for future capture; missing PSI and clientBPF remain unavailable notzero"
+    ],
+    "target_optimization_gains_verified": false,
+    "additional_evidence": "evidence/20261022-os-record-summary.json"
+  },
+  "historical_latest_hardware_validation_before_20261023": "validation/20261022-terminal-evidence.json",
+  "historical_current_context_before_20261023": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "25-20261022-os-record-analysis.md",
+    "source": "terminal logs plus current source and local software tests",
+    "target_evidence_only_via_terminal": true,
+    "documentation": [
+      "26-current-flow-and-load-model.md",
+      "27-reusable-urma-adapter-design.md",
+      "28-app-on-urma-performance-method.md"
+    ]
+  },
+  "historical_knowledge_review_before_20261023": {
+    "updated": "2026-10-22",
+    "basis": [
+      "1215-002",
+      "1310-003",
+      "SDK/source inspection",
+      "1356-004"
+    ],
+    "obsolete_current_claims": [
+      "BPF not started",
+      "target binary hashes unknown",
+      "current2MiB SEND slower than TCP",
+      "queue exit0 implies client BPF captured",
+      "OS/record numeric evidence still missing",
+      "ordinary RSS equals URMA total physical memory",
+      "report-tool d866 revision proves benchmark contains446 hotpath fixes"
+    ],
+    "boundary": "Historical original files preserved; source HEAD is not compiled identity; hardware gains await retest"
+  },
+  "historical_next_steps_before_20261023": [
+    "Keep the current operator-run capture unchanged; documentation-only changes do not require target update or another campaign.",
+    "After completion use guide19 section1.1 to print the actual workflow directory via terminal, including identity, coverage, numeric metrics and errors; no file export.",
+    "Pair new results with old evidence by method/payload/C/K/threads/poll/memory and profiler windows; source commit alone does not identify a binary.",
+    "Validate64B C16/C64 K1/K4 getter and EVB costs;64KiB C4 WRITE/READ;2MiB C1 TCP copies/faults and URMA HugeTLB separately.",
+    "Only if not already covered, use tuning_plans.py randomized three-repeat IO-thread and allocator comparisons after the current campaign; judge QPS/P99/CPU/faults/RSS together.",
+    "Common URMA library is a design proposal: fix source/SDK contracts first, then extract with ownership, backpressure, event-loop and failure validation; do not change active test code."
+  ],
+  "historical_terminal_evidence_workflow_before_20261023": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "remaining_readonly_sections": [],
+    "do_not_restart": "old collect-bpf state/queue",
+    "new_work": "User is running capture; preserve its code/configuration. After completion print its actual workflow directory via guide19 section1.1; supplement only identified gaps.",
+    "new_full_workflow_report": "next_step.py print-workflow --workflow RESULT [--section SECTION]; selected plans only; no old state dependency",
+    "completed_readonly_sections_in_1356": [
+      "os",
+      "record-new"
+    ]
+  },
+  "historical_operator_reported_current_capture_before_20261023": {
+    "date": "2026-10-22",
+    "status": "running_per_user",
+    "result_path": null,
+    "binary_sha256": null,
+    "runtime_source_commit": null,
+    "results_returned": false,
+    "scope": "User activity report, not proof of source deployment or functional/performance acceptance."
+  },
+  "targeted_optimization_20261023": {
+    "implementation": "complete",
+    "local_validation": "validation/20261023-targeted-optimization.json",
+    "target_functional": "pending",
+    "target_performance": "pending_same_environment_AB",
+    "features": [
+      "Core resident CQ scratch with reentrant storage",
+      "paired IOBuf metadata slot lifetime",
+      "ARM64 IRQ Err and reason reporting",
+      "BPF identity coverage",
+      "immutable-source targeted plans and explicit poll-budget sweep",
+      "Explicit-PID sendto user stack/FD attribution diagnostic with pidfd lifetime guard"
     ]
   }
 }

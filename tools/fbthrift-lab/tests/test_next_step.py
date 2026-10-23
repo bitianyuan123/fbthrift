@@ -68,6 +68,20 @@ class NextStepTests(unittest.TestCase):
         self.assertTrue(all(str(root/'saved') in ' '.join(c) for c in profiles))
         self.assertEqual(before,{str(p):p.read_bytes() for p in root.rglob('*') if p.is_file()})
         self.assertEqual(rows[-1]['action'],'print-workflow')
+        identity = next(r for r in rows if r['event']=='identity_end')
+        self.assertEqual(identity['expected_host_records'],12)
+        self.assertEqual(identity['read_host_records'],12)
+
+    def test_bpf_identity_missing_metadata_remains_missing(self):
+        root=self.workflow(('bpf-syscalls','bpf-offcpu'))
+        (root/'saved/bpf-offcpu/0000-example/client-host.json').unlink()
+        self.args.section='identity'
+        with patch.object(n,'active_runners',return_value=[]):
+            code,rows=self.quiet(n.print_workflow,self.args)
+        self.assertEqual(code,2)
+        identity = next(r for r in rows if r['event']=='identity_end')
+        self.assertEqual(identity['expected_host_records'],4)
+        self.assertEqual(identity['missing_host_records'],1)
 
     def test_workflow_missing_selected_layer_continues_and_unselected_is_not_failure(self):
         root=self.workflow(('diagnostic-control','perf-record'))

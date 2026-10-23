@@ -308,3 +308,54 @@ drive() {
 本轮不增加 post/控制消息、内存注册或 payload 复制，线协议与默认轮询策略不变。
 软件验证和可复现 getter 微基准见[验证记录](validation/20261022-os-record-optimization.json)；
 目标 ARM/UB 当前不可用，性能收益未测。[25 章](25-20261022-os-record-analysis.md)记录测量依据与未优化原因。
+
+## 14.9 20261023 空轮询与 IOBuf 元数据
+
+[29章](29-20261023-performance-analysis.md)的当前record仍将`Core::progress`列为热点，
+典型条件全连接生命周期空poll比例约98%–99%。原`Completion completions[16]`在每次poll前执行成员默认初始化，
+即使返回0也清空数组；[NativeProvider::poll](../../thrift/transport/urmalab/NativeProvider.cpp)与FakeProvider均覆盖返回前缀全部字段。
+
+```cpp
+// 伪代码，对应Core.cpp；仅owner线程允许调用progress。
+progress(budget) {
+  if (not_ready_or_draining()) return 0;
+  if (budget == 0) return progressWithCompletions(0, nullptr);
+  if (completionScratchInUse_) return progressReentrant(budget);
+  completionScratchInUse_ = true;
+  done = progressWithCompletions(budget, completionScratch_.data());
+  completionScratchInUse_ = false;
+  return done;
+}
+[[gnu::noinline]] progressReentrant(budget) {
+  Completion nested[16];  // 回调重入不能覆盖外层尚未处理的CQE
+  return progressWithCompletions(budget, nested);
+}
+```
+
+每Core增加16个完成项的常驻存储（本地ABI384bytes），没有增加WR、注册或传输次数。
+`noinline`用于防止编译器把重入数组的初始化上提到普通路径，局部反汇编及微基准见
+[Core验证](validation/20261023-core-progress/README.md)。仍保留预算、releaseArmed RMW、队列发布、错误和完成语义。
+零预算依然排空释放/推进既有语义，不能直接返回0。三层重入回归覆盖SEND/WRITE/READ，错误共享scratch的变异会失败。
+
+[MetadataPool](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)把Holder与512-byte PMR块合并成Slot。
+旧方案有Holder位图和Block位图两次申请/两次归还，新方案只需要一组；storage容量仍为
+`2 * (txSlots + rxSlots)`，冷路径增加有界lease/PMR bookkeeping，不减少节点容量。
+
+```cpp
+// PMR storage包含Folly IOBuf node + SharedInfo，payload仍是注册arena。
+wrap(lease): acquire_slot(); retain_pool(); slot.lease = move(lease);
+releaseData(slot): slot.lease.reset();             // data-free != metadata-free
+pmrDeallocate(slot): return_slot_after_last_storage_reference();
+returnSlot(slot):
+  keepAlive = move(slot.pool_reference);
+  slot.lease.reset();
+  bitmap.release(index);                         // 此后不能再访问slot
+```
+
+原IOBuf node可在reserve/unshare之后继续活着；也可先销毁node而clone仍持有SharedInfo/payload。
+因此不能在data-free回调提前复用PMR块。构造失败时`constructing`防止allocator回滚先发布槽、catch再次碰已被其他线程复用的对象。
+跨线程位图原子、pool强引用和lease发布顺序均保留。Folly升级若改变单次PMR分配尺寸/次数，会显式失败，不隐式回退到热路径heap。
+两个新增寿命回归及错误提前发布变异见[本地验证](validation/20261023-targeted-optimization.json)。
+
+这两项不改变Rocket帧、SEND/WRITE/READ控制消息、信用、池注册和默认轮询；目标性能收益需要19章定向对照，
+不能借当前旧制品的record百分比推导。IRQ解析和打印工具修复不改变传输协议，旧IRQ partial仍保留原状。

@@ -1,0 +1,54 @@
+{
+  "schema_version": 1,
+  "baseline_commit": "6429b2107b552b6a34dcf28c0941e372ff8efcc4",
+  "runtime_source_frozen": true,
+  "hardware_accessed": false,
+  "hardware_performance_validated": false,
+  "implementation": [
+    "outer progress borrows cold Completion scratch",
+    "nested progress uses private stack array with noinline boundary",
+    "zero-budget progress does not borrow CQ storage",
+    "provider returned-prefix full-field initialization contract documented"
+  ],
+  "release": {
+    "programs_passed": 5,
+    "programs_total": 5,
+    "core_scenarios": 43,
+    "log": "release-ctest.txt"
+  },
+  "sanitizer": {
+    "programs_passed": 7,
+    "programs_total": 7,
+    "native_shim": true,
+    "log": "sanitizer-ctest.txt",
+    "compiler_flags": "-fsanitize=address,undefined -fno-omit-frame-pointer",
+    "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+    "UBSAN_OPTIONS": "halt_on_error=1",
+    "LD_PRELOAD": "/lib/x86_64-linux-gnu/libasan.so.8",
+    "initial_startup_failure": "ASan runtime does not come first: system /etc/ld.so.preload libonion.so. Unsetting LD_PRELOAD alone did not resolve system preload; no test body ran in those attempts."
+  },
+  "mutation_test": {
+    "change": "remove CQ scratch reentry guard in temporary copy",
+    "returncode": -6,
+    "stderr": "failed: c.outputs[i] != output at 450",
+    "meaning": "the added regression rejects unguarded reuse"
+  },
+  "microbenchmark": {
+    "raw": "result.json",
+    "summary": "summary.json",
+    "reproducer": "compare.py",
+    "scope": "empty progress with deterministic FakeProvider; not ARM/UB RPC performance",
+    "samples_per_condition": 15,
+    "iterations_per_sample": 1000000,
+    "cpu_affinity": [
+      0
+    ]
+  },
+  "source_sha256": {
+    "thrift/transport/urmalab/Core.cpp": "acd87ac662a2a5d39e00ea72212b848d53cb5ad803aafef912f95275e6106305",
+    "thrift/transport/urmalab/Core.h": "0a13dc7ad8dce19d46d92396f8e23df525c5b1e55353d11a6be1d98bfa01778d",
+    "thrift/transport/urmalab/tests/CoreTest.cpp": "202c93201a799d8db6f8cda1f294ef46e457dfcb08e7577d486bda6648295110",
+    "thrift/transport/urmalab/tests/FakeProvider.cpp": "0eb6aa4f17aef0f2199f9a9e51b0c97e739e0bdaf4d4f048a9024a32e7bcf132",
+    "thrift/transport/urmalab/tests/FakeProvider.h": "c16900e2657d7cadaf74c74142099692f1b3e62c643b9be13b8f5ac9f687df90"
+  }
+}

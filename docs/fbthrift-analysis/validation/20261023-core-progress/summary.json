@@ -1,0 +1,74 @@
+[
+  {
+    "mode": "send",
+    "budget": 0,
+    "before_ns_per_progress_median": 16.2263,
+    "before_thread_cpu_ns_per_progress_median": 16.2202,
+    "after_ns_per_progress_median": 17.0241,
+    "after_thread_cpu_ns_per_progress_median": 16.9986
+  },
+  {
+    "mode": "send",
+    "budget": 1,
+    "before_ns_per_progress_median": 31.913,
+    "before_thread_cpu_ns_per_progress_median": 31.9138,
+    "after_ns_per_progress_median": 21.3807,
+    "after_thread_cpu_ns_per_progress_median": 21.382
+  },
+  {
+    "mode": "send",
+    "budget": 64,
+    "before_ns_per_progress_median": 32.1151,
+    "before_thread_cpu_ns_per_progress_median": 32.1164,
+    "after_ns_per_progress_median": 21.4047,
+    "after_thread_cpu_ns_per_progress_median": 21.3893
+  },
+  {
+    "mode": "write_imm",
+    "budget": 0,
+    "before_ns_per_progress_median": 27.8746,
+    "before_thread_cpu_ns_per_progress_median": 27.8382,
+    "after_ns_per_progress_median": 29.1608,
+    "after_thread_cpu_ns_per_progress_median": 29.1495
+  },
+  {
+    "mode": "write_imm",
+    "budget": 1,
+    "before_ns_per_progress_median": 43.8031,
+    "before_thread_cpu_ns_per_progress_median": 43.8046,
+    "after_ns_per_progress_median": 33.6421,
+    "after_thread_cpu_ns_per_progress_median": 33.6432
+  },
+  {
+    "mode": "write_imm",
+    "budget": 64,
+    "before_ns_per_progress_median": 44.0696,
+    "before_thread_cpu_ns_per_progress_median": 44.071,
+    "after_ns_per_progress_median": 34.0652,
+    "after_thread_cpu_ns_per_progress_median": 34.0665
+  },
+  {
+    "mode": "read",
+    "budget": 0,
+    "before_ns_per_progress_median": 33.0792,
+    "before_thread_cpu_ns_per_progress_median": 33.0319,
+    "after_ns_per_progress_median": 33.5083,
+    "after_thread_cpu_ns_per_progress_median": 33.5078
+  },
+  {
+    "mode": "read",
+    "budget": 1,
+    "before_ns_per_progress_median": 46.003,
+    "before_thread_cpu_ns_per_progress_median": 45.9564,
+    "after_ns_per_progress_median": 37.0028,
+    "after_thread_cpu_ns_per_progress_median": 37.0048
+  },
+  {
+    "mode": "read",
+    "budget": 64,
+    "before_ns_per_progress_median": 46.1389,
+    "before_thread_cpu_ns_per_progress_median": 46.1414,
+    "after_ns_per_progress_median": 36.3993,
+    "after_thread_cpu_ns_per_progress_median": 36.4005
+  }
+]

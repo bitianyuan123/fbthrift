@@ -374,6 +374,9 @@ class Segment:
         status = saved.get('status', 'not_sampled')
         self.availability['/proc/interrupts:' + str(status)] += 1
         if status != 'valid' or saved.get('truncated'):
+            reason = saved.get('reason')
+            if isinstance(reason, str):
+                self.availability['interrupts:reason:' + reason[:128]] += 1
             return
         cpus, rows = saved.get('cpu_columns'), saved.get('rows')
         if (saved.get('representation') != 'interrupts_sparse_v1'

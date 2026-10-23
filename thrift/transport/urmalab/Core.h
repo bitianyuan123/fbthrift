@@ -119,6 +119,8 @@ class Provider {
   virtual PostResult receiveBatch(const ReceiveRequest*, size_t) noexcept;
   virtual bool selectiveCompletions() const noexcept { return false; }
   virtual void peerQuiesced() noexcept {}
+  // Initialize every field of the returned prefix. The destination may hold
+  // entries from an earlier poll; nothing outside [0, return value) is read.
   virtual int poll(Completion*, size_t) noexcept = 0;
   virtual bool arm() noexcept = 0;
   virtual bool consumeEvents() noexcept = 0;
@@ -279,6 +281,8 @@ class Core {
     bool active{false}, cancelled{false};
   };
   void assertOwner() const noexcept;
+  size_t progressWithCompletions(size_t, Completion*) noexcept;
+  size_t progressReentrant(size_t) noexcept;
   void pump() noexcept;
   void pumpBulk() noexcept;
   void advanceSubmission() noexcept;
@@ -305,6 +309,10 @@ class Core {
   // Owner-thread scratch. Only pump's used prefix is initialized; an idle
   // progress call must not clear a maximum-sized batch of WRs.
   std::array<WorkRequest, kPostBatch> submissionScratch_;
+  // A callback can reenter progress. Only its outermost invocation borrows
+  // this cold-initialized CQ storage; nested invocations keep their own array.
+  std::array<Completion, kPollBatch> completionScratch_;
+  bool completionScratchInUse_{false};
   std::vector<Lease> copyScratch_;
   std::vector<Flight> flights_;
   std::vector<uint32_t> freeFlights_, freeReadRx_, pendingReadOffers_;

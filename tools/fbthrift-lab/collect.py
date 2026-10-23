@@ -92,7 +92,8 @@ def read_interrupts(path="/proc/interrupts", *, limit_bytes=16 * 1024 * 1024,
                 if not sep or not name or name in names:
                     return incomplete("invalid_or_duplicate_irq_row")
                 names.add(name)
-                if name in ("ERR", "MIS") and len(values) == 1 and values[0].isdigit():
+                # ARM64 arch_show_interrupts uses "Err"; x86 uses "ERR"/"MIS".
+                if name in ("ERR", "MIS", "Err") and len(values) == 1 and values[0].isdigit():
                     result["scalar_counters"][name] = int(values[0])
                     continue
                 count = len(result["cpu_columns"])

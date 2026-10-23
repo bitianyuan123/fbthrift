@@ -264,14 +264,14 @@ def print_workflow(args):
     requested = choices if section == 'all' else (section,)
     needed = set()
     for value in requested:
-        needed.update(suites[:4] if value == 'identity' else suites[:3] if value in
+        needed.update(suites if value == 'identity' else suites[:3] if value in
                       ('cpu', 'app', 'transport', 'threads') else
                       ('diagnostic-control',) if value == 'os' else
                       ('perf-record',) if value == 'record' else (value,))
     results, available = {}, {suite: [] for suite in suites}
     emit('next_step_scope', action='print-workflow', workflow=str(root),
          scope='Selected workflow-index layers only; no legacy state, collection, revalidation or campaign merging. '
-               'Identity covers selected control/app/stat/record only; BPF identity is not inferred.')
+               'Identity reads saved metadata for every selected diagnostic layer, including both BPF layers.')
     for suite in suites:
         if suite not in needed:
             continue
@@ -286,7 +286,7 @@ def print_workflow(args):
                 available[suite].append((ident, location))
     for value in requested:
         if value == 'identity':
-            roots = [item for suite in suites[:4] for item in available[suite]]
+            roots = [item for suite in suites for item in available[suite]]
             if roots:
                 results[value] = identities(args, roots=roots)
         elif value in ('cpu', 'app', 'transport', 'threads'):

@@ -177,6 +177,7 @@ int FakeProvider::poll(Completion* out, size_t n) noexcept {
       --cqCount_;
     }
   }
+  if (afterPollHook) afterPollHook(afterPollContext, out, count);
   return int(count);
 }
 bool FakeProvider::consumeEvents() noexcept {

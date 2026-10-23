@@ -1231,6 +1231,24 @@ size_t Core::progress(size_t budget) noexcept {
   assertOwner();
   if (state_ != State::Ready && state_ != State::Draining)
     return 0;
+  // Native and fake providers overwrite the returned prefix. Empty polling
+  // therefore needs no array initialization. Keep recursive progress separate
+  // so it cannot overwrite CQEs still owned by the enclosing invocation.
+  if (!budget) return progressWithCompletions(0, nullptr);
+  if (completionScratchInUse_) return progressReentrant(budget);
+  completionScratchInUse_ = true;
+  const auto done = progressWithCompletions(budget, completionScratch_.data());
+  completionScratchInUse_ = false;
+  return done;
+}
+// Keep recursive scratch initialization off the normal polling path. An
+// optional<array> lets the compiler hoist that initialization unconditionally.
+[[gnu::noinline]] size_t Core::progressReentrant(size_t budget) noexcept {
+  Completion completions[kPollBatch];
+  return progressWithCompletions(budget, completions);
+}
+size_t Core::progressWithCompletions(
+    size_t budget, Completion* completions) noexcept {
   // Acquire publications made before entering progress as well as while it
   // runs. Stores would overwrite a producer's false RMW without acquiring its
   // queued release, permitting both the queue check and event wake to miss it.
@@ -1242,7 +1260,6 @@ size_t Core::progress(size_t budget) noexcept {
   size_t done = 0;
   while (done < budget &&
          (state_ == State::Ready || state_ == State::Draining)) {
-    Completion completions[kPollBatch];
     size_t wanted = std::min(kPollBatch, budget - done);
     ++counters_.pollCalls;
     int n = resources_->provider->poll(completions, wanted);

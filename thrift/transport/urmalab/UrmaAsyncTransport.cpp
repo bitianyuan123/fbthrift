@@ -29,52 +29,81 @@ UrmaAsyncTransport::TimerFd::TimerFd()
 UrmaAsyncTransport::TimerFd::~TimerFd() {
   ::close(fd);
 }
-// IOBuf's PMR path allocates its node + SharedInfo from this bounded arena.
-// Each metadata allocation retains the arena through its own deallocation,
-// including when the final IOBuf reference dies on a CPU executor thread.
+// takeOwnership(PMR) places its node + SharedInfo in one allocation. Pair that
+// allocation with the lease so one bitmap admission covers both lifetimes.
+// A slot stays charged until PMR deallocation, even when its data was released
+// earlier by unshare()/coalesce() while the original IOBuf node remains alive.
 class UrmaAsyncTransport::MetadataPool final
-    : public std::pmr::memory_resource,
-      public std::enable_shared_from_this<MetadataPool> {
- public:
-  struct Holder {
+    : public std::enable_shared_from_this<MetadataPool> {
+  struct Slot final : std::pmr::memory_resource {
     Lease lease;
-    MetadataPool* owner{nullptr};
+    MetadataPool* pool{nullptr};
+    std::shared_ptr<MetadataPool> owner;
+    bool constructing{false}, allocated{false};
+    alignas(std::max_align_t) std::array<std::byte, 512> data;
+
+    void* do_allocate(size_t bytes, size_t align) override {
+      if (allocated || bytes > data.size() || align > alignof(std::max_align_t))
+        throw std::bad_alloc();
+      allocated = true;
+      return data.data();
+    }
+    void do_deallocate(void* p, size_t, size_t) override {
+      if (p != data.data() || !allocated)
+        std::terminate();
+      allocated = false;
+      // If construction rolls back, wrap() still owns the slot and lease.
+      // Do not publish it to another producer until that catch has finished.
+      if (!constructing)
+        pool->returnSlot(*this);
+    }
+    bool do_is_equal(const std::pmr::memory_resource& other) const noexcept override {
+      return this == &other;
+    }
   };
+
+ public:
   explicit MetadataPool(size_t n)
-      : holders_(n), blocks_(n * 2), freeHolders_(n), freeBlocks_(n * 2) {}
+      : slots_(n * 2), freeSlots_(n * 2) {
+    for (auto& slot : slots_)
+      slot.pool = this;
+  }
   std::unique_ptr<folly::IOBuf> wrap(Lease&& lease, bool empty = false) {
-    const auto index = freeHolders_.acquire();
+    const auto index = freeSlots_.acquire();
     if (index == FreeSlotBitmap::npos)
       throw std::bad_alloc();
-    auto* holder = &holders_[index];
-    holder->owner = this;
-    holder->lease = std::move(lease);
+    auto& slot = slots_[index];
+    slot.owner = shared_from_this();
+    slot.lease = std::move(lease);
+    slot.constructing = true;
     try {
-      return folly::IOBuf::takeOwnership(
-          this,
-          const_cast<std::byte*>(holder->lease.data()),
-          holder->lease.capacity(),
+      auto buffer = folly::IOBuf::takeOwnership(
+          &slot,
+          const_cast<std::byte*>(slot.lease.data()),
+          slot.lease.capacity(),
           0,
-          empty ? 0 : holder->lease.size(),
+          empty ? 0 : slot.lease.size(),
           release,
-          holder,
+          &slot,
           false);
+      slot.constructing = false;
+      return buffer;
     } catch (...) {
-      holder->lease.reset();
-      freeHolders_.release(index);
+      slot.constructing = false;
+      returnSlot(slot);
       throw;
     }
   }
   bool owns(const folly::IOBuf& buffer) const noexcept {
     if (buffer.getFreeFn() != release || !buffer.getUserData())
       return false;
-    auto* holder = static_cast<Holder*>(buffer.getUserData());
-    return holder->owner == this && bool(holder->lease) &&
-        holder->lease.mutableData() != nullptr && !buffer.isSharedOne();
+    auto* slot = static_cast<Slot*>(buffer.getUserData());
+    return slot->pool == this && bool(slot->lease) &&
+        slot->lease.mutableData() != nullptr && !buffer.isSharedOne();
   }
   Lease take(folly::IOBuf& buffer) noexcept {
     assert(owns(buffer));
-    auto* h = static_cast<Holder*>(buffer.getUserData());
+    auto* h = static_cast<Slot*>(buffer.getUserData());
     size_t offset = size_t(
         buffer.data() - reinterpret_cast<const uint8_t*>(h->lease.data()));
     bool resized = h->lease.resize(offset + buffer.length());
@@ -84,48 +113,18 @@ class UrmaAsyncTransport::MetadataPool final
   }
 
  private:
-  struct alignas(std::max_align_t) Block {
-    std::shared_ptr<MetadataPool> owner;
-    alignas(std::max_align_t) std::array<std::byte, 512> data;
-  };
   static void release(void*, void* context) {
-    auto* holder = static_cast<Holder*>(context);
-    auto* pool = holder->owner;
-    const auto index = size_t(holder - pool->holders_.data());
-    holder->lease.reset();
-    pool->freeHolders_.release(index);
+    static_cast<Slot*>(context)->lease.reset();
   }
-  void* do_allocate(size_t bytes, size_t align) override {
-    if (bytes > 512 || align > alignof(std::max_align_t))
-      throw std::bad_alloc();
-    const auto index = freeBlocks_.acquire();
-    if (index == FreeSlotBitmap::npos)
-      throw std::bad_alloc();
-    auto& block = blocks_[index];
-    block.owner = shared_from_this();
-    return block.data.data();
+  void returnSlot(Slot& slot) noexcept {
+    assert(!slot.allocated);
+    auto keepAlive = std::move(slot.owner);
+    slot.lease.reset();
+    freeSlots_.release(size_t(&slot - slots_.data()));
+    // No slot access after publication: a producer can immediately reuse it.
   }
-  void do_deallocate(void* p, size_t, size_t) override {
-    // Every PMR allocation is exactly the data member of one fixed-size block.
-    // Recover its index directly; destroying a long IOBuf chain must not scan
-    // the complete metadata arena once per node.
-    const auto address = reinterpret_cast<uintptr_t>(p);
-    const auto first = reinterpret_cast<uintptr_t>(blocks_.front().data.data());
-    const auto offset = address - first;
-    if (address < first || offset % sizeof(Block) ||
-        offset / sizeof(Block) >= blocks_.size())
-      std::terminate();
-    const size_t index = offset / sizeof(Block);
-    auto keepAlive = std::move(blocks_[index].owner);
-    freeBlocks_.release(index);
-  }
-  bool do_is_equal(
-      const std::pmr::memory_resource& other) const noexcept override {
-    return this == &other;
-  }
-  std::vector<Holder> holders_;
-  std::vector<Block> blocks_;
-  FreeSlotBitmap freeHolders_, freeBlocks_;
+  std::vector<Slot> slots_;
+  FreeSlotBitmap freeSlots_;
 };
 
 UrmaAsyncTransport::Watcher::Watcher(

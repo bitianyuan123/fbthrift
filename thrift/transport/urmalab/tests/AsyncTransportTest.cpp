@@ -182,6 +182,73 @@ void concurrentMetadataReuse() {
   pair.left->closeNow();
   pair.right->closeNow();
 }
+
+void metadataWaitsForNodeAfterPayloadRelease() {
+  Pair pair(Config{4, 4, 1024, 4});
+  auto factory = pair.left->makeIOBufFactory();
+  std::vector<std::unique_ptr<folly::IOBuf>> nodes;
+  // The metadata arena has twice txSlots+rxSlots entries. reserve() replaces
+  // the registered payload, releasing its TX lease while the original PMR
+  // IOBuf node remains alive. That node must not be overwritten by a new wrap.
+  for (unsigned i = 0; i < 16; ++i) {
+    auto buffer = (*factory)(1);
+    for (const auto& node : nodes)
+      REQUIRE(node.get() != buffer.get());
+    buffer->writableData()[0] = uint8_t(i);
+    buffer->append(1);
+    buffer->reserve(2048, 2048);
+    nodes.push_back(std::move(buffer));
+  }
+  // Exhaustion must not leak the TX lease acquired before metadata wrapping.
+  for (unsigned i = 0; i < 8; ++i) {
+    bool exhausted = false;
+    try { auto extra = (*factory)(1); }
+    catch (const std::bad_alloc&) { exhausted = true; }
+    REQUIRE(exhausted);
+  }
+  std::thread release([&] { nodes.back().reset(); });
+  release.join();
+  auto recycled = (*factory)(1);
+  REQUIRE(recycled != nullptr);
+  for (unsigned i = 0; i < 15; ++i)
+    REQUIRE(nodes[i]->length() == 1 && nodes[i]->data()[0] == i);
+  recycled.reset();
+  pair.left->closeNow();
+  pair.right->closeNow();
+  pair.left.reset();
+  pair.right.reset();
+  factory.reset();
+  // The last allocator owner can die from the final PMR deallocation.
+  std::thread last([&] { nodes.clear(); });
+  last.join();
+}
+
+void metadataWaitsForSharedPayloadAfterNodeRelease() {
+  Pair pair(Config{4, 4, 1024, 4});
+  auto factory = pair.left->makeIOBufFactory();
+  auto original = (*factory)(5);
+  std::memcpy(original->writableData(), "clone", 5);
+  original->append(5);
+  auto clone = original->cloneOne();
+  std::thread release([&] { original.reset(); });
+  release.join();
+  std::vector<std::unique_ptr<folly::IOBuf>> held;
+  for (unsigned i = 0; i < 3; ++i)
+    held.push_back((*factory)(1));
+  bool exhausted = false;
+  try { auto extra = (*factory)(1); }
+  catch (const std::bad_alloc&) { exhausted = true; }
+  REQUIRE(exhausted);
+  REQUIRE(clone->length() == 5 && std::memcmp(clone->data(), "clone", 5) == 0);
+  std::thread last([&] { clone.reset(); });
+  last.join();
+  auto recycled = (*factory)(1);
+  REQUIRE(recycled != nullptr);
+  held.clear();
+  recycled.reset();
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
 void pendingSlotsRecoverFromPartialAllocationAndExhaustion() {
   Pair pair(Config{8, 8, 1024, 4});
   auto factory = pair.left->makeIOBufFactory();
@@ -657,6 +724,8 @@ int main(int argc, char** argv) {
   folly::Init init(&argc, &argv);
   registeredFactoryAndCrossThreadRelease();
   concurrentMetadataReuse();
+  metadataWaitsForNodeAfterPayloadRelease();
+  metadataWaitsForSharedPayloadAfterNodeRelease();
   pendingSlotsRecoverFromPartialAllocationAndExhaustion();
   borrowedAndSharedHaveExplicitCopies();
   nonmovablePauseResume();
@@ -670,5 +739,5 @@ int main(int argc, char** argv) {
   abortedConnectionIsNotSuccessfulGracefulShutdown();
   reentrantWorkSurvivesLastEmptyPoll();
   readWriteAndBufferCallbacksCanSubmitWork();
-  std::cout << "15 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "17 AsyncTransport scenarios passed (fake provider)\n";
 }

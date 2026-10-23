@@ -1,38 +1,25 @@
 # 当前工程与性能状态
 
-核对日期：2026-10-22，Asia/Shanghai。开发分支：`dev/urma-two-host-perf-20261021`。
-前两轮热路径修改为 `f6725f75c6`、`446d17fd8e`；最近传输实现提交为 `3626c9fe2c`，最终源码 SHA256 见[软件验证](validation/20261022-os-record-optimization.json)。
-10 月 22 日采集/解码修复与本地验证另见[恢复记录](validation/20261022-perf-record-recovery.json)。
-本页是后续工作的项目上下文；新增结果后原地更新，历史测量记录保持原样。
+核对日期：2026-10-23，Asia/Shanghai。分支：`dev/urma-two-host-perf-20261021`。
+本轮修改基于 `6429b2107b`（用户提交新日志）；目标采集记录 server checkout `3626c9fe2c`、clean。
+源码 HEAD 不等于二进制构建身份；两端 SHA256、内核与数据边界见[29 章](29-20261023-performance-analysis.md)。
 
-**当前阶段：1356 已补回 78 条件双端 OS 与 73 项新 record 双端热点；control/app/stat 与服务端 BPF 已形成互补证据。** [综合分析](25-20261022-os-record-analysis.md)确认 URMA 小包的槽位扫描热点、TCP 大包的复制/缺页路径，以及普通 RSS 之外的 HugeTLB 占用。客户端 156 个 BPF 聚合仍缺失；全部旧 IRQ 被截断、PSI 不存在，不能判成零压力。操作者最新报告正在执行测试采集；尚未返回该轮目录、制品身份或数值。本轮仅整理文档，不连接测试机或改变运行代码。
+**当前全景553项已完成，可以转向定向优化。**
+[0837](../../tmp_log/20261023/0837-001)是执行，[0840](../../tmp_log/20261023/0840-002)是同一目录的打印，不能算两次实验。
+31功能、54池实验、78条件×六层全部通过；record156端点解码有效，两个BPF层312端点工具有效。
+先前“客户端BPF缺失”“新结果未回传”“当前仅改文档”不再适用。
+54池实验仍只有状态回传、数值需只读打印；IRQ仍partial、PSI不存在、部分libc地址未解析，UB端口/严格同窗分项仍缺失。
 
-旧 234 轮和新 record 的两端 benchmark SHA256 各自一致，已具备同二进制配对依据；采集时源码 HEAD 不证明编译 commit。原五组失败保留，1310 日志另有五个服务端原件的重解码成功回显。证据只经终端返回，不要求传出文件。
+本轮新增 Core 完成数组复用（重入独立scratch）、IOBuf元数据合槽、ARM64 IRQ `Err` 解析、六层制品身份打印，
+以及只读补打印/定向实验工具。实现与本地验证见[记录](validation/20261023-targeted-optimization.json)，
+**新修改尚未在ARM/UB测量，不能用0837/0840声明其收益。**
+前版getter扫描已退出当前打印Top、非event策略的CQ arm/event为0，是机制观察；
+跨日内核和二进制同时改变，吞吐涨幅不全归因代码。
 
-`3626c9fe2c` 新增：`retainedWriteBytes()` 精确增量计数、完成 part 游标、READ 邻居重叠校验、重入推进合并、IOBuf 校验单遍历；IRQ 保存改为完整有界读取和逐 CPU 稀疏格式。前一轮非事件 CQ fd 取消订阅、通知批量 wait/合并 ACK、提交游标等继续保留。见[软件验证](validation/20261022-os-record-optimization.json)与[设计](14-v2-transport-and-validation.md#148-根据-1356-热点消除扫描与重复推进)。**这些优化只有本地软件验证；1356 是新版工具打印旧二进制，新一轮采集结果尚未回传，目标机收益未验证。** [第 19 章](19-performance-diagnostics-workflow.md)保留构建、功能与新版本对照入口；当前任务结束后打印实际结果目录，不重复已经完成的采集。
-
-本轮文档整理新增[当前流程与负载模型](26-current-flow-and-load-model.md)、[通用适配层设计](27-reusable-urma-adapter-design.md)、[跨应用性能方法](28-app-on-urma-performance-method.md)。通用库是设计方案，当前仓库没有新发布的通用库；现有 Core/Provider 可复用，应用仍需对接事件循环、缓冲区寿命及协议语义。跨仓库源码身份见[引用清单](evidence/20261022-cross-app-source-manifest.json)。
-
-本次源码核对补充三项边界：EventBase 安装适配器时仍分配元数据；选择性 CQE 已有批内分组/同路径约束，但目标 SDK 的能力、长期计数和故障完成合同尚未完整核验；本地 Datasystem 默认非事件分支空 CQ 会 nanosleep，不能称为无限纯忙轮询。这些是固定版本源码结论，不是本轮目标机测量结果，详见 26–28 章。
-
-## 1. 证据与入口
-
-| 材料 | 使用方式 |
-|---|---|
-| [engineering-status.json](engineering-status.json) | 实现、本地验证、硬件执行和待办分别记录 |
-| [最新系统分析](25-20261022-os-record-analysis.md) | 三份日志关联后的性能、时延、热点和 OS 分析；修改、未优化原因与验收 |
-| [CPU/阶段/BPF 分析](24-20261022-performance-analysis.md) | 1215/1310 的完整表及前一轮修改，按当时状态保留 |
-| [10 月 21 日全景结果](22-panorama-results-and-optimization.md) | 历史批次，不代替新条件数值 |
-| [全景机器证据](validation/20261021-panorama-diag2.json)、[diag2.log](../../tmp_log/20261021/1600-002/diag2.log) | 改前双机回显及按条件整理的数据 |
-| [本地优化验证](validation/20261021-panorama-optimization.json) | `f6725f75c6` 对应软件测试和源码哈希；不代表硬件收益 |
-| [第 19 章](19-performance-diagnostics-workflow.md) | 当前任务结束后用第 1.1 节打印实际结果；新实验才按第 1 节准备；第 0 节为历史恢复 |
-| [10 月 22 日解码故障](validation/20261022-perf-record-decode-failure.json) | 当前 case 的业务结果、300 秒超时、addr2line 报错与工具/ELF 检查 |
-| [完整终端核对](23-profile-coverage-and-recovery-20261022.md)、[新证据](validation/20261022-terminal-evidence.json) | 日志更新至 11:46:40；73 项 record 完成、无自动 BPF、终端打印与执行边界。旧 11:22 快照单独保留 |
-| [第 16 章](16-two-host-workflow.md) | 首次准备或恢复 Redis 双机环境、构建和功能测试 |
-
-当前文档在本仓库 `docs/fbthrift-analysis/`；工作区同级 `/root/redis_dev/docs/fbthrift-analysis/` 保留早期快照。第 1–9 章是固定源码审计，第 10–11 章主要是早期工程与 x86 本机 TCP，第 12–15 章描述传输演进。旧文中的“未实测”“每连接 arena”“10 个构建目标”不是当前全局状态。
-
-证据冲突时，先核对源码/二进制版本、负载条件、时间窗和原件；不能仅按文档更新时间选一个数字。源码证明机制，测量证明该条件下的行为，假设需要受控实验验证。
+入口：[当前分析](29-20261023-performance-analysis.md)、[一键指南A–D](19-performance-diagnostics-workflow.md)、
+[结构化证据](evidence/20261023-performance-summary.json)、[工程状态](engineering-status.json)。
+历史25章保留旧样本，不覆盖其测量值。测试环境只能传入文件，证据以终端打印回传。
+开发端没有运行新的ARM/UB负载，不主动更新正在运行的目标checkout。
 
 ## 2. 已实现的传输与资源机制
 
@@ -75,68 +62,53 @@ decode_to_application_object_or_iobuf(); // 普通 string 仍可分配/复制
 
 Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当前公共 Rocket RPC 没有直接启用 Frozen2 协议；免反序列化涉及北向接口、校验和接收数据寿命，仍是独立研究方向。
 
-## 4. 实测批次与可比较范围
+## 4. 本轮性能与系统认识
 
-双机沿用 Redis 的 server1/agent1：ARM/UB，`bonding_dev_0`；server CPU 48–51 / NUMA 1，client CPU 0–3 / NUMA 0。开发机历史直连 SSH 超时不等于目标机没有执行：操作者在 server1 执行并回传日志。绑核参数不证明核心独占或设备最近 NUMA。
-
-| 批次 | 已取得证据 | 时间及范围 |
-|---|---|---|
-| 首轮修复后功能/基线 | 两次各 31 项功能通过；16 项基线有效 | 基线预热 1 秒、测量 3 秒、一次；[18 章](18-two-host-results-20261021.md) |
-| 独立重复基线 | 16 条件 × 3 次 = 48 次基线有效 | 预热 2 秒、测量 5 秒；[20 章第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)、[more.log](../../tmp_log/20261021/1600-002/more.log) |
-| 单点诊断 | 31 功能 + 4 control + 4 app + 4 perf-stat = 43 完成 | 64 KiB/C4/K1；已有部分应用/CPU 数值；[证据](validation/20261021-diagnostic-1600.json) |
-| 最新改前全景 | 31 功能 + 54 池 + 78 control + 78 app + 78 perf-stat = 319 完成 | 计划 553；首个 perf-record 解码失败，后续 233 未运行；诊断预热 2 秒、测量 15 秒、一次 |
-| `f6725f75c6` 后的本地验证 | 本地构建、软件功能、ASan/UBSan 和采集解码验证 | 目标二进制身份未确认，不能据后续回显宣布优化验收 |
-| 10 月 22 日 `panorama-uh0KtPd9` | 功能 31、池 54、control/app/stat 各 78 完成；原 record 5 项业务/传输有效但解码失败 | 原计划 553 项，229 未启动，其中 record 73、两个 BPF 各 78；新 review 已打印完整 78 条件 |
-| 10 月 22 日 record 恢复 | 旧首项 server 原件解码 0.953 秒；73 项补采 index 5–77 全部 completed | 新 146 端点解码 0.847–1.106 秒、TID coverage valid，730 步有效，无 stderr；1356 已返回 self/children，仍有未解析 libc 地址，两个 BPF 的后续状态见下行 |
-
-| 10 月 22 日数值/BPF 回传 | control/app/stat 各 78 个唯一轮次；BPF 各 78 轮、服务端 156 个聚合可解析 | 客户端 156 个 not_started/空聚合；1356 已补回新 record 热点及 OS 明细 |
-
-319 是执行次数，不是独立负载条件数。全景有 78 个成功对照条件，矩阵不是参数的完整笛卡尔积；同一 overview 打印两次也不是重复实验。54 个池实验已执行，但回显未展开注册/import、命中、建链和内存数值，池收益尚未量化。
-
-10 月 21 日旧轮首个 perf-record 的 `decode_profile` 超时导致原始业务结果未取回。双端 exit=0 不足以补判该项有效；该旧轮其余 77 个 perf-record、156 个 BPF 未执行。10 月 22 日业务原件先回收已生效，当前故障不能再归因为“业务结果未取回”。全景 app/stat 的 `capture=recorded` 仍不能代替读取阶段、事件和系统原件。
-
-## 5. 当前性能认识
-
-新批次 `serialize_cpu`、adaptive/timer、batch16/signal16 的无采样 control（每条件一次，测量 15 秒）：
+`serialize_cpu`、adaptive/timer、batch16/signal16、control单次15秒：
 
 | 条件 | TCP QPS / avg µs | SEND | WRITE_IMM | READ |
 |---|---:|---:|---:|---:|
-| 64 KiB / C4 / K1 | 13,885 / 284.375 | 14,283 / 261.694 | 37,960 / 84.540 | 34,736 / 97.635 |
-| 2 MiB / C1 / K1 | 184 / 5426.009 | 663 / 1443.518 | 1365 / 725.635 | 1561 / 630.060 |
-| 64 B / C64 / K4 | 166,515 / 353.529 | 69,029 / 905.976 | 74,783 / 819.639 | 68,315 / 883.194 |
+| 64 KiB / C4 / K1 | 13,441 / 293.41 | 25,118 / 146.07 | 50,237 / 67.09 | 58,264 / 61.42 |
+| 64 B / C64 / K4 | 166,859 / 351.77 | 72,779 / 821.68 | 114,477 / 491.49 | 110,101 / 516.48 |
+| 2 MiB / C1 / K1 | 186 / 5388.43 | 656 / 1474.01 | 1359 / 733.58 | 1355 / 735.85 |
 
-SEND 大包慢于 TCP 是旧批次现象，不能再写成当前结论。新数据仍暴露 URMA 小包 K1→K4 降速和单个 EventBase 高 CPU。高并发 SEND 的 app 轮中 EVB busy 均值约 441 µs，executor wait/run_wall 约 1.92/2.45 µs，优先处理事件循环与回复推进，不能称 CPU worker 池饱和。
+64 KiB WRITE/READ明显高于TCP；小包K4仍落后TCP；2MiB没有同步改善。
+C是总在途上限，不乘连接数K。小包SEND进程平均核数不高，不能继续说单IO线程持续满核；
+应检查推进等待、EventBase周转与回调/批量时机。executor wait/run只是微秒量级，未证明CPU worker池饱和。
 
-服务端 BPF 在 event、busy、adaptive/timer 都出现百万级 epoll/ioctl。源码证明旧适配器无条件监听 CQ fd，SDK bonding 的 `wait_jfc` 会进入该系统调用路径；已修改订阅和批量消费。TCP 2 MiB 服务端约 17 秒观察窗内 471 万次 minor fault、8.51 秒系统态 CPU，URMA 对应条件只有数千次缺页。加入显式 glibc 分配阈值对照，尚不能断言全部由 mmap/unmap 引起。
+空poll占比高，Core::progress与SDK poll进入Top；默认每turn8次、25µs预算可能带来频繁EventBase周转。
+高频sendto/getpid/gettid有SDK syslog候选，需同一进程的用户栈和fd证据确认，不能直接归为数据TCP或通知。
+TCP echo_evb的链长/capacity扫描属于TCP路径，不能改URMA适配器来消除；业务长度校验不能删除。
+TCP2MiB仍有约474.7万次server minor fault与内核复制热点；allocator阈值只是待验证机制，不先全局改默认。
 
-完整数值、时延区间、每类瓶颈及无法推断的部分见[25 章](25-20261022-os-record-analysis.md)，阶段表保留在[24 章](24-20261022-performance-analysis.md)。各阶段来自不同事件总体，不相加 P99，不用 app 阶段减 control RTT 冒充网络延迟。OS 窗口内未见换入换出、直接回收和 allocstall；2 MiB 的 URMA 每端 HugeTLB 为 SEND 70 MiB、WRITE/READ 130 MiB，普通 RSS 不能代替总占用。IRQ/PSI 缺失，NUMA 页分布不证明设备局部性或带宽充足；客户端无 BPF 不等于没有调度等待。旧三重复数据保留在 [20 章](20-performance-diagnostics-reference.md)，不与本批单次混合平均。
+未见本轮swap、直接回收/kswapd、allocstall压力。HugeTLB不在普通RSS/PSS内，2MiB SEND每端70MiB、WRITE/READ每端130MiB。
+主机IP接口不是UB端口计数，软件CQ事件不是IRQ数；不能据现有数据宣称内存带宽、UB链路饱和或无IRQ开销。
+每层观察窗与总体不同，P99不相加，跨机monotonic不相减，10秒perf/BPF不除以15秒独立RPC数。
 
-## 6. 已修故障与最新优化
+## 5. 本轮改动与正确性边界
 
-已修并由后续对应功能覆盖：Rocket EOF 时可选关闭帧使用不可发送的注册分配器；WRITE_IMM 导出 RX 起点 4 KiB 对齐；2 MiB SEND 中请求正文调试缓存持有 RX lease。最后一项在测试服务端对 TCP/URMA 一致关闭正文留存，保留元数据，不能通过增大超时或强行释放业务引用替代。[故障说明](16-two-host-troubleshooting.md)、[配置源码](../../thrift/benchmark/transport_lab/ServerConfig.h)
+1. `Core::progress`：16项完成数组在每个Core冷初始化，普通空poll不反复清零；重入使用独立栈数组，避免覆盖外层未处理CQE。
+   本地FakeProvider每次空progress少约9–11ns，仅为x86软件循环结果；0预算路径有小额守护开销，记录未隐藏。
+2. `MetadataPool`：lease holder和PMR storage共用槽，每个IOBuf减少一组位图申请/释放。
+   data-free不发布槽；最后PMR deallocate才可复用，原node/clone寿命、跨线程原子和pool强引用保留。
+   注册payload、协议和batch/signal策略不变，使用有界冷内存换取热路径操作减少。
+3. 采集与分析：ARM64 `Err` 标量解析，partial/error原因保留；旧partial不补判有效；identity读全六层。
+   `saved_supplement.py`只读池数值/IRQ原因；`focused_workflow.py`从原计划精确选点、校验业务合同并串行运行/分析/打印。
+4. 不改默认busy/adaptive、不删release原子或SDK锁、不取消批尾signal、不省略READ寿命条件。
+   具体未改原因与试验见29章；未知libc符号、SDK高频日志和Folly缓存问题先补明确归属。
 
-`f6725f75c6` 已实施：TX/IOBuf 空闲位图、pending 空闲索引、resident RX 索引、精确跨线程释放/重投队列、按代际直接定位 TX CQE、READ offer 顺序和未投递回滚、缓存会话标识、只初始化实际 Native WR/SGE。RX 索引移动仍可能为 O(驻留数)；`rxScanSteps` 不是 CPU 周期或硬件加速倍数。线协议与默认轮询没有改变。
+构建13目标、11个集成C++程序、TCP15项、无设备建链6项、本地Python356项通过。
+Core独立Release5/5、ASan/UBSan7/7；适配器17场景Release及ASan/UBSan通过，均有负向变异检验。
+Folly依赖并非全库sanitizer插桩；软件测试不替代设备DMA/错误完成/长稳验证。
+[设计增补14.9](14-v2-transport-and-validation.md#149-20261023-空轮询与-iobuf-元数据)、[验证清单](validation/20261023-targeted-optimization.json)。
 
-原件优先保全已经在 10 月 22 日回显中得到验证；但“固定五条命令”仍包含重复调用树和默认内联展开，children 继续超时。目标缓存 ELF 为带调试信息的 AArch64，Build ID 与采样一致；perf 6.6 使用 libdw 回溯，libbfd 关闭，外部 GNU addr2line 2.41 反复首条响应失败。已排除简单的缓存缺失/架构/Build ID 不匹配，具体地址查询慢或工具交互原因仍需目标机确认。
+## 6. 下一步
 
-当前默认 summary 先取无栈线程清单，再生成 flat self/累计 children，显式关闭内联展开；full 按需导出单份调用链。每步立即核验，保存耗时/字节/错误，300 秒预算不变；原件和已完成证据不因后续超时清空。离线解码、阶段进度、缺项清单、原计划索引补采和新分析/旧原件分离读取已补齐。只有业务、传输、清理和原件有效的诊断失败允许续跑，原失败记录保持原样。
+按19章A只读补打印，不重复全量。新代码在同内核/SDK上先保留旧二进制control三重复，再构建部署、31功能和12重点条件。
+新版本默认control3次、app/record各1次，共60轮，业务窗口下界17分钟；large显式增加4条件。
+轮询8/32/64、IO线程1/2、allocator分别作单变量实验，不同时改内核/协议/工作量。
+BPF只对具体问题使用：其本轮QPS差值中位约−6.6%，不能替代无采样control。
+通过定向验收后才安排版本级全矩阵回归，或在协议/SDK/内核/拓扑大改时重建全景。
 
-同一份本地 C++ TCP perf 原件上，旧解码在 60 秒内未完成；summary 约 1.2 秒、full 且无 inline 约 1.6 秒，两个采样 TID 都覆盖。目标机现已回传旧首项 server summary 成功（935 样本、16 TID），及全部 73 个补采 case 的双端成功；只证明这 147 个端点的解码/线程覆盖，不证明所有旧失败已恢复或符号回溯完全正确。展示粒度不同，不能称为旧全部内联信息的等价加速，更不代表 ARM/UB RPC 性能收益。部分旧 integration 临时日志已不存在，结构化验证与哈希仍在；新解码验证原件另行保存。
-
-旧回显没有阶段/PMU/proc 数值：首份 overview 因缺 BPF 返回 2，`set -e` 使后续报告未执行；后续命令又读了没有新 analysis 的原目录。新 record 状态报告另有打印预算限制，73 项只打印 1 项，不等于采集只有 1 项。新终端工具自动分页，打印实际 CPU/阶段/传输/线程、perf 符号、BPF 聚合与 OS 差分；保留缺项和省略。内存/网络/磁盘/IRQ 是保存窗口内的观察，不等于独占设备计数或逐 RPC 归因。
-
-此前新增独立报告和 BPF 队列入口；`3626c9fe2c` 包含 C++ 和 runner 修改，部署该版本应安排在采集停止后。本次只改文档，不要求更新正在运行的 checkout。一般更新工程仍可能影响每个新 case 启动的 agent；指南用独立 checkout 避免混版，打印安排在采集间隙。`collect-bpf` 只使用原采集工具与原计划，失败停止，状态存在时拒绝重复运行。
-
-## 7. 下一步与验收口径
-
-1. 操作者正在执行新一轮采集，保持该轮运行代码与配置稳定。1356 的 OS/new-record 已完整回传，不重复旧采集。本轮文档使用 3626 源码与已返回的旧二进制证据，待新结果回传后再验收收益。
-2. 已启动任务完成后按第 19 章打印它实际产生的目录；只有明确缺项才补采。新的功能与 control/app/stat/record/BPF 验收均保留独立身份，不覆盖旧失败。`next_step.py print-workflow --workflow RESULT` 按实际选中计划一键打印数值。
-3. 验收优先比较 64 B/C16、C64/K1、K4 的 getter/EVB 成本，64 KiB/C4 的 READ/WRITE，2 MiB/C1 的 TCP 缺页/内核复制与 URMA HugeTLB。`tuning_plans.py` 派生两端 I/O 线程 1/2 和 glibc 阈值三重复对照，比较 QPS/P99/CPU/缺页/RSS/HugeTLB 后决定配置。
-4. 新 IRQ 格式只能改善未来采集，旧截断原件无法还原；PSI 缺失保留，未知 libc 地址待匹配原 ELF/Build ID/调试符号。SDK 冷路径分项、设备计数、严格同窗 WR 时延仍缺证据，原因与实验要求列在 25 章。
-
-
-统计约束：C 是客户端总在途上限，K 是连接数；QPS 按完成窗口，时延按请求 cohort；P99 是桶上界。请求间调度间隙影响 QPS，但不进入任一请求 RTT。跨机 monotonic 时间不能直接相减；各阶段总体 P99 不能相加；10 秒外部 profiler 不能直接除以 15 秒 RPC 数。不同实际内存类型、采样层、方法、版本和机器的数据分别比较。
-
-当前构建由 `--lab` 启用应用/回归；Google Benchmark 仅在 `--benchmarks` 或显式 `ProtocolBench` 时需要。双机入口当前构建 13 个目标。[构建说明](../../tools/fbthrift-build/README.md)、[RPC 负载模型](../../thrift/benchmark/transport_lab/README.md)
-
-此前根据三份终端日志完成传输与报告工具修改和本地验证；本次按固定源码版本整理流程、通用适配设计及性能方法，未修改运行代码。ARM/UB 新解码成功来自操作者回传的目标日志；开发环境没有运行新的 ARM/UB 负载，也没有新增 URMA 性能收益声明。
+当前流程、通用适配边界和方法论仍见[26](26-current-flow-and-load-model.md)、[27](27-reusable-urma-adapter-design.md)、[28](28-app-on-urma-performance-method.md)。
+通用库是设计方案，尚未新发布；SDK选择性完成、长期计数及故障合同仍需要匹配目标版本的验证，不能用此次553状态替代完整能力矩阵。

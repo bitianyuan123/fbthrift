@@ -35,6 +35,8 @@ class FakeProvider final : public Provider {
   uint64_t lastBatchFirstId{0};
   void (*emptyPollHook)(void*) noexcept{nullptr};
   void* emptyPollContext{nullptr};
+  void (*afterPollHook)(void*, Completion*, size_t) noexcept{nullptr};
+  void* afterPollContext{nullptr};
   size_t uncertainAfter{SIZE_MAX};
   std::atomic<uint64_t> retireCalls{0};
 

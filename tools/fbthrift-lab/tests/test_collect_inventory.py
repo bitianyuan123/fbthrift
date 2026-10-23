@@ -91,6 +91,17 @@ class CollectorInventoryTests(unittest.TestCase):
                 self.assertEqual(row, {'name': str(irq), 'label': 'driver queue', 'counts': [[irq, irq + 1]]})
             self.assertLess(len(json.dumps(result)), path.stat().st_size // 20)
 
+    def test_arm64_ipi_rows_and_scalar_err_are_distinct(self):
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'interrupts'
+            path.write_text(' CPU0 CPU1\n42: 0 7 uburma\nIPI0: 3 4 Rescheduling interrupts\nErr: 5\n')
+            result = collect.read_interrupts(path)
+            self.assertEqual(result['status'], 'valid')
+            self.assertEqual(result['scalar_counters'], {'Err': 5})
+            self.assertEqual([r['name'] for r in result['rows']], ['42', 'IPI0'])
+            path.write_text(' CPU0 CPU1\n42: 7\n')
+            self.assertEqual(collect.read_interrupts(path)['status'], 'partial')
+
     def test_interrupt_bounds_and_bad_data_never_become_complete(self):
         with tempfile.TemporaryDirectory() as temp:
             path = Path(temp) / 'interrupts'

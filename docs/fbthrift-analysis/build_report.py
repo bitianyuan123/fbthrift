@@ -59,6 +59,7 @@ DOCS = [
     "26-current-flow-and-load-model.md",
     "27-reusable-urma-adapter-design.md",
     "28-app-on-urma-performance-method.md",
+    "29-20261023-performance-analysis.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

@@ -1,6 +1,6 @@
 # 当前处理流程、线程交接与负载模型
 
-源码基准：`3626c9fe2c4c403dd33f66deed01b937d075c4dc`，2026-10-22；函数/行号按此版本核对，图表示代码语义。当前双机采集正在执行，本章不改变运行程序或采集方案。[25 章](25-20261022-os-record-analysis.md)是旧二进制数据，新版收益待本轮结果。
+源码基准：`3626c9fe2c4c403dd33f66deed01b937d075c4dc`，2026-10-22；函数/行号按此版本核对，图表示代码语义。该版目标结果现已回传，见[29章](29-20261023-performance-analysis.md)；本轮空poll scratch和元数据合槽增补见[14.9](14-v2-transport-and-validation.md#149-20261023-空轮询与-iobuf-元数据)。图的协议/线程/寿命语义保持适用。
 
 协议字段见[14 章](14-v2-transport-and-validation.md)，进程池容量见[15 章](15-process-pool-and-short-connections.md)，执行入口仍为[19 章](19-performance-diagnostics-workflow.md)。
 
@@ -180,10 +180,18 @@ owner.collectReleased();           // owner 执行重投/credit/目的槽回收
 
 | 旧采集证据，详见 25 章 | 流程位置 | `3626c9fe2c` 已有修改 / 尚待验证 |
 |---|---|---|
-| 64 B/C64/K4，retained getter self 30.68%–35.89% | 服务端 EVB：Rocket 背压查询；旧条件每连接 128×272 个 part | 精确槽计数 O(1)；本地算法验证通过，真实 RPC 收益待本轮结果 |
+| 64 B/C64/K4，retained getter self 30.68%–35.89% | 服务端 EVB：Rocket 背压查询；旧条件每连接 128×272 个 part | 精确槽计数 O(1)；10月23日打印Top已不再出现getter，端到端幅度仍受内核变更影响 |
 | WRITE/READ `pumpBulk/progress` 热点 | owner 空轮询、待提交与完成扫描、WR/CQ 临时对象 | 提交/完成游标、常驻 scratch、READ 二分校验、重入推进合并；不删协议校验 |
 | 非 event 下仍百万级 epoll/ioctl | CQ watcher → SDK wait_jfc；不是 DMA 必须的每次调用 | 按策略订阅 CQ fd、批量 wait/ACK；保留 release/async error |
 | TCP 2 MiB 缺页、copy_to_user、页管理热点 | 普通对象、TCP 缓冲分配/触页及收包复制 | 分配器/缓冲复用是独立对照；不能把所有差异记为硬件链路收益 |
 | CPU worker 的 Lease reset | 最后 RX 引用 → owner 归还队列 | 原子发布/唤醒合同保留；多核释放成本需新样本，不按热点删同步 |
 
-旧数据支持先减单 EventBase 无用工作再测 IO 扩展。新二进制的 control/app/record/BPF/OS 身份与窗口对齐后，才能判断热点转移、QPS/P99 和内存代价。当前采集继续按既定指南，本章不要求重跑或覆盖原件。
+旧数据支持先减单 EventBase 无用工作再测 IO 扩展。新二进制的 control/app/record/BPF/OS 身份与窗口对齐后，才能判断热点转移、QPS/P99 和内存代价。当前全景已完成，按19章A–D转向只读补打印和定向实验，不重跑或覆盖原件。
+
+### 8.1 10月23日更新：热点已经转移
+
+旧getter不在当前打印Top中；busy/adaptive-timer的CQ arm/event为0，不能继续把所有epoll/read解释为旧CQ watcher问题。
+当前空poll约98%–99%，Core/SDK poll仍有成本；本轮新增scratch复用。IOBuf元数据分配约0.7%–2.69%的具体Top记录，
+本轮合并元数据位图操作。64B/K4 SEND进程平均CPU不高，应同时查推进等待、批量时机和回调，不能笼统说单IO满核。
+TCP echo_evb的chain capacity/length热点属于TCP，URMA层不能消除它；高频sendto/getpid/gettid需要同进程用户栈和fd定位。
+完整数值与时延区间见29章；以上新代码尚未目标验收，图中各等待/寿命边界不因此消失。

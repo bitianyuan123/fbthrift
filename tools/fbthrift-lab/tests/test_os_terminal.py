@@ -112,6 +112,15 @@ class OsTerminalTests(unittest.TestCase):
             result = report.run_report(saved, self.root)['segments'][0]
             self.assertEqual(result['irqs']['records_total_observed'], 0)
 
+    def test_partial_irq_reason_survives_without_invented_delta(self):
+        row = snapshot()
+        row['host']['files']['/proc/interrupts'] = {
+            'status':'partial', 'representation':'interrupts_sparse_v1',
+            'reason':'malformed_per_cpu_counts', 'rows':[], 'cpu_columns':['CPU0','CPU1']}
+        result = report.run_report(self.save([row]),self.root)['segments'][0]
+        self.assertEqual(result['availability']['interrupts:reason:malformed_per_cpu_counts'],1)
+        self.assertEqual(result['irqs']['records_total_observed'],0)
+
 
     def save(self, rows, name='0000-abc', workflow=False):
         directory = self.root / ('results/layer' if workflow else '') / name

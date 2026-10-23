@@ -2,6 +2,22 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
+当前10月23日全景已经完成，下一轮按[性能指南A–D](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)执行，默认不重跑全景。
+
+| 工具 | 输入与输出 | 是否启动负载 |
+|---|---|---|
+| `saved_supplement.py WORKFLOW` | 原workflow中54池实验的数值、首control双端IRQ原因；终端输出，原件不改 | 否 |
+| `focused_workflow.py WORKFLOW --print-existing --layers perf-record` | 选定hotpath/large/iobuf条件，展开已存Top符号、标明省略 | 否 |
+| `focused_workflow.py WORKFLOW --output NEW_DIR` | 精确复用已保存计划，校验业务argv/env/绑核/时间窗；生成新计划与预算 | 默认否；加`--execute`才串行执行/分析/打印 |
+| `campaign_terminal_analysis.py EXEC_LOG PRINT_LOG --output NEW_JSON` | 从回传终端文本重建覆盖/性能/热点证据，原输入只读 | 否 |
+| [`syscall_focus.py PID`](syscall_focus.md) | 指定诊断进程身份、SDK日志变量白名单、fd/socket；加`--capture`采10秒sendto栈 | 不启动/停止目标；仅显式capture启动BPF |
+
+`focused`默认hotpath12条件：64B/C1/K1、64B/C64/K4、64KiB/C4/K1 × 四传输。
+control3+app1+record1为60轮/17分钟业务时间下界，不含启动、建链、排空和解码。
+`--polls-per-turn 8,32,64`是显式单变量实验，默认不改轮询策略。失败停止后续层；新输出目录不得位于原workflow内。
+独立报告checkout读取时，两只读工具支持`--capture-tools /原checkout/tools/fbthrift-lab`，用于识别原路径活动runner。
+该检查不覆盖其他用户、未知checkout或手动负载，读大文件仍应安排在空闲期。
+
 ```bash
 cd /home/bty/dev_fbthrift
 source .fbthrift-lab-results/host-args.sh
@@ -32,7 +48,7 @@ run.py
 
 `collect.read_interrupts()` 使用 `interrupts_sparse_v1` 保存完整 CPU 列及每 IRQ 的非零
 `[CPU列索引,计数]`；省略的列只代表已读到的零值。旧 1 MiB 文本前缀在大核数机器上截断，
-1356 回显中全部 IRQ 明细因此无效。新实现逐行读取，最多 16 MiB、单行 256 KiB、4096 CPU、
+1356 回显中全部 IRQ 明细因此无效。当前另兼容ARM64的`Err:`标量行；0840的partial原因尚待补打印，不能认定全部仍是截断。新实现逐行读取，最多 16 MiB、单行 256 KiB、4096 CPU、
 16384 行及 262144 个非零计数；超限、格式错误、权限失败均显式保存，不能生成有效差分。
 这减少重复零字段的文件体积，仍需读取 procfs 并在采集器中解析，不代表消除了采集干扰。
 `os_terminal.py` 同时读取旧文本和新格式，逐 CPU 检查计数回退；CPU 列或 IRQ 标签改变时拒绝差分。

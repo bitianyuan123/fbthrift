@@ -1,12 +1,14 @@
 # fbthrift 架构、传输与双机性能实验
 
-**当前采集由操作者继续执行，本轮仅整理文档。** 阅读顺序：
+**2026-10-23：553项全景已完成，进入定向优化。** 阅读顺序：
 
-1. [当前流程、时延与负载模型](26-current-flow-and-load-model.md)：连接建立、线程交接、三种传输、内存寿命与热点位置。
-2. [通用 URMA 适配层设计](27-reusable-urma-adapter-design.md)：现有代码可复用边界、C/C++ 接口合同、字节流与对象搬运两种接入。
-3. [app on URMA 性能方法](28-app-on-urma-performance-method.md)：fbthrift/Redis 的教训、轮询和批处理、容量与验证方法。
+1. [最新性能分析](29-20261023-performance-analysis.md)：本轮覆盖、时延、CPU/内存/调度/网络、热点转移、优化与未改原因。
+2. [下一步指南A–D](19-performance-diagnostics-workflow.md)：只读补池/IRQ/身份/重点符号；同内核对照、功能验收和默认60轮定向采集。
+3. [当前状态](CURRENT_STATE.md)：实现、本地软件验证、目标执行与尚未验证的收益。
+4. [流程与负载模型](26-current-flow-and-load-model.md)、[通用适配设计](27-reusable-urma-adapter-design.md)、[性能方法](28-app-on-urma-performance-method.md)：架构及跨应用经验。
 
-当前数值依据仍是 [1356 综合分析](25-20261022-os-record-analysis.md)及前序日志；`3626c9fe2c` 优化已通过本地软件验证，新一轮测试的制品身份与结果尚未回传，不能先判定硬件收益。[状态](CURRENT_STATE.md)区分上述证据。[采集指南](19-performance-diagnostics-workflow.md)保留运行及终端打印入口，本次不要求更新正在运行的 checkout。
+record及双端BPF已补齐；池数值、有效IRQ、部分符号和UB端口仍有缺口，不需要重跑整个全景。
+本轮Core完成数组复用及IOBuf元数据合槽已通过本地验证，尚未目标测量；两轮内核也发生变化，不能将跨日涨幅全归因代码。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -14,18 +16,18 @@
 - [双机测试参考](16-two-host-reference.md)：环境来源、矩阵、性能口径、池和 profiler 扩展实验；按需查询。
 - [双机故障说明](16-two-host-troubleshooting.md)：现场现象、定位依据、修复与恢复入口。
 - [内存分配与大页](17-memory-allocation.md)：大页优先与回退、NUMA 准备、实际分配证据和性能对照。
-- [本轮双机结果](18-two-host-results-20261021.md)：功能复测、首轮 TCP/URMA 性能、大页证据和后续实验。
+- [10月21日双机结果](18-two-host-results-20261021.md)：功能复测、首轮 TCP/URMA 性能、大页证据和后续实验。
 - [全景性能采集操作](19-performance-diagnostics-workflow.md)：在不同传输、负载、执行和轮询方式下统一采集应用、perf/BPF与系统数据，查看覆盖和有限结果。
 - [性能诊断参考](20-performance-diagnostics-reference.md)：阶段与系统指标覆盖、证据边界、待补能力和优化实验。
 - [全景性能实验设计](21-performance-panorama.md)：78条件、六层采集、池生命周期、全局分析交付及下一阶段扩展。
 - [全景结果与优化台账](22-panorama-results-and-optimization.md)：319 次完成、78 条件比较、性能机制、已实施优化及待验证项。
 - [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md)：本轮完整计数、报告路径/退出码故障、目标机解码成功和剩余缺口。
 - [CPU/阶段/BPF 分析](24-20261022-performance-analysis.md)：1215/1310 的数值与当时实现。
-- [最新 OS/record 系统分析](25-20261022-os-record-analysis.md)：结合三份日志重建瓶颈，列出代码修改、未优化原因与验收。
+- [10月22日 OS/record 系统分析](25-20261022-os-record-analysis.md)：结合三份日志重建瓶颈，列出代码修改、未优化原因与验收。
 - [源码版本与引用清单](evidence/20261022-cross-app-source-manifest.json)：本轮跨仓库引用的固定版本、文件哈希及已验证范围。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；客户端 BPF、IRQ、PSI、libc 未解析地址及逐 WR 同窗时延仍有限制，25 章逐项说明。
+[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；当时客户端 BPF、IRQ、PSI等缺口按25章保存；10月23日客户端BPF已补齐，当前边界以29章为准。
 
 2026-10-21 的 `diag2.log`、[全景结果与优化台账](22-panorama-results-and-optimization.md)保留旧批次 319 完成、首个 record 失败的证据；48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。新旧成绩不混合，目标二进制身份、稳定收益和系统瓶颈仍需核对。
 

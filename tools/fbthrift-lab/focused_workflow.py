@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Select saved, comparable cases for bounded diagnostics; never rebuild or deploy.
+
+Default generates new plans only. --execute runs the selected plans serially.
+--print-existing expands saved record/BPF rows without starting workloads.
+"""
+from __future__ import annotations
+import argparse
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import uuid
+
+import run
+from analyze import measurement_signature
+from next_step import active_runners, persist
+from profile_recovery import load, canonical
+from tuning_plans import command
+from v2_plans import set_flag
+
+HERE = Path(__file__).resolve().parent
+LAYERS = ('diagnostic-control', 'app', 'perf-stat', 'perf-record', 'bpf-syscalls', 'bpf-offcpu')
+GROUPS = {
+    'hotpath': (('serialize_cpu', 64, 1, 1), ('serialize_cpu', 64, 64, 4),
+                ('serialize_cpu', 65536, 4, 1)),
+    'large': (('serialize_cpu', 2097152, 1, 1),),
+    'iobuf': (('echo_cpu', 65536, 4, 1), ('echo_evb', 65536, 4, 1)),
+}
+TRANSPORTS = (('tcp', 'send'), ('urma', 'send'), ('urma', 'write_imm'), ('urma', 'read'))
+SAMPLING_FLAGS = {
+    'server': {'enable_observer', 'noenable_observer', 'sample_every', 'profile_every',
+               'scheduler_sample_every', 'profile_contexts', 'profile_records'},
+    'client': {'sample_every', 'max_samples'},
+}
+
+
+def emit(event, **values):
+    print(json.dumps({'event': event, **values}, ensure_ascii=False), flush=True)
+
+
+def desired(groups):
+    return {(transport, mode, *point) for group in groups for point in GROUPS[group]
+            for transport, mode in TRANSPORTS}
+
+
+def coordinate(case):
+    return tuple(case.get(k) for k in ('transport', 'transfer_mode', 'method',
+                                       'payload_bytes', 'inflight', 'connections'))
+
+
+def select(plan, groups):
+    run.validate_plan(plan)
+    wanted = desired(groups)
+    selected = {}
+    for _, case in run.matrix({**plan, 'repeats': 1, 'randomize': False}):
+        key = coordinate(case)
+        if (key not in wanted or case.get('poll_mode') != 'adaptive'
+                or case.get('idle_fallback') != 'timer'
+                or case.get('iobuf_mode') != 'serialize_copy'
+                or case.get('batch_size') != 16 or case.get('signal_every') != 16):
+            continue
+        if key in selected:
+            raise ValueError('ambiguous source cases: ' + str(key))
+        selected[key] = copy.deepcopy(case)
+    if set(selected) != wanted:
+        raise ValueError('missing saved conditions: ' + str(sorted(wanted - set(selected))))
+    return [selected[key] for key in sorted(selected)]
+
+
+def saved_layers(workflow, layers, *, optional_layers=()):
+    workflow = workflow.resolve()
+    index = load(workflow / 'workflow-index.json')
+    if index.get('schema_version') != 1 or not isinstance(index.get('plans'), list):
+        raise ValueError('unsupported source workflow')
+    result = {}
+    for entry in index['plans']:
+        suite = entry.get('suite')
+        if entry.get('selected') is not True or suite not in (*layers, *optional_layers):
+            continue
+        if suite in result:
+            raise ValueError('multiple selected source plans for ' + suite)
+        relative = entry.get('result_relative')
+        if not isinstance(relative, str) or Path(relative).is_absolute():
+            raise ValueError('invalid saved result path')
+        directory = (workflow / relative).resolve()
+        if directory == workflow or not directory.is_relative_to(workflow):
+            raise ValueError('saved result path escapes workflow')
+        path = directory / 'plan.json'
+        plan = load(path)
+        result[suite] = (directory, plan, hashlib.sha256(path.read_bytes()).hexdigest())
+    if not set(layers).issubset(result):
+        raise ValueError('selected source plan missing: ' + str(sorted(set(layers) - set(result))))
+    return result
+
+
+def without_sampling_flags(argv, role):
+    """Remove only application-observation controls, retaining business flags."""
+    result, index = [], 0
+    while index < len(argv):
+        arg = argv[index]
+        name, separator, _ = arg[2:].partition('=') if arg.startswith('--') else ('', '', '')
+        if name not in SAMPLING_FLAGS[role]:
+            result.append(arg)
+        elif not separator and index + 1 < len(argv) and not argv[index + 1].startswith('--'):
+            index += 1
+        index += 1
+    return result
+
+
+def workload_contract(plan, case):
+    # Match run.execute's expansion and defaults. Equivalent labels alone do
+    # not establish the same load: argv/env/host placement can override them.
+    timing = {key: plan.get(key, default) for key, default in (
+        ('warmup_ms', 2000), ('duration_ms', 10000), ('drain_ms', 5000))}
+    variables = {**plan.get('variables', {}), **case, **timing,
+                 'run_id': 'validate', 'artifact_dir': '/validation', 'repeat_index': 0}
+    contract = {'timing': timing, 'timeout_seconds': plan.get('timeout_seconds',
+                    sum(timing.values()) / 1000 + 30),
+                'ready_timeout_seconds': plan.get('ready_timeout_seconds', 30),
+                'expected_transport': plan.get('expected_transport'),
+                'urma_requirements': plan.get('urma_requirements')}
+    for role in ('server', 'client'):
+        endpoint = plan[role]
+        spec = run.start_spec(endpoint, variables, role)
+        spec['argv'] = without_sampling_flags(spec['argv'], role)
+        host_id = endpoint.get('host', 'local')
+        # Layer-local artifact namespaces intentionally differ. All other
+        # host routing, libraries, worker placement and setup fields must match.
+        host = {key: value for key, value in plan['hosts'][host_id].items()
+                if key != 'artifact_root'}
+        contract[role] = {'start': spec, 'host_id': host_id, 'host': host,
+                          'endpoint': {key: value for key, value in endpoint.items()
+                            if key not in ('argv', 'env', 'cwd', 'cpu_set', 'numa_node', 'host')}}
+    return contract
+
+
+def validate_source_layer(plan, cases, layer):
+    expected = 'baseline' if layer == 'diagnostic-control' else layer
+    for case in cases:
+        signature = measurement_signature({'effective_plan': plan, 'parameters': case})
+        if signature['layer'] != expected:
+            raise ValueError(f'{layer}: actual measurement layer is {signature["layer"]}')
+        if layer != 'app':
+            application = signature['application']
+            enabled = [application['server'][name] for name in (
+                'enable_observer', 'sample_every', 'profile_every', 'scheduler_sample_every')]
+            enabled.append(application['client']['sample_every'])
+            if any(value is None or value != 0 for value in enabled):
+                raise ValueError(f'{layer}: application sampling must be explicitly disabled')
+
+
+def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None):
+    if output.resolve().is_relative_to(workflow.resolve()):
+        raise ValueError('output must be outside the original workflow')
+    if output.exists():
+        raise ValueError('output must be a new directory; existing experiments are not resumed')
+    sources = saved_layers(workflow, layers, optional_layers=('diagnostic-control',))
+    reference_layer = 'diagnostic-control' if 'diagnostic-control' in sources else layers[0]
+    reference_directory, reference, reference_digest = sources[reference_layer]
+    reference_cases = select(reference, groups)
+    validate_source_layer(reference, reference_cases, reference_layer)
+    case_reference = canonical(reference_cases)
+    contract_reference = canonical([workload_contract(reference, case) for case in reference_cases])
+    plans, entries = {}, []
+    namespace = 'focused-' + uuid.uuid4().hex
+    for layer in layers:
+        directory, source, digest = sources[layer]
+        cases = select(source, groups)
+        # Preserve resource sizing and every case field, not just six coordinates.
+        normalized = canonical(cases)
+        if normalized != case_reference:
+            raise ValueError('source layers differ in case/resource parameters')
+        validate_source_layer(source, cases, layer)
+        if canonical([workload_contract(source, case) for case in cases]) != contract_reference:
+            raise ValueError(f'source layers differ in actual workload/host/timing parameters: '
+                             f'{layer} vs {reference_layer}')
+        plan = copy.deepcopy(source)
+        if polls_per_turn:
+            cases = [{**case, 'polls_per_turn': polls} for case in cases
+                     for polls in (polls_per_turn if case['transport']=='urma' else (8,))]
+            for role in ('server', 'client'):
+                set_flag(plan, role, 'urma_polls_per_turn', '{polls_per_turn}')
+        plan.update(cases=cases, matrix={}, repeats=repeats if layer == 'diagnostic-control' else 1,
+                    randomize=True, random_seed=20261023,
+                    purpose='Focused experiment: ' + ','.join(groups) + '; inherited workload and profiling contracts')
+        for host in plan['hosts'].values():
+            host['artifact_root'] = str(Path(host['artifact_root']) / namespace / layer)
+        run.validate_plan(plan)
+        for _, case in run.matrix(plan):
+            variables = {**plan.get('variables', {}), **case, 'run_id': 'validate',
+                         'artifact_dir': '/validation', 'repeat_index': 0,
+                         **{k: plan[k] for k in ('warmup_ms', 'duration_ms', 'drain_ms')}}
+            for role in ('server', 'client'):
+                run.start_spec(plan[role], variables, role)
+        ident = 'focus-' + layer
+        plans[ident] = plan
+        entries.append({'id': ident, 'suite': layer, 'selected': True, 'status': 'not_executed',
+                        'plan_relative': 'plans/' + ident + '.json',
+                        'result_relative': 'results/' + ident, 'conditions': len(cases),
+                        'repeat_count': plan['repeats'], 'process_pair_runs': len(run.matrix(plan)),
+                        'source_plan': str(directory / 'plan.json'), 'source_sha256': digest})
+    output.mkdir(parents=True, exist_ok=False)
+    (output / 'plans').mkdir()
+    for entry in entries:
+        persist(output / entry['plan_relative'], plans[entry['id']])
+    index = {'schema_version': 1, 'plans': entries, 'groups': groups,
+             'workload_reference': {'suite': reference_layer,
+                 'source_plan': str(reference_directory / 'plan.json'), 'source_sha256': reference_digest},
+             'scope': 'Independent experiment; source workload preserved, current binaries run. Not a recovery or speedup verdict.',
+             'process_pair_runs': sum(x['process_pair_runs'] for x in entries),
+             'workload_seconds_lower_bound': sum(len(run.matrix(p)) *
+                 (p['warmup_ms'] + p['duration_ms']) / 1000 for p in plans.values())}
+    persist(output / 'workflow-index.json', index)
+    return index
+
+
+def execute(output, index, command_runner=command):
+    if active_runners(HERE):
+        raise ValueError('owned run.py is active; wait before starting focused experiments')
+    result = 0
+    (output / 'analysis').mkdir(exist_ok=True)
+    for entry in index['plans']:
+        entry['status'] = 'running'
+        persist(output / 'workflow-index.json', index)
+        try:
+            entry['runner_returncode'] = command_runner([sys.executable, str(HERE / 'run.py'),
+                str(output / entry['plan_relative']), '--output', str(output / entry['result_relative'])])
+            entry['status'] = 'passed' if entry['runner_returncode'] == 0 else 'failed'
+            entry['analyzer_returncode'] = command_runner([sys.executable, str(HERE / 'analyze.py'),
+                str(output / entry['result_relative']), '--output', str(output / 'analysis' / (entry['id'] + '.json'))])
+            entry['analysis_status'] = 'written' if entry['analyzer_returncode'] == 0 else 'failed'
+        except BaseException as error:
+            entry.update(status='interrupted_or_failed', error=type(error).__name__)
+            persist(output / 'workflow-index.json', index)
+            raise
+        persist(output / 'workflow-index.json', index)
+        if entry['runner_returncode'] or entry['analyzer_returncode']:
+            result = 2
+            break
+    # Still print actual partial evidence. Unstarted layers stay unstarted.
+    print_rc = command_runner([sys.executable, str(HERE / 'next_step.py'), 'print-workflow',
+        '--workflow', str(output), '--capture-tools', str(HERE)])
+    emit('focused_end', workflow=str(output), capture_status='failed' if result else 'completed', print_returncode=print_rc)
+    return 2 if result or print_rc else 0
+
+
+def print_existing(workflow, groups, layers, top, thread_limit, capture_tools=HERE):
+    import profile_terminal
+    if active_runners(capture_tools):
+        raise ValueError('owned run.py is active; wait before expanding saved profiles')
+    if any(layer not in ('perf-record', 'bpf-syscalls', 'bpf-offcpu') for layer in layers):
+        raise ValueError('--print-existing requires record/BPF layers only')
+    sources = saved_layers(workflow, layers)
+    failed = False
+    for layer, (directory, plan, _) in sources.items():
+        selected = {canonical(c) for c in select(plan, groups)}
+        found = set()
+        offset = 0
+        for path in profile_terminal.run_paths(directory):
+            record = load(path)
+            if record.get('effective_plan', {}).get('profile', {}).get('mode') != layer:
+                continue
+            key = canonical(record.get('parameters', {}))
+            if key in selected:
+                found.add(key)
+                emit('focused_saved_run', layer=layer, offset=offset, run_id=record.get('run_id'))
+                rc = profile_terminal.print_report(directory, layer, offset, 1,
+                    max_bytes=1048576, top=top, thread_limit=thread_limit, symbol_chars=4096)
+                failed |= rc != 0
+            offset += 1
+        missing = len(selected - found)
+        emit('focused_saved_end', layer=layer, conditions=len(selected), found=len(found), missing=missing)
+        failed |= missing != 0
+    return 2 if failed else 0
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('workflow', type=Path)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--group', action='append', choices=tuple(GROUPS))
+    parser.add_argument('--layers', default='diagnostic-control,app,perf-record')
+    parser.add_argument('--repeats', type=int, default=3, help='uninstrumented repeats; profile layers each run once')
+    parser.add_argument('--polls-per-turn', help='explicit URMA sweep, e.g. 8,32,64; TCP runs once per point; all other policies preserved')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--execute', action='store_true')
+    action.add_argument('--print-existing', action='store_true')
+    parser.add_argument('--top', type=int, default=20)
+    parser.add_argument('--thread-limit', type=int, default=8)
+    parser.add_argument('--capture-tools', type=Path, default=HERE,
+                        help='original runner tools to guard during read-only expansion')
+    args = parser.parse_args(argv)
+    groups = list(dict.fromkeys(args.group or ['hotpath']))
+    layers = args.layers.split(',')
+    if (not layers or any(x not in LAYERS for x in layers) or len(set(layers)) != len(layers)
+            or not 1 <= args.repeats <= 20 or not 1 <= args.top <= 50 or not 1 <= args.thread_limit <= 128):
+        parser.error('valid distinct layers, repeats1..20, top1..50 and thread-limit1..128 required')
+    layers = [layer for layer in LAYERS if layer in layers]
+    try:
+        polls = [int(x) for x in args.polls_per_turn.split(',')] if args.polls_per_turn else None
+        if polls and (len(set(polls)) != len(polls) or not all(1 <= x <= 1024 for x in polls)):
+            raise ValueError('polls-per-turn requires distinct integers in 1..1024')
+        if args.print_existing:
+            if args.output or polls:
+                raise ValueError('--print-existing does not write plans or change polling policy')
+            return print_existing(args.workflow, groups, layers, args.top, args.thread_limit, args.capture_tools)
+        if args.output is None:
+            raise ValueError('--output required for generation/execution')
+        if args.execute and active_runners(HERE):
+            raise ValueError('owned run.py is active; wait before starting focused experiments')
+        index = prepare(args.workflow, args.output, groups, layers, args.repeats, polls)
+        emit('focused_plan', output=str(args.output), groups=groups, layers=layers,
+             conditions=index['plans'][0]['conditions'], runs=index['process_pair_runs'],
+             workload_seconds_lower_bound=index['workload_seconds_lower_bound'], execute=args.execute)
+        return execute(args.output, index) if args.execute else 0
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        emit('focused_error', reason=str(error))
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

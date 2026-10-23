@@ -24,7 +24,7 @@ PARAMETERS = (
     'moderation_count', 'moderation_period_us', 'memory_mode', 'hugepage_bytes',
     'slot_bytes', 'tx_slots', 'rx_slots', 'max_parts', 'max_writes', 'port',
     'strict_zero_copy', 'warmup_ms', 'duration_ms', 'timeout_ms', 'sample_every',
-    'client_io_threads', 'server_io_threads', 'allocator_policy',
+    'client_io_threads', 'server_io_threads', 'polls_per_turn', 'allocator_policy',
     'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables')
 
 

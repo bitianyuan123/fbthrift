@@ -426,6 +426,52 @@ void reentrantCallbacks() {
   p.left.progress();
   REQUIRE(context.calls == 1 && other.called == 1);
 }
+void nestedProgressPreservesOuterCompletions() {
+  // Keep each enclosing poll's returned CQE unconsumed while a nested poll
+  // writes another result. This catches unguarded reuse of Core CQ storage,
+  // including reuse between two recursive invocations.
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    auto config = Pair::config();
+    config.transferMode = mode;
+    Pair p(config);
+    struct Context {
+      Pair* pair;
+      std::array<Completion*, 3> outputs{};
+      std::array<Result, 3> results{};
+      unsigned depth{0}, calls{0};
+    } context{&p};
+    p.leftProvider->afterPollContext = &context;
+    p.leftProvider->afterPollHook =
+        [](void* raw, Completion* output, size_t count) noexcept {
+      auto& c = *static_cast<Context*>(raw);
+      REQUIRE(count == 1 && c.depth < c.outputs.size());
+      ++c.calls;
+      c.outputs[c.depth] = output;
+      for (unsigned i = 0; i < c.depth; ++i) REQUIRE(c.outputs[i] != output);
+      const auto saved = output[0];
+      if (c.depth + 1 < c.outputs.size()) {
+        ++c.depth;
+        copy(c.pair->left, "x", c.results[c.depth]);
+        REQUIRE(c.pair->left.progress(1) == 1);
+        --c.depth;
+      }
+      REQUIRE(saved.id == output[0].id && saved.bytes == output[0].bytes);
+      REQUIRE(saved.receive == output[0].receive && saved.success == output[0].success);
+      REQUIRE(saved.kind == output[0].kind && saved.immediate == output[0].immediate);
+    };
+    std::string output;
+    p.right.setReadCallback(readString, noError, &output);
+    copy(p.left, "x", context.results[0]);
+    REQUIRE(p.left.progress(1) == 1);
+    REQUIRE(context.calls == 3);
+    p.leftProvider->afterPollHook = nullptr;
+    for (unsigned i = 0; i < 10; ++i) { p.right.progress(); p.left.progress(); }
+    REQUIRE(output == "xxx" && p.left.retainedWriteBytes() == 0);
+    for (const auto& result : context.results)
+      REQUIRE(result.called == 1 && result.result.status == Status::Ok);
+    REQUIRE(p.left.state() == State::Ready && p.right.state() == State::Ready);
+  }
+}
 void failedPrepareKeepsRetirementOwnership() {
   auto provider = std::make_unique<FakeProvider>();
   auto* raw = provider.get();
@@ -1277,6 +1323,7 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  nestedProgressPreservesOuterCompletions();
   retainedWriteAccountingTracksOwnershipAndReentrancy();
   queuedReadOffersRejectEitherNeighborAndPermitAdjacency();
   unpostedReadBatchRestoresOrderedReservations();
@@ -1320,5 +1367,5 @@ int main(int argc, char** argv) {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "42 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "43 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }
