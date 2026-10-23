@@ -1,0 +1,124 @@
+{
+  "schema_version": 1,
+  "scope": "Local software/evidence/document validation only. No target access, deployment or workload. Target G data uses a759; new changes await H.",
+  "source_head": "1a0c10d9dc4e0cace7edbe7cc6f2bb8eb504e793",
+  "checks": [
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests",
+        "-p",
+        "test_retirement_acceptance.py"
+      ],
+      "returncode": 0,
+      "output": "........\n----------------------------------------------------------------------\nRan 8 tests in 0.003s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests",
+        "-p",
+        "test_retirement_workflow.py"
+      ],
+      "returncode": 0,
+      "output": "..............\n----------------------------------------------------------------------\nRan 14 tests in 0.477s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs/fbthrift-analysis/validation/20261023-g-record",
+        "-p",
+        "test_*.py"
+      ],
+      "returncode": 0,
+      "output": "....\n----------------------------------------------------------------------\nRan 4 tests in 0.292s\n\nOK\n"
+    }
+  ],
+  "new_targeted_python_tests": 26,
+  "prior_matching_idle_cap_tests": 75,
+  "native_checks": "See client-retirement.json and metadata-empty-reset.json; final combined build and source hashes verified. Default TCP smoke predates empty-reset change.",
+  "source_sha256": {
+    "tools/fbthrift-lab/retirement_acceptance.py": "a495176376c396c82419fe524ceca3d8d592ef30e7cf198ca9b3202eb10982c6",
+    "tools/fbthrift-lab/retirement_workflow.py": "a32030bb65bca36b734d32b79d7cfd1d4ec4d100e525b06d96b6608f21079aca",
+    "tools/fbthrift-lab/tests/test_retirement_acceptance.py": "d1449fbf55fef966c8e55c1e1282f825245cc28c08fbaaadc17936816f8fe2db",
+    "tools/fbthrift-lab/tests/test_retirement_workflow.py": "3e2a16ed51bbb0571ffe5314906cb0ae08dce0508c81e1bc3f6cf8834b1b05ea"
+  },
+  "evidence_reproduction": [
+    {
+      "kind": "retirement",
+      "script": "docs/fbthrift-analysis/validation/20261023-g-followup/reproduce_retirement.py",
+      "evidence": "docs/fbthrift-analysis/evidence/20261023-g-retirement.json",
+      "sha256": "a0915071b12f7a34dfec60d48cf83c04862d6701846ac74d4befd62190b1963f",
+      "status": "identical"
+    },
+    {
+      "kind": "timer",
+      "script": "docs/fbthrift-analysis/validation/20261023-g-followup/reproduce_timer.py",
+      "evidence": "docs/fbthrift-analysis/evidence/20261023-g-timer.json",
+      "sha256": "2b9e7d255f21b2aaa7dea1514fc80dac7820b4dbeb0b37900d171ff6858a44f3",
+      "status": "identical"
+    },
+    {
+      "kind": "record",
+      "script": "docs/fbthrift-analysis/validation/20261023-g-record/analyze.py",
+      "evidence": "docs/fbthrift-analysis/evidence/20261023-g-record.json",
+      "sha256": "bcb12220efbd83a0d1c5fe7e7935efeed56dc107ad01b1fadc88c13c26cab2e9",
+      "status": "identical"
+    }
+  ],
+  "guide_validation": {
+    "bash_blocks": 38,
+    "python_heredocs": 6,
+    "status": "passed"
+  },
+  "reused_validation_source_checks": [
+    {
+      "manifest": "docs/fbthrift-analysis/validation/20261023-g-followup/client-retirement.json",
+      "source_hashes_checked": 6,
+      "status": "matched"
+    },
+    {
+      "manifest": "docs/fbthrift-analysis/validation/20261023-g-followup/metadata-empty-reset.json",
+      "source_hashes_checked": 1,
+      "status": "matched"
+    },
+    {
+      "manifest": "docs/fbthrift-analysis/validation/20261023-idle-cap.json",
+      "source_hashes_checked": 4,
+      "status": "matched"
+    }
+  ],
+  "hardware_claim": "No measured gain claimed for new observer, acceptance gate, idle cap candidate or empty-reset guard.",
+  "documentation_render": {
+    "command": "PYTHONPATH=/root/redis_dev/.tmp-urma1019/doc-tools python3 docs/fbthrift-analysis/build_report.py",
+    "local_links": 1005,
+    "bad_links": 0,
+    "diagrams": 41,
+    "bad_diagrams": 0,
+    "browser": {
+      "title": "fbthrift 架构与组件性能分析",
+      "headings": 545,
+      "diagrams": 41,
+      "documentWidth": 1600,
+      "viewportWidth": 1600,
+      "brokenAnchors": [],
+      "missingImages": 0,
+      "errors": []
+    }
+  }
+}

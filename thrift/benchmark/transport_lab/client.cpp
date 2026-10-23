@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "Common.h"
+#include "RetirementWait.h"
 #include "TransportConfig.h"
 #include "UrmaMetrics.h"
 
@@ -39,6 +40,10 @@ DEFINE_uint32(
     connection_round_pause_ms,
     0,
     "Pause between connection rounds, outside measurement");
+DEFINE_uint32(
+    urma_retirement_wait_ms,
+    0,
+    "Final control-thread retirement observation budget; 0 disables; requires URMA process pool without prepared connections");
 DEFINE_uint32(inflight, 1, "Total maximum in-flight RPCs across all threads");
 DEFINE_string(load_model, "closed_loop", "closed_loop|open_loop");
 DEFINE_uint64(
@@ -998,6 +1003,11 @@ int main(int argc, char** argv) {
   try {
     validateTransport();
     require(
+        !FLAGS_urma_retirement_wait_ms ||
+            (FLAGS_transport == "urma" && FLAGS_urma_process_pool &&
+             !FLAGS_urma_prepared_connections),
+        "urma_retirement_wait_ms requires URMA process pool and prepared_connections=0");
+    require(
         FLAGS_io_threads > 0 && FLAGS_io_threads < 32768, "invalid io_threads");
     require(
         FLAGS_connections >= FLAGS_io_threads,
@@ -1187,6 +1197,91 @@ int main(int argc, char** argv) {
             std::chrono::milliseconds(FLAGS_connection_round_pause_ms));
       }
     }
+#ifdef TRANSPORT_LAB_HAS_URMA
+    if (FLAGS_urma_retirement_wait_ms) {
+      // All worker EventBases and their registered IOBuf factories are gone.
+      // Keep Options (including RetirementService and the process pool) alive
+      // while its background owner drains notifications and releases leases.
+      writeProcessPoolSnapshot(
+          output,
+          urmaOptions,
+          FLAGS_run_id,
+          processInstance,
+          "client",
+          "before_retirement_wait");
+      output.flush();
+      const auto wait = waitForRetirement(
+          uint64_t{FLAGS_urma_retirement_wait_ms} * 1000000,
+          [&] {
+            RetirementObservation observation;
+            observation.pendingRetirements =
+                urmaOptions->retirement->quarantined();
+            const auto native = urmaOptions->processPool->snapshotStats();
+            const auto memory =
+                urmaOptions->processPool->memoryPool()->snapshotStats();
+            observation.connectionsActive = native.connectionsActive;
+            observation.importedActiveRefs = native.importedActiveRefs;
+            for (const auto count : native.retirePending) {
+              observation.retirePendingTotal += count;
+            }
+            observation.txInUse = memory.txInUse;
+            observation.receiveWindowsInUse = memory.receiveWindowsInUse;
+            observation.quarantinedTxSlots = memory.quarantinedTxSlots;
+            observation.quarantinedReceiveWindows =
+                memory.quarantinedReceiveWindows;
+            observation.retireCompletions = native.retireCompletions;
+            observation.failed = native.failed;
+            observation.asyncConsumerDead = native.asyncConsumerDead;
+            observation.asyncFaults = native.asyncFaults;
+            observation.retireWaitErrors = native.retireWaitErrors;
+            observation.retireNotifyFdErrors = native.retireNotifyFdErrors;
+            return observation;
+          },
+          [] { return nowNs(); },
+          [](uint64_t ns) {
+            std::this_thread::sleep_for(std::chrono::nanoseconds(ns));
+          });
+      const auto& metrics = wait.final;
+      output << "{\"schema_version\":1,\"record_type\":\"retirement_wait\""
+             << ",\"run_id\":" << quote(FLAGS_run_id)
+             << ",\"process_instance\":" << quote(processInstance)
+             << ",\"role\":\"client\",\"stage\":\"after_retirement_wait\""
+             << ",\"status\":" << quote(retirementWaitStatusName(wait.status))
+             << ",\"budget_ms\":" << FLAGS_urma_retirement_wait_ms
+             << ",\"begin_ns\":" << wait.beginNs << ",\"end_ns\":" << wait.endNs
+             << ",\"elapsed_ns\":" << wait.endNs - wait.beginNs
+             << ",\"samples\":" << wait.samples
+             << ",\"metrics\":{\"pending_retirements\":"
+             << metrics.pendingRetirements
+             << ",\"connections_active\":" << metrics.connectionsActive
+             << ",\"imported_active_refs\":" << metrics.importedActiveRefs
+             << ",\"retire_pending_total\":" << metrics.retirePendingTotal
+             << ",\"tx_in_use\":" << metrics.txInUse
+             << ",\"receive_windows_in_use\":" << metrics.receiveWindowsInUse
+             << ",\"quarantined_tx_slots\":" << metrics.quarantinedTxSlots
+             << ",\"quarantined_receive_windows\":"
+             << metrics.quarantinedReceiveWindows
+             << ",\"retire_completions\":" << metrics.retireCompletions
+             << ",\"failed\":" << (metrics.failed ? "true" : "false")
+             << ",\"async_consumer_dead\":"
+             << (metrics.asyncConsumerDead ? "true" : "false")
+             << ",\"async_faults\":" << metrics.asyncFaults
+             << ",\"retire_wait_errors\":" << metrics.retireWaitErrors
+             << ",\"retire_notify_fd_errors\":" << metrics.retireNotifyFdErrors
+             << "}}\n";
+      writeProcessPoolSnapshot(
+          output,
+          urmaOptions,
+          FLAGS_run_id,
+          processInstance,
+          "client",
+          "after_retirement_wait");
+      output.flush();
+      if (wait.status != RetirementWaitStatus::Complete) {
+        result |= 2;
+      }
+    }
+#endif
     return result;
   } catch (const std::exception& ex) {
     std::cerr << "transport_lab_client: " << ex.what() << '\n';

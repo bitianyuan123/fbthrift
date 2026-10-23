@@ -390,3 +390,12 @@ performance_result  = 同业务/身份/资源条件下的收益与代价实测
 ```
 
 本次core/native达到独立软件复用层；fbthrift已有应用适配与设备业务结果，退役仍是未通过项；Redis尚没有接入这个SDK的应用适配。原Redis URMA实现的既有验收继续有效，不能算作新库迁移验收。接口的负向测试和资源归还结果，应与吞吐数字一起成为后续应用的交付条件。
+
+
+## 15. G轮补充：验收等待与吞吐/CPU交换
+
+G轮server六组均回收，而client没有等待后台终态。必须把“没采到末态”和“预算内未回收”分开；前者补明确观测阶段，后者才进入退出路径诊断。不能因client早快照非零继续盲增drain quota，也不能只见server成功就替client验收。新的stage、时间、身份、所有权指标及非零退出合同见[35章](35-20261023-g-retirement-and-timer.md)。
+
+同一制品的SEND K4 busy对照：吞吐+56.75%、client CPU/RPC+67.61%、P99下降但max不一致改善。这支持按吞吐/时延/CPU资源预算选择，而不支持“busy适用所有RPC”。先保持spin与turn预算，只改adaptive idle cap；请求timer计数与实际唤醒迟到、采样CPU各有分母，不能相加成为RTT。
+
+旧TopN补打印增加438个符号行，没有增加实验次数。明确timerfd、lease和VM路径后应转向具体调用关系；未知libc地址和未归属的rwlock不能靠名称猜测或删锁。方法的下一步由可证伪问题决定，而不是每改一次代码就再做全量采集。

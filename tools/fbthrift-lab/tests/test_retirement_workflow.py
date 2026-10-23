@@ -18,6 +18,12 @@ class RetirementWorkflowTests(unittest.TestCase):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
+        # This module tests workflow plumbing; real terminal proof is tested
+        # independently with endpoint JSONL in test_retirement_acceptance.
+        assessment = patch.object(retire, 'assess_run', return_value={
+            'event': 'retirement_acceptance', 'status': 'passed'})
+        self.assessment = assessment.start()
+        self.addCleanup(assessment.stop)
         self.source, self.output = self.root / 'source', self.root / 'output'
         self.plans = connection_pool_lab.generate_plans(fixture(), 'old', rounds=5)
         entries = []
@@ -36,10 +42,14 @@ class RetirementWorkflowTests(unittest.TestCase):
         for entry in index['plans']:
             plan = json.loads((self.output / entry['plan_relative']).read_text())
             source = self.plans[entry['id'][3:]]
-            for key in ('server', 'client', 'collector', 'profile', 'timeout_seconds'):
+            for key in ('server', 'collector', 'profile'):
                 self.assertEqual(plan[key], source[key])
             self.assertEqual(len(plan['cases']), 3)
-            self.assertTrue(all(c in source['cases'] for c in plan['cases']))
+            self.assertEqual(plan['client']['argv'][:-1], source['client']['argv'])
+            self.assertEqual(plan['client']['argv'][-1], '--urma_retirement_wait_ms={retirement_wait_ms}')
+            self.assertEqual(plan['timeout_seconds'], source['timeout_seconds'] + 5)
+            self.assertTrue(all(c['retirement_wait_ms'] == 5000 for c in plan['cases']))
+            self.assertTrue(all({k:v for k,v in c.items() if k != 'retirement_wait_ms'} in source['cases'] for c in plan['cases']))
             for host in source['hosts']:
                 self.assertTrue(plan['hosts'][host]['artifact_root'].startswith(source['hosts'][host]['artifact_root'] + '/retirement-'))
 
@@ -208,3 +218,38 @@ class RetirementWorkflowTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 retire.prepare(self.source, self.output)
             self.assertFalse(self.output.exists())
+
+    def test_resource_failure_cannot_pass_capture_zero_and_summary_avoids_full_pool(self):
+        index = retire.prepare(self.source, self.output)
+        self.save_runs(index)
+        for status in ('failed', 'not_observed'):
+            self.assessment.return_value = {'event': 'retirement_acceptance', 'status': status}
+            with patch.object(retire, 'print_pool_run') as full:
+                result, rows = self.print_saved(index, summary_only=True)
+            self.assertEqual(result, 2)
+            full.assert_not_called()
+            self.assertEqual(rows[-1]['capture_returncode'], 0)
+            self.assertEqual(rows[-1]['resource_returncode'], 2)
+            self.assertEqual(rows[-1]['resource_status_counts'], {status: 6})
+
+    def test_readonly_terminal_check_never_prepares_or_executes(self):
+        index = retire.prepare(self.source, self.output)
+        self.save_runs(index)
+        with patch.object(retire, 'active_runners', return_value=[]), \
+             patch.object(retire, 'prepare') as prepare, patch.object(retire, 'execute') as execute, \
+             contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(retire.main([str(self.output), '--print-existing', '--summary-only']), 0)
+            prepare.assert_not_called(); execute.assert_not_called()
+            self.assertEqual(retire.main([str(self.output), '--print-existing', '--execute']), 2)
+
+    def test_wait_budget_is_explicit_and_invalid_or_existing_override_refused(self):
+        for value in (0, -1, True, 60001):
+            with self.assertRaisesRegex(ValueError, 'retirement-wait-ms'):
+                retire.prepare(self.source, self.output, value)
+        path = self.source / 'results/v3-churn/plan.json'
+        source = json.loads(path.read_text())
+        source['client']['argv'].append('--urma_retirement_wait_ms=1')
+        path.write_text(json.dumps(source))
+        with self.assertRaisesRegex(ValueError, 'already overrides'):
+            retire.prepare(self.source, self.output)
+        self.assertFalse(self.output.exists())

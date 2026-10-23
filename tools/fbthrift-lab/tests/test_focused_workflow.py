@@ -177,6 +177,104 @@ class FocusedTests(unittest.TestCase):
         plan = json.loads((self.output / index['plans'][0]['plan_relative']).read_text())
         self.assertEqual(plan['cases'][0]['poll_mode'], 'busy')
 
+    def test_idle_cap_cli_six_runs_change_only_max_and_preserve_source(self):
+        before = {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()}
+        args = [str(self.source), '--output', str(self.output), '--group', 'multi',
+                '--variant', 'send', '--idle-poll-max-ns', '10000',
+                '--layers', 'diagnostic-control', '--repeats', '3']
+        with patch.object(focus, 'execute') as execute, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main(args), 0)
+        execute.assert_not_called()
+        index = json.loads((self.output / 'workflow-index.json').read_text())
+        self.assertEqual(index['process_pair_runs'], 6)
+        self.assertEqual(index['workload_seconds_lower_bound'], 102)
+        override = index['focused_overrides'][0]
+        self.assertEqual(override['values'], [1000000, 10000])
+        self.assertEqual(override['unchanged_idle_poll_min_ns'], 10000)
+        self.assertTrue(index['source_contract_validated_before_override'])
+        plan = json.loads((self.output / index['plans'][0]['plan_relative']).read_text())
+        self.assertEqual(plan['focused_overrides'], index['focused_overrides'])
+        original = self.plans['diagnostic-control']
+        source_case = focus.select(original, ['multi'], ['send'])[0]
+        for case in plan['cases']:
+            self.assertEqual({k: v for k, v in case.items()
+                              if k not in ('idle_poll_min_ns', 'idle_poll_max_ns')}, source_case)
+            for role in ('server', 'client'):
+                actual = focus.workload_contract(plan, case)[role]
+                expected = focus.workload_contract(original, source_case)[role]
+                actual['start']['argv'] = [a for a in actual['start']['argv']
+                                          if not a.startswith('--urma_idle_poll_max_ns=')]
+                expected['start']['argv'] = [a for a in expected['start']['argv']
+                                            if not a.startswith('--urma_idle_poll_max_ns=')]
+                self.assertEqual(actual, expected)
+                self.assertEqual(focus.idle_timer_contract(plan, case),
+                                 (10000, case['idle_poll_max_ns']))
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()})
+
+    def test_idle_cap_tcp_is_not_duplicated_and_layers_keep_sampling(self):
+        index = focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control', 'app'],
+                              3, variants=['tcp', 'send'], idle_poll_max_ns=10000)
+        self.assertEqual(index['process_pair_runs'], 12)
+        for entry in index['plans']:
+            plan = json.loads((self.output / entry['plan_relative']).read_text())
+            self.assertEqual(sum(c['transport'] == 'tcp' for c in plan['cases']), 1)
+            self.assertEqual(sum(c['transport'] == 'urma' for c in plan['cases']), 2)
+            self.assertEqual(plan['profile'], self.plans[entry['suite']]['profile'])
+            tcp = next(c for c in plan['cases'] if c['transport'] == 'tcp')
+            self.assertEqual(tcp['idle_poll_max_ns'], 1000000)
+
+    def test_idle_cap_invalid_candidate_modes_and_tcp_only_refused(self):
+        for candidate in (0, -1, 9999, 1000000, 1000001, True, '10000'):
+            with self.subTest(candidate=candidate), self.assertRaisesRegex(ValueError, 'idle-poll-max-ns'):
+                focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                              3, variants=['send'], idle_poll_max_ns=candidate)
+        for other in ({'poll_modes': ['busy']}, {'polls_per_turn': [8, 32]}):
+            with self.assertRaisesRegex(ValueError, 'mutually exclusive'):
+                focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                              3, idle_poll_max_ns=10000, **other)
+        with self.assertRaisesRegex(ValueError, 'at least one selected URMA'):
+            focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                          3, variants=['tcp'], idle_poll_max_ns=10000)
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            focus.main([str(self.source), '--idle-poll-max-ns', '10000', '--poll-modes', 'busy'])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main([str(self.source), '--print-existing',
+                '--layers', 'perf-record', '--idle-poll-max-ns', '10000']), 2)
+        self.assertFalse(self.output.exists())
+
+    def test_idle_cap_source_flags_are_explicit_matching_and_unambiguous(self):
+        path = self.source / 'results/v2-diagnostic-control/plan.json'
+        original = json.loads(path.read_text())
+        def remove_max(plan):
+            plan['client']['argv'] = [a for a in plan['client']['argv']
+                                      if not a.startswith('--urma_idle_poll_max_ns=')]
+        changes = {
+            'missing': remove_max,
+            'duplicate': lambda p: p['client']['argv'].append('--urma_idle_poll_max_ns=1000000'),
+            'role_drift': lambda p: v2_plans.set_flag(p, 'server', 'urma_idle_poll_max_ns', 100000),
+            'mode': lambda p: v2_plans.set_flag(p, 'server', 'urma_poll_mode', 'busy'),
+            'event': lambda p: v2_plans.set_flag(p, 'server', 'urma_idle_fallback', 'event'),
+        }
+        for name, change in changes.items():
+            with self.subTest(name=name):
+                altered = copy.deepcopy(original); change(altered)
+                path.write_text(json.dumps(altered))
+                with self.assertRaises(ValueError):
+                    focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                                  3, variants=['send'], idle_poll_max_ns=10000)
+                self.assertFalse(self.output.exists())
+
+    def test_idle_cap_does_not_mask_cross_layer_timer_drift(self):
+        path = self.source / 'results/v2-app/plan.json'
+        altered = json.loads(path.read_text())
+        for role in ('server', 'client'):
+            v2_plans.set_flag(altered, role, 'urma_idle_poll_max_ns', 100000)
+        path.write_text(json.dumps(altered))
+        with self.assertRaisesRegex(ValueError, 'actual workload/host/timing'):
+            focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control', 'app'],
+                          3, variants=['send'], idle_poll_max_ns=10000)
+        self.assertFalse(self.output.exists())
+
     def test_poll_override_never_masks_original_workload_host_or_case_drift(self):
         path = self.source / 'results/v2-app/plan.json'
         original = json.loads(path.read_text())

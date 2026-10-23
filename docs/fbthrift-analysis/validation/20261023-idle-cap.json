@@ -1,0 +1,86 @@
+{
+  "schema_version": 1,
+  "scope": "Local Python tests only; no target workload or runtime change",
+  "head": "1a0c10d9dc4e0cace7edbe7cc6f2bb8eb504e793",
+  "worktree_sha256": {
+    "tools/fbthrift-lab/focused_workflow.py": "cdd63068877144b5ac5505b0a01a878c1b3f9550bb8057cdda927dae5838033b",
+    "tools/fbthrift-lab/overview_report.py": "cb45dd87169924eb22f6f880b1d5ba135e3b690a38a0393512bdab5c90ebacd8",
+    "tools/fbthrift-lab/tests/test_focused_workflow.py": "a1c0514ff0dd18aa2b7d77cfb52d6a247fcea415d52ccd70c2ccd403eaaa01a2",
+    "tools/fbthrift-lab/tests/test_system_terminal.py": "21e6a59177cfc97213803f99fd9f052a480278f80e293b788a78c89571ae2085"
+  },
+  "checks": [
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests",
+        "-p",
+        "test_focused_workflow.py"
+      ],
+      "returncode": 0,
+      "seconds": 1.4646227439952781,
+      "output": ".............................\n----------------------------------------------------------------------\nRan 29 tests in 1.365s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests",
+        "-p",
+        "test_system_terminal.py"
+      ],
+      "returncode": 0,
+      "seconds": 0.1778743289905833,
+      "output": "..........\n----------------------------------------------------------------------\nRan 10 tests in 0.121s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests",
+        "-p",
+        "test_overview_report.py"
+      ],
+      "returncode": 0,
+      "seconds": 0.12383295799372718,
+      "output": "............\n----------------------------------------------------------------------\nRan 12 tests in 0.068s\n\nOK\n"
+    },
+    {
+      "argv": [
+        "/usr/bin/python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests",
+        "-p",
+        "test_system_report.py"
+      ],
+      "returncode": 0,
+      "seconds": 0.33893415601050947,
+      "output": "........................\n----------------------------------------------------------------------\nRan 24 tests in 0.259s\n\nOK\n"
+    }
+  ],
+  "target_candidate": {
+    "cli": "--group multi --variant send --layers diagnostic-control --repeats 3 --idle-poll-max-ns 10000",
+    "expected_runs": 6,
+    "baseline_max_ns": 1000000,
+    "candidate_max_ns": 10000,
+    "fixed_min_ns": 10000,
+    "runtime_default_changed": false,
+    "target_tested": false
+  }
+}

@@ -33,6 +33,7 @@ endforeach()
 # The histogram test has no Thrift/Folly dependency and can also be compiled
 # directly with c++ -std=c++17 histogram_test.cpp.
 add_executable(fbthrift_transport_lab_histogram_test histogram_test.cpp)
+add_executable(fbthrift_transport_lab_retirement_wait_test retirement_wait_test.cpp)
 add_executable(fbthrift_response_factory_test ResponseFactoryTest.cpp)
 target_link_libraries(fbthrift_response_factory_test PRIVATE thriftcpp2 Folly::folly)
 if(THRIFT_URMA)
@@ -44,6 +45,8 @@ endif()
 if(BUILD_TESTING)
   add_test(NAME fbthrift_transport_lab_histogram
     COMMAND fbthrift_transport_lab_histogram_test)
+  add_test(NAME fbthrift_transport_lab_retirement_wait
+    COMMAND fbthrift_transport_lab_retirement_wait_test)
   add_test(NAME fbthrift_response_factory
     COMMAND fbthrift_response_factory_test)
 endif()

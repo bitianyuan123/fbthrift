@@ -119,7 +119,10 @@ class UrmaAsyncTransport::MetadataPool final
   void returnSlot(Slot& slot) noexcept {
     assert(!slot.allocated);
     auto keepAlive = std::move(slot.owner);
-    slot.lease.reset();
+    // The payload callback normally released this lease already. Keep the
+    // fallback for construction rollback without another empty reset call.
+    if (slot.lease)
+      slot.lease.reset();
     freeSlots_.release(size_t(&slot - slots_.data()));
     // No slot access after publication: a producer can immediately reuse it.
   }

@@ -163,8 +163,50 @@ def validate_source_layer(plan, cases, layer):
                 raise ValueError(f'{layer}: application sampling must be explicitly disabled')
 
 
+def explicit_flag(argv, name):
+    """Read one expanded flag; refuse unknown/default or ambiguous provenance."""
+    values = []
+    for i, arg in enumerate(argv):
+        if arg.startswith('--' + name + '='):
+            values.append(arg.partition('=')[2])
+        elif arg == '--' + name:
+            values.append(argv[i + 1] if i + 1 < len(argv) else None)
+    if len(values) != 1 or values[0] is None:
+        raise ValueError('idle-poll-max-ns requires exactly one explicit ' + name)
+    return values[0]
+
+
+def idle_timer_contract(plan, case):
+    """The candidate changes max only; saved per-endpoint timer policy is known."""
+    contract = workload_contract(plan, case)
+    endpoints = []
+    for role in ('server', 'client'):
+        argv = contract[role]['start']['argv']
+        minimum = int(explicit_flag(argv, 'urma_idle_poll_min_ns'))
+        maximum = int(explicit_flag(argv, 'urma_idle_poll_max_ns'))
+        if not 0 < minimum <= maximum:
+            raise ValueError('invalid saved idle timer interval')
+        if case['transport'] == 'urma' and (
+                explicit_flag(argv, 'urma_poll_mode') != 'adaptive' or
+                explicit_flag(argv, 'urma_idle_fallback') != 'timer'):
+            raise ValueError('idle-poll-max-ns requires actual adaptive/timer endpoints')
+        endpoints.append((minimum, maximum))
+    if endpoints[0] != endpoints[1]:
+        raise ValueError('idle-poll-max-ns requires matching server/client timer intervals')
+    minimum, maximum = endpoints[0]
+    for name, value in (('idle_poll_min_ns', minimum), ('idle_poll_max_ns', maximum)):
+        if name in case and case[name] != value:
+            raise ValueError('saved idle timer case label differs from actual endpoint: ' + name)
+    return minimum, maximum
+
+
 def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, variants=None,
-            poll_modes=None, print_sections=None):
+            poll_modes=None, print_sections=None, idle_poll_max_ns=None):
+    if idle_poll_max_ns is not None:
+        if type(idle_poll_max_ns) is not int or idle_poll_max_ns <= 0:
+            raise ValueError('idle-poll-max-ns requires one positive integer candidate')
+        if poll_modes is not None or polls_per_turn is not None:
+            raise ValueError('idle-poll-max-ns and other polling overrides are mutually exclusive')
     if poll_modes is not None:
         if (not poll_modes or any(mode not in POLL_MODES for mode in poll_modes)
                 or len(set(poll_modes)) != len(poll_modes)):
@@ -184,12 +226,25 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, vari
     reference_directory, reference, reference_digest = sources[reference_layer]
     reference_cases = select(reference, groups, variants)
     validate_source_layer(reference, reference_cases, reference_layer)
-    if poll_modes is not None and not any(c['transport'] == 'urma' for c in reference_cases):
-        raise ValueError('poll-modes requires at least one selected URMA variant')
+    if (poll_modes is not None or idle_poll_max_ns is not None) and not any(
+            c['transport'] == 'urma' for c in reference_cases):
+        raise ValueError('polling override requires at least one selected URMA variant')
     overrides = ([{'case_field': 'poll_mode', 'endpoint_flag': 'urma_poll_mode',
                    'source_value': 'adaptive', 'values': list(poll_modes),
                    'transports': ['urma'], 'roles': ['server', 'client']}]
                  if poll_modes is not None else [])
+    if idle_poll_max_ns is not None:
+        intervals = {idle_timer_contract(reference, case) for case in reference_cases
+                     if case['transport'] == 'urma'}
+        if len(intervals) != 1:
+            raise ValueError('idle-poll-max-ns requires one saved URMA timer interval')
+        minimum, maximum = next(iter(intervals))
+        if not minimum <= idle_poll_max_ns < maximum:
+            raise ValueError('idle-poll-max-ns must be >= saved minimum and < saved maximum')
+        overrides = [{'case_field': 'idle_poll_max_ns', 'endpoint_flag': 'urma_idle_poll_max_ns',
+                      'source_value': maximum, 'values': [maximum, idle_poll_max_ns],
+                      'unchanged_idle_poll_min_ns': minimum,
+                      'transports': ['urma'], 'roles': ['server', 'client']}]
     case_reference = canonical(reference_cases)
     contract_reference = canonical([workload_contract(reference, case) for case in reference_cases])
     plans, entries = {}, []
@@ -220,6 +275,17 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, vari
                      for polls in (polls_per_turn if case['transport']=='urma' else (8,))]
             for role in ('server', 'client'):
                 set_flag(plan, role, 'urma_polls_per_turn', '{polls_per_turn}')
+        if idle_poll_max_ns is not None:
+            expanded = []
+            for case in cases:
+                minimum, maximum = idle_timer_contract(source, case)
+                values = (maximum, idle_poll_max_ns) if case['transport'] == 'urma' else (maximum,)
+                expanded.extend({**case, 'idle_poll_min_ns': minimum,
+                                 'idle_poll_max_ns': value} for value in values)
+            cases = expanded
+            for role in ('server', 'client'):
+                set_flag(plan, role, 'urma_idle_poll_max_ns', '{idle_poll_max_ns}')
+            plan['focused_overrides'] = copy.deepcopy(overrides)
         plan.update(cases=cases, matrix={}, repeats=repeats if layer == 'diagnostic-control' else 1,
                     randomize=True, random_seed=20261023,
                     purpose='Focused experiment: ' + ','.join(groups) + '; inherited workload and profiling contracts')
@@ -340,6 +406,8 @@ def main(argv=None):
     polling = parser.add_mutually_exclusive_group()
     polling.add_argument('--polls-per-turn', help='explicit URMA sweep, e.g. 8,32,64; TCP runs once per point; all other policies preserved')
     polling.add_argument('--poll-modes', help='controlled URMA mode comparison: adaptive,busy or one mode; inherited poll budget and idle fallback stay fixed; TCP is not duplicated')
+    polling.add_argument('--idle-poll-max-ns', type=int,
+                         help='one lower adaptive/timer cap candidate, e.g. 10000; compare with saved cap, preserving min/spin/turn budgets; TCP is not duplicated')
     parser.add_argument('--print-section', action='append', choices=PRINT_SECTIONS,
                         help='post-execution print-workflow section; repeat to select sections; default all')
     action = parser.add_mutually_exclusive_group()
@@ -367,7 +435,8 @@ def main(argv=None):
         if polls and (len(set(polls)) != len(polls) or not all(1 <= x <= 1024 for x in polls)):
             raise ValueError('polls-per-turn requires distinct integers in 1..1024')
         if args.print_existing:
-            if args.output or polls or poll_modes is not None or print_sections is not None:
+            if (args.output or polls or poll_modes is not None or print_sections is not None
+                    or args.idle_poll_max_ns is not None):
                 raise ValueError('--print-existing does not write plans/change polling policy/use post-execution print sections')
             return print_existing(args.workflow, groups, layers, args.top, args.thread_limit,
                                   args.capture_tools, variants, args.max_bytes)
@@ -376,7 +445,8 @@ def main(argv=None):
         if args.execute and active_runners(HERE):
             raise ValueError('owned run.py is active; wait before starting focused experiments')
         index = prepare(args.workflow, args.output, groups, layers, args.repeats, polls, variants,
-                        poll_modes=poll_modes, print_sections=print_sections)
+                        poll_modes=poll_modes, print_sections=print_sections,
+                        idle_poll_max_ns=args.idle_poll_max_ns)
         emit('focused_plan', output=str(args.output), groups=groups, layers=layers,
              variants=index['variants'], focused_overrides=index['focused_overrides'],
              print_sections=index['print_sections'],

@@ -1,5 +1,7 @@
 # 14. URMA v2：大块传输、完成与资源寿命
 
+2026-10-23 G轮更新：原16次通知quota已使server六条件全部回收；client需新增冷终态等待验收。本轮仅跳过MetadataPool中已空lease的重复reset，保留真实释放/同步合同。详见[35章](35-20261023-g-retirement-and-timer.md)；当前操作见19章H。
+
 批量提交、选择性 CQE、通知合并、忙轮询/自适应轮询、大块 WRITE/READ、业务 payload 直接编码到注册内存，均属于本轮实现范围。这里替代第 6、10 章早期方案中“先 staging、以后再做直接传输”的实施顺序。真实 UB 双机性能仍以目标环境的原始测量为准。
 
 实现入口：[Core.h](../../thrift/transport/urmalab/Core.h)、[Core.cpp](../../thrift/transport/urmalab/Core.cpp)、[NativeProvider.cpp](../../thrift/transport/urmalab/NativeProvider.cpp)、[UrmaAsyncTransport.cpp](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)。

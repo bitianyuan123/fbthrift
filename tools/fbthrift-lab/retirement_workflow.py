@@ -14,6 +14,7 @@ from focused_workflow import validate_source_layer
 from next_step import active_runners, identities, persist
 from profile_recovery import load
 from saved_supplement import print_pool_run
+from retirement_acceptance import assess_run
 from tuning_plans import command
 
 HERE = Path(__file__).resolve().parent
@@ -79,7 +80,9 @@ def validate_workload(plan, cases):
             run.start_spec(plan[role], variables, role)
 
 
-def prepare(workflow, output):
+def prepare(workflow, output, retirement_wait_ms=5000):
+    if type(retirement_wait_ms) is not int or not 1 <= retirement_wait_ms <= 60000:
+        raise ValueError('retirement-wait-ms must be between1 and60000')
     workflow, output = workflow.resolve(), output.resolve()
     if output.is_relative_to(workflow) or output.exists():
         raise ValueError('output must be a new directory outside the original workflow')
@@ -110,6 +113,12 @@ def prepare(workflow, output):
         if plan.get('profile', {}).get('mode', 'none') != 'none':
             raise ValueError('retirement experiment must not inherit a profiler')
         validate_workload(plan, cases)
+        if any(arg.startswith('--urma_retirement_wait_ms') for arg in plan['client']['argv']):
+            raise ValueError('source already overrides retirement wait; use original saved pool plan')
+        for case in cases:
+            case['retirement_wait_ms'] = retirement_wait_ms
+        plan['client']['argv'].append('--urma_retirement_wait_ms={retirement_wait_ms}')
+        plan['timeout_seconds'] = plan.get('timeout_seconds', 300) + retirement_wait_ms / 1000
         plan.update(cases=cases, matrix={}, repeats=1,
                     purpose='Retirement diagnosis: saved K4 shared-pool churn contract; no throughput claim')
         for host in plan['hosts'].values():
@@ -128,6 +137,9 @@ def prepare(workflow, output):
         persist(output / entry['plan_relative'], plans[entry['id']])
     result = {'schema_version': 1, 'plans': entries, 'process_pair_runs': 6,
               'scope': 'Saved connection/load/close/pause contract, new binaries, six independent processes per endpoint; no long-soak acceptance',
+              'retirement_wait_ms': retirement_wait_ms,
+              'retirement_wait_total_budget_seconds': 6 * retirement_wait_ms / 1000,
+              'resource_acceptance_required': True,
               'workload_seconds_lower_bound': sum(
                   c['connection_rounds'] * (p['warmup_ms'] + p['duration_ms']) / 1000
                   for p in plans.values() for c in p['cases'])}
@@ -135,11 +147,12 @@ def prepare(workflow, output):
     return result
 
 
-def print_saved(output, index, capture_rc=0):
+def print_saved(output, index, capture_rc=0, summary_only=False):
     """Print every saved case, retaining missing-plan and per-case failures."""
     output = output.resolve()
     identity_rc = pool_rc = 2
     saved_runs, invalid_runs, missing_plans = 0, 0, 0
+    resource_statuses = []
     try:
         if active_runners(HERE):
             raise ValueError('owned run.py still active; saved-evidence printing skipped')
@@ -176,9 +189,14 @@ def print_saved(output, index, capture_rc=0):
                 for relative in ('run.json', 'proc.jsonl', 'server/server.jsonl', 'client/client.jsonl'):
                     if not (directory / relative).resolve().is_relative_to(output):
                         raise ValueError('pool evidence path escapes workflow')
-                invalid_runs += not print_pool_run(directory)
+                acceptance = assess_run(directory)
+                print(json.dumps(acceptance), flush=True)
+                resource_statuses.append(acceptance['status'])
+                if not summary_only:
+                    invalid_runs += not print_pool_run(directory)
             except (OSError, ValueError, TypeError, KeyError) as error:
                 invalid_runs += 1
+                resource_statuses.append('not_observed')
                 print(json.dumps({'event': 'pool_run_error', 'source': str(directory),
                                   'reason': str(error)[:512]}), flush=True)
         pool_rc = 2 if missing_plans or invalid_runs else 0
@@ -190,11 +208,17 @@ def print_saved(output, index, capture_rc=0):
         print(json.dumps({'event': 'retirement_end', 'workflow': str(output),
                           'capture_returncode': capture_rc, 'identity_returncode': identity_rc,
                           'pool_print_returncode': pool_rc, 'saved_runs': saved_runs,
-                          'planned_runs': index['process_pair_runs']}), flush=True)
-    return 2 if capture_rc or identity_rc or pool_rc else 0
+                          'planned_runs': index['process_pair_runs'],
+                          'resource_acceptance': ('passed' if len(resource_statuses) == index['process_pair_runs']
+                              and all(s == 'passed' for s in resource_statuses) else 'not_passed'),
+                          'resource_status_counts': {s: resource_statuses.count(s) for s in sorted(set(resource_statuses))},
+                          'resource_returncode': 0 if len(resource_statuses) == index['process_pair_runs']
+                              and all(s == 'passed' for s in resource_statuses) else 2}), flush=True)
+    resource_ok = len(resource_statuses) == index['process_pair_runs'] and all(s == 'passed' for s in resource_statuses)
+    return 2 if capture_rc or identity_rc or pool_rc or not resource_ok else 0
 
 
-def execute(output, index, command_runner=command):
+def execute(output, index, command_runner=command, summary_only=False):
     if active_runners(HERE):
         raise ValueError('owned run.py is active; wait for the current experiment')
     rc, interrupted = 0, None
@@ -217,7 +241,7 @@ def execute(output, index, command_runner=command):
             break
     # command() reaps its owned child on interruption when possible. The reader
     # checks again and reports skipped printing if a runner remains active.
-    result = print_saved(output, index, rc)
+    result = print_saved(output, index, rc, summary_only)
     if interrupted is not None:
         raise interrupted
     return result
@@ -226,13 +250,25 @@ def execute(output, index, command_runner=command):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workflow', type=Path)
-    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--retirement-wait-ms', type=int, default=5000)
+    parser.add_argument('--summary-only', action='store_true', help='print identity and terminal resource proof, retain full raw files')
+    parser.add_argument('--print-existing', action='store_true', help='read this saved retirement workflow only; no build/run')
     parser.add_argument('--execute', action='store_true')
     args = parser.parse_args(argv)
     try:
-        index = prepare(args.workflow, args.output)
+        if args.print_existing:
+            if args.execute or args.output:
+                raise ValueError('print-existing cannot execute or create output')
+            index = load(args.workflow / 'workflow-index.json')
+            if index.get('schema_version') != 1 or index.get('process_pair_runs') != 6:
+                raise ValueError('expected saved six-case retirement workflow')
+            return print_saved(args.workflow, index, summary_only=args.summary_only)
+        if args.output is None:
+            raise ValueError('--output required when generating a plan')
+        index = prepare(args.workflow, args.output, args.retirement_wait_ms)
         print(json.dumps({'event': 'retirement_plan', 'workflow': str(args.output.resolve()), **index}), flush=True)
-        return execute(args.output.resolve(), index) if args.execute else 0
+        return execute(args.output.resolve(), index, summary_only=args.summary_only) if args.execute else 0
     except (OSError, ValueError, KeyError) as error:
         print(json.dumps({'event': 'retirement_error', 'error': str(error)}), flush=True)
         return 2

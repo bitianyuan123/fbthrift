@@ -5,6 +5,8 @@
 
 **F.2的采集完成，资源退役验收仍未通过。** SEND四类负载的吞吐中位提高3.29%–3.56%，其中三类三重复范围不重叠；也有WRITE小包C1退化和READ多连接波动。此次是组合修改、顺序before/after，不能将结果拆分为owner-turn或RX合链各自收益。下一步停止全量采集，先验六个退役条件，再展开已有七个record条件。
 
+后续1500已完成G轮：server六条件资源回收、client缺终态等待，busy对照揭示吞吐/CPU取舍，当前结论见[35章](35-20261023-g-retirement-and-timer.md)。本章保留F.2当时版本的失败与测量。
+
 ## 34.1 完成度与制品身份
 
 根目录：`/home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ`。

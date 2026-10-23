@@ -1,0 +1,13 @@
+test_completions_alone_do_not_release_leases_or_pending_dma (test_retirement_acceptance.RetirementAcceptanceTests.test_completions_alone_do_not_release_leases_or_pending_dma) ... ok
+test_faults_ambiguous_identity_and_duplicate_final (test_retirement_acceptance.RetirementAcceptanceTests.test_faults_ambiguous_identity_and_duplicate_final) ... ok
+test_files_require_matching_ids_and_successful_closure (test_retirement_acceptance.RetirementAcceptanceTests.test_files_require_matching_ids_and_successful_closure) ... ok
+test_missing_boolean_or_counter_does_not_become_zero (test_retirement_acceptance.RetirementAcceptanceTests.test_missing_boolean_or_counter_does_not_become_zero) ... ok
+test_old_client_snapshot_is_unobserved_not_leak_or_pass (test_retirement_acceptance.RetirementAcceptanceTests.test_old_client_snapshot_is_unobserved_not_leak_or_pass) ... ok
+test_terminal_proof_and_cache_entries (test_retirement_acceptance.RetirementAcceptanceTests.test_terminal_proof_and_cache_entries) ... ok
+test_timeout_and_late_snapshot_cannot_be_upgraded_to_pass (test_retirement_acceptance.RetirementAcceptanceTests.test_timeout_and_late_snapshot_cannot_be_upgraded_to_pass) ... ok
+test_wait_and_final_snapshot_must_agree_in_time_stage_and_completions (test_retirement_acceptance.RetirementAcceptanceTests.test_wait_and_final_snapshot_must_agree_in_time_stage_and_completions) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.003s
+
+OK

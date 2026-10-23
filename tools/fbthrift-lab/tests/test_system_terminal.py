@@ -60,6 +60,27 @@ class SystemTerminalTests(unittest.TestCase):
         self.assertEqual(seen, list(range(78)))
         self.assertGreaterEqual(pages, 10)
 
+    def test_idle_timer_candidate_has_distinct_readable_condition_and_rpc(self):
+        values = []
+        for maximum, qps in ((1000000, 75), (10000, 90)):
+            value = run('baseline', name=str(maximum), qps=qps, transport='urma')
+            for field in ('parameters', 'comparison_parameters'):
+                value[field].update(poll_mode='adaptive', idle_fallback='timer',
+                                    idle_poll_min_ns=10000, idle_poll_max_ns=maximum)
+            values.append(value)
+        self.add('diagnostic-control', values)
+        code, rows, _ = self.report(section='cpu', limit=8)
+        self.assertEqual(code, 0)
+        conditions = self.named(rows, 'condition')
+        self.assertEqual(len(conditions), 2)
+        actual = {}
+        for row, condition in conditions:
+            self.assertEqual(condition['idle_poll_min_ns'], 10000)
+            self.assertEqual(condition['poll_mode'], 'adaptive')
+            rpc = next(v for r, v in self.named(rows, 'rpc') if r['c'] == row['c'])
+            actual[condition['idle_poll_max_ns']] = rpc['success']
+        self.assertEqual(actual, {1000000: 75, 10000: 90})
+
     def test_cpu_pmu_original_root_and_reported_counts_units_windows_unchanged(self):
         value = run('perf-stat')
         value['roles']['client']['summaries'][0].update(
