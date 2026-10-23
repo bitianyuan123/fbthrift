@@ -1,12 +1,12 @@
 {
-  "schema_version": 12,
+  "schema_version": 13,
   "updated_date": "2026-10-23",
   "timezone": "Asia/Shanghai",
-  "status": "H_completed_both_endpoints_retired_idle_cap_gain_and_system_CPU_cost_measured",
+  "status": "I_completed_retirement_tail_reduced_timer_system_calls_observed_shared_timer_candidate_local_only",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261023-h-integration.json",
+  "validation": "validation/20261023-i-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "operator reports F.2 running; no target access/deployment/profiling by this analysis"
+    "current_availability": "I terminal results returned; analysis does not access/deploy test hosts; operator checks idle before J"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -78,7 +78,7 @@
     "pre_optimization_hardware_execution_observed": true,
     "post_optimization_hardware_validated": true,
     "complete_capability_matrix_hardware_validated": false,
-    "hardware_validation_scope": "cfd1/98f8:31 functional,20 large control/app/record,6 retirement workloads observed; no proven large throughput improvement, retirement completions0; latest owner/RX/native progress fix untested on target",
+    "hardware_validation_scope": "I219f6fa:31functional,6retirement both endpoints complete20/zero resources,2profiles; sharedtimer candidate not hardwaretested",
     "cq_watcher_policy_gated": true,
     "bounded_batch_jfce_wait_ack": true,
     "cold_cq_and_submission_scratch": true,
@@ -92,8 +92,13 @@
     "owner_turn_release_batch": true,
     "ready_rx_iobuf_chain": true,
     "bounded_retirement_notification_cq_flush_progress": true,
-    "latest_owner_rx_retirement_progress_hardware_validated": false,
-    "standalone_core_native_sdk": true
+    "latest_owner_rx_retirement_progress_hardware_validated": true,
+    "standalone_core_native_sdk": true,
+    "progress_aware_retirement_target_validated": true,
+    "optional_shared_eventbase_poll_timer": true,
+    "shared_poll_timer_default": false,
+    "shared_poll_timer_hardware_validated": false,
+    "null_jfce_enabled": false
   },
   "workflow": {
     "default_stages": [
@@ -122,31 +127,31 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "manifest": "validation/20261023-h-integration.json",
-    "scope": "local timer timestamp reuse, bounded progress-aware retirement, probe and profile identity; hardware changes await I",
-    "native": "47 core scenarios;7 native suites including ASAN with fixture cleanup; final combined8 ctest+5 RPC/benchmark; adapter Release/ASAN each20",
-    "previous_validation": "validation/20261023-g-followup/validation.json retained",
-    "sdk": "native shared export/install/relocated consumers passed; Provider and Core consumers require rebuild",
-    "python": "59 tests passed:21 profile+29 plans+9 evidence;12 printed retirement endpoints independently checked",
-    "documentation": "39 bash blocks,8 Python heredocs;1025 local links,41 diagrams andbrowser passed",
-    "source_scope": "final hashes verified; two comment-only Core lines after compilation separately recorded"
+    "manifest": "validation/20261023-i-integration.json",
+    "scope": "local shared EventBase timer, benchmark flags/metrics, plan validation and I terminal evidence; target candidate pending J",
+    "target_access": false,
+    "status": "passed_local_software_and_evidence_only",
+    "native": "full local build;8 ctest;5 RPC/benchmark programs; adapter26 Release and26 ASAN/UBSAN",
+    "python": "422 lab+62 entry+8 evidence tests;24H/Iretirement endpoints checked",
+    "documentation": "40bash blocks/9Python heredocs;1044 links/41 diagrams passed",
+    "source_scope": "production build hashes match; final test refresh recorded;2 report explanatory strings rechecked"
   },
   "hardware_execution": {
     "performed": true,
     "executor": "operator; terminal only",
-    "evidence": "../../tmp_log/20261023/1548-016",
-    "tested_runtime_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
-    "acceptance": "31 functional; six retirement conditions both endpoints20completions and zero resources; six idle-cap controls",
+    "evidence": "../../tmp_log/20261023/1619-017",
+    "tested_runtime_commit": "219f6fa14bc7c643be26e084eda740ed17e7df4c",
+    "acceptance": "31 functional;6 retirement with12 passed endpoints;2 record with4 valid captures/decodes",
     "new_changes_hardware_tested": false,
-    "new_changes_scope": "timer timestamp reuse and bounded progress-aware retirement",
+    "new_changes_scope": "optional shared EventBase polling timer",
     "direct_target_action_this_turn": false
   },
   "next_steps": [
-    "GuideI: idle check, update/build31functional; read-only module parameter probe on both hosts",
-    "Run6retirement conditions with5000ms final observation; require independent resource acceptance",
-    "On success run only2perf-record cases: SEND64B C64K4 adaptive1ms/10us; preserve saved workload/profile contracts",
-    "Print identity and Top8 symbols/Top4 TIDs for both record cases with512KiB bound; no fullmatrix or extra control",
-    "Use Hcontrol for throughput; new record only for CPU-path attribution; no driver setting change"
+    "GuideJ: idle check, update/build31functional withshared=1",
+    "Run only6samebinary controls: SEND64B C64K4 min=max10us shared0/1 each3",
+    "Print identity/cpu/transport/threads; no repeated Iretirement/record or full profiling",
+    "Compare throughput/latency/CPU and actualtimerFD operations; keep defaultfalse until evaluated",
+    "Do not change global driver settings; NULLJFCE requires explicit capability and lifecycle validation"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -196,38 +201,39 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "report": "36-20261023-h-retirement-and-idle-cap.md",
-    "source": "../../tmp_log/20261023/1548-016",
+    "report": "37-20261023-i-retirement-and-timer-profile.md",
+    "source": "../../tmp_log/20261023/1619-017",
     "evidence": [
-      "evidence/20261023-h-retirement.json",
-      "evidence/20261023-h-timer.json"
+      "evidence/20261023-i-retirement.json",
+      "evidence/20261023-i-record.json"
     ],
     "status": "completed",
     "counts": {
-      "new_executions": 43,
+      "new_executions": 39,
       "functional": 31,
       "retirement": 6,
-      "control": 6,
-      "new_profiles": 0
+      "control": 0,
+      "new_profiles": 2,
+      "profile_endpoints": 4
     },
-    "tested_runtime_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
+    "tested_runtime_commit": "219f6fa14bc7c643be26e084eda740ed17e7df4c",
     "binary_sha256": {
-      "server": "59d1ad069685052d9d2513d3013ca9613f75ca57f7ef17ec95737b4a847d2fda",
-      "client": "cdb000085bdb8d3e1bad4b44a94514e9a38d0b0c5e10dc1f3fb0a9953012ea36"
+      "server": "2ac900141ec87134d93efb4b9232a016fdaf450cf435a51540eff7198b94cd48",
+      "client": "d9855c7ff84f85e68598950f03c906ce4c92878312d2e09adcb9d6aa401e6b11"
     },
     "outputs": [
-      "/home/bty/fbthrift_diag/retire-final-cap-fDlMFihc"
+      "/home/bty/fbthrift_diag/retire-progress-profile-SXWBwrgA"
     ],
     "findings": [
-      "all12 terminal endpoints passed; client final wait566..1042ms is not per-connection retirement latency",
-      "adaptive cap1ms->10us QPS+50.88%,client CPU/RPC+29.96%; system CPU/RPC+107.54%; per-runmax not consistently improved",
-      "actual timer request mean10us; repeated wakes/context switches remain",
-      "16notification batches work but fixed2ms background backoff persists; driver always-arm source hypothesis unverified on target"
+      "all12 retirement endpoints passed; client remaining retirement wait30.5..46.3ms,94.61..95.58% below H",
+      "notification counts approximately unchanged; one wait event per SDK call; no retirement CPU result",
+      "both hosts cdma/udma jfc_arm_mode0; runtime note hashes match each other, not proof of local source match",
+      "client timerfd_settime self2.78->4.01%,el0_svc3.43->7.45%; does not assign all systemCPU to timer"
     ],
     "comparison_limits": [
-      "G busy has different binary; not H controlled comparison",
-      "no H app/record/PMU/BPF/OS; no old-window substitution",
-      "new code hardware gain unknown"
+      "H remains latest unprofiled control; do not multiply I weights by H CPU seconds",
+      "Top8/Top4 omitted3808 symbol rows and36 TID details; no printed stacks",
+      "no new app/PMU/BPF/OS results; NULL JFCE not target validated"
     ]
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
@@ -378,8 +384,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "36-20261023-h-retirement-and-idle-cap.md",
-  "latest_hardware_validation": "evidence/20261023-h-retirement.json",
+  "latest_results_report": "37-20261023-i-retirement-and-timer-profile.md",
+  "latest_hardware_validation": "evidence/20261023-i-retirement.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -459,8 +465,8 @@
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
     "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "H_complete_next_I_only_retirement_and_two_timer_profiles",
-    "recommended_first_point": "GuideH:31functional+6retirementterminalproof ->6idlecap controls; no recordreprint",
+    "status": "I_completed_next_J_shared_timer_six_controls_only",
+    "recommended_first_point": "GuideJ: sharedmode31functional then6samebinary shared0/1 controls",
     "recommended_first_suites": [],
     "automatic_uninstrumented_control": true,
     "hardware_profile_evidence_observed": true,
@@ -478,12 +484,12 @@
     "total_process_pairs_for_guide": 553,
     "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
     "continue_after_incomplete_capture": true,
-    "hardware_profile_evidence_scope": "old553 with both BPF; C80 plus D90 control and wirebefore12/after20; latest after4app/4record only, no new PMU/BPF",
+    "hardware_profile_evidence_scope": "I2record/4endpoints completed, Top8xTop4; prior full panorama and F2 retained by version",
     "target_evidence": "evidence/20261023-poll-wire-summary.json",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
     "latest_local_validation": "validation/20261023-modular-optimization.json",
     "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite.",
-    "latest_report": "31-20261023-poll-wire-retirement-analysis.md",
+    "latest_report": "37-20261023-i-retirement-and-timer-profile.md",
     "full_matrix_scope": "historical initial panorama design, not current requested execution"
   },
   "historical_operator_run_1600": {
@@ -572,31 +578,31 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "36-20261023-h-retirement-and-idle-cap.md",
+    "current_report": "37-20261023-i-retirement-and-timer-profile.md",
     "module_redis_review": "33-generic-sdk-redis-review.md",
-    "source": "../../tmp_log/20261023/1548-016",
+    "source": "../../tmp_log/20261023/1619-017",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "knowledge_review": {
-    "updated": "2026-10-23 H",
+    "updated": "2026-10-23 I",
     "basis": [
-      "evidence/20261023-h-retirement.json",
-      "evidence/20261023-h-timer.json"
+      "evidence/20261023-i-retirement.json",
+      "evidence/20261023-i-record.json"
     ],
     "obsolete_current_claims": [
-      "H client terminal unobserved or leaking",
-      "idle max10us untested",
-      "no application arm means no driver-generated notifications",
-      "G busy and H cap are same-binary controlled experiment",
-      "zero terminal gauges proves long-soak/failure capacity",
-      "new fast retry removes actual notification ACK work"
+      "progress-aware retirement untested on target",
+      "current retirement finalwait still566..1042ms",
+      "target arm_mode unknown",
+      "no perJFC NULLJFCE reference implementation path",
+      "I record incomplete because TopN omitted details"
     ],
     "preserved_limits": [
-      "newclientfinalwait andidlecap candidate untestedonURMA",
-      "G2oldsymbols notbusy profile",
-      "PSI/UB/FD attribution/unknownlibc unresolved",
-      "C++SDK notRedisplug-in replacement",
-      "no hard realtime retirementdeadline or fullmesh longsoak proof"
+      "reduced tailwait does not prove lower notification work or CPU",
+      "I profile not Hsamewindow CPU/RTT decomposition",
+      "NULL JFCE not enabled; not equal to hardwareIRQ off",
+      "sharedtimer local only, no target performance benefit yet",
+      "SDK C++core/native is not Redis dropin",
+      "PSI/UBIRQ/path attribution and sustainedchurn capacity unverified"
     ]
   },
   "historical_repeated_baseline_1630": {
@@ -741,17 +747,21 @@
   },
   "terminal_evidence_workflow": {
     "guide": "19-performance-diagnostics-workflow.md",
-    "current_step": "I",
+    "current_step": "J",
     "default_full_rerun": false,
-    "completed_supplement": "G2 seven old records already printed",
-    "resource_acceptance": "H all12endpoints passed; new scheduler requires I",
-    "new_retirement_runs": 6,
-    "client_wait_budget_ms": 5000,
-    "new_control_runs": 0,
-    "new_record_runs": 2,
-    "retirement_print_mode": "summary-only",
-    "record_print": "identity then2runs Top8/Top4,512KiB and explicit idle min/max",
-    "new_functional_runs": 31
+    "new_functional_runs": 31,
+    "functional_shared_poll_timer": 1,
+    "new_control_runs": 6,
+    "new_record_runs": 0,
+    "new_retirement_runs": 0,
+    "control": "same binary, fixed min=max10us,shared0/1,three repeats",
+    "print_sections": [
+      "identity",
+      "cpu",
+      "transport",
+      "threads"
+    ],
+    "resource_acceptance": "I all12 endpoints passed; native retirement unchanged in J"
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1012,11 +1022,11 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "status": "H_complete",
+    "status": "I_complete",
     "results_returned": true,
-    "latest_terminal_log": "../../tmp_log/20261023/1548-016",
+    "latest_terminal_log": "../../tmp_log/20261023/1619-017",
     "target_updates_allowed_now": "only after active runner check and test resource availability",
-    "new_candidate_results_returned": true
+    "new_candidate_results_returned": false
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1731,8 +1741,8 @@
     "historical1256_memory_anomaly_resolved_cause": false
   },
   "latest_analysis_validation": {
-    "manifest": "validation/20261023-h-integration.json",
-    "scope": "H terminal evidence reproduction with contract/mutation checks",
+    "manifest": "validation/20261023-i-integration.json",
+    "scope": "I record evidence reproduction and paired H/I retirement plus source review",
     "target_access": false
   },
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
@@ -2502,7 +2512,271 @@
     "dma_release_conditions_relaxed": false,
     "provider_binary_ABI_compatible": false,
     "sdk_consumer_rebuild_required": true,
-    "target_validation": "pending I; H is prior227250e code",
+    "target_validation": "I219f6fa validated31functional and6paired retirement; tailwait reduction recorded, separate clock benefit not isolated",
     "local_validation": "validation/20261023-h-integration.json"
+  },
+  "historical_status_before_20261023_i": "H_completed_both_endpoints_retired_idle_cap_gain_and_system_CPU_cost_measured",
+  "historical_validation_before_20261023_i": "validation/20261023-h-integration.json",
+  "historical_latest_validation_before_20261023_i": {
+    "manifest": "validation/20261023-h-integration.json",
+    "scope": "local timer timestamp reuse, bounded progress-aware retirement, probe and profile identity; hardware changes await I",
+    "native": "47 core scenarios;7 native suites including ASAN with fixture cleanup; final combined8 ctest+5 RPC/benchmark; adapter Release/ASAN each20",
+    "previous_validation": "validation/20261023-g-followup/validation.json retained",
+    "sdk": "native shared export/install/relocated consumers passed; Provider and Core consumers require rebuild",
+    "python": "59 tests passed:21 profile+29 plans+9 evidence;12 printed retirement endpoints independently checked",
+    "documentation": "39 bash blocks,8 Python heredocs;1025 local links,41 diagrams andbrowser passed",
+    "source_scope": "final hashes verified; two comment-only Core lines after compilation separately recorded"
+  },
+  "historical_hardware_execution_before_20261023_i": {
+    "performed": true,
+    "executor": "operator; terminal only",
+    "evidence": "../../tmp_log/20261023/1548-016",
+    "tested_runtime_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
+    "acceptance": "31 functional; six retirement conditions both endpoints20completions and zero resources; six idle-cap controls",
+    "new_changes_hardware_tested": false,
+    "new_changes_scope": "timer timestamp reuse and bounded progress-aware retirement",
+    "direct_target_action_this_turn": false
+  },
+  "historical_latest_operator_run_before_20261023_i": {
+    "report": "36-20261023-h-retirement-and-idle-cap.md",
+    "source": "../../tmp_log/20261023/1548-016",
+    "evidence": [
+      "evidence/20261023-h-retirement.json",
+      "evidence/20261023-h-timer.json"
+    ],
+    "status": "completed",
+    "counts": {
+      "new_executions": 43,
+      "functional": 31,
+      "retirement": 6,
+      "control": 6,
+      "new_profiles": 0
+    },
+    "tested_runtime_commit": "227250e17655dd9ab24a060dd18e937024c9d7f5",
+    "binary_sha256": {
+      "server": "59d1ad069685052d9d2513d3013ca9613f75ca57f7ef17ec95737b4a847d2fda",
+      "client": "cdb000085bdb8d3e1bad4b44a94514e9a38d0b0c5e10dc1f3fb0a9953012ea36"
+    },
+    "outputs": [
+      "/home/bty/fbthrift_diag/retire-final-cap-fDlMFihc"
+    ],
+    "findings": [
+      "all12 terminal endpoints passed; client final wait566..1042ms is not per-connection retirement latency",
+      "adaptive cap1ms->10us QPS+50.88%,client CPU/RPC+29.96%; system CPU/RPC+107.54%; per-runmax not consistently improved",
+      "actual timer request mean10us; repeated wakes/context switches remain",
+      "16notification batches work but fixed2ms background backoff persists; driver always-arm source hypothesis unverified on target"
+    ],
+    "comparison_limits": [
+      "G busy has different binary; not H controlled comparison",
+      "no H app/record/PMU/BPF/OS; no old-window substitution",
+      "new code hardware gain unknown"
+    ]
+  },
+  "historical_latest_results_report_before_20261023_i": "36-20261023-h-retirement-and-idle-cap.md",
+  "historical_latest_hardware_validation_before_20261023_i": "evidence/20261023-h-retirement.json",
+  "historical_terminal_evidence_workflow_before_20261023_i": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "current_step": "I",
+    "default_full_rerun": false,
+    "completed_supplement": "G2 seven old records already printed",
+    "resource_acceptance": "H all12endpoints passed; new scheduler requires I",
+    "new_retirement_runs": 6,
+    "client_wait_budget_ms": 5000,
+    "new_control_runs": 0,
+    "new_record_runs": 2,
+    "retirement_print_mode": "summary-only",
+    "record_print": "identity then2runs Top8/Top4,512KiB and explicit idle min/max",
+    "new_functional_runs": 31
+  },
+  "historical_latest_analysis_validation_before_20261023_i": {
+    "manifest": "validation/20261023-h-integration.json",
+    "scope": "H terminal evidence reproduction with contract/mutation checks",
+    "target_access": false
+  },
+  "historical_next_steps_before_20261023_i": [
+    "GuideI: idle check, update/build31functional; read-only module parameter probe on both hosts",
+    "Run6retirement conditions with5000ms final observation; require independent resource acceptance",
+    "On success run only2perf-record cases: SEND64B C64K4 adaptive1ms/10us; preserve saved workload/profile contracts",
+    "Print identity and Top8 symbols/Top4 TIDs for both record cases with512KiB bound; no fullmatrix or extra control",
+    "Use Hcontrol for throughput; new record only for CPU-path attribution; no driver setting change"
+  ],
+  "historical_current_context_before_20261023_i": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "36-20261023-h-retirement-and-idle-cap.md",
+    "module_redis_review": "33-generic-sdk-redis-review.md",
+    "source": "../../tmp_log/20261023/1548-016",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
+  },
+  "historical_knowledge_review_before_20261023_i": {
+    "updated": "2026-10-23 H",
+    "basis": [
+      "evidence/20261023-h-retirement.json",
+      "evidence/20261023-h-timer.json"
+    ],
+    "obsolete_current_claims": [
+      "H client terminal unobserved or leaking",
+      "idle max10us untested",
+      "no application arm means no driver-generated notifications",
+      "G busy and H cap are same-binary controlled experiment",
+      "zero terminal gauges proves long-soak/failure capacity",
+      "new fast retry removes actual notification ACK work"
+    ],
+    "preserved_limits": [
+      "newclientfinalwait andidlecap candidate untestedonURMA",
+      "G2oldsymbols notbusy profile",
+      "PSI/UB/FD attribution/unknownlibc unresolved",
+      "C++SDK notRedisplug-in replacement",
+      "no hard realtime retirementdeadline or fullmesh longsoak proof"
+    ]
+  },
+  "historical_performance_diagnostics_before_20261023_i": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "reference": "20-performance-diagnostics-reference.md",
+    "validation": "validation/20261021-performance-panorama-tooling.json",
+    "status": "H_complete_next_I_only_retirement_and_two_timer_profiles",
+    "recommended_first_point": "GuideH:31functional+6retirementterminalproof ->6idlecap controls; no recordreprint",
+    "recommended_first_suites": [],
+    "automatic_uninstrumented_control": true,
+    "hardware_profile_evidence_observed": true,
+    "unimplemented": [
+      "SDK cold-path operation latency breakdown",
+      "exact profiler and application-window synchronization",
+      "per-WR software post-to-CQE latency",
+      "same-window URMA transport-counter deltas",
+      "target UB NIC/TP/uncore counters and cold-path profiler campaign"
+    ],
+    "design": "21-performance-panorama.md",
+    "conditions_per_diagnostic_layer": 78,
+    "diagnostic_layers": 6,
+    "diagnostic_process_pairs_at_repeats_1": 468,
+    "total_process_pairs_for_guide": 553,
+    "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
+    "continue_after_incomplete_capture": true,
+    "hardware_profile_evidence_scope": "old553 with both BPF; C80 plus D90 control and wirebefore12/after20; latest after4app/4record only, no new PMU/BPF",
+    "target_evidence": "evidence/20261023-poll-wire-summary.json",
+    "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
+    "latest_local_validation": "validation/20261023-modular-optimization.json",
+    "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite.",
+    "latest_report": "31-20261023-poll-wire-retirement-analysis.md",
+    "full_matrix_scope": "historical initial panorama design, not current requested execution"
+  },
+  "historical_operator_reported_current_capture_before_20261023_i": {
+    "status": "H_complete",
+    "results_returned": true,
+    "latest_terminal_log": "../../tmp_log/20261023/1548-016",
+    "target_updates_allowed_now": "only after active runner check and test resource availability",
+    "new_candidate_results_returned": true
+  },
+  "historical_native_capabilities_before_20261023_i": {
+    "batch_tx_rx_post": true,
+    "selective_cqe_with_signaled_batch_tail": true,
+    "notification_moderation": true,
+    "busy_adaptive_event_polling": true,
+    "send_registered_source_segmentation": true,
+    "write_imm": true,
+    "read": true,
+    "registered_serialization_binary_payload": true,
+    "strict_iobuf_serialize_copy": true,
+    "configurable_max_parts": true,
+    "two_phase_stop_quiesced_shutdown": true,
+    "automatic_size_based_mode_selection": false,
+    "zero_allocation_entire_rpc_proven": false,
+    "copy_scope": "adapter staging counters; ordinary encoding writes and application allocations remain",
+    "process_registered_pool": true,
+    "process_context": true,
+    "shared_cq": false,
+    "global_tx_slot_leases": true,
+    "per_connection_rx_control_window": true,
+    "bounded_remote_segment_import_cache": true,
+    "pool_epoch_and_window_handshake_v3": true,
+    "prepared_unbound_connections": true,
+    "async_event_dispatch_per_context": true,
+    "known_async_consumer_death_quarantines_resources": true,
+    "shared_mode_default": false,
+    "prepared_connections_default": 0,
+    "whole_rpc_zero_allocation": false,
+    "explicit_hugetlb_arena": true,
+    "recorded_hugetlb_fallback": true,
+    "memory_modes": [
+      "system",
+      "hugetlb",
+      "prefer_hugetlb"
+    ],
+    "memory_default": "system",
+    "workflow_recommended_memory_mode": "prefer_hugetlb",
+    "hugetlb_hardware_validated": true,
+    "quick_functional_matrix_hardware_validated": true,
+    "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit.",
+    "pre_optimization_hardware_execution_observed": true,
+    "post_optimization_hardware_validated": true,
+    "complete_capability_matrix_hardware_validated": false,
+    "hardware_validation_scope": "cfd1/98f8:31 functional,20 large control/app/record,6 retirement workloads observed; no proven large throughput improvement, retirement completions0; latest owner/RX/native progress fix untested on target",
+    "cq_watcher_policy_gated": true,
+    "bounded_batch_jfce_wait_ack": true,
+    "cold_cq_and_submission_scratch": true,
+    "unsubmitted_operation_cursor": true,
+    "sdk_lock_free_enabled": false,
+    "core_completion_scratch_reentry_safe": true,
+    "paired_iobuf_metadata_slots": true,
+    "fixed_width_network_integers": true,
+    "retirement_stage_and_retry_counters": true,
+    "latest_wire_retirement_patch_hardware_validated": true,
+    "owner_turn_release_batch": true,
+    "ready_rx_iobuf_chain": true,
+    "bounded_retirement_notification_cq_flush_progress": true,
+    "latest_owner_rx_retirement_progress_hardware_validated": false,
+    "standalone_core_native_sdk": true
+  },
+  "latest_profile_run": {
+    "report": "37-20261023-i-retirement-and-timer-profile.md",
+    "source": "../../tmp_log/20261023/1619-017",
+    "evidence": [
+      "evidence/20261023-i-retirement.json",
+      "evidence/20261023-i-record.json"
+    ],
+    "status": "completed",
+    "counts": {
+      "new_executions": 39,
+      "functional": 31,
+      "retirement": 6,
+      "control": 0,
+      "new_profiles": 2,
+      "profile_endpoints": 4
+    },
+    "tested_runtime_commit": "219f6fa14bc7c643be26e084eda740ed17e7df4c",
+    "binary_sha256": {
+      "server": "2ac900141ec87134d93efb4b9232a016fdaf450cf435a51540eff7198b94cd48",
+      "client": "d9855c7ff84f85e68598950f03c906ce4c92878312d2e09adcb9d6aa401e6b11"
+    },
+    "outputs": [
+      "/home/bty/fbthrift_diag/retire-progress-profile-SXWBwrgA"
+    ],
+    "findings": [
+      "all12 retirement endpoints passed; client remaining retirement wait30.5..46.3ms,94.61..95.58% below H",
+      "notification counts approximately unchanged; one wait event per SDK call; no retirement CPU result",
+      "both hosts cdma/udma jfc_arm_mode0; runtime note hashes match each other, not proof of local source match",
+      "client timerfd_settime self2.78->4.01%,el0_svc3.43->7.45%; does not assign all systemCPU to timer"
+    ],
+    "comparison_limits": [
+      "H remains latest unprofiled control; do not multiply I weights by H CPU seconds",
+      "Top8/Top4 omitted3808 symbol rows and36 TID details; no printed stacks",
+      "no new app/PMU/BPF/OS results; NULL JFCE not target validated"
+    ]
+  },
+  "i_followup_20261023": {
+    "base_commit": "f970a1e87c",
+    "implementation": [
+      "optional shared EventBase timer with preallocated connection nodes and bounded dispatch",
+      "physical timer FD operation counters charged once per operation",
+      "benchmark and focused control options retain same binary fixed10us shared0/1 comparison"
+    ],
+    "wire_protocol_changed": false,
+    "default_polling_changed": false,
+    "native_retirement_changed": false,
+    "dma_release_conditions_relaxed": false,
+    "cpp_consumer_rebuild_required": true,
+    "target_validation": "pending J; I used prior219f6fa",
+    "local_validation": "validation/20261023-i-integration.json",
+    "notification_review": "validation/20261023-i-retirement/README.md"
   }
 }

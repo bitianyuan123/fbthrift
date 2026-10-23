@@ -210,6 +210,20 @@ class ProfileTerminalTests(unittest.TestCase):
         self.assertEqual(rows[-1]['completed_run_records'], 2)
         self.assertEqual(rows[-1]['remaining_runs'], 0)
 
+    def test_profile_shared_timer_label_does_not_merge_with_independent_timer(self):
+        for enabled in (0, 1):
+            directory = self.add_run(str(enabled))
+            path = directory / 'run.json'
+            record = json.loads(path.read_text())
+            record['parameters'].update(shared_poll_timer=enabled, idle_poll_min_ns=10000,
+                                        idle_poll_max_ns=10000)
+            path.write_text(json.dumps(record))
+        code, rows, _ = self.report(limit=2, max_bytes=524288)
+        self.assertEqual(code, 0)
+        profiles = [r for r in rows if r['event'] == 'profile_run']
+        self.assertEqual([r['parameters']['shared_poll_timer'] for r in profiles], [0, 1])
+        self.assertTrue(all('shared_poll_timer' not in r['omitted_parameter_keys'] for r in profiles))
+
     def test_paging_layer_workflow_and_single_run(self):
         layer = self.root / 'results/v2-perf-record'
         first = self.add_run('0000-a', parent=layer)

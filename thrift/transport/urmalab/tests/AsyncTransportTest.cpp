@@ -3,6 +3,7 @@
 #include <cstring>
 #include <iostream>
 #include <thread>
+#include <filesystem>
 #include <sys/eventfd.h>
 #include <folly/init/Init.h>
 #include "FakeProvider.h"
@@ -58,11 +59,14 @@ struct Pair {
   std::shared_ptr<RetirementService> retirement =
       std::make_shared<RetirementService>(2);
   UrmaAsyncTransport::UniquePtr left, right;
+  folly::EventBase* owner{&evb};
   FakeProvider* leftProvider{nullptr};
   FakeProvider* rightProvider{nullptr};
   explicit Pair(
       Config config = Config{8, 8, 1024, 8},
-      PollingConfig polling = PollingConfig{.mode = PollingMode::Event}) {
+      PollingConfig polling = PollingConfig{.mode = PollingMode::Event},
+      folly::EventBase* external = nullptr) {
+    if (external) owner = external;
     auto a = std::make_unique<FakeProvider>(),
          b = std::make_unique<FakeProvider>();
     leftProvider = a.get();
@@ -74,13 +78,13 @@ struct Pair {
     REQUIRE(l->connect(r->endpoint()));
     REQUIRE(r->connect(l->endpoint()));
     left.reset(new UrmaAsyncTransport(
-        &evb, std::move(l), retirement, {}, {}, false, {}, polling));
+        owner, std::move(l), retirement, {}, {}, false, {}, polling));
     right.reset(new UrmaAsyncTransport(
-        &evb, std::move(r), retirement, {}, {}, false, {}, polling));
+        owner, std::move(r), retirement, {}, {}, false, {}, polling));
   }
   void tick() {
     for (unsigned i = 0; i < 8; ++i)
-      evb.loopOnce(EVLOOP_NONBLOCK);
+      owner->loopOnce(EVLOOP_NONBLOCK);
   }
   ~Pair() {
     left.reset();
@@ -738,10 +742,11 @@ void abortedConnectionIsNotSuccessfulGracefulShutdown() {
   pair.right->closeNow();
 }
 
-void reentrantWorkSurvivesLastEmptyPoll() {
+void reentrantWorkSurvivesLastEmptyPoll(bool shared = false) {
   for (auto mode : {PollingMode::Event, PollingMode::Adaptive}) {
     PollingConfig polling;
     polling.mode = mode;
+    polling.sharedPollTimer = shared;
     polling.activeSpinNs = polling.minSpinNs = 1;
     Pair pair(Config{8, 8, 1024, 8}, polling);
     Reader reader;
@@ -842,6 +847,172 @@ void readWriteAndBufferCallbacksCanSubmitWork() {
   pair.right->closeNow();
 }
 
+PollingConfig sharedTimerConfig(uint64_t interval = 1000000) {
+  PollingConfig config;
+  config.sharedPollTimer = true;
+  config.activeSpinNs = config.minSpinNs = 1;
+  config.idlePollMinNs = config.idlePollMaxNs = interval;
+  return config;
+}
+size_t liveTimerFds() {
+  size_t count = 0;
+  for (const auto& file : std::filesystem::directory_iterator("/proc/self/fd")) {
+    std::error_code error;
+    const auto target = std::filesystem::read_symlink(file, error);
+    if (!error && target == "anon_inode:[timerfd]") ++count;
+  }
+  return count;
+}
+uint64_t physicalReads(const Pair& pair) {
+  return pair.left->pollTimerCounters().readEvents +
+      pair.right->pollTimerCounters().readEvents;
+}
+uint64_t timerDispatches(const Pair& pair) {
+  return pair.left->pollTimerCounters().dispatches +
+      pair.right->pollTimerCounters().dispatches;
+}
+void sharedTimersBatchAndReleaseLastFd() {
+  for (bool shared : {false, true}) {
+    const auto initialFds = liveTimerFds();
+    auto polling = sharedTimerConfig(20000000);
+    polling.sharedPollTimer = shared;
+    Pair pair(Config{8, 8, 1024, 8}, polling);
+    REQUIRE(liveTimerFds() == initialFds + (shared ? 1 : 2));
+    pair.tick();
+    REQUIRE(physicalReads(pair) == 0);
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    pair.evb.loopOnce(EVLOOP_NONBLOCK);
+    REQUIRE(physicalReads(pair) == (shared ? 1 : 2));
+    REQUIRE(timerDispatches(pair) == 2);
+    REQUIRE(pair.left->timerWakeCount() == 1 && pair.right->timerWakeCount() == 1);
+    REQUIRE(pair.left->counters().cqArmCalls == 0 &&
+        pair.right->counters().cqArmCalls == 0);
+    REQUIRE(pair.left->pollTimerCounters().settimeCalls +
+        pair.right->pollTimerCounters().settimeCalls == (shared ? 2 : 4));
+    pair.left->closeNow();
+    if (shared) REQUIRE(liveTimerFds() == initialFds + 1);
+    pair.right->closeNow();
+    // The shared owner releases its fd at last close. The baseline keeps each
+    // transport's private RAII fd until that transport object is destroyed.
+    if (shared) REQUIRE(liveTimerFds() == initialFds);
+    pair.left.reset(); pair.right.reset();
+    REQUIRE(liveTimerFds() == initialFds);
+  }
+}
+void sharedTimerCancellationDoesNotDispatchEarly() {
+  Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(250000000));
+  pair.tick();
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  pair.left->setReadCB(nullptr);
+  pair.right->setReadCB(nullptr);
+  pair.tick(); // Both logical deadlines move later; the old kernel arm stays.
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  pair.tick();
+  REQUIRE(physicalReads(pair) == 1 && timerDispatches(pair) == 0);
+  REQUIRE(pair.left->pollTimerCounters().staleWakeups +
+      pair.right->pollTimerCounters().staleWakeups == 1);
+  pair.tick();
+  REQUIRE(physicalReads(pair) == 1); // No early-wakeup re-arm loop.
+  std::this_thread::sleep_for(std::chrono::milliseconds(150));
+  pair.tick();
+  REQUIRE(physicalReads(pair) == 2 && timerDispatches(pair) == 2);
+  pair.left->closeNow();
+  pair.right->closeNow();
+}
+void sharedTimerBatchBudgetAndEarlierInsertion() {
+  folly::EventBase evb;
+  const auto initialFds = liveTimerFds();
+  std::vector<std::unique_ptr<Pair>> pairs;
+  for (unsigned i = 0; i < 10; ++i)
+    pairs.push_back(std::make_unique<Pair>(
+        Config{8, 8, 1024, 8}, sharedTimerConfig(250000000), &evb));
+  pairs.front()->tick();
+  REQUIRE(liveTimerFds() == initialFds + 1);
+  {
+    Pair earlier(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000), &evb);
+    earlier.tick(); // New minimum must replace the kernel's later deadline.
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    evb.loopOnce(EVLOOP_NONBLOCK);
+    REQUIRE(timerDispatches(earlier) == 2);
+    for (const auto& pair : pairs) REQUIRE(timerDispatches(*pair) == 0);
+    earlier.left->closeNow();
+    earlier.right->closeNow();
+  }
+  // Consume the permitted stale wake left by the removed early pair.
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  uint64_t dispatched = 0;
+  for (const auto& pair : pairs) dispatched += timerDispatches(*pair);
+  REQUIRE(dispatched == 16);
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  dispatched = 0;
+  for (const auto& pair : pairs) dispatched += timerDispatches(*pair);
+  REQUIRE(dispatched == 20);
+  pairs.clear();
+  REQUIRE(liveTimerFds() == initialFds);
+}
+void sharedTimerCallbackCanDestroyPendingPeers() {
+  Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000));
+  pair.tick();
+  struct Destroy {
+    Pair* pair;
+    unsigned calls{0};
+    static void run(void* context) noexcept {
+      auto& self = *static_cast<Destroy*>(context);
+      ++self.calls;
+      self.pair->right.reset(); // Remove another expired, undispatched node.
+      self.pair->left.reset();  // Current drive's guard retains this callback.
+    }
+  } destroy{&pair};
+  pair.leftProvider->emptyPollHook = Destroy::run;
+  pair.leftProvider->emptyPollContext = &destroy;
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  pair.tick();
+  REQUIRE(destroy.calls == 1 && !pair.left && !pair.right);
+}
+void sharedTimerMigratesBetweenEventBases() {
+  const auto initialFds = liveTimerFds();
+  Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(1000000));
+  folly::EventBase destination;
+  pair.tick();
+  pair.left->detachEventBase(); // Right still owns the old EventBase timer.
+  const auto reads = pair.left->pollTimerCounters().readEvents;
+  std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  pair.tick();
+  REQUIRE(pair.left->pollTimerCounters().readEvents == reads);
+  pair.left->attachEventBase(&destination);
+  REQUIRE(liveTimerFds() == initialFds + 2);
+  Reader reader;
+  Writer writer;
+  pair.right->setReadCB(&reader);
+  pair.left->write(&writer, "migrated", 8);
+  pair.left->closeGracefully();
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(1);
+  while ((!pair.left->shutdownComplete() || !pair.right->shutdownComplete()) &&
+      std::chrono::steady_clock::now() < deadline) {
+    pair.tick();
+    destination.loopOnce(EVLOOP_NONBLOCK);
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  REQUIRE(writer.success == 1 && !writer.errors);
+  REQUIRE(reader.bytes == "migrated" && reader.eof == 1 && !reader.errors);
+  REQUIRE(pair.left->shutdownComplete() && pair.right->shutdownComplete());
+  pair.left.reset();
+  pair.right.reset();
+  REQUIRE(liveTimerFds() == initialFds);
+  // Reusing the same EventBase must create a working owner from its expired
+  // weak entry, not recover a handler that refers to the closed timer fd.
+  Pair replacement(Config{8, 8, 1024, 8}, sharedTimerConfig(1000000), &pair.evb);
+  replacement.tick();
+  std::this_thread::sleep_for(std::chrono::milliseconds(3));
+  replacement.tick();
+  REQUIRE(timerDispatches(replacement) >= 2);
+  replacement.left->closeNow(); replacement.right->closeNow();
+  REQUIRE(liveTimerFds() == initialFds);
+}
+
 } // namespace
 int main(int argc, char** argv) {
   folly::Init init(&argc, &argv);
@@ -865,5 +1036,11 @@ int main(int argc, char** argv) {
   abortedConnectionIsNotSuccessfulGracefulShutdown();
   reentrantWorkSurvivesLastEmptyPoll();
   readWriteAndBufferCallbacksCanSubmitWork();
-  std::cout << "20 AsyncTransport scenarios passed (fake provider)\n";
+  sharedTimersBatchAndReleaseLastFd();
+  sharedTimerCancellationDoesNotDispatchEarly();
+  sharedTimerBatchBudgetAndEarlierInsertion();
+  sharedTimerCallbackCanDestroyPendingPeers();
+  sharedTimerMigratesBetweenEventBases();
+  reentrantWorkSurvivesLastEmptyPoll(true);
+  std::cout << "26 AsyncTransport scenarios passed (fake provider)\n";
 }

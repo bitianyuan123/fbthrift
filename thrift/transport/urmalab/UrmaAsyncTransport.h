@@ -58,6 +58,15 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   const PollingConfig& pollingConfig() const noexcept {
     return polling_.config();
   }
+  // Physical timerfd operations are charged to one live connection, not copied
+  // from a shared owner. Sum these counters across connections on an EventBase.
+  struct PollTimerCounters {
+    uint64_t settimeCalls{0}, disarmCalls{0}, readCalls{0}, readEvents{0},
+        staleWakeups{0}, dispatches{0};
+  };
+  const PollTimerCounters& pollTimerCounters() const noexcept {
+    return pollTimerCounters_;
+  }
   uint64_t timerWakeLateNs() const noexcept { return timerWakeLateNs_; }
   uint64_t timerWakeCount() const noexcept { return timerWakeCount_; }
 
@@ -137,6 +146,8 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
 
  private:
   class MetadataPool;
+  class SharedPollTimer;
+  struct SharedPollTimerNode;
   class Watcher final : public folly::EventHandler {
    public:
     Watcher(UrmaAsyncTransport* owner, folly::EventBase* evb, int fd, int kind);
@@ -169,6 +180,8 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   void reportShutdown(bool success) noexcept;
   void schedulePollTimer(uint64_t deadlineNs) noexcept;
   void cancelPollTimer() noexcept;
+  void attachSharedPollTimer();
+  void detachSharedPollTimer() noexcept;
   void updateBufferState();
   void deliverRead() noexcept;
   void readError(Status) noexcept;
@@ -195,12 +208,15 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   std::vector<size_t> freePending_;
   Watcher cqWatcher_, releaseWatcher_, asyncWatcher_;
   struct TimerFd {
-    TimerFd();
+    explicit TimerFd(bool enabled = true);
     ~TimerFd();
     int fd;
   } pollTimerFd_;
   Watcher timerWatcher_;
   PollingPolicy polling_;
+  std::shared_ptr<SharedPollTimer> sharedPollTimer_;
+  std::unique_ptr<SharedPollTimerNode> sharedPollTimerNode_;
+  PollTimerCounters pollTimerCounters_;
   uint64_t timerDeadlineNs_{0}, timerWakeLateNs_{0}, timerWakeCount_{0};
   ReadCallback* read_{nullptr};
   BufferCallback* bufferCallback_{nullptr};

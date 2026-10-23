@@ -28,7 +28,9 @@ COUNTERS = ('app_tx_bytes', 'app_rx_bytes', 'post_calls', 'send_wrs', 'receive_p
             'pool_misses', 'write_successes', 'write_errors', 'registration_calls',
             'batch_posts', 'receive_batch_posts', 'signaled_wrs', 'write_wrs', 'read_wrs',
             'control_wrs', 'write_bytes', 'read_bytes', 'remote_credit_stalls',
-            'poll_timer_wake_count', 'poll_timer_wake_late_ns')
+            'poll_timer_wake_count', 'poll_timer_wake_late_ns',
+            'poll_timer_settime_calls', 'poll_timer_disarm_calls', 'poll_timer_read_calls',
+            'poll_timer_read_events', 'poll_timer_stale_wakeups', 'poll_timer_dispatches')
 POLICY = ('turns', 'poll_calls', 'empty_polls', 'completions', 'active_poll_calls',
           'idle_poll_calls', 'yields', 'time_budget_yields', 'count_budget_yields',
           'timer_waits', 'requested_timer_ns', 'arms', 'event_waits', 'wakeups',
@@ -129,7 +131,10 @@ def transport_evidence(role):
             'poll_policy': sums([r.get('poll_policy', {}) for r in records], POLICY),
             'scope': 'connection lifetime including warmup/drain; not divided by window RPCs; '
                      'poll_policy counts Core calls, outer poll_calls counts provider calls; '
-                     'per-connection peak arenas and shared pool memory are not summed'}
+                     'per-connection peak arenas and shared pool memory are not summed; '
+                     'timer fd counters charge one selected live connection per operation, summed once; not per-connection causality; '
+                     'settime includes disarm, read includes EINTR attempts, read_events counts successful reads; '
+                     'summary excludes later destruction operations and is not a complete syscall trace'}
 
 
 def thread_evidence(identity, thread):

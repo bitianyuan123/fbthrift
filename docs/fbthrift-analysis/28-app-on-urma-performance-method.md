@@ -1,5 +1,7 @@
 # 应用 on URMA：从工作量、所有权到性能验收的方法
 
+2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
+
 本文提炼 fbthrift 和 Redis 适配中已经遇到的问题，供后续应用使用。性能目标是减少每次有效业务操作的 CPU 工作、复制、完成发现延迟和不必要交接，并明确占用的核、注册内存及连接资源。低开销传输不自动消除应用分配、序列化和调度成本。
 
 源码审阅基线为 fbthrift `3626c9fe2c`、平级 Redis `d06076e7a`；10月23日后续实测见[29](29-20261023-performance-analysis.md)、[30](30-20261023-focused-performance-analysis.md)、[31](31-20261023-poll-wire-retirement-analysis.md)。
@@ -421,3 +423,11 @@ H client末尾等待566–1042ms证明有限测试最终回收，不是逐连接
 | 默认false的provider提示 | 提示只改变调度，不放宽DMA/ACK/最终判空；C++接口变化需重新构建消费者 |
 
 公共层可以复用上述状态与资源合同；应用仍须提供连接、buffer寿命和owner事件循环适配。H没有新增Redis迁移验证，也没有证明固定10µs适合数据库的真正空闲连接。下一步用两个定向record定位系统态成本，达到决策所需证据后再做共享timer或线程模型修改。
+
+## 13. 用I轮回顾方法：唤醒聚合与资源回收是两个问题
+
+I使一个常见推断得到纠正：通知队列最终排空快了，不等于每RPC通知更少，也不等于退役CPU更低。H→I尾部观察下降约95%，但总wait/ACK几乎不变；应该分别记录“工作量、调度间隔、最终安全条件”，保留每一项分母。
+
+第二个例子是K4小包timer。H短cap提高吞吐同时增加系统态CPU，I再用定向record发现timerfd_settime和syscall入口；据此做同owner共享timer的单变量实现与对照，比继续扫描budget/cap更直接。共享节点在冷路径准备，热路径不分配，取消/重入/迁移与公平派发是接入合同的一部分；仅替换系统调用而遗漏寿命处理不能称为优化完成。
+
+可复用方法是owner内按最早deadline聚合唤醒，应用桥决定如何接EventBase或Redis ae。它不要求共享CQ、统一协议或改北向序列化，也不使Folly实现成为Redis可直接链接的产物。NULL JFCE则属于provider能力层，必须单独验证创建/失败/退役及通知语义，不能与timer候选叠加后共同归因。[I分析与下一项](37-20261023-i-retirement-and-timer-profile.md)

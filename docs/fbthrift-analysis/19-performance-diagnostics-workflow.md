@@ -1,10 +1,62 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：1548确认H轮全部完成，当前执行I。** [36章](36-20261023-h-retirement-and-idle-cap.md)记录43次新执行：31功能、六项双端退役终态、六轮cap对照均通过。SEND64B/C64/K4的10µs上限使QPS提高50.88%、client CPU/RPC增加29.96%；H的控制实验已足够，不重跑全景或继续扫描timer参数。
+**2026-10-23：1619确认I轮39次执行完成，当前执行J。** [37章](37-20261023-i-retirement-and-timer-profile.md)记录31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms，通知工作量仍在。新热点支持验证同EventBase共享timer，停止重复全景采集。
 
-所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；H及更早步骤保留为历史。
+所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
-## I. 当前一键步骤：新退役调度验收，再采两项timer record
+## J. 当前一键步骤：共享timer功能验收与六轮同制品对照
+
+新开关`--urma_shared_poll_timer=1`让同EventBase连接共用timerfd；默认0仍走原路径。先31功能直接验共享模式，再固定min=max10µs，shared=0/1各三轮control。两端、同一制品、同负载，只有共享开关不同。保持batch/signal16、turn8次/25µs及spin50/8µs；不叠加驱动参数或JFCE改动。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_J_IDLE'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目runner仍在执行；先等待结束，不更新采集中的工具')
+PY_J_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_J_ROOT=$(mktemp -d /home/bty/fbthrift_diag/shared-timer-XXXXXXXX)
+  printf 'SHARED_TIMER_ROOT=%s\n' "$LAB_J_ROOT"
+  git rev-parse HEAD
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_J_ROOT/functional" >"$LAB_J_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_J_ROOT/functional"
+  else
+    tail -n 80 "$LAB_J_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after \
+    --group multi --variant send --shared-poll-timer --fixed-idle-poll-ns 10000 \
+    --layers diagnostic-control --repeats 3 \
+    --print-section identity --print-section cpu --print-section transport --print-section threads \
+    --output "$LAB_J_ROOT/control" --execute
+  printf 'SHARED_TIMER_COMPLETE=%s\n' "$LAB_J_ROOT"
+)
+```
+
+前台一次执行，共37次（31功能+6control），失败即停、不自动重试。六轮control的warmup+measure下界合计102秒；功能、构建、启动、退出与汇总另计，不承诺固定总时长。共享timer改变回调取消/寿命，因此需要功能及大包/池场景验收；I已通过的六项退役不为本次重复执行，后台provider退役算法没有修改。
+
+只回传上述终端和`SHARED_TIMER_ROOT`。成功不打印构建日志、全OS、record或BPF。四个节保留身份、QPS/RTT/P99/max、CPU、timer操作、线程；本轮无需追索I省略的3808条符号明细。若终端截断，保留原目录，只补缺失节，不重跑负载。
+
+验收顺序：先功能、错误/超时及strict条件的零staging验收，确认双方实际`shared_poll_timer`与plan一致；再比较CPU/RPC及吞吐/时延。`poll_timer_settime_calls`包含disarm子集，`read_calls`含重试，`read_events`为成功读到expiration，`dispatches`是逻辑连接派发；共享owner的每次物理操作只记到一个选定的存活连接，可在同端连接间求和；read归属最早待处理或首个仍注册连接，仅为不重复记账，不代表该连接独自造成了此操作。计数为transport快照前的寿命累计，关闭后的最终清理可能不在内，不能当成业务窗口精确syscall速率，也不把两个端点相加为RTT。
+
+物理调用减少仍不自动证明性能收益；若树操作/派发使CPU或尾延迟退化，保留结果并保持默认0。多连接越多不保证收益越大，deadline分布和EventBase交接决定可合并数量。本轮不修改SDK锁、JFCE或`jfc_arm_mode`，也不继续扫描timer参数。
+
+## I. 已完成：新退役调度验收与两项timer record
 
 本次源码减少一次重复时钟读取，并使后台退役在有进展时有界快重试、无进展时退避。默认轮询配置不变，DMA/最后引用条件不放宽。先31功能及六项退役检查，再运行SEND64B/C64/K4的1ms/10µs各一次record。两组均使用新制品，只比较采样CPU构成；吞吐取舍继续以H control为准。
 

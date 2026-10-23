@@ -1,5 +1,7 @@
 # 当前处理流程、线程交接与负载模型
 
+2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
+
 2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
 
 2026-10-23 G轮更新：busy小包K4的吞吐/CPU取舍已实测，新增client业务窗口之外的退役终态观察。G.2是旧F.2热点，不能用于新的busy阶段时延拆解。详见[35章](35-20261023-g-retirement-and-timer.md)；当前操作见19章H。
@@ -243,3 +245,16 @@ else retain_and_retry();
 大包SEND仍约516 WR/transport write，实际post约15.6 WR/次；RX链合并并不减少WR/协议头/lease数量。
 批量post、选择性CQE、直接READ/WRITE已经存在。自动按尺寸切mode会改变协议和资源承诺，当前仍按建链模式选择。
 K4小包的延迟不能全归CPU计算；调度、事件循环推进、write区间和补发间隙分别看。旧 D/wire 数据见[31章](31-20261023-poll-wire-retirement-analysis.md)，本轮 F.2 的负载、阶段及 timer 计数见[34.2–34.4](34-20261023-f2-performance-and-next.md#342-吞吐时延与cpu代价)，两批不能合并成重复样本。
+
+## 10. I之后：合并同owner的timer，协议状态仍归各连接
+
+I观测及物理调用权重见[37.4](37-20261023-i-retirement-and-timer-profile.md#374-cpu热点与时延哪些得到证实哪些仍未知)。原图中的CQ、Rocket和worker交接不变，新增可选共享timer位于EventBase与`drive()`之间：
+
+```text
+连接A策略 → A绝对deadline ┐
+连接B策略 → B绝对deadline ├→ owner有序节点 → 一个timerfd
+连接C策略 → C绝对deadline ┘       ↓一次就绪读取
+                           到期连接逐个drive（保留各自预算）
+```
+
+共享的是唤醒设施，不是CQ或协议状态；连接取消/关闭必须从到期安排中撤销，detach/attach不能留下旧owner回调。迟到仍在每个连接drive入口按原deadline计算，包含本次共享批次中前面的连接处理，不把它藏到共享层之外。计数区分逻辑请求、物理settime/read以及连接派发，避免把同一owner计数在K条连接上重复相加。默认false；J进行同制品0/1控制实验。

@@ -365,7 +365,9 @@ def generate_plans(base, namespace, *, connection_counts=(1, 4, 16, 64),
         set_flag(prepared_plan, role, "urma_max_connections", window_capacity)
     set_flag(prepared_plan, "server", "max_connections", window_capacity)
     prepared_plan["timeout_seconds"] += rounds * 0.010
+    from poll_timer_plan import inherit as inherit_poll_timer
     for plan in plans.values():
+        inherit_poll_timer(base, plan)
         plan["connection_experiment"]["client_io_threads"] = threads
         plan["connection_experiment"]["excluded_requested_connections_below_io_threads"] = excluded_counts
         plan["connection_experiment"]["capacity_budget"] = (

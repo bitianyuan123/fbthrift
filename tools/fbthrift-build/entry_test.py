@@ -278,6 +278,37 @@ max_jfr_sge : 1
             self.assertEqual(count, expected)
 
 
+    def test_shared_timer_functional_gate_is_31_runs_and_every_generated_argv_is_explicit(self):
+        output = self.root / 'shared-timer-plans'
+        result = subprocess.run(['bash', str(ENTRY), '--plan-only', '--suites=functional',
+            '--urma-shared-poll-timer=1', '--output', str(output)],
+            capture_output=True, text=True, timeout=30)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        sys.path.insert(0, str(ENTRY.parents[1] / 'fbthrift-lab'))
+        import run as runner
+        from poll_timer_plan import flag_values
+        index = json.loads((output / 'workflow-index.json').read_text())
+        selected = [p for p in index['plans'] if p['selected']]
+        self.assertEqual(sum(p['process_pair_runs'] for p in selected), 31)
+        self.assertEqual({p['id'] for p in selected},
+                         {'v2-functional', 'v3-functional', 'v2-functional-send-large'})
+        self.assertEqual(index['urma_shared_poll_timer'], 1)
+        self.assertEqual(json.loads((output / 'invocation.json').read_text())['urma_shared_poll_timer'], 1)
+        for entry in index['plans']:
+            plan = json.loads((output / entry['plan_relative']).read_text())
+            runner.validate_plan(plan)
+            self.assertEqual(entry['plan_sha256'], NAMESPACE['digest'](output / entry['plan_relative']))
+            for _, case in runner.matrix(plan):
+                self.assertEqual(case['shared_poll_timer'], 1)
+                variables = {**plan.get('variables', {}), **case, 'run_id': 'fixture',
+                    'artifact_dir': '/fixture', 'repeat_index': 0,
+                    **{k: plan[k] for k in ('warmup_ms', 'duration_ms', 'drain_ms')}}
+                for role in ('server', 'client'):
+                    self.assertEqual(flag_values(runner.start_spec(plan[role], variables, role)['argv']), ['1'])
+        status = json.loads((output / 'status.json').read_text())
+        self.assertFalse(status['hardware_accessed'])
+        self.assertFalse(status['ssh_executed'])
+
     def test_prefer_hugepage_mode_propagates_to_all_urma_plans(self):
         output = self.root / "huge-plans"
         result = subprocess.run(
@@ -289,7 +320,8 @@ max_jfr_sge : 1
         for name in ("two-host-plan.json", "local-urma-plan.json", "two-host-strict-noop-plan.json"):
             plan = json.loads((output / name).read_text())
             self.assertEqual(plan["urma_requirements"],
-                             {"memory_mode": "{memory_mode}", "hugepage_bytes": "{hugepage_bytes}"})
+                             {"memory_mode": "{memory_mode}", "hugepage_bytes": "{hugepage_bytes}",
+                              "shared_poll_timer": "{shared_poll_timer}"})
             for role in ("server", "client"):
                 self.assertIn("--urma_memory_mode={memory_mode}", plan[role]["argv"])
             for case in plan["cases"]:

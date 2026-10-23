@@ -485,7 +485,9 @@ def generate(base, namespace, *, memory_mode=None, hugepage_bytes=None,
             set_flag(specs["app"], "server", flag, 100)
         set_flag(specs["app"], "client", "sample_every", 100)
     # Validate all placeholder expansion locally; no host agent is created.
+    from poll_timer_plan import inherit as inherit_poll_timer
     for plan in specs.values():
+        inherit_poll_timer(base, plan)
         runner.validate_plan(plan)
         for repeat, case in runner.matrix(plan):
             variables = {

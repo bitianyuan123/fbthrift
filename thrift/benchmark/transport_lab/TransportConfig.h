@@ -71,6 +71,10 @@ DEFINE_uint64(
     10000,
     "Initial idle timer request (actual wakeup is measured)");
 DEFINE_uint64(urma_idle_poll_max_ns, 1000000, "Maximum idle timer request");
+DEFINE_bool(
+    urma_shared_poll_timer,
+    false,
+    "Share one polling timerfd across URMA connections on the same EventBase");
 DEFINE_int32(
     urma_cq_moderation_count,
     -1,
@@ -182,6 +186,7 @@ inline std::shared_ptr<apache::thrift::urma_rpc::Options> makeUrmaOptions() {
   options->polling.maxTurnNs = FLAGS_urma_poll_turn_ns;
   options->polling.idlePollMinNs = FLAGS_urma_idle_poll_min_ns;
   options->polling.idlePollMaxNs = FLAGS_urma_idle_poll_max_ns;
+  options->polling.sharedPollTimer = FLAGS_urma_shared_poll_timer;
   require(
       options->polling.validationError() == nullptr,
       options->polling.validationError() ? options->polling.validationError()

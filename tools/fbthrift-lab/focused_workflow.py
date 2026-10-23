@@ -20,6 +20,7 @@ from next_step import active_runners, persist
 from profile_recovery import load, canonical
 from tuning_plans import command
 from v2_plans import set_flag
+import poll_timer_plan
 
 HERE = Path(__file__).resolve().parent
 LAYERS = ('diagnostic-control', 'app', 'perf-stat', 'perf-record', 'bpf-syscalls', 'bpf-offcpu')
@@ -201,7 +202,15 @@ def idle_timer_contract(plan, case):
 
 
 def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, variants=None,
-            poll_modes=None, print_sections=None, idle_poll_max_ns=None):
+            poll_modes=None, print_sections=None, idle_poll_max_ns=None,
+            shared_poll_timer=False, fixed_idle_poll_ns=None):
+    if shared_poll_timer:
+        if type(fixed_idle_poll_ns) is not int or fixed_idle_poll_ns <= 0:
+            raise ValueError('shared-poll-timer requires --fixed-idle-poll-ns positive integer')
+        if any(v is not None for v in (idle_poll_max_ns, polls_per_turn, poll_modes)):
+            raise ValueError('shared-poll-timer and other polling overrides are mutually exclusive')
+    elif fixed_idle_poll_ns is not None:
+        raise ValueError('fixed-idle-poll-ns requires --shared-poll-timer')
     if idle_poll_max_ns is not None:
         if type(idle_poll_max_ns) is not int or idle_poll_max_ns <= 0:
             raise ValueError('idle-poll-max-ns requires one positive integer candidate')
@@ -226,7 +235,7 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, vari
     reference_directory, reference, reference_digest = sources[reference_layer]
     reference_cases = select(reference, groups, variants)
     validate_source_layer(reference, reference_cases, reference_layer)
-    if (poll_modes is not None or idle_poll_max_ns is not None) and not any(
+    if (poll_modes is not None or idle_poll_max_ns is not None or shared_poll_timer) and not any(
             c['transport'] == 'urma' for c in reference_cases):
         raise ValueError('polling override requires at least one selected URMA variant')
     overrides = ([{'case_field': 'poll_mode', 'endpoint_flag': 'urma_poll_mode',
@@ -245,6 +254,29 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, vari
                       'source_value': maximum, 'values': [maximum, idle_poll_max_ns],
                       'unchanged_idle_poll_min_ns': minimum,
                       'transports': ['urma'], 'roles': ['server', 'client']}]
+    if shared_poll_timer:
+        # Source timer flags and labels must agree before replacement. Shared
+        # flag omission denotes the old documented independent-timer default.
+        intervals = {idle_timer_contract(reference, c) for c in reference_cases if c['transport'] == 'urma'}
+        if len(intervals) != 1:
+            raise ValueError('shared-poll-timer requires one saved timer interval')
+        for case in reference_cases:
+            for role in ('server', 'client'):
+                values = poll_timer_plan.flag_values(workload_contract(reference, case)[role]['start']['argv'])
+                if values not in ([], ['0']):
+                    raise ValueError('shared-poll-timer source must use independent timer 0 or legacy absent flag')
+            if case.get('shared_poll_timer', 0) != 0:
+                raise ValueError('shared-poll-timer source label must be 0 or legacy absent')
+        overrides = [
+            {'case_field': 'idle_poll_min_ns', 'endpoint_flag': 'urma_idle_poll_min_ns',
+             'source_value': next(iter(intervals))[0], 'values': [fixed_idle_poll_ns],
+             'transports': ['urma'], 'roles': ['server', 'client'], 'kind': 'common_fixed_policy'},
+            {'case_field': 'idle_poll_max_ns', 'endpoint_flag': 'urma_idle_poll_max_ns',
+             'source_value': next(iter(intervals))[1], 'values': [fixed_idle_poll_ns],
+             'transports': ['urma'], 'roles': ['server', 'client'], 'kind': 'common_fixed_policy'},
+            {'case_field': 'shared_poll_timer', 'endpoint_flag': 'urma_shared_poll_timer',
+             'source_value': 0, 'source_absent_flag_means': 'legacy independent timer default 0',
+             'values': [0, 1], 'transports': ['urma'], 'roles': ['server', 'client'], 'kind': 'comparison_variable'}]
     case_reference = canonical(reference_cases)
     contract_reference = canonical([workload_contract(reference, case) for case in reference_cases])
     plans, entries = {}, []
@@ -284,6 +316,21 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, vari
                                  'idle_poll_max_ns': value} for value in values)
             cases = expanded
             for role in ('server', 'client'):
+                set_flag(plan, role, 'urma_idle_poll_max_ns', '{idle_poll_max_ns}')
+            plan['focused_overrides'] = copy.deepcopy(overrides)
+        if shared_poll_timer:
+            expanded = []
+            for case in cases:
+                minimum, maximum = idle_timer_contract(source, case)
+                for enabled in ((0, 1) if case['transport'] == 'urma' else (0,)):
+                    expanded.append({**case, 'shared_poll_timer': enabled,
+                        'idle_poll_min_ns': fixed_idle_poll_ns if case['transport'] == 'urma' else minimum,
+                        'idle_poll_max_ns': fixed_idle_poll_ns if case['transport'] == 'urma' else maximum})
+            cases = expanded
+            poll_timer_plan.set_flags(plan)
+            plan.pop('shared_poll_timer_override', None)  # source's scalar 0 is no longer this A/B plan
+            for role in ('server', 'client'):
+                set_flag(plan, role, 'urma_idle_poll_min_ns', '{idle_poll_min_ns}')
                 set_flag(plan, role, 'urma_idle_poll_max_ns', '{idle_poll_max_ns}')
             plan['focused_overrides'] = copy.deepcopy(overrides)
         plan.update(cases=cases, matrix={}, repeats=repeats if layer == 'diagnostic-control' else 1,
@@ -408,6 +455,10 @@ def main(argv=None):
     polling.add_argument('--poll-modes', help='controlled URMA mode comparison: adaptive,busy or one mode; inherited poll budget and idle fallback stay fixed; TCP is not duplicated')
     polling.add_argument('--idle-poll-max-ns', type=int,
                          help='one lower adaptive/timer cap candidate, e.g. 10000; compare with saved cap, preserving min/spin/turn budgets; TCP is not duplicated')
+    polling.add_argument('--shared-poll-timer', action='store_true',
+                         help='compare independent/shared URMA timer 0/1 at one fixed idle interval; requires --fixed-idle-poll-ns')
+    parser.add_argument('--fixed-idle-poll-ns', type=int,
+                        help='common min=max interval for --shared-poll-timer; not a global default change')
     parser.add_argument('--print-section', action='append', choices=PRINT_SECTIONS,
                         help='post-execution print-workflow section; repeat to select sections; default all')
     action = parser.add_mutually_exclusive_group()
@@ -436,7 +487,8 @@ def main(argv=None):
             raise ValueError('polls-per-turn requires distinct integers in 1..1024')
         if args.print_existing:
             if (args.output or polls or poll_modes is not None or print_sections is not None
-                    or args.idle_poll_max_ns is not None):
+                    or args.idle_poll_max_ns is not None or args.shared_poll_timer
+                    or args.fixed_idle_poll_ns is not None):
                 raise ValueError('--print-existing does not write plans/change polling policy/use post-execution print sections')
             return print_existing(args.workflow, groups, layers, args.top, args.thread_limit,
                                   args.capture_tools, variants, args.max_bytes)
@@ -446,7 +498,8 @@ def main(argv=None):
             raise ValueError('owned run.py is active; wait before starting focused experiments')
         index = prepare(args.workflow, args.output, groups, layers, args.repeats, polls, variants,
                         poll_modes=poll_modes, print_sections=print_sections,
-                        idle_poll_max_ns=args.idle_poll_max_ns)
+                        idle_poll_max_ns=args.idle_poll_max_ns,
+                        shared_poll_timer=args.shared_poll_timer, fixed_idle_poll_ns=args.fixed_idle_poll_ns)
         emit('focused_plan', output=str(args.output), groups=groups, layers=layers,
              variants=index['variants'], focused_overrides=index['focused_overrides'],
              print_sections=index['print_sections'],

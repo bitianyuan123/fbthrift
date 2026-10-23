@@ -31,6 +31,7 @@ struct PollingConfig {
   uint64_t maxTurnNs{25000};
   uint64_t idlePollMinNs{10000};
   uint64_t idlePollMaxNs{1000000};
+  bool sharedPollTimer{false}; // A/B: one timerfd per EventBase when enabled.
 
   // A CQ notification fd is not a generic progress source. Pure polling
   // modes must not subscribe to it: a provider may report fd readiness even

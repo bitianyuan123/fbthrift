@@ -122,6 +122,77 @@ class FocusedTests(unittest.TestCase):
             self.assertIn(plain,source['cases'])
         self.assertEqual(plan['profile'],source['profile'])
 
+    def test_shared_timer_cli_fixed_ten_us_exact_six_runs_and_real_argv(self):
+        before = {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()}
+        args = [str(self.source), '--output', str(self.output), '--group', 'multi',
+                '--variant', 'send', '--shared-poll-timer', '--fixed-idle-poll-ns', '10000',
+                '--layers', 'diagnostic-control', '--repeats', '3',
+                '--print-section', 'identity', '--print-section', 'cpu',
+                '--print-section', 'transport', '--print-section', 'threads']
+        with patch.object(focus, 'execute') as execute, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main(args), 0)
+        execute.assert_not_called()
+        index = json.loads((self.output / 'workflow-index.json').read_text())
+        self.assertEqual(index['process_pair_runs'], 6)
+        self.assertEqual(index['print_sections'], ['identity', 'cpu', 'transport', 'threads'])
+        self.assertEqual(index['focused_overrides'][-1]['values'], [0, 1])
+        self.assertEqual(index['focused_overrides'][-1]['kind'], 'comparison_variable')
+        plan = json.loads((self.output / index['plans'][0]['plan_relative']).read_text())
+        original = focus.select(self.plans['diagnostic-control'], ['multi'], ['send'])[0]
+        self.assertEqual([c['shared_poll_timer'] for c in plan['cases']], [0, 1])
+        for case in plan['cases']:
+            self.assertEqual({k: v for k, v in case.items() if k not in
+                ('shared_poll_timer', 'idle_poll_min_ns', 'idle_poll_max_ns')}, original)
+            self.assertEqual(case['idle_poll_min_ns'], case['idle_poll_max_ns'])
+            for role in ('server', 'client'):
+                argv = focus.workload_contract(plan, case)[role]['start']['argv']
+                for name, value in [('urma_shared_poll_timer', case['shared_poll_timer']),
+                                    ('urma_idle_poll_min_ns', 10000), ('urma_idle_poll_max_ns', 10000)]:
+                    self.assertEqual(focus.explicit_flag(argv, name), str(value))
+        self.assertEqual(plan['profile'], self.plans['diagnostic-control']['profile'])
+        self.assertEqual(plan['collector'], self.plans['diagnostic-control']['collector'])
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()})
+
+    def test_shared_timer_requires_fixed_interval_and_excludes_other_sweeps(self):
+        for kwargs in ({'shared_poll_timer': True}, {'fixed_idle_poll_ns': 10000},
+                       {'shared_poll_timer': True, 'fixed_idle_poll_ns': 0},
+                       {'shared_poll_timer': True, 'fixed_idle_poll_ns': 10000, 'poll_modes': ['busy']},
+                       {'shared_poll_timer': True, 'fixed_idle_poll_ns': 10000, 'polls_per_turn': [8]},
+                       {'shared_poll_timer': True, 'fixed_idle_poll_ns': 10000, 'idle_poll_max_ns': 10000}):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'], 3,
+                              variants=['send'], **kwargs)
+        self.assertFalse(self.output.exists())
+
+    def test_shared_timer_tcp_is_not_duplicated_and_legacy_source_is_supported(self):
+        index = focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'], 3,
+            variants=['tcp', 'send'], shared_poll_timer=True, fixed_idle_poll_ns=10000)
+        self.assertEqual(index['process_pair_runs'], 9)
+        plan = json.loads((self.output / index['plans'][0]['plan_relative']).read_text())
+        tcp = [c for c in plan['cases'] if c['transport'] == 'tcp']
+        self.assertEqual(len(tcp), 1)
+        self.assertEqual(tcp[0]['shared_poll_timer'], 0)
+        self.assertEqual(tcp[0]['idle_poll_max_ns'], 1000000)
+
+    def test_shared_timer_original_endpoint_and_resource_drift_rejected(self):
+        path = self.source / 'results/v2-app/plan.json'
+        plan = json.loads(path.read_text())
+        v2_plans.set_flag(plan, 'client', 'urma_idle_poll_max_ns', '500000')
+        path.write_text(json.dumps(plan))
+        with self.assertRaisesRegex(ValueError, 'actual workload/host/timing'):
+            focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control', 'app'], 3,
+                variants=['send'], shared_poll_timer=True, fixed_idle_poll_ns=10000)
+        self.assertFalse(self.output.exists())
+
+    def test_shared_timer_requires_actual_adaptive_timer_endpoints(self):
+        path = self.source / 'results/v2-diagnostic-control/plan.json'
+        plan = json.loads(path.read_text())
+        v2_plans.set_flag(plan, 'client', 'urma_poll_mode', 'busy')
+        path.write_text(json.dumps(plan))
+        with self.assertRaisesRegex(ValueError, 'actual adaptive/timer'):
+            focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'], 3,
+                variants=['send'], shared_poll_timer=True, fixed_idle_poll_ns=10000)
+
     def test_poll_modes_cli_generates_exactly_six_multi_send_runs(self):
         before = {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()}
         args = [str(self.source), '--output', str(self.output), '--group', 'multi',

@@ -81,6 +81,34 @@ class SystemTerminalTests(unittest.TestCase):
             actual[condition['idle_poll_max_ns']] = rpc['success']
         self.assertEqual(actual, {1000000: 75, 10000: 90})
 
+    def test_shared_timer_conditions_and_owned_counters_survive_terminal_print(self):
+        values = []
+        names = ('poll_timer_settime_calls', 'poll_timer_disarm_calls', 'poll_timer_read_calls',
+                 'poll_timer_read_events', 'poll_timer_stale_wakeups', 'poll_timer_dispatches')
+        for enabled, qps in ((0, 75), (1, 90)):
+            value = run('baseline', name=str(enabled), qps=qps, transport='urma')
+            for field in ('parameters', 'comparison_parameters'):
+                value[field].update(poll_mode='adaptive', idle_fallback='timer',
+                    idle_poll_min_ns=10000, idle_poll_max_ns=10000, shared_poll_timer=enabled)
+            # Shared owner and member contribute their own operations, not a
+            # copied cumulative owner counter. Missing data remains missing.
+            value['roles']['client']['application_profiles'] = {'transport': [
+                {'raw_summary': {k: 7 for k in names}},
+                {'raw_summary': {k: 3 for k in names}}, {'raw_summary': {}}]}
+            values.append(value)
+        self.add('diagnostic-control', values)
+        code, rows, _ = self.report(section='transport', limit=8)
+        self.assertEqual(code, 0)
+        conditions = self.named(rows, 'condition')
+        self.assertEqual({v['shared_poll_timer'] for _, v in conditions}, {0, 1})
+        for row, counters in self.named(rows, 'transport'):
+            if row['side'] != 'client':
+                continue
+            contributors = dict(zip(rows[0]['columns']['transport'], row['n']))
+            for name in names:
+                self.assertEqual(counters[name], 10)
+                self.assertEqual(contributors[name], 2)
+
     def test_cpu_pmu_original_root_and_reported_counts_units_windows_unchanged(self):
         value = run('perf-stat')
         value['roles']['client']['summaries'][0].update(

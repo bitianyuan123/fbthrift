@@ -1,14 +1,14 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-23：H轮43次执行完成，六项双端退役终态全部通过。** SEND小包K4的adaptive 10µs cap吞吐+50.88%、client CPU/RPC+29.96%，最大时延未一致改善；只作为已测条件的明确配置。
+**2026-10-23：I轮39次执行完成，六项双端退役和两项record均有效。** 退役收尾从566–1042ms降到30.5–46.3ms；真实通知工作量未下降。短周期timer系统调用进入热点，下一项验证同EventBase共享timer。
 
-1. [最新分析36](36-20261023-h-retirement-and-idle-cap.md)：双端资源终态、timer吞吐/CPU、系统态成本及新退役调度。
-2. [下一步指南19.I](19-performance-diagnostics-workflow.md)：新代码31功能+6退役通过后，仅2项定向record；不重全量日志或扫描参数。
-3. [当前状态](CURRENT_STATE.md)、[本轮验证](validation/20261023-h-integration.json)、[工程状态](engineering-status.json)：H已验前轮修改，本轮时钟/退役源码修改尚待设备结果。
+1. [最新分析37](37-20261023-i-retirement-and-timer-profile.md)：完整性、退役、CPU路径、时延边界和共享timer设计。
+2. [下一步指南19.J](19-performance-diagnostics-workflow.md)：shared=1的31功能+同制品六轮control；不再全景采集或重复record。
+3. [当前状态](CURRENT_STATE.md)、[本轮验证](validation/20261023-i-integration.json)、[工程状态](engineering-status.json)：I已验前轮退役修改，新共享timer只有本地验证。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
-5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：源码包使用及应用桥边界；Provider扩展需重建SDK和消费者。
+5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。
 
-历史全景、B/C、D/wire、F.2、G分别见29–35章；H为227250e，G busy为a759，旧record为89bd，不混用制品/窗口。
+最近无profiler吞吐仍是[H](36-20261023-h-retirement-and-idle-cap.md)：SEND K4短cap吞吐+50.88%、client CPU/RPC+29.96%；I record不替代control。I制品219f6fa、H227250e、G busy a759、F.2 record89bd，各自保留窗口与身份。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。

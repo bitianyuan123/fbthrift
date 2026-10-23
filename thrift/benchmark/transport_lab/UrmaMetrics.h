@@ -31,6 +31,7 @@ struct UrmaMetrics {
   urmalab::PollingConfig polling;
   urmalab::Counters counters;
   urmalab::PollingCounters policy;
+  urmalab::UrmaAsyncTransport::PollTimerCounters timer;
   urmalab::MemoryAllocationInfo memory;
   uint64_t arenaBytes{0}, timerWakes{0}, timerLateNs{0};
   bool strict{false};
@@ -39,6 +40,7 @@ struct UrmaMetrics {
     polling = transport.pollingConfig();
     counters = transport.counters();
     policy = transport.pollingCounters();
+    timer = transport.pollTimerCounters();
     arenaBytes = transport.registeredArenaBytes();
     memory = transport.memoryInfo();
     timerWakes = transport.timerWakeCount();
@@ -71,6 +73,13 @@ struct UrmaMetrics {
         << ",\"registered_arena_bytes\":" << arenaBytes
         << ",\"poll_timer_wake_count\":" << timerWakes
         << ",\"poll_timer_wake_late_ns\":" << timerLateNs
+        << ",\"shared_poll_timer\":" << (polling.sharedPollTimer ? "true" : "false")
+        << ",\"poll_timer_settime_calls\":" << timer.settimeCalls
+        << ",\"poll_timer_disarm_calls\":" << timer.disarmCalls
+        << ",\"poll_timer_read_calls\":" << timer.readCalls
+        << ",\"poll_timer_read_events\":" << timer.readEvents
+        << ",\"poll_timer_stale_wakeups\":" << timer.staleWakeups
+        << ",\"poll_timer_dispatches\":" << timer.dispatches
         << ",\"unsignaled_wrs\":" << counters.sendWrs - counters.signaledWrs;
     out << ",\"post_calls\":" << counters.postCalls;
     out << ",\"send_wrs\":" << counters.sendWrs;

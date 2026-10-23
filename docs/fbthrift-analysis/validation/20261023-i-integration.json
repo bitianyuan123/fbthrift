@@ -1,0 +1,263 @@
+{
+  "schema_version": 1,
+  "status": "passed_local_software_and_evidence_only",
+  "scope": "Local code, plan-only fixtures and returned terminal evidence; no target connection, deployment or profiling",
+  "base_commit": "f970a1e87cd45ccf525dec730d548e91dbb021fa",
+  "tested_target_checkout": "219f6fa14bc7c643be26e084eda740ed17e7df4c",
+  "target_new_shared_timer_validated": false,
+  "component_manifests": [
+    "20261023-i-shared-timer.json",
+    "20261023-i-shared-timer-plans.json"
+  ],
+  "evidence_tests": {
+    "i_record_tests_passed": 8,
+    "H_I_retirement_endpoints_rechecked": 24,
+    "source": "validation/20261023-i-retirement/analysis.log"
+  },
+  "tool_tests": {
+    "lab_python": 422,
+    "build_entry": 62,
+    "final_accounting_description_system_terminal": 11,
+    "scope": "last11 repeat only the changed descriptive output; not additional distinct tests"
+  },
+  "guide_syntax": {
+    "bash_blocks": 40,
+    "python_heredocs": 9,
+    "status": "passed"
+  },
+  "full_build": {
+    "argv": [
+      "cmake",
+      "--build",
+      "/root/redis_dev/.build-fbthrift-lab/build",
+      "--parallel",
+      "4"
+    ],
+    "returncode": 0,
+    "elapsed_seconds": 6.1589524959999835,
+    "source_sha256": {
+      "thrift/transport/urmalab/PollingPolicy.h": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+      "thrift/transport/urmalab/UrmaAsyncTransport.h": "c85488f35f12bd7129688c2ecd53f3622b4e6c63895fe9f79cfe992707965ec5",
+      "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "3d9c8b90b9c1dd57c190d2546ff16df3a686c590b95cd062f96a931482224fa5",
+      "thrift/benchmark/transport_lab/TransportConfig.h": "d1facb04d5936ef7101f63388283f7fa13c62bc6da711f37747486c1847e33da",
+      "thrift/benchmark/transport_lab/UrmaMetrics.h": "ca700a96aacd0be057ee44c053cc7685258303a209d881bdc30bfcc58f2631ed"
+    },
+    "log": "/tmp/fbthrift-i-integrated/build-final-counter.log",
+    "reason": "Unify staleWakeups on successful full read only; one counter condition, same drive behavior"
+  },
+  "final_transport_test_refresh": [
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "/root/redis_dev/.build-fbthrift-lab/build/thrift/transport/urmalab",
+        "--output-on-failure"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 6.370081636996474,
+      "output": "Internal ctest changing into directory: /root/redis_dev/.build-fbthrift-lab/build/thrift/transport/urmalab\nTest project /root/redis_dev/.build-fbthrift-lab/build/thrift/transport/urmalab\n    Start 1: urmalab_free_slots_test\n1/8 Test #1: urmalab_free_slots_test ..........   Passed    0.13 sec\n    Start 2: urmalab_arena_test\n2/8 Test #2: urmalab_arena_test ...............   Passed    0.01 sec\n    Start 3: urmalab_core_test\n3/8 Test #3: urmalab_core_test ................   Passed    0.14 sec\n    Start 4: urmalab_process_pool_test\n4/8 Test #4: urmalab_process_pool_test ........   Passed    0.01 sec\n    Start 5: urmalab_polling_test\n5/8 Test #5: urmalab_polling_test .............   Passed    0.00 sec\n    Start 6: urmalab_transport_test\n6/8 Test #6: urmalab_transport_test ...........   Passed    6.04 sec\n    Start 7: urmalab_native_load_test\n7/8 Test #7: urmalab_native_load_test .........   Passed    0.00 sec\n    Start 8: urmalab_native_api_test\n8/8 Test #8: urmalab_native_api_test ..........   Passed    0.02 sec\n\n100% tests passed, 0 tests failed out of 8\n\nTotal Test time (real) =   6.36 sec\n"
+    }
+  ],
+  "rpc_and_benchmark_tests": [
+    {
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_response_factory_test"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.05385211198881734,
+      "output": "response factory tests passed\nURMA hugetlb allocation fallback: reason=huge_mapping_exceeds_budget errno=0 logical_bytes=33536 mapped_bytes=33536 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system\nURMA hugetlb allocation fallback: reason=huge_mapping_exceeds_budget errno=0 logical_bytes=33536 mapped_bytes=33536 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system\nURMA hugetlb allocation fallback: reason=huge_mapping_exceeds_budget errno=0 logical_bytes=67072 mapped_bytes=67072 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system\n"
+    },
+    {
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_urma_prepared_pool_test"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.005710292010917328,
+      "output": "PASS bounded_checkout\nPASS destroy_with_queued_refill\nPASS refill_failure_retry\nPASS startup_failure_cleanup\nPASS executor_reject_preserves_checkout\nPASS stop_while_preparing\nPASS invalid_factory\n"
+    },
+    {
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_urma_rocket_shutdown_test"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 2.1117398139904253,
+      "output": "PASS registered_peer_eof\nPASS registered_pool_exhaustion\nretained debug payload: first=516 second 2MiB request blocked at 1012/1024 RX leases (fake requires a complete 16-WR list)\nPASS registered_debug_payload_retention_reproduced\nPASS registered_debug_payload_disabled_three_large_rpcs\nPASS tcp_peer_half_close\nPASS tcp_peer_half_close_with_backpressure\nI1023 16:48:45.768402 2818264 ThriftServer.cpp:2082] Using randomly generated TLS ticket keys.\nI1023 16:48:45.768540 2818264 ThriftServer.cpp:1005] Using resource pools on address/port 127.0.0.1:0: thrift flag: true, enable gflag: false, disable gflag: false, runtime actions: \nI1023 16:48:45.769116 2818264 ThriftServer.cpp:1565] Resource pools configured: 6\nI1023 16:48:45.769628 2818264 ThriftServer.cpp:763] ThriftServer listening on address/port: 127.0.0.1:38679\nI1023 16:48:46.805767 2818264 ThriftServer.cpp:2082] Using randomly generated TLS ticket keys.\nI1023 16:48:46.805830 2818264 ThriftServer.cpp:1005] Using resource pools on address/port 127.0.0.1:0: thrift flag: true, enable gflag: false, disable gflag: false, runtime actions: \nI1023 16:48:46.805977 2818264 ThriftServer.cpp:1565] Resource pools configured: 6\nI1023 16:48:46.806376 2818264 ThriftServer.cpp:763] ThriftServer listening on address/port: 127.0.0.1:40785\n"
+    },
+    {
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_histogram_test"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.011744078001356684,
+      "output": ""
+    },
+    {
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_retirement_wait_test"
+      ],
+      "returncode": 0,
+      "elapsed_seconds": 0.0014503999991575256,
+      "output": ""
+    }
+  ],
+  "final_test_source_sha256": {
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "2d33a231012fa0047d9669429bcec876f616102fa17a6437737184f47aacbf85"
+  },
+  "adapter_release_scenarios": 26,
+  "adapter_asan_ubsan_scenarios": 26,
+  "component_source_checks": [
+    {
+      "manifest": "20261023-i-shared-timer.json",
+      "checks": [
+        {
+          "file": "thrift/transport/urmalab/PollingPolicy.h",
+          "tested_sha256": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+          "final_sha256": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+          "status": "matched"
+        },
+        {
+          "file": "thrift/transport/urmalab/UrmaAsyncTransport.h",
+          "tested_sha256": "c85488f35f12bd7129688c2ecd53f3622b4e6c63895fe9f79cfe992707965ec5",
+          "final_sha256": "c85488f35f12bd7129688c2ecd53f3622b4e6c63895fe9f79cfe992707965ec5",
+          "status": "matched"
+        },
+        {
+          "file": "thrift/transport/urmalab/UrmaAsyncTransport.cpp",
+          "tested_sha256": "3d9c8b90b9c1dd57c190d2546ff16df3a686c590b95cd062f96a931482224fa5",
+          "final_sha256": "3d9c8b90b9c1dd57c190d2546ff16df3a686c590b95cd062f96a931482224fa5",
+          "status": "matched"
+        },
+        {
+          "file": "thrift/transport/urmalab/tests/AsyncTransportTest.cpp",
+          "tested_sha256": "2d33a231012fa0047d9669429bcec876f616102fa17a6437737184f47aacbf85",
+          "final_sha256": "2d33a231012fa0047d9669429bcec876f616102fa17a6437737184f47aacbf85",
+          "status": "matched"
+        }
+      ]
+    },
+    {
+      "manifest": "20261023-i-shared-timer-plans.json",
+      "checks": [
+        {
+          "file": "tools/fbthrift-build/run-server1.sh",
+          "tested_sha256": "8bba4842973be687424ecb7b7c5d13a9f37206469caaedf5f017ae43f0690277",
+          "final_sha256": "8bba4842973be687424ecb7b7c5d13a9f37206469caaedf5f017ae43f0690277",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/poll_timer_plan.py",
+          "tested_sha256": "8acf88d4c475b1c8c1af9a92141b1137b2bded1fcf2eb6409573916f2861febb",
+          "final_sha256": "8acf88d4c475b1c8c1af9a92141b1137b2bded1fcf2eb6409573916f2861febb",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/focused_workflow.py",
+          "tested_sha256": "c1961ecdc5563bfa7a2c7ba4d659eb3afbfd1b434d1634457795aa27e4101a6f",
+          "final_sha256": "c1961ecdc5563bfa7a2c7ba4d659eb3afbfd1b434d1634457795aa27e4101a6f",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/run.py",
+          "tested_sha256": "27949b27e7b868907d5acc9d826ecec8f33ab2b9bdebc64a8d01f1859ee3c9af",
+          "final_sha256": "27949b27e7b868907d5acc9d826ecec8f33ab2b9bdebc64a8d01f1859ee3c9af",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/analyze.py",
+          "tested_sha256": "ec0d57179e917974164ebb8162c42f7e99b51a6c11d56b960d6bc2191ec35bef",
+          "final_sha256": "ec0d57179e917974164ebb8162c42f7e99b51a6c11d56b960d6bc2191ec35bef",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/system_report.py",
+          "tested_sha256": "884dd86c762692c5bcca609f851738c4c50796ffb20c5fad777b073f573a270a",
+          "final_sha256": "44b30e792f08be813ae419205513e4b9747c4a13de6c148b667ab19c531e7df9",
+          "status": "explanatory_output_text_only; final_system_terminal_11tests_passed"
+        },
+        {
+          "file": "tools/fbthrift-lab/system_terminal.py",
+          "tested_sha256": "00705a588bd9bc55040c740ad29e433b8bb9052b09fa3a87c6d61695b9031725",
+          "final_sha256": "be1d05f32c86a1a27c98c2a23e073a7b002ef931a65e2d0ca0f196bde76db5b1",
+          "status": "explanatory_output_text_only; final_system_terminal_11tests_passed"
+        },
+        {
+          "file": "tools/fbthrift-lab/overview_report.py",
+          "tested_sha256": "0af8ab47ff6238c0d9646946a5cc10ae27887cd9d53fbf0b9b8452d6ddd35328",
+          "final_sha256": "0af8ab47ff6238c0d9646946a5cc10ae27887cd9d53fbf0b9b8452d6ddd35328",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/profile_terminal.py",
+          "tested_sha256": "971298f63578c71f84d39b0559327f639b9db9ef3104d1cf78007a5063a0d41b",
+          "final_sha256": "971298f63578c71f84d39b0559327f639b9db9ef3104d1cf78007a5063a0d41b",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/v2_plans.py",
+          "tested_sha256": "ab90ec299750cd11cb246f6fa4459a2c1a670f4fdb601aa60e3b2b3068ff50a4",
+          "final_sha256": "ab90ec299750cd11cb246f6fa4459a2c1a670f4fdb601aa60e3b2b3068ff50a4",
+          "status": "matched"
+        },
+        {
+          "file": "tools/fbthrift-lab/connection_pool_lab.py",
+          "tested_sha256": "6d3f5057264c9c2f662c6b0aebe032506deeef9b0428ca8a4d23c33277dd3d3f",
+          "final_sha256": "6d3f5057264c9c2f662c6b0aebe032506deeef9b0428ca8a4d23c33277dd3d3f",
+          "status": "matched"
+        }
+      ]
+    }
+  ],
+  "review": {
+    "independent_runtime_review": "passed; cancellation, callback self/peer destruction, owner migration, expired weak registry, no hot allocation and 16-dispatch bound checked",
+    "guide_and_evidence_review": "passed;37-run plan/argv, identity and omitted TID/symbol populations checked",
+    "fixes": [
+      "Independent timer stale EAGAIN readiness continues Core progress so already queued local callback is not lost",
+      "Shared timer reentrant drive defensively retains next-turn progress; ordinary nested Folly loop unsupported",
+      "Read operation charged once to a selected live connection is accounting, not per-connection causality"
+    ]
+  },
+  "limits": [
+    "Hardware shared-timer benefit pending J",
+    "I timing is remaining retirement observation, not per-connection latency or CPU",
+    "Local fake-provider tests are not URMA hardware validation",
+    "LeakSanitizer disabled for inherited intentional DMA quarantine; existing Folly dependency builds reused",
+    "16 dispatches do not create an overall25us hard real-time bound",
+    "NULL JFCE reviewed but not enabled; no global driver changes"
+  ],
+  "documentation_render": {
+    "local_links_checked": 1044,
+    "bad_links": [],
+    "external_workspace_references": 236,
+    "diagrams": 41,
+    "bad_diagrams": [],
+    "browser": {
+      "title": "fbthrift 架构与组件性能分析",
+      "headings": 565,
+      "diagrams": 41,
+      "documentWidth": 1600,
+      "viewportWidth": 1600,
+      "brokenAnchors": [],
+      "missingImages": 0,
+      "errors": []
+    }
+  },
+  "prior_full_compile": {
+    "argv": [
+      "cmake",
+      "--build",
+      "/root/redis_dev/.build-fbthrift-lab/build",
+      "--parallel",
+      "4"
+    ],
+    "returncode": 0,
+    "elapsed_seconds": 73.14993852000043,
+    "source_sha256": {
+      "thrift/transport/urmalab/PollingPolicy.h": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+      "thrift/transport/urmalab/UrmaAsyncTransport.h": "c85488f35f12bd7129688c2ecd53f3622b4e6c63895fe9f79cfe992707965ec5",
+      "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "f9c600384090c36ec2e93d348710eef4dbd187e15d7e8209168784f59ec4d998",
+      "thrift/benchmark/transport_lab/TransportConfig.h": "d1facb04d5936ef7101f63388283f7fa13c62bc6da711f37747486c1847e33da",
+      "thrift/benchmark/transport_lab/UrmaMetrics.h": "ca700a96aacd0be057ee44c053cc7685258303a209d881bdc30bfcc58f2631ed"
+    },
+    "log": "/tmp/fbthrift-i-integrated/build.log"
+  }
+}

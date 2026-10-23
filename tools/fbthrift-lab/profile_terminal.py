@@ -26,7 +26,7 @@ PARAMETERS = (
     'strict_zero_copy', 'warmup_ms', 'duration_ms', 'timeout_ms', 'sample_every',
     'client_io_threads', 'server_io_threads', 'polls_per_turn', 'allocator_policy',
     'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables',
-    'idle_poll_min_ns', 'idle_poll_max_ns')
+    'idle_poll_min_ns', 'idle_poll_max_ns', 'shared_poll_timer')
 
 
 def scalar_fields(value, keys):

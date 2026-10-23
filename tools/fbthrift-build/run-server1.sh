@@ -24,6 +24,7 @@ sys.path.insert(0, str(ROOT / "tools/fbthrift-lab"))
 from host_agent import bpf_capture_evidence
 from profile_report import perf_stat
 from run import diagnostic_failure_only
+from poll_timer_plan import apply as apply_shared_poll_timer
 PYTHON = sys.executable
 ACTIVE_OUTPUT = None
 ACTIVE_WORKFLOW = None
@@ -529,6 +530,7 @@ def write_plan(args, output, bin_dir, library, *, local):
             ],
         },
     }
+    apply_shared_poll_timer(plan, getattr(args, "urma_shared_poll_timer", 0))
     path = output / ("local-urma-plan.json" if local else "two-host-plan.json")
     save(path, plan)
     run([PYTHON, ROOT / "tools/fbthrift-lab/run.py", path,
@@ -558,6 +560,7 @@ def write_strict_plan(args, output, comparison):
             arg.replace("--urma_strict_zero_copy=false", "--urma_strict_zero_copy=true")
             for arg in plan[role]["argv"]
         ]
+    apply_shared_poll_timer(plan, getattr(args, "urma_shared_poll_timer", 0))
     path = output / "two-host-strict-noop-plan.json"
     save(path, plan)
     run([PYTHON, ROOT / "tools/fbthrift-lab/run.py", path,
@@ -627,6 +630,7 @@ def prepare_workflow(args, output, bin_dir, library):
         "scale": args.scale, "two_host": True, "diagnostic_points": v2["diagnostic_points"],
         "diagnostic_campaign": v2.get("diagnostic_campaign"),
         "continue_diagnostics": args.continue_diagnostics,
+        "urma_shared_poll_timer": getattr(args, "urma_shared_poll_timer", 0),
         "stage_status": {stage: {"status": "not_executed" if stage in args.stages else "skipped",
                                   "reason": None if stage in args.stages else "not_selected"} for stage in STAGES},
         "plans": [],
@@ -659,6 +663,7 @@ def prepare_workflow(args, output, bin_dir, library):
             plan["repeats"] = args.repeats
         if generation == "v3" and name == "prepared" and args.scale == "quick":
             plan["cases"] = [case for case in plan["cases"] if case["connections"] == 1]
+        apply_shared_poll_timer(plan, getattr(args, "urma_shared_poll_timer", 0))
         save(path, plan)
         source_index["plans"][name].update(sha256=digest(path), actual_process_pair_runs=plan_runs(plan))
         count_key = "estimated_rounds" if generation == "v2" else "process_pair_runs"
@@ -1147,6 +1152,8 @@ def main():
                         default="standalone-iodie")
     parser.add_argument("--urma-include", default="")
     parser.add_argument("--urma-library", default="")
+    parser.add_argument("--urma-shared-poll-timer", type=int, choices=(0, 1), default=0,
+                        help="explicit independent/shared timer for all generated plans; both endpoint flags and observed URMA evidence checked")
     parser.add_argument("--urma-memory-mode", choices=("system", "hugetlb", "prefer_hugetlb"), default="system",
                         help="URMA arena: system allocator, strict HugeTLB, or prefer HugeTLB with recorded memory fallback")
     parser.add_argument("--urma-hugepage-bytes", type=int, default=0,

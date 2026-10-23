@@ -516,7 +516,7 @@ Rocket SETUP/RPC，TCP 本地 close 和 URMA 协议关闭回调也不是同一�
 
 [30章](../../docs/fbthrift-analysis/30-20261023-focused-performance-analysis.md)读取四份A–C终端日志，
 `focused_terminal_analysis.py`按source/run identity区分control、app、OS和record，不合并P99。
-D轮询8/32/64、F.2及G均已完成。当前只按19章I验收新退役调度并采两项timer record，更新前检查无活动runner且测试资源空闲。
+D轮询8/32/64、F.2及G/H/I均已完成。当前按19章J验共享timer功能并执行六轮control，更新前检查无活动runner且测试资源空闲。
 
 `retirement_workflow.py SAVED_WORKFLOW --output NEW_DIRECTORY`只生成6项计划：
 原v3-churn/churn-pause中K4、共享池、prepared0的SEND/WRITE/READ，保持原连接轮数、pause和业务合同。
@@ -547,4 +547,4 @@ D轮询8/32/64、F.2及G均已完成。当前只按19章I验收新退役调度�
 
 ### 2026-10-23 H已完成，当前I
 
-H的六项双端资源验收通过，10µs cap在SEND64B/C64/K4提高吞吐但增加系统态CPU。当前只执行[19.I](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)的新源码验收及2次定向record。`urma_notification_probe.py`只读打印当前kernel和已加载模块的`jfc_arm_mode`及身份，missing不解释为关闭；不修改驱动配置。完整H证据见[36章](../../docs/fbthrift-analysis/36-20261023-h-retirement-and-idle-cap.md)。
+I的六项双端资源验收通过，收尾等待降到30.5–46.3ms；两项timer record有效。当前只执行[19.J](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)的31项共享timer功能验收及6次同制品control。`urma_notification_probe.py`只读打印当前kernel和已加载模块的`jfc_arm_mode`及身份，missing不解释为关闭；不修改驱动配置。完整H证据见[36章](../../docs/fbthrift-analysis/36-20261023-h-retirement-and-idle-cap.md)。

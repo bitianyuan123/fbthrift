@@ -1,5 +1,7 @@
 # 14. URMA v2：大块传输、完成与资源寿命
 
+2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
+
 2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
 
 2026-10-23 G轮更新：原16次通知quota已使server六条件全部回收；client需新增冷终态等待验收。本轮仅跳过MetadataPool中已空lease的重复reset，保留真实释放/同步合同。详见[35章](35-20261023-g-retirement-and-timer.md)；当前操作见19章H。

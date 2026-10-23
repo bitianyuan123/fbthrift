@@ -63,7 +63,10 @@ SCOPES = {
     'transport': 'Connection lifetime including warmup/drain; no division by RPC totals. '
                  'n is contributing records per counter, not missing-as-zero. '
                  'poll_policy counts Core progress calls; outer poll_calls counts provider calls. '
-                 'cq_event_calls is not hardware IRQ count; registration_calls is not SDK invocation count.',
+                 'cq_event_calls is not hardware IRQ count; registration_calls is not SDK invocation count. '
+                 'Timer fd counters charge one selected live connection once, not causal ownership: settime includes disarm; '
+                 'read includes EINTR attempts; read_events counts successful reads; '
+                 'later destruction operations are outside summary, not a complete syscall trace.',
     'threads': 'TID+start_ticks identifies a sampled lifetime within this run/role. '
                'Descending sampled user+system CPU seconds; missing CPU components sort last. '
                'CPU seconds are not percentages/core counts; lifetime edges may be unsampled. '

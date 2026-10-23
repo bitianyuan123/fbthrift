@@ -218,6 +218,8 @@ def validate_plan(plan):
         raise ValueError("cases must be a nonempty array of objects")
     if any(set(case) & set(plan.get("matrix", {})) for case in cases):
         raise ValueError("case keys must not overlap matrix axes")
+    from poll_timer_plan import validate as validate_poll_timer
+    validate_poll_timer(plan)
     if not isinstance(plan.get("repeats", 1), int) or plan.get("repeats", 1) < 1:
         raise ValueError("repeats must be positive integer")
     for name in ("duration_ms", "timeout_seconds"):

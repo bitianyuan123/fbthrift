@@ -3,9 +3,13 @@
 #include "FreeSlotBitmap.h"
 
 #include <sys/timerfd.h>
+#include <boost/intrusive/list.hpp>
+#include <boost/intrusive/set.hpp>
+#include <folly/io/async/EventBaseLocal.h>
 #include <unistd.h>
 #include <algorithm>
 #include <cassert>
+#include <cerrno>
 #include <chrono>
 #include <cstring>
 #include <memory_resource>
@@ -20,15 +24,172 @@ uint64_t monotonicNs() noexcept {
 }
 } // namespace
 
-UrmaAsyncTransport::TimerFd::TimerFd()
-    : fd(timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC)) {
-  if (fd < 0) {
+UrmaAsyncTransport::TimerFd::TimerFd(bool enabled)
+    : fd(enabled ? timerfd_create(CLOCK_MONOTONIC, TFD_NONBLOCK | TFD_CLOEXEC)
+                 : -1) {
+  if (enabled && fd < 0) {
     throw std::runtime_error("URMA polling timerfd creation failed");
   }
 }
 UrmaAsyncTransport::TimerFd::~TimerFd() {
-  ::close(fd);
+  if (fd >= 0)
+    ::close(fd);
 }
+// Each node is allocated once at connection construction. The intrusive tree
+// changes deadlines without allocation; the list supplies a live accounting
+// owner for a stale wake after cancellation removed the final pending deadline.
+struct UrmaAsyncTransport::SharedPollTimerNode {
+  explicit SharedPollTimerNode(UrmaAsyncTransport* value) : owner(value) {}
+  UrmaAsyncTransport* owner;
+  uint64_t deadline{0};
+  boost::intrusive::set_member_hook<> pendingHook;
+  boost::intrusive::list_member_hook<> registeredHook;
+};
+
+class UrmaAsyncTransport::SharedPollTimer final
+    : private folly::EventHandler,
+      public std::enable_shared_from_this<SharedPollTimer> {
+  struct Earlier {
+    bool operator()(const SharedPollTimerNode& a,
+                    const SharedPollTimerNode& b) const noexcept {
+      return a.deadline < b.deadline ||
+          (a.deadline == b.deadline &&
+           std::less<const SharedPollTimerNode*>{}(&a, &b));
+    }
+  };
+  using Pending = boost::intrusive::set<
+      SharedPollTimerNode,
+      boost::intrusive::member_hook<SharedPollTimerNode,
+          boost::intrusive::set_member_hook<>,
+          &SharedPollTimerNode::pendingHook>,
+      boost::intrusive::compare<Earlier>>;
+  using Registered = boost::intrusive::list<
+      SharedPollTimerNode,
+      boost::intrusive::member_hook<SharedPollTimerNode,
+          boost::intrusive::list_member_hook<>,
+          &SharedPollTimerNode::registeredHook>>;
+
+ public:
+  static std::shared_ptr<SharedPollTimer> get(folly::EventBase& evb) {
+    // EventBaseLocal access is owner-thread-only. A weak value prevents an
+    // idle registry from retaining the fd after its last connection detaches.
+    static folly::EventBaseLocal<std::weak_ptr<SharedPollTimer>> owners;
+    auto& weak = owners.try_emplace(evb);
+    if (auto owner = weak.lock())
+      return owner;
+    auto owner = std::shared_ptr<SharedPollTimer>(new SharedPollTimer(&evb));
+    weak = owner;
+    return owner;
+  }
+  ~SharedPollTimer() override {
+    assert(pending_.empty() && registered_.empty());
+    unregisterHandler();
+  }
+  void attach(SharedPollTimerNode& node) noexcept {
+    assert(!node.registeredHook.is_linked());
+    registered_.push_back(node);
+  }
+  void detach(SharedPollTimerNode& node) noexcept {
+    cancel(node);
+    registered_.erase(registered_.iterator_to(node));
+  }
+  void cancel(SharedPollTimerNode& node) noexcept {
+    if (node.pendingHook.is_linked())
+      pending_.erase(pending_.iterator_to(node));
+    // Keep an earlier kernel deadline. At most one stale wake is needed; this
+    // avoids a cancel/re-arm syscall pair for every local-work wakeup. A new
+    // earlier deadline still replaces it immediately in armNext().
+  }
+  void schedule(SharedPollTimerNode& node, uint64_t deadline) noexcept {
+    auto keepAlive = shared_from_this();
+    cancel(node);
+    node.deadline = deadline;
+    pending_.insert(node);
+    if (failed_)
+      failPending();
+    else if (!dispatching_)
+      armNext();
+  }
+
+ private:
+  explicit SharedPollTimer(folly::EventBase* evb)
+      : folly::EventHandler(evb) {
+    changeHandlerFD(folly::NetworkSocket::fromFd(fd_.fd));
+    if (!registerHandler(READ | PERSIST))
+      throw std::runtime_error("URMA shared polling timer registration failed");
+  }
+  void failPending() noexcept {
+    failed_ = true;
+    unregisterHandler();
+    while (!pending_.empty()) {
+      auto* owner = pending_.begin()->owner;
+      pending_.erase(pending_.begin());
+      DestructorGuard guard(owner);
+      owner->readError(Status::ProviderError);
+      // The callback may have destroyed any other registered connection.
+    }
+  }
+  void armNext() noexcept {
+    if (pending_.empty() || failed_)
+      return;
+    auto& next = *pending_.begin();
+    if (armedDeadline_ && armedDeadline_ <= next.deadline)
+      return;
+    itimerspec value{};
+    value.it_value.tv_sec = next.deadline / 1000000000;
+    value.it_value.tv_nsec = next.deadline % 1000000000;
+    ++next.owner->pollTimerCounters_.settimeCalls;
+    if (timerfd_settime(fd_.fd, TFD_TIMER_ABSTIME, &value, nullptr) != 0) {
+      failPending();
+      return;
+    }
+    armedDeadline_ = next.deadline;
+  }
+  void handlerReady(uint16_t) noexcept override {
+    auto keepAlive = shared_from_this();
+    if (dispatching_ || registered_.empty())
+      return;
+    auto* charged = pending_.empty() ? registered_.front().owner
+                                    : pending_.begin()->owner;
+    uint64_t expirations;
+    ssize_t bytes;
+    do {
+      ++charged->pollTimerCounters_.readCalls;
+      bytes = ::read(fd_.fd, &expirations, sizeof(expirations));
+    } while (bytes < 0 && errno == EINTR);
+    if (bytes < 0 && errno == EAGAIN)
+      return; // A queued readiness callback can survive an earlier re-arm.
+    if (bytes != sizeof(expirations)) {
+      failPending();
+      return;
+    }
+    ++charged->pollTimerCounters_.readEvents;
+    armedDeadline_ = 0;
+    const auto cutoff = monotonicNs();
+    if (pending_.empty() || pending_.begin()->deadline > cutoff)
+      ++charged->pollTimerCounters_.staleWakeups;
+    dispatching_ = true;
+    // Fixed cutoff + count budget: a callback cannot repeatedly reschedule
+    // itself inside this batch, nor can a large idle connection set monopolize
+    // one event callback. Remaining due nodes arm an already elapsed deadline.
+    for (size_t dispatched = 0; dispatched < 16 && !pending_.empty() &&
+         pending_.begin()->deadline <= cutoff; ++dispatched) {
+      auto* owner = pending_.begin()->owner;
+      pending_.erase(pending_.begin());
+      ++owner->pollTimerCounters_.dispatches;
+      owner->drive(5); // The shared fd has already been read exactly once.
+      // No owner/node access after drive: callbacks may destroy it or peers.
+    }
+    dispatching_ = false;
+    armNext();
+  }
+  TimerFd fd_;
+  Pending pending_;
+  Registered registered_;
+  uint64_t armedDeadline_{0};
+  bool dispatching_{false}, failed_{false};
+};
+
 // takeOwnership(PMR) places its node + SharedInfo in one allocation. Pair that
 // allocation with the lease so one bitmap admission covers both lifetimes.
 // A slot stays charged until PMR deallocation, even when its data was released
@@ -170,6 +331,7 @@ UrmaAsyncTransport::UrmaAsyncTransport(
       cqWatcher_(this, evb, core_->eventFd(), 1),
       releaseWatcher_(this, evb, core_->releaseFd(), 4),
       asyncWatcher_(this, evb, core_->asyncFd(), 2),
+      pollTimerFd_(!polling.sharedPollTimer),
       timerWatcher_(this, evb, pollTimerFd_.fd, 3),
       polling_(polling),
       strictZeroCopy_(strict) {
@@ -189,8 +351,9 @@ UrmaAsyncTransport::UrmaAsyncTransport(
            folly::EventHandler::READ | folly::EventHandler::PERSIST)) ||
       !releaseWatcher_.registerHandler(
           folly::EventHandler::READ | folly::EventHandler::PERSIST) ||
-      !timerWatcher_.registerHandler(
-          folly::EventHandler::READ | folly::EventHandler::PERSIST)) {
+      (!polling_.config().sharedPollTimer &&
+       !timerWatcher_.registerHandler(
+           folly::EventHandler::READ | folly::EventHandler::PERSIST))) {
     throw std::runtime_error("URMA event registration failed");
   }
   if (core_->asyncFd() >= 0 &&
@@ -198,6 +361,7 @@ UrmaAsyncTransport::UrmaAsyncTransport(
           folly::EventHandler::READ | folly::EventHandler::PERSIST))
     throw std::runtime_error("URMA async-event registration failed");
   factory_ = makeIOBufFactory();
+  attachSharedPollTimer();
   core_->setReadCallback(nullptr, coreError, this);
   scheduleProgress();
 }
@@ -629,6 +793,7 @@ void UrmaAsyncTransport::closeNow() {
   cancelTimeout();
   cancelPollTimer();
   polling_.stop();
+  detachSharedPollTimer();
   timerWatcher_.unregisterHandler();
   cqWatcher_.unregisterHandler();
   releaseWatcher_.unregisterHandler();
@@ -638,16 +803,42 @@ void UrmaAsyncTransport::closeNow() {
   updateBufferState();
   gracefulGuard_.reset();
 }
+void UrmaAsyncTransport::attachSharedPollTimer() {
+  if (!polling_.config().sharedPollTimer)
+    return;
+  if (!sharedPollTimerNode_)
+    sharedPollTimerNode_ = std::make_unique<SharedPollTimerNode>(this);
+  auto timer = SharedPollTimer::get(*eventBase_);
+  timer->attach(*sharedPollTimerNode_);
+  sharedPollTimer_ = std::move(timer);
+}
+void UrmaAsyncTransport::detachSharedPollTimer() noexcept {
+  if (sharedPollTimer_) {
+    sharedPollTimer_->detach(*sharedPollTimerNode_);
+    sharedPollTimer_.reset();
+  }
+}
 void UrmaAsyncTransport::cancelPollTimer() noexcept {
   if (!timerDeadlineNs_) {
     return;
   }
   timerDeadlineNs_ = 0;
+  if (sharedPollTimer_) {
+    sharedPollTimer_->cancel(*sharedPollTimerNode_);
+    return;
+  }
+  ++pollTimerCounters_.settimeCalls;
+  ++pollTimerCounters_.disarmCalls;
   itimerspec disabled{};
   (void)timerfd_settime(pollTimerFd_.fd, 0, &disabled, nullptr);
 }
 void UrmaAsyncTransport::schedulePollTimer(uint64_t deadlineNs) noexcept {
   timerDeadlineNs_ = deadlineNs;
+  if (sharedPollTimer_) {
+    sharedPollTimer_->schedule(*sharedPollTimerNode_, deadlineNs);
+    return;
+  }
+  ++pollTimerCounters_.settimeCalls;
   itimerspec timer{};
   timer.it_value.tv_sec = timerDeadlineNs_ / 1000000000;
   timer.it_value.tv_nsec = timerDeadlineNs_ % 1000000000;
@@ -677,8 +868,24 @@ void UrmaAsyncTransport::scheduleProgress() {
 }
 void UrmaAsyncTransport::drive(int notification) noexcept {
   DestructorGuard guard(this);
-  if (driving_ || !eventBase_)
+  if (!eventBase_)
     return;
+  if (driving_) {
+    if (notification == 5) {
+      // Defensive reentry: the shared owner already removed the due node.
+      // Retain the wake as next-turn work if this transport is still driving;
+      // this does not add support for nested EventBase loops.
+      const auto now = monotonicNs();
+      if (timerDeadlineNs_) {
+        ++timerWakeCount_;
+        timerWakeLateNs_ += now > timerDeadlineNs_ ? now - timerDeadlineNs_ : 0;
+        timerDeadlineNs_ = 0;
+      }
+      polling_.onWakeup(PollingWakeup::Timer, now);
+      progressRequested_ = true;
+    }
+    return;
+  }
   assertOwner();
   driving_ = true;
   // An fd callback can run before an already queued local-work callback.
@@ -691,9 +898,24 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
     polling_.onWakeup(PollingWakeup::CqEvent, now);
   } else if (notification == 2) {
     core_->consumeAsyncEvents();
-  } else if (notification == 3) {
-    uint64_t expirations;
-    (void)::read(pollTimerFd_.fd, &expirations, sizeof(expirations));
+  } else if (notification == 3 || notification == 5) {
+    if (notification == 3) {
+      uint64_t expirations;
+      ssize_t bytes;
+      do {
+        ++pollTimerCounters_.readCalls;
+        bytes = ::read(pollTimerFd_.fd, &expirations, sizeof(expirations));
+      } while (bytes < 0 && errno == EINTR);
+      // Retain the independent-timer baseline's progress semantics even if
+      // a queued readiness callback observes EAGAIN after a re-arm. This drive
+      // already consumed a queued local-work callback above.
+      if (bytes == sizeof(expirations))
+        ++pollTimerCounters_.readEvents;
+      if (timerDeadlineNs_)
+        ++pollTimerCounters_.dispatches;
+      else if (bytes == sizeof(expirations))
+        ++pollTimerCounters_.staleWakeups;
+    }
     if (timerDeadlineNs_) {
       ++timerWakeCount_;
       timerWakeLateNs_ += now > timerDeadlineNs_ ? now - timerDeadlineNs_ : 0;
@@ -764,6 +986,7 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
     polling_.stop();
     cancelLoopCallback();
     cancelPollTimer();
+    detachSharedPollTimer();
     cqWatcher_.unregisterHandler();
     releaseWatcher_.unregisterHandler();
     asyncWatcher_.unregisterHandler();
@@ -819,6 +1042,7 @@ void UrmaAsyncTransport::detachEventBase() {
     throw std::logic_error("URMA transport has live callbacks or leases");
   cancelLoopCallback();
   cancelPollTimer();
+  detachSharedPollTimer();
   timerWatcher_.unregisterHandler();
   timerWatcher_.detachEventBase();
   cqWatcher_.unregisterHandler();
@@ -845,13 +1069,15 @@ void UrmaAsyncTransport::attachEventBase(folly::EventBase* evb) {
            folly::EventHandler::READ | folly::EventHandler::PERSIST)) ||
       !releaseWatcher_.registerHandler(
           folly::EventHandler::READ | folly::EventHandler::PERSIST) ||
-      !timerWatcher_.registerHandler(
-          folly::EventHandler::READ | folly::EventHandler::PERSIST))
+      (!polling_.config().sharedPollTimer &&
+       !timerWatcher_.registerHandler(
+           folly::EventHandler::READ | folly::EventHandler::PERSIST)))
     throw std::runtime_error("URMA event registration failed");
   if (core_->asyncFd() >= 0 &&
       !asyncWatcher_.registerHandler(
           folly::EventHandler::READ | folly::EventHandler::PERSIST))
     throw std::runtime_error("URMA async-event registration failed");
+  attachSharedPollTimer();
   scheduleProgress();
 }
 } // namespace apache::thrift::urmalab

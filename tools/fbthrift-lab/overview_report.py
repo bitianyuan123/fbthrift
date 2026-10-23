@@ -25,7 +25,7 @@ CONDITION_FIELDS = ('transport', 'transfer_mode', 'method', 'payload_bytes', 're
                     'process_pool', 'prepared_connections', 'batch_size', 'signal_every',
                     'client_io_threads', 'server_io_threads', 'polls_per_turn', 'allocator_policy',
                     'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables',
-                    'idle_poll_min_ns', 'idle_poll_max_ns')
+                    'idle_poll_min_ns', 'idle_poll_max_ns', 'shared_poll_timer')
 
 
 def canonical(value):

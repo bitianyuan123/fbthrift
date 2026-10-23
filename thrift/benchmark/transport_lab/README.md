@@ -421,3 +421,21 @@ mkdir -p "$MICRO_OUT"
 JSON 的 `real_time/cpu_time` 按 `time_unit` 解释，是每次操作耗时，不是 RPC P99；
 `benchmark_min_time` 是 case 测量预算，不是请求超时。检查 stderr 的 DEBUG 库、
 CPU 频率等提示；命令能运行不等于已得到可用于优化结论的测量。
+
+## 同EventBase共享轮询timer
+
+`--urma_shared_poll_timer=1`启用同EventBase的共享timerfd，默认0保持每连接timer。
+它只合并调度设施，不共享JFC、不变更各连接的CQ轮询策略、截止时间或turn预算。
+每连接在构造时准备节点，调度/取消/到期处理不按次分配；关闭、回调重入及owner迁移必须保持节点寿命。
+本地软件验证与硬件验收分开，当前对照入口为[19.J](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)。
+
+双方transport摘要输出实际`shared_poll_timer`及六个计数：
+`poll_timer_settime_calls`（包括置零的disarm子集）、`poll_timer_disarm_calls`、
+`poll_timer_read_calls`（包括重试）、`poll_timer_read_events`（成功读到expiration）、
+`poll_timer_stale_wakeups`和`poll_timer_dispatches`（到期连接派发）。
+共享timer每次物理操作只记到一个选定的存活连接（read选最早待处理或首个仍注册连接），
+全端连接求和不重复，归属仅用于记账，不据此计算某连接的独立系统调用成本；它们是在各transport快照前的寿命计数，
+不是perf/BPF的同窗系统调用计数，快照之后的最后清理不保证包含。
+`poll_policy.timer_waits`仍是逻辑请求，不能拿它直接当timerfd_settime次数。
+共享模式取消节点时可保留更早内核deadline以避免disarm/arm对，最多一次stale wake，单次FD回调最多派发16个到期连接；这与有序合并一起作为0/1整体对照，不分别归因。
+多线程各EventBase各有timer，连接跨owner不共享；同一owner上deadline分散时也不保证成倍节省。
