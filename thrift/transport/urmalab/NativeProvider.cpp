@@ -1176,25 +1176,42 @@ class NativeProvider final : public Provider {
     }
     if (jfce_) {
       retirementStage(NativeRetireStage::NotificationDrain);
-      int result = 0, error = 0;
-      const bool healthy = consumeEvents(result, error);
-      if (shared_) {
-        std::lock_guard guard(shared_->retirementMutex);
-        auto& counters = shared_->retirementCounters;
-        ++counters.retireWaitCalls;
-        if (!healthy) ++counters.retireWaitErrors;
-        else if (result > 0) counters.retireWaitEvents += uint64_t(result);
-        else if (error == EINTR || error == 512) ++counters.retireWaitInterrupted;
-        else if (result < 0 && error == EAGAIN) ++counters.retireWaitAgain;
-        else ++counters.retireWaitEmpty;
+      // A bonding wait can return only one event per physical JFCE, even
+      // when asked for kPollBatch. Drain a bounded number of SDK batches so
+      // a historical notification backlog does not cost one retirement
+      // service sleep per record. The data-path watcher still uses one wait.
+      // Bound calls, not returned records: a provider that keeps reporting
+      // readiness must not starve CQ/flush progress or other connections.
+      constexpr size_t kNotificationBatchesPerRetire = 16;
+      for (size_t batch = 0; batch < kNotificationBatchesPerRetire; ++batch) {
+        int result = 0, error = 0;
+        const bool healthy = consumeEvents(result, error);
+        if (shared_) {
+          std::lock_guard guard(shared_->retirementMutex);
+          auto& counters = shared_->retirementCounters;
+          ++counters.retireWaitCalls;
+          if (!healthy) ++counters.retireWaitErrors;
+          else if (result > 0) counters.retireWaitEvents += uint64_t(result);
+          else if (error == EINTR || error == 512) ++counters.retireWaitInterrupted;
+          else if (result < 0 && error == EAGAIN) ++counters.retireWaitAgain;
+          else ++counters.retireWaitEmpty;
+        }
+        if (!healthy)
+          return retirementBlocked(NativeRetireStage::NotificationDrain);
+        // Do not spin on retryable errors or presume that a short batch is
+        // empty. Readiness authorizes another SDK wait; only the independent
+        // final check after CQ/flush below authorizes resource destruction.
+        if (result <= 0) break;
+        pollfd notification{jfce_->fd, POLLIN, 0};
+        if (jfce_->fd < 0 || ::poll(&notification, 1, 0) != 1 ||
+            notification.revents != POLLIN)
+          break;
       }
-      if (!healthy)
-        return retirementBlocked(NativeRetireStage::NotificationDrain);
     }
     // Notifications and CQ/flush progress are separate. Waiting for a quiet
     // notification channel before consuming the CQ can starve retirement if
-    // completion activity keeps that channel ready. Still do at most one
-    // bounded batch per source on this retirement-service turn.
+    // completion activity keeps that channel ready. Each source has a bounded
+    // quota on this retirement-service turn.
     bool cqDrained = true, flushDrained = true;
     if (jfc_) {
       retirementStage(NativeRetireStage::CqDrain);

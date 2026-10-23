@@ -1,0 +1,22 @@
+{
+  "scope": "Read-only terminal analysis; no target access, collector change or workload rerun.",
+  "command": "python3 -B -m unittest discover -s docs/fbthrift-analysis/validation/20261023-f2-os -p test_*.py -v",
+  "tests": 6,
+  "failures": 0,
+  "errors": 0,
+  "status": "passed",
+  "artifacts": {
+    "docs/fbthrift-analysis/validation/20261023-f2-os/analyze.py": {
+      "sha256": "8bfa2ced425b47733cc9439b6009f1db618495cda80a7a5c4a614a5c68b791f6",
+      "bytes": 17702
+    },
+    "docs/fbthrift-analysis/validation/20261023-f2-os/test_analysis.py": {
+      "sha256": "2c891f49efc45868c990e0c761730d70456475d3744661e1867422b693878f8b",
+      "bytes": 4633
+    },
+    "docs/fbthrift-analysis/evidence/20261023-f2-os.json": {
+      "sha256": "c850e5ed69524088fdd3bbbb424475468fc8ce4724574663fa9f8584069b25bf",
+      "bytes": 4283595
+    }
+  }
+}

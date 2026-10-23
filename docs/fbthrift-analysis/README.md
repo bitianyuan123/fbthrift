@@ -1,18 +1,17 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-23：D与wire验收完成，用户正在执行F.2；1256补充分析已完成。** 102条OS汇总仍是旧版重复打印，8条原始meminfo确认after Available0及两端MemTotal各减少4GiB，原因待查。保持F.2不变，结束后补35轮OS缺项。阅读顺序：
+**2026-10-23：F.2的165次执行完成，1405补回35个旧OS缺项；资源退役仍未通过。** 已转向具体瓶颈与小规模验收，阅读顺序：
 
-1. [最新性能分析31](31-20261023-poll-wire-retirement-analysis.md)：159次新执行、轮询预算、wire前后对照、阶段/CPU/OS、退役阻塞和未确定项。
-2. [当前流程26](26-current-flow-and-load-model.md)：线程交接、CQ、内存/零拷贝、时延口径与最新修改位置。
-3. [独立模块交付32](32-independent-urma-sdk.md)：core/native源码包和安装SDK、真实API、六个应用接入合同、未实现的C ABI/Redis迁移。
-4. [通用适配27](27-reusable-urma-adapter-design.md)、[方法与经验28](28-app-on-urma-performance-method.md)：结合Redis、fbthrift及本地brpc/UBSocket/Datasystem源码。
-5. [下一步指南19](19-performance-diagnostics-workflow.md)：F.2继续执行；结束后核验独立reporter，仅补35轮OS原件并核对内存环境，不重复全景。
-6. [当前状态](CURRENT_STATE.md)及[本地验证](validation/20261023-modular-optimization.json)：实现、软件检查、目标功能、目标收益分别记账。
+1. [最新性能分析34](34-20261023-f2-performance-and-next.md)：16条件吞吐/CPU、阶段时延、timer、OS、通知积压与优化选择。
+2. [当前流程26](26-current-flow-and-load-model.md)：线程交接、CQ、内存/零拷贝、时延口径和修改位置。
+3. [SDK与Redis复审33](33-generic-sdk-redis-review.md)：离线使用、第二个消费者、源码集成修复、实际通用边界和Redis适配缺口；[原交付32](32-independent-urma-sdk.md)保留产物与架构。
+4. [通用适配27](27-reusable-urma-adapter-design.md)、[方法28](28-app-on-urma-performance-method.md)：用新实测和新消费者复审可复用规则，区别方法、源码库、应用桥、设备和性能验收。
+5. [下一步指南19.G](19-performance-diagnostics-workflow.md)：31功能+6退役；7项已有record定向打印；通过后6次timer对照，不再全量采集。
+6. [当前状态](CURRENT_STATE.md)、[工程状态](engineering-status.json)、[本轮验证](validation/20261023-f2-integration.json)：已有目标结果与新代码本地验证分别记账。
 
-默认poll预算保持8；小包C1增大预算明显退化，K4 SEND只见吞吐/CPU取舍。wire固定宽编解码通过目标功能，大包吞吐没有明确改善。
-新6项退役实验12端点完成数均0；本地已修通知门槛阻止CQ/flush进度的问题，仍待目标验证。
-本轮另做owner-turn release合并、已ready RX链合并、OS网络独立预算，并完成core静态/native静态及共享SDK的独立安装/外部链接检查。
-当前没有真实设备的新收益、稳定C ABI或Redis旧协议互通声明。旧553项全景见[29章](29-20261023-performance-analysis.md)，B/C同内核对照见[30章](30-20261023-focused-performance-analysis.md)。
+owner-turn/RX合链组合使SEND四类吞吐中位提高约3.3%–3.6%，也保留WRITE C1退化、READ K4波动和大块WRITE/READ无明确收益。新冷退役补丁每provider每轮最多16次wait/ACK，尚待目标验收；poll默认8不变。SDK可独立构建，不等于Redis即插即用或任意注册对象都可直接发送。
+
+历史全景、B/C、D/wire分别见[29](29-20261023-performance-analysis.md)、[30](30-20261023-focused-performance-analysis.md)、[31](31-20261023-poll-wire-retirement-analysis.md)，各自制品、boot与窗口保留，不合并计数。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -31,7 +30,7 @@
 - [源码版本与引用清单](evidence/20261022-cross-app-source-manifest.json)：本轮跨仓库引用的固定版本、文件哈希及已验证范围。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；当时客户端 BPF、IRQ、PSI等缺口按25章保存；10月23日客户端BPF已补齐，当前边界以31章为准。
+[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；当时客户端 BPF、IRQ、PSI等缺口按25章保存；10月23日客户端BPF已补齐，当前边界以34章为准。
 
 2026-10-21 的 `diag2.log`、[全景结果与优化台账](22-panorama-results-and-optimization.md)保留旧批次 319 完成、首个 record 失败的证据；48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。新旧成绩不混合，目标二进制身份、稳定收益和系统瓶颈仍需核对。
 

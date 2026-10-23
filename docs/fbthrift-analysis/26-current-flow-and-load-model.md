@@ -1,9 +1,10 @@
 # 当前处理流程、线程交接与负载模型
 
-2026-10-23 更新：[31 章](31-20261023-poll-wire-retirement-analysis.md)覆盖 D 轮90项、wire前后12/20项及6项退役实验。
+**2026-10-23 F.2 更新：** [34 章](34-20261023-f2-performance-and-next.md)给出目标 `89bd640bf3` 的同批 before/after 吞吐、RTT、阶段区间、线程和 OS 分析。31 项功能及定向采集完成，但六项短链的 12 个端点仍为 0 completion。K4 的 timer 安排/迟到与 IO/worker 交接需分别计量，不能把 EventBase children 百分比视为阻塞时间，也不能将跨窗阶段相加为 RTT。Native 后续冷排空每次 `retire()` 最多 16 次 `wait_jfc`，只完成[本地验证](validation/20261023-retirement-notification-quota.json)，目标待验。
+
+此前 D/wire 更新：[31 章](31-20261023-poll-wire-retirement-analysis.md)覆盖 D 轮90项、wire前后12/20项及6项退役实验。
 默认轮询预算保留8；小包C1增加预算退化，K4 SEND有局部改善，部分64KiB离群伴随调度等待。
-2MiB wire局部优化未显示端到端收益。当前新增 owner-turn release 合并、已就绪RX链合并、退役通知/CQ进度修复；
-这些新增实现只有本地验证，目标机暂被占用。流程增补见本章8.2，源码合同见[14章](14-v2-transport-and-validation.md)和[15章](15-process-pool-and-short-connections.md)。
+2MiB wire局部优化未显示端到端收益。当时新增 owner-turn release 合并、已就绪RX链合并、退役通知/CQ进度修复，仅有本地验证；后续 F.2 的目标结果以上述 34 章为准。流程增补见本章8.2，源码合同见[14章](14-v2-transport-and-validation.md)和[15章](15-process-pool-and-short-connections.md)。
 
 源码基准：`3626c9fe2c4c403dd33f66deed01b937d075c4dc`，2026-10-22；函数/行号按此版本核对，图表示代码语义。该版目标结果现已回传，见[29章](29-20261023-performance-analysis.md)；本轮空poll scratch和元数据合槽增补见[14.9](14-v2-transport-and-validation.md#149-20261023-空轮询与-iobuf-元数据)。图的协议/线程/寿命语义保持适用。
 
@@ -222,7 +223,7 @@ on_read(Lease rx) {
 
 // 控制线程：退役时通知、CQ和flush都得到有界推进。
 set_jetty_error();
-consume_and_ack_notification_batch();
+consume_and_ack_notification_batches(/*max_sdk_calls=*/16); // F.2后的冷路径修改，目标待验
 poll_cq_batch(); flush_jetty_batch();
 if (cq_and_flush_drained && notification_fd_empty()) delete_resources_in_order();
 else retain_and_retry();
@@ -237,4 +238,4 @@ else retain_and_retry();
 
 大包SEND仍约516 WR/transport write，实际post约15.6 WR/次；RX链合并并不减少WR/协议头/lease数量。
 批量post、选择性CQE、直接READ/WRITE已经存在。自动按尺寸切mode会改变协议和资源承诺，当前仍按建链模式选择。
-K4小包的延迟不能全归CPU计算；调度、事件循环推进、write区间和补发间隙分别看，[31章](31-20261023-poll-wire-retirement-analysis.md)保留阶段数值与未知区间。
+K4小包的延迟不能全归CPU计算；调度、事件循环推进、write区间和补发间隙分别看。旧 D/wire 数据见[31章](31-20261023-poll-wire-retirement-analysis.md)，本轮 F.2 的负载、阶段及 timer 计数见[34.2–34.4](34-20261023-f2-performance-and-next.md#342-吞吐时延与cpu代价)，两批不能合并成重复样本。

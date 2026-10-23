@@ -28,8 +28,16 @@ GROUPS = {
                 ('serialize_cpu', 65536, 4, 1)),
     'large': (('serialize_cpu', 2097152, 1, 1),),
     'iobuf': (('echo_cpu', 65536, 4, 1), ('echo_evb', 65536, 4, 1)),
+    'small': (('serialize_cpu', 64, 1, 1),),
+    'multi': (('serialize_cpu', 64, 64, 4),),
+    'medium': (('serialize_cpu', 65536, 4, 1),),
 }
 TRANSPORTS = (('tcp', 'send'), ('urma', 'send'), ('urma', 'write_imm'), ('urma', 'read'))
+VARIANTS = {'tcp': ('tcp', 'send'), 'send': ('urma', 'send'),
+            'write_imm': ('urma', 'write_imm'), 'read': ('urma', 'read')}
+POLL_MODES = ('adaptive', 'busy')
+PRINT_SECTIONS = ('all', 'identity', 'cpu', 'transport', 'threads', 'app', 'os',
+                  'record', 'record-new', 'bpf-syscalls', 'bpf-offcpu')
 SAMPLING_FLAGS = {
     'server': {'enable_observer', 'noenable_observer', 'sample_every', 'profile_every',
                'scheduler_sample_every', 'profile_contexts', 'profile_records'},
@@ -41,9 +49,12 @@ def emit(event, **values):
     print(json.dumps({'event': event, **values}, ensure_ascii=False), flush=True)
 
 
-def desired(groups):
+def desired(groups, variants=None):
+    if variants is not None and (not variants or any(v not in VARIANTS for v in variants)):
+        raise ValueError('variants must select tcp/send/write_imm/read')
+    transports = TRANSPORTS if variants is None else tuple(VARIANTS[v] for v in variants)
     return {(transport, mode, *point) for group in groups for point in GROUPS[group]
-            for transport, mode in TRANSPORTS}
+            for transport, mode in transports}
 
 
 def coordinate(case):
@@ -51,9 +62,9 @@ def coordinate(case):
                                        'payload_bytes', 'inflight', 'connections'))
 
 
-def select(plan, groups):
+def select(plan, groups, variants=None):
     run.validate_plan(plan)
-    wanted = desired(groups)
+    wanted = desired(groups, variants)
     selected = {}
     for _, case in run.matrix({**plan, 'repeats': 1, 'randomize': False}):
         key = coordinate(case)
@@ -152,7 +163,18 @@ def validate_source_layer(plan, cases, layer):
                 raise ValueError(f'{layer}: application sampling must be explicitly disabled')
 
 
-def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None):
+def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None, variants=None,
+            poll_modes=None, print_sections=None):
+    if poll_modes is not None:
+        if (not poll_modes or any(mode not in POLL_MODES for mode in poll_modes)
+                or len(set(poll_modes)) != len(poll_modes)):
+            raise ValueError('poll-modes requires distinct adaptive/busy modes')
+        if polls_per_turn is not None:
+            raise ValueError('poll-modes and polls-per-turn are mutually exclusive')
+    if print_sections is not None and (not print_sections
+            or any(section not in PRINT_SECTIONS for section in print_sections)
+            or ('all' in print_sections and len(print_sections) != 1)):
+        raise ValueError('print-section requires supported sections; all must be selected alone')
     if output.resolve().is_relative_to(workflow.resolve()):
         raise ValueError('output must be outside the original workflow')
     if output.exists():
@@ -160,15 +182,21 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None):
     sources = saved_layers(workflow, layers, optional_layers=('diagnostic-control',))
     reference_layer = 'diagnostic-control' if 'diagnostic-control' in sources else layers[0]
     reference_directory, reference, reference_digest = sources[reference_layer]
-    reference_cases = select(reference, groups)
+    reference_cases = select(reference, groups, variants)
     validate_source_layer(reference, reference_cases, reference_layer)
+    if poll_modes is not None and not any(c['transport'] == 'urma' for c in reference_cases):
+        raise ValueError('poll-modes requires at least one selected URMA variant')
+    overrides = ([{'case_field': 'poll_mode', 'endpoint_flag': 'urma_poll_mode',
+                   'source_value': 'adaptive', 'values': list(poll_modes),
+                   'transports': ['urma'], 'roles': ['server', 'client']}]
+                 if poll_modes is not None else [])
     case_reference = canonical(reference_cases)
     contract_reference = canonical([workload_contract(reference, case) for case in reference_cases])
     plans, entries = {}, []
     namespace = 'focused-' + uuid.uuid4().hex
     for layer in layers:
         directory, source, digest = sources[layer]
-        cases = select(source, groups)
+        cases = select(source, groups, variants)
         # Preserve resource sizing and every case field, not just six coordinates.
         normalized = canonical(cases)
         if normalized != case_reference:
@@ -177,7 +205,16 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None):
         if canonical([workload_contract(source, case) for case in cases]) != contract_reference:
             raise ValueError(f'source layers differ in actual workload/host/timing parameters: '
                              f'{layer} vs {reference_layer}')
+        # Validate original cases and expanded workload/hosts before replacing
+        # either endpoint flag. Otherwise an override could mask source drift.
         plan = copy.deepcopy(source)
+        if poll_modes is not None:
+            cases = [{**case, 'poll_mode': mode} for case in cases
+                     for mode in (poll_modes if case['transport'] == 'urma'
+                                  else (case['poll_mode'],))]
+            for role in ('server', 'client'):
+                set_flag(plan, role, 'urma_poll_mode', '{poll_mode}')
+            plan['focused_overrides'] = copy.deepcopy(overrides)
         if polls_per_turn:
             cases = [{**case, 'polls_per_turn': polls} for case in cases
                      for polls in (polls_per_turn if case['transport']=='urma' else (8,))]
@@ -207,6 +244,10 @@ def prepare(workflow, output, groups, layers, repeats, polls_per_turn=None):
     for entry in entries:
         persist(output / entry['plan_relative'], plans[entry['id']])
     index = {'schema_version': 1, 'plans': entries, 'groups': groups,
+             'variants': list(variants) if variants is not None else list(VARIANTS),
+             'focused_overrides': overrides,
+             'source_contract_validated_before_override': True,
+             'print_sections': list(dict.fromkeys(print_sections or ['all'])),
              'workload_reference': {'suite': reference_layer,
                  'source_plan': str(reference_directory / 'plan.json'), 'source_sha256': reference_digest},
              'scope': 'Independent experiment; source workload preserved, current binaries run. Not a recovery or speedup verdict.',
@@ -241,13 +282,23 @@ def execute(output, index, command_runner=command):
             result = 2
             break
     # Still print actual partial evidence. Unstarted layers stay unstarted.
-    print_rc = command_runner([sys.executable, str(HERE / 'next_step.py'), 'print-workflow',
-        '--workflow', str(output), '--capture-tools', str(HERE)])
-    emit('focused_end', workflow=str(output), capture_status='failed' if result else 'completed', print_returncode=print_rc)
+    sections = index.get('print_sections', ['all'])
+    print_results = {}
+    for section in sections:
+        argv = [sys.executable, str(HERE / 'next_step.py'), 'print-workflow',
+                '--workflow', str(output), '--capture-tools', str(HERE)]
+        if section != 'all':
+            argv.extend(('--section', section))
+        print_results[section] = command_runner(argv)
+    print_rc = (next(iter(print_results.values())) if len(print_results) == 1
+                else 2 if any(print_results.values()) else 0)
+    emit('focused_end', workflow=str(output), capture_status='failed' if result else 'completed',
+         print_returncode=print_rc, print_sections=print_results)
     return 2 if result or print_rc else 0
 
 
-def print_existing(workflow, groups, layers, top, thread_limit, capture_tools=HERE):
+def print_existing(workflow, groups, layers, top, thread_limit, capture_tools=HERE, variants=None,
+                   max_bytes=1048576):
     import profile_terminal
     if active_runners(capture_tools):
         raise ValueError('owned run.py is active; wait before expanding saved profiles')
@@ -256,7 +307,7 @@ def print_existing(workflow, groups, layers, top, thread_limit, capture_tools=HE
     sources = saved_layers(workflow, layers)
     failed = False
     for layer, (directory, plan, _) in sources.items():
-        selected = {canonical(c) for c in select(plan, groups)}
+        selected = {canonical(c) for c in select(plan, groups, variants)}
         found = set()
         offset = 0
         for path in profile_terminal.run_paths(directory):
@@ -268,7 +319,7 @@ def print_existing(workflow, groups, layers, top, thread_limit, capture_tools=HE
                 found.add(key)
                 emit('focused_saved_run', layer=layer, offset=offset, run_id=record.get('run_id'))
                 rc = profile_terminal.print_report(directory, layer, offset, 1,
-                    max_bytes=1048576, top=top, thread_limit=thread_limit, symbol_chars=4096)
+                    max_bytes=max_bytes, top=top, thread_limit=thread_limit, symbol_chars=4096)
                 failed |= rc != 0
             offset += 1
         missing = len(selected - found)
@@ -282,37 +333,53 @@ def main(argv=None):
     parser.add_argument('workflow', type=Path)
     parser.add_argument('--output', type=Path)
     parser.add_argument('--group', action='append', choices=tuple(GROUPS))
+    parser.add_argument('--variant', action='append', choices=tuple(VARIANTS),
+                        help='select actual TCP or URMA mode; repeat to retain matched controls; default all four')
     parser.add_argument('--layers', default='diagnostic-control,app,perf-record')
     parser.add_argument('--repeats', type=int, default=3, help='uninstrumented repeats; profile layers each run once')
-    parser.add_argument('--polls-per-turn', help='explicit URMA sweep, e.g. 8,32,64; TCP runs once per point; all other policies preserved')
+    polling = parser.add_mutually_exclusive_group()
+    polling.add_argument('--polls-per-turn', help='explicit URMA sweep, e.g. 8,32,64; TCP runs once per point; all other policies preserved')
+    polling.add_argument('--poll-modes', help='controlled URMA mode comparison: adaptive,busy or one mode; inherited poll budget and idle fallback stay fixed; TCP is not duplicated')
+    parser.add_argument('--print-section', action='append', choices=PRINT_SECTIONS,
+                        help='post-execution print-workflow section; repeat to select sections; default all')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--execute', action='store_true')
     action.add_argument('--print-existing', action='store_true')
     parser.add_argument('--top', type=int, default=20)
     parser.add_argument('--thread-limit', type=int, default=8)
+    parser.add_argument('--max-bytes', type=int, default=1048576,
+                        help='per saved profile print budget, 4096..1048576; budget failure stays nonzero')
     parser.add_argument('--capture-tools', type=Path, default=HERE,
                         help='original runner tools to guard during read-only expansion')
     args = parser.parse_args(argv)
     groups = list(dict.fromkeys(args.group or ['hotpath']))
+    variants = list(dict.fromkeys(args.variant)) if args.variant is not None else None
     layers = args.layers.split(',')
     if (not layers or any(x not in LAYERS for x in layers) or len(set(layers)) != len(layers)
-            or not 1 <= args.repeats <= 20 or not 1 <= args.top <= 50 or not 1 <= args.thread_limit <= 128):
-        parser.error('valid distinct layers, repeats1..20, top1..50 and thread-limit1..128 required')
+            or not 1 <= args.repeats <= 20 or not 1 <= args.top <= 50 or not 1 <= args.thread_limit <= 128
+            or not 4096 <= args.max_bytes <= 1048576):
+        parser.error('valid distinct layers, repeats1..20, top1..50, thread-limit1..128 and max-bytes4096..1048576 required')
     layers = [layer for layer in LAYERS if layer in layers]
     try:
         polls = [int(x) for x in args.polls_per_turn.split(',')] if args.polls_per_turn else None
+        poll_modes = args.poll_modes.split(',') if args.poll_modes is not None else None
+        print_sections = list(dict.fromkeys(args.print_section)) if args.print_section else None
         if polls and (len(set(polls)) != len(polls) or not all(1 <= x <= 1024 for x in polls)):
             raise ValueError('polls-per-turn requires distinct integers in 1..1024')
         if args.print_existing:
-            if args.output or polls:
-                raise ValueError('--print-existing does not write plans or change polling policy')
-            return print_existing(args.workflow, groups, layers, args.top, args.thread_limit, args.capture_tools)
+            if args.output or polls or poll_modes is not None or print_sections is not None:
+                raise ValueError('--print-existing does not write plans/change polling policy/use post-execution print sections')
+            return print_existing(args.workflow, groups, layers, args.top, args.thread_limit,
+                                  args.capture_tools, variants, args.max_bytes)
         if args.output is None:
             raise ValueError('--output required for generation/execution')
         if args.execute and active_runners(HERE):
             raise ValueError('owned run.py is active; wait before starting focused experiments')
-        index = prepare(args.workflow, args.output, groups, layers, args.repeats, polls)
+        index = prepare(args.workflow, args.output, groups, layers, args.repeats, polls, variants,
+                        poll_modes=poll_modes, print_sections=print_sections)
         emit('focused_plan', output=str(args.output), groups=groups, layers=layers,
+             variants=index['variants'], focused_overrides=index['focused_overrides'],
+             print_sections=index['print_sections'],
              conditions=index['plans'][0]['conditions'], runs=index['process_pair_runs'],
              workload_seconds_lower_bound=index['workload_seconds_lower_bound'], execute=args.execute)
         return execute(args.output, index) if args.execute else 0

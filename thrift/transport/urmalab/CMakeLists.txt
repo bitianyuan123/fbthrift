@@ -9,7 +9,18 @@ include(GNUInstallDirs)
 add_library(fbthrift_urmalab_core ArenaMemory.cpp Core.cpp ProcessMemoryPool.cpp)
 add_library(UrmaLab::core ALIAS fbthrift_urmalab_core)
 target_compile_features(fbthrift_urmalab_core PUBLIC cxx_std_20)
+# Match the installed <urmalab/...> spelling for add_subdirectory consumers,
+# including exported source directories whose basename is not "urmalab".
+set(urmalab_public_headers Core.h ArenaMemory.h ProcessMemoryPool.h PollingPolicy.h
+  MemoryLayout.h FreeSlotBitmap.h)
+if(URMALAB_NATIVE)
+  list(APPEND urmalab_public_headers NativeProvider.h)
+endif()
+foreach(header IN LISTS urmalab_public_headers)
+  configure_file(${header} ${CMAKE_CURRENT_BINARY_DIR}/include/urmalab/${header} COPYONLY)
+endforeach()
 target_include_directories(fbthrift_urmalab_core PUBLIC
+  $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
 find_package(Threads REQUIRED)
@@ -63,7 +74,7 @@ if(URMALAB_INSTALL)
   install(FILES ${CMAKE_CURRENT_BINARY_DIR}/UrmaLabConfig.cmake
     ${CMAKE_CURRENT_BINARY_DIR}/UrmaLabConfigVersion.cmake DESTINATION ${urmalab_cmake_dir})
   install(FILES SDK.md LICENSE DESTINATION ${CMAKE_INSTALL_DATADIR}/urmalab)
-  install(DIRECTORY examples/consumer DESTINATION ${CMAKE_INSTALL_DATADIR}/urmalab/examples)
+  install(DIRECTORY examples/consumer examples/stream_consumer DESTINATION ${CMAKE_INSTALL_DATADIR}/urmalab/examples)
 endif()
 if(URMALAB_TESTS)
   enable_testing()

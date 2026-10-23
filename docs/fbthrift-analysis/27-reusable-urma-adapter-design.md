@@ -2,7 +2,11 @@
 
 核对日期：2026-10-23。跨项目源码基线仍为 fbthrift `3626c9fe2c`、Redis `d06076e7a`、ubs-comm `42aca4ad`、brpc `a7b16316`。
 本章保留接口草案；本轮已将现有 core/native 做成独立构建、安装、外部消费者可链接的 C++20 SDK 原型，实际产物和边界见[32章](32-independent-urma-sdk.md)。
-C ABI、第二应用迁移、通用对象API和共享CQ仍未实现；当前没有跨项目协议互通。测试机被占用，本轮仅本地实现和验证。
+C ABI、第二应用迁移、通用对象API和共享CQ仍未实现；当前没有跨项目协议互通。
+
+**2026-10-23 接口复审与 F.2 更新：** [33章](33-generic-sdk-redis-review.md)核对源码包、安装/嵌入消费者和真实 Redis GET/SET 接口。当前 `Core::write` 只接受由**同一个 Core**借出的 TX `Lease`；另一连接的 TX、RX lease 或任意已注册内存均不能直接提交。进程级注册池不改变这一所有权合同。独立 SEND 软件示例不运行 Redis、不使用设备；通用 C ABI、Redis `ConnectionType`/ae 桥和 Redis wire 互通均未交付。
+
+fbthrift 集成的 `89bd640bf3` 已完成 F.2 目标功能与性能采集，但六个短链条件的 12 个端点仍为 `retire_completions=0`，见[34章](34-20261023-f2-performance-and-next.md)。随后每次 Native 冷退役调用最多 16 次 `wait_jfc` 的修改仅有[本地验证](validation/20261023-retirement-notification-quota.json)，目标回收待验。以下分层和 C 接口仍为设计草案，不能用 fbthrift 集成功能通过代替第二应用或故障/长稳验收。
 
 可以复用状态机、注册池、批量提交、CQ、信用和退役；应用仍需适配连接、事件循环及内存所有权。只接 `read/write/close` 不会自动获得直接序列化到注册内存。
 
@@ -40,7 +44,7 @@ adapter_redis         ConnectionType, ae callbacks, SDS/source ownership
 adapter_other         application's connection, event loop and buffer contracts
 ```
 
-字节流和对象搬运共用 provider、注册池、CQ 和退役合同；framing/流信用与对象 descriptor/完成协议分别实现。第一阶段 core 仍可用 C++20；C 或 C++11/17 应用可经 C ABI 接入。C ABI 不暴露 STL、异常、C++ 虚表或 SDK 原生结构；配置带 `struct_size/abi_major/abi_minor`，未知必选字段拒绝。同源同工具链可直接使用 C++ 接口，但不代表跨编译器 ABI 稳定。
+字节流和对象搬运共用 provider、注册池、CQ 和退役合同；framing/流信用与对象 descriptor/完成协议分别实现。第一阶段 core 仍可用 C++20；C 或 C++11/17 应用计划经尚未实现的 C ABI 接入。C ABI 设计不暴露 STL、异常、C++ 虚表或 SDK 原生结构；配置带 `struct_size/abi_major/abi_minor`，未知必选字段拒绝。同源同工具链可直接使用 C++ 接口，但不代表跨编译器 ABI 稳定。
 
 设备后端与线上协议分别版本化。fbthrift 的 160 字节 `Endpoint`、UBL1/version 3，与 Redis endpoint/window 格式是不同合同；提取先保留，统一协议另定兼容矩阵。禁止直接传输 native struct/pointer/padding。
 
@@ -212,4 +216,4 @@ fbthrift 通过 [ResponseIOBufFactory.h](../../thrift/lib/cpp2/transport/core/Re
 
 验收结合采样与计数：无同步注册/资源创建、无未声明 staging/控制往返。故障覆盖部分接受、不确定返回、arm 竞态、最后 RX release、owner/peer 消失、异步错误和旧 epoch；不能证明安全退役时保留隔离容量，不强制 free。
 
-本轮已完成阶段1的软件包与依赖边界验证；原adapter与wire保持。目标同源A/B、设备故障/长稳尚未完成，阶段2–5不能标记为已交付。实际构建、源码归档、安装SDK与manifest见[32章](32-independent-urma-sdk.md)。
+本轮已完成阶段1的软件包与依赖边界验证；原adapter与wire保持。独立SDK在第二应用中的目标同源A/B、设备故障/长稳尚未完成，阶段2–5不能标记为已交付；fbthrift集成的F.2结果不替代这些门槛。实际构建、源码归档、安装SDK与manifest见[32章](32-independent-urma-sdk.md)，当前Redis接口复审及独立软件示例见[33章](33-generic-sdk-redis-review.md)。

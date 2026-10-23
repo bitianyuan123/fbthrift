@@ -103,6 +103,9 @@ void urmalab_shim_retire_fault(uint32_t operation, uint32_t count);
 void urmalab_shim_block_flush(int32_t enabled);
 // Inject a bounded notification count for the Jetty's send CQ.
 int32_t urmalab_shim_notify(uint32_t jetty_id, uint32_t count);
+// Limit the number returned by one SDK wait, independently of its requested
+// capacity. One models bonding with one ready physical JFCE; zero resets.
+void urmalab_shim_notification_batch_limit(uint32_t count);
 // Replace one entry of the next nonempty notification batch with nullptr.
 void urmalab_shim_null_notification(uint32_t batch_index);
 // The poll hook deliberately overwrites only opcode-valid fields, like the

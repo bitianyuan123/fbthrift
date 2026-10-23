@@ -43,6 +43,7 @@ uint64_t maxMessage = 65536;
 uint32_t maxRead = 268435456, maxWrite = 268435456;
 urma_jfc_t* notificationJfc = nullptr;
 uint32_t pendingNotifications = 0;
+uint32_t notificationBatchLimit = UINT32_MAX;
 uint32_t nullNotificationIndex = UINT32_MAX;
 urma_cr_t completion{};
 bool completionPending = false;
@@ -132,6 +133,7 @@ void urmalab_shim_reset() {
   maxMessage = 65536;
   maxRead = maxWrite = 268435456;
   notificationJfc = nullptr; pendingNotifications = 0;
+  notificationBatchLimit = UINT32_MAX;
   nullNotificationIndex = UINT32_MAX;
   completion = {}; completionPending = false;
   retireFault = retireFaultCount = 0;
@@ -638,7 +640,7 @@ int urma_wait_jfc(urma_jfce_t* jfce, uint32_t capacity, int timeout, urma_jfc_t*
     (void)eventfd_read(jfce->fd, &ignored);
     check(eventfd_write(jfce->fd, 1) == 0);
   }
-  auto n = std::min(capacity, pendingNotifications);
+  auto n = std::min({capacity, pendingNotifications, notificationBatchLimit});
   for (uint32_t i = 0; i < n; ++i)
     out[i] = i == nullNotificationIndex ? nullptr : notificationJfc;
   if (n) nullNotificationIndex = UINT32_MAX;
@@ -673,6 +675,10 @@ int32_t urmalab_shim_notify(uint32_t id, uint32_t count) {
 void urmalab_shim_null_notification(uint32_t index) {
   std::lock_guard guard(mutex);
   nullNotificationIndex = index;
+}
+void urmalab_shim_notification_batch_limit(uint32_t count) {
+  std::lock_guard guard(mutex);
+  notificationBatchLimit = count ? count : UINT32_MAX;
 }
 void urmalab_shim_completion(uint64_t id, uint32_t bytes, uint32_t receive,
     uint32_t opcode, uint64_t immediate, uint32_t status) {

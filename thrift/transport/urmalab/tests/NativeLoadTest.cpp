@@ -53,6 +53,8 @@ void checkRetirementDiagnostics(const char* path, void* library) {
   auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
   auto fault = symbol<decltype(&urmalab_shim_retire_fault)>(library, "urmalab_shim_retire_fault");
   auto notify = symbol<decltype(&urmalab_shim_notify)>(library, "urmalab_shim_notify");
+  auto notificationLimit = symbol<decltype(&urmalab_shim_notification_batch_limit)>(
+      library, "urmalab_shim_notification_batch_limit");
   auto blockFlush = symbol<decltype(&urmalab_shim_block_flush)>(library, "urmalab_shim_block_flush");
   NativeConfig native;
   native.library = path; native.device = "urmalab-test-only";
@@ -121,7 +123,7 @@ void checkRetirementDiagnostics(const char* path, void* library) {
         CHECK(after.retireNotifyFdReady == baseline.retireNotifyFdReady + 2);
       }
     }
-    for (unsigned scenario = 0; scenario < 5; ++scenario) {
+    for (unsigned scenario = 0; scenario < 6; ++scenario) {
       auto provider = makeNativeProvider(native, pool);
       CHECK(provider->preparePool(memory->region(0), config.connection));
       const auto endpoint = provider->endpoint();
@@ -163,11 +165,34 @@ void checkRetirementDiagnostics(const char* path, void* library) {
         CHECK(!retirement.get()); // New notification races the retirement worker.
         CHECK(stat(SHIM_LIVE_OBJECTS) == live);
         CHECK(provider->retire());
-      } else {
+      } else if (scenario == 4) {
         fault(SHIM_RETIRE_WAIT_INTERRUPTED, 1);
         CHECK(provider->retire()); // Independent FD proof, not errno, establishes emptiness.
         CHECK(pool->snapshotStats().retireWaitInterrupted == baseline.retireWaitInterrupted + 1);
         CHECK(pool->snapshotStats().retireNotifyFdEmpty == baseline.retireNotifyFdEmpty + 1);
+      } else {
+        // Bonding may return one event even though the caller requested 16.
+        // A short positive batch must not force another service sleep, but
+        // a large backlog must also not monopolize the retirement worker.
+        notificationLimit(1);
+        CHECK(notify(get32(endpoint.data() + 28), 35) == 0);
+        const auto waits = stat(SHIM_WAIT_CALLS), acks = stat(SHIM_ACKED_EVENTS);
+        const auto polls = stat(SHIM_POLL_CALLS), flushes = stat(SHIM_FLUSH_CALLS);
+        for (unsigned attempt = 1; attempt <= 2; ++attempt) {
+          CHECK(!provider->retire());
+          CHECK(stat(SHIM_WAIT_CALLS) == waits + 16 * attempt);
+          CHECK(stat(SHIM_ACKED_EVENTS) == acks + 16 * attempt);
+          CHECK(stat(SHIM_POLL_CALLS) == polls + attempt);
+          CHECK(stat(SHIM_FLUSH_CALLS) == flushes + attempt);
+          CHECK(stat(SHIM_LIVE_OBJECTS) == live);
+        }
+        CHECK(provider->retire());
+        CHECK(stat(SHIM_WAIT_CALLS) == waits + 35);
+        CHECK(stat(SHIM_ACKED_EVENTS) == acks + 35);
+        CHECK(pool->snapshotStats().retireWaitEvents == baseline.retireWaitEvents + 35);
+        CHECK(pool->snapshotStats().retireNotifyFdReady == baseline.retireNotifyFdReady + 2);
+        CHECK(pool->snapshotStats().retireNotifyFdEmpty == baseline.retireNotifyFdEmpty + 1);
+        notificationLimit(0);
       }
       CHECK(pool->snapshotStats().retireCompletions == ++completed);
     }
@@ -183,13 +208,15 @@ void checkRetirementDiagnostics(const char* path, void* library) {
       CHECK(pool->snapshotStats().retirePending[size_t(Stage::PeerQuiescence)] == 2);
     }
     first->peerQuiesced();
-    CHECK(notify(get32(endpoint.data() + 28), 19) == 0);
+    CHECK(notify(get32(endpoint.data() + 28), 257) == 0);
     CHECK(!first->retire());
     CHECK(pool->snapshotStats().retirePending[size_t(Stage::PeerQuiescence)] ==
         (mode == TransferMode::Send ? 0 : 1));
     CHECK(pool->snapshotStats().retirePending[size_t(Stage::NotificationEmpty)] == 1);
-    CHECK(first->retire());
+    // Other providers can retire while the first still has queued records.
     second->peerQuiesced(); CHECK(second->retire());
+    CHECK(pool->snapshotStats().retirePending[size_t(Stage::NotificationEmpty)] == 1);
+    CHECK(first->retire());
     const auto after = pool->snapshotStats();
     CHECK(after.retireCompletions == completed + 2);
     CHECK(std::accumulate(after.retirePending.begin(), after.retirePending.end(), 0ULL) == 0);
@@ -198,6 +225,7 @@ void checkRetirementDiagnostics(const char* path, void* library) {
   }
   std::cout << "native retirement diagnostics: 3 modes, 12 injected blockers twice, "
                "notification/CQ progress, post-flush arrival, invalid FD, peer proof, "
+               "one-event SDK batches, bounded backlog drain, other-provider progress, "
                "stage transitions and retry recovery passed\n";
 }
 void checkProcessPoolAbi(const char* path, void* library) {
@@ -844,7 +872,7 @@ void checkNativeAbi(const char* path) {
       CHECK(stat(SHIM_UNREGISTER_CALLS) == 0); // Exported window still reachable.
     }
     provider->peerQuiesced();
-    CHECK(notify(jettyId, 19) == 0);
+    CHECK(notify(jettyId, 257) == 0);
     CHECK(!provider->retire()); // No delete while unconsumed SDK events remain.
     CHECK(provider->retire()); // Final FD readiness proves the short batch emptied the channel.
     CHECK(stat(SHIM_UNREGISTER_CALLS) == stat(SHIM_REGISTER_CALLS));

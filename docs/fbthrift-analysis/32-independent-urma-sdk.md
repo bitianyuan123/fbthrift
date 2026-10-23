@@ -5,6 +5,8 @@
 这是 **Linux C++20 core/native SDK 原型**；没有新增稳定 C ABI，也没有迁移 Redis 现有协议。
 本地验证与目标设备验证分别记录在[验证清单](validation/20261023-modular-optimization.json)。
 
+后续审阅见[33章：构建、独立消费者与Redis差距](33-generic-sdk-redis-review.md)。已修复源码嵌入时的公共头路径，新增字节流/背压/跨线程释放软件例子；F.2目标性能与仍未通过的资源退役见[34章](34-20261023-f2-performance-and-next.md)。这两项不能由旧SDK构建检查代替。
+
 ## 32.1 可独立的部分和必须留给应用的部分
 
 ![交付边界与依赖](diagrams/32-01-sdk-boundary.svg)
@@ -61,6 +63,8 @@ API 没有隐藏新工作线程来替应用 poll。`RetirementService` 是单独
 `Core::progress()` 的内层 guard 保留单次 API 的行为；显式 `ProgressBatch` 必须在返回事件循环或睡眠前结束。
 `hasContiguousRead()` 只查询 owner 已持有且连续的 Ready 数据，不执行 poll、不包含 FIN、不允许跨线程调用。
 
+`Core::write()`当前只接受**同一个Core分配的TX Lease**，不是任意已注册地址；同进程池中的其他Core lease、RX lease和Redis注册SDS不能直接作为输入。所有返回路径都会消费传入lease，拒绝时回调可能同步触发；`Ok`也不代表WR已post或对端业务完成。`Unposted`操作由Core保留，调用方必须保证后续有界推进，并处理可能同步发生的回调重入，详见33章的实际示例与源码位置。
+
 应用至少需要六个接入点：
 
 1. **连接/控制面**：解析地址、认证 peer/domain、异步交换 Endpoint、把失败映射到应用错误。当前 hello 并未提供加密认证。
@@ -116,6 +120,7 @@ python3 tools/urma-package/package.py --output /tmp/urma-native-unique --build -
 | `manifest.json` | Git基点、dirty状态、逐文件SHA256、平台、编译器、配置、SDK头hash、制品hash和验证范围 |
 | `configure/build/ctest/install/consumer-*.log` | 失败定位及本地验收结果；迁移安装目录后只按 CMAKE_PREFIX_PATH 找库 |
 | [consumer](../../thrift/transport/urmalab/examples/consumer/main.cpp) | 独立头与链接闭包、池借还、Native加载错误验证；不是RPC benchmark |
+| [stream_consumer](../../thrift/transport/urmalab/examples/stream_consumer/main.cpp) | 两端Core、小池、Unposted重试、worker最后RX释放与关闭；软件provider，不是Redis协议实现或设备性能测试 |
 
 使用者只需安装目录：
 
@@ -126,6 +131,7 @@ target_link_libraries(my_application PRIVATE UrmaLab::native)
 
 详细离线构建、core-only 和接口限制见[SDK.md](../../thrift/transport/urmalab/SDK.md)及[打包入口](../../tools/urma-package/README.md)。
 测试通过仅证明指定软件合同和依赖边界；x86 包不能直接部署到 AArch64，SDK shim 不能替代真实设备验证。
+本轮另覆盖`<urmalab/Core.h>`的build-tree嵌入、安装与迁移消费；逐项结果见[SDK/Redis复审验证](validation/20261023-sdk-redis-review.json)。不要求调用方保留源码目录名为`urmalab`。
 
 ## 32.5 第二个应用接入与后续独立发布
 

@@ -3,8 +3,8 @@
 本文提炼 fbthrift 和 Redis 适配中已经遇到的问题，供后续应用使用。性能目标是减少每次有效业务操作的 CPU 工作、复制、完成发现延迟和不必要交接，并明确占用的核、注册内存及连接资源。低开销传输不自动消除应用分配、序列化和调度成本。
 
 源码审阅基线为 fbthrift `3626c9fe2c`、平级 Redis `d06076e7a`；10月23日后续实测见[29](29-20261023-performance-analysis.md)、[30](30-20261023-focused-performance-analysis.md)、[31](31-20261023-poll-wire-retirement-analysis.md)。
-全景与A–E定向已完成，包括客户端BPF；scratch/元数据合槽/wire补丁已回传目标结果。最新owner-turn/RX链/退役进度修复只有本地验证。
-Redis实测来自各自固定负载和窗口，不做跨应用速度排名。用户已开始新修复的F.2，结果尚未回传；本地分析没有远程操作。
+全景、A–E和F.2均已完成，包括历史客户端BPF。F.2的owner-turn/RX链组合多数SEND点约提高3.5%，资源退役仍未通过；本轮新增有界多批通知排空只有本地验证。[新实测34](34-20261023-f2-performance-and-next.md)
+Redis实测来自各自固定负载和窗口，不做跨应用速度排名。本轮用独立字节流消费者和Redis GET/SET存储合同再次审查通用方法与SDK，[具体结果33](33-generic-sdk-redis-review.md)；没有远程操作或新的Redis设备实验。
 
 1256补打印另说明两条检查不能省略：报表源码更新不等于实际调用了新reporter，应打印导入文件路径、版本、哈希及预算；同内核/boot也不等于同内存环境，wire前后两端MemTotal各少4GiB，而HugeTLB总量不变。应保留环境差异与未知原因，不把原始Available0解释成耗尽、不把亚百分比变化归功于补丁。[证据与内核计算](31-20261023-poll-wire-retirement-analysis.md#317-1256补充旧os重复打印与内存状态变化)
 
@@ -364,3 +364,29 @@ failure_matrix:
 
 复用软件测试也要复用负向场景：回调重入、Unposted后无新CQE、未知接受范围、最后跨线程release、arm竞态、通知/CQ互相推进、旧epoch、注册池耗尽、远端死亡与不确定DMA隔离。
 已实现的独立交付与下一阶段接口见[32章](32-independent-urma-sdk.md)。后续目标操作以[19章](19-performance-diagnostics-workflow.md)为单一入口；旧全量日志不重跑，缺失原件优先只读补打印。
+
+## 14. 用F.2与第二个消费者复审方法
+
+上述方法可以借鉴，但“有连接抽象和IOBuf”只是入口条件。必须继续核验每个API的输入所有权、可重试状态、事件来源与最终释放条件。本轮新场景没有验证一个通用Redis适配器；它暴露并修复了一处源码集成问题，也暴露了现有Core API与Redis对象路径的差距。
+
+| 新场景/实测 | 对原方法的检验 | 可执行的规则与本轮处理 |
+|---|---|---|
+| F.2小包K4低生命周期CPU、约50万次timer请求，均值约89–95µs | 只看CPU热点不能解释等待；生命周期CPU不是15秒CPU | 先复用已存record，再以同条件adaptive/busy各3次control证伪；不重复全景 |
+| 退役wait请求16，实际每次只返回1且FD持续ready | “批量API”不保证实际批量；通知进度与DMA安全仍须分别证明 | 按调用次数限额，一轮最多16次wait，仍推进CQ/flush并最终独立判空；原6条件验收 |
+| 独立consumer可安装链接，改目录名后add_subdirectory失败 | 安装包成功不代表源码包可嵌入 | 修复build-tree公共头路径；同时测安装、迁移和嵌入方式 |
+| 模拟GET/SET字节流、Unposted、worker最后RX释放、关闭取消与持有RX跨Core析构 | 应用事件源与lease寿命可以脱离Folly/Thrift验证 | 新软件例子用小池与背压覆盖合同，不把模拟device copy称为DMA零拷贝或性能结果 |
+| Redis GET发送已存在的注册对象 | 同为注册内存，不代表现有Core接受该来源 | 当前write只接收同Core的TXLease；新增external registered source/pin API前不能承诺直接借用Redis对象 |
+| Redis SET把注册接收内存变成DB长期对象 | 最后引用正确不等于容量可持续；有限RX窗口会被长期占用 | RX credit与DB对象池须分开管理；选择物化、对象池或直接READ合同并计量代价 |
+| Redis ae/AOF、ConnectionType短写、fork与主线程对象销毁 | C++ transport返回值不能直接套C连接层语义 | C桥、待发队列、AOF阶段、PID检查和主线程source release均需独立适配/故障测试 |
+
+建议以五项结果交付，而不是笼统标为“已通用”：
+
+```text
+method_review       = 业务、执行、存储和失败合同明确
+library_reuse       = 不依赖原应用，可构建/安装/嵌入并有独立软件消费者
+application_adapter = 对应应用API、控制面、事件、对象寿命与错误映射已实现
+device_validation   = 目标SDK/设备、双机功能、退出与资源回收通过
+performance_result  = 同业务/身份/资源条件下的收益与代价实测
+```
+
+本次core/native达到独立软件复用层；fbthrift已有应用适配与设备业务结果，退役仍是未通过项；Redis尚没有接入这个SDK的应用适配。原Redis URMA实现的既有验收继续有效，不能算作新库迁移验收。接口的负向测试和资源归还结果，应与吞吐数字一起成为后续应用的交付条件。

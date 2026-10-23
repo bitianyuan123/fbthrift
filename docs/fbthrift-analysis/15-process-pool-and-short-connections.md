@@ -2,6 +2,8 @@
 
 本章对应 2026-10-20 夜间的工程修改，取代第 14 章“每连接独立 arena/segment”作为唯一实现的描述。保留独立连接模式用于对照；共享模式由 `--urma_process_pool=1` 启用。真实 UB 设备结果与本地软件验证分别记录，不用软件模拟的耗时推断硬件建链收益。
 
+**2026-10-23 F.2 状态更新：** 目标 `89bd640bf3` 的六个短链条件已完成 RPC 与采集，但 12 个端点 `retire_completions` 仍为 0，通知 FD 持续 ready；不能按 RPC 退出 0 验收池窗口回收。[34.5](34-20261023-f2-performance-and-next.md#345-退役没有通过从cq推进收敛到通知积压)保留新计数和版本证据。后续每次冷退役调用最多 16 次 SDK wait 的排空修改仅完成本地验证，目标效果待验；本章新增15.12节，15.10–15.11 保留此前实验和修改记录。
+
 ## 15.1 规模与容量
 
 有 N 个进程，每对进程一条双向连接时，每进程持有 N-1 个连接端点，全局 N(N-1)/2 条连接、N(N-1) 个端点。若双方各自发起独立连接，数量还会增加。改成进程池不会消除 Jetty、CQ、连接状态等随端点数量增长的开销。
@@ -419,3 +421,29 @@ server最终停止后应观察到active/pending/quarantine回到0；client末快
 若provider已退役而窗口仍在，才继续检查外部引用。若仍停在通知阶段，用新SDK返回分类和
 FD结果确定下一步；不得为了通过验收强制归还窗口。六项成功之后仍需持续短链和故障测试，
 不能从5轮推断网状拓扑和长时间运行已经通过。
+
+## 15.12 F.2之后每次退役调用的通知排空限额
+
+F.2 已执行 15.11 的六条件复测，目标制品来自 `89bd640bf3`。12 个端点均为
+`retire_completions=0`，且 `retire_attempts == retire_wait_calls == retire_wait_events == retire_notify_fd_ready`。
+server 的 20 个窗口全部仍在用/隔离；client 末快照仍有 20 个在用、16 个隔离。
+该证据指向通知持续可读，不能改写为“provider 已退役，只等外部引用”；完整数据见[34.5](34-20261023-f2-performance-and-next.md#345-退役没有通过从cq推进收敛到通知积压)。
+
+后续修改把每个 provider 的一次冷 `retire()` 调用从一个 SDK 通知批次改为最多 16 个，
+每批请求上限仍为 16 条。短批次不等于已空；仅在返回正数且 FD 仍可读时继续下一次 wait。
+用调用次数限额确保其他 provider 和 CQ/flush 得到推进，不修改热 `consumeEvents()` 的单次调用合同。
+
+```cpp
+// 伪代码：对应 NativeProvider::retire，非热路径轮询预算。
+drain_and_ack_notifications(/*max_wait_calls=*/16, /*max_events_per_wait=*/16);
+poll_cq_one_bounded_batch();
+flush_jetty_one_bounded_batch();
+if (!peer_quiesced || !cq_drained || !flush_drained || !notification_fd_empty())
+  return retain_and_retry;
+delete_in_dependency_order();
+```
+
+[本地验证](validation/20261023-retirement-notification-quota.json)包括 Release 与 ASAN/UBSAN 各 2/2，
+35 条单次返回一条的积压分为 16+16+3 次调用排空；257 条积压仍允许另一 provider 在轮次间完成。
+恢复旧限额 1 或扩大为 32 的变异均被回归拒绝。错误/重试返回、最终 FD 判空和 DMA 安全前提保留。
+**这次修改尚未目标验收。** 下一步仍先运行原六条件并验资源回落，不据本地排空测试宣称短链长稳通过。

@@ -23,6 +23,7 @@ FILES = [
     'ProcessMemoryPool.cpp', 'ProcessMemoryPool.h', 'PollingPolicy.h',
     'FreeSlotBitmap.h', 'MemoryLayout.h', 'NativeProvider.cpp', 'NativeProvider.h',
     'examples/consumer/CMakeLists.txt', 'examples/consumer/main.cpp',
+    'examples/stream_consumer/CMakeLists.txt', 'examples/stream_consumer/main.cpp',
     *('tests/' + name for name in (
         'ArenaMemoryTest.cpp', 'FreeSlotBitmapTest.cpp', 'CoreTest.cpp',
         'ProcessPoolTest.cpp', 'PollingPolicyTest.cpp', 'FakeProvider.cpp',
@@ -109,6 +110,32 @@ def build(output, source, manifest, *, urma_include=None, shared=False, jobs=4, 
     command(consumer_args, output / 'consumer-configure.log')
     command(['cmake', '--build', consumer, '--parallel', jobs], output / 'consumer-build.log')
     command(['ctest', '--test-dir', consumer, '--output-on-failure'], output / 'consumer-ctest.log')
+    stream_consumer = output / 'stream-consumer-build'
+    stream_args = ['cmake', '-S', relocated / 'share/urmalab/examples/stream_consumer',
+                   '-B', stream_consumer, f'-DCMAKE_PREFIX_PATH={relocated}']
+    if cxx: stream_args.append(f'-DCMAKE_CXX_COMPILER={cxx}')
+    command(stream_args, output / 'stream-consumer-configure.log')
+    command(['cmake', '--build', stream_consumer, '--parallel', jobs], output / 'stream-consumer-build.log')
+    command(['ctest', '--test-dir', stream_consumer, '--output-on-failure'], output / 'stream-consumer-ctest.log')
+    # The same public include spelling must work before installation too.
+    embedding = output / 'build-tree-project'
+    embedding.mkdir()
+    (embedding / 'CMakeLists.txt').write_text(
+        'cmake_minimum_required(VERSION 3.24)\n'
+        'project(UrmaLabEmbedding LANGUAGES CXX)\n'
+        'set(URMALAB_TESTS OFF CACHE BOOL "" FORCE)\n'
+        'set(URMALAB_INSTALL OFF CACHE BOOL "" FORCE)\n'
+        'add_subdirectory("${URMALAB_SOURCE}" sdk)\n'
+        'add_subdirectory("${URMALAB_SOURCE}/examples/stream_consumer" consumer)\n'
+        'enable_testing()\n'
+        'add_test(NAME embedded_stream_contract COMMAND urma_stream_consumer)\n')
+    embedded_build = output / 'build-tree-build'
+    embed_args = ['cmake', '-S', embedding, '-B', embedded_build,
+                  f'-DURMALAB_SOURCE={source}', '-DCMAKE_BUILD_TYPE=RelWithDebInfo']
+    if cxx: embed_args.append(f'-DCMAKE_CXX_COMPILER={cxx}')
+    command(embed_args, output / 'build-tree-configure.log')
+    command(['cmake', '--build', embedded_build, '--parallel', jobs], output / 'build-tree-build.log')
+    command(['ctest', '--test-dir', embedded_build, '--output-on-failure'], output / 'build-tree-ctest.log')
     # Exported build paths and proprietary SDK headers must not leak into the
     # package dependency closure. Relative shared-library symlinks are valid.
     for path in relocated.rglob('*.cmake'):
@@ -123,7 +150,7 @@ def build(output, source, manifest, *, urma_include=None, shared=False, jobs=4, 
                     cxx_compiler=compiler, cxx_compiler_version=compiler_version,
                     sdk_header_sha256={str(p.relative_to(urma_include)): digest(p)
                                        for p in sorted(urma_include.rglob('*.h'))} if native else {},
-                    test_scope='deterministic core tests, optional native ABI shim, installed external consumer; no device/ARM performance claim')
+                    test_scope='deterministic core tests, optional native ABI shim, build-tree and installed external consumers including RESP-shaped SEND, Unposted retry, cross-thread RX release and retained-window close; no Redis integration/device/ARM performance claim')
     save(relocated / 'BUILD.json', manifest)
     return relocated
 

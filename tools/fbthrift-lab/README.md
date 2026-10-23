@@ -516,11 +516,24 @@ Rocket SETUP/RPC，TCP 本地 close 和 URMA 协议关闭回调也不是同一�
 
 [30章](../../docs/fbthrift-analysis/30-20261023-focused-performance-analysis.md)读取四份A–C终端日志，
 `focused_terminal_analysis.py`按source/run identity区分control、app、OS和record，不合并P99。
-D轮询8/32/64正在执行，当前不要更新目标工具、二进制或启动并行负载。
+D轮询8/32/64与F.2均已完成。当前只按19章G做定向验收，更新前检查无活动runner且测试资源空闲。
 
 `retirement_workflow.py SAVED_WORKFLOW --output NEW_DIRECTORY`只生成6项计划：
 原v3-churn/churn-pause中K4、共享池、prepared0的SEND/WRITE/READ，保持原连接轮数、pause和业务合同。
 显式`--execute`串行运行、打印identity和池数值，首个runner失败后停止后续计划；源目录/原件不改。
 新诊断字段`retire_pending_*`为gauge，`retire_blocked_*`/attempts/completions为累计counter，缺失不补零。
 内存读取真实`HugetlbPages`，与smaps的Hugetlb字段分别呈现、不相加。
-[操作及生命周期](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)给出D结束后衔接步骤。
+[操作及生命周期](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)给出当前六项退役验收与定向打印步骤。
+
+
+### 2026-10-23 F.2后的小规模对照
+
+`focused_workflow.py`保留原计划的业务、资源、主机和窗口合同，先验证各采集层一致性，再应用明确记录的覆盖：
+
+- `--group small|multi|medium|large`分别选64B/C1/K1、64B/C64/K4、64KiB/C4/K1、2MiB/C1/K1；原`hotpath`仍是前三项。
+- `--variant tcp|send|write_imm|read`可重复，默认四种；`--print-existing`也可据此只读选中原件。
+- `--poll-modes adaptive,busy`仅用于生成/执行新计划，可取单项子集；与`--polls-per-turn`互斥，TCP-only时拒绝。选中的URMA按mode展开，TCP不重复。
+- `--print-section identity --print-section cpu --print-section transport --print-section threads`只控制新工作流结束后的终端节，原始采集不删减；默认仍all。`--print-existing`不接受此覆盖。
+- `--max-bytes 131072`限制每个旧record的打印预算；省略/缺项与非零退出保留，不能静默称为完整。
+
+当前`multi + send + adaptive,busy + diagnostic-control + repeats3`恰好6run，无app/stat/record/BPF。生成器不自动运行，只有`--execute`才执行。实际路径、一次执行块、窗口下界和错误处理见[指南G](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)；已有记录只展开7个条件。工具专项覆盖见[24项验证](../../docs/fbthrift-analysis/validation/20261023-focused-selection.json)。

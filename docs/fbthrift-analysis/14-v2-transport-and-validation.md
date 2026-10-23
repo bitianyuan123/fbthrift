@@ -4,7 +4,9 @@
 
 实现入口：[Core.h](../../thrift/transport/urmalab/Core.h)、[Core.cpp](../../thrift/transport/urmalab/Core.cpp)、[NativeProvider.cpp](../../thrift/transport/urmalab/NativeProvider.cpp)、[UrmaAsyncTransport.cpp](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)。
 
-2026-10-22 在已有批量/预注册合同上增加提交游标、常驻 scratch 和 CQ 通知消费优化，见 14.7；[最新测量](24-20261022-performance-analysis.md)属于改前二进制，不是这些改动的收益验证。
+**2026-10-23 F.2 状态更新：** `89bd640bf3` 的 owner-turn、RX 合链和退役推进修改已完成目标构建、31 项功能及定向性能采集，详见[34 章](34-20261023-f2-performance-and-next.md)。SEND 组合修改在四类负载的吞吐中位提高约 3.3%–3.6%，不能拆分成各补丁独立收益；六项短链实验的 12 个端点仍为 `retire_completions=0`。随后新增的 Native 冷退役通知排空，在每个 provider 的一次 `retire()` 调用中最多执行 16 次 `wait_jfc`，继续推进 CQ/flush，最终独立判空后才允许删除。该新增修改仅完成[本地验证](validation/20261023-retirement-notification-quota.json)，目标验收待执行；资源合同补充见[15.12](15-process-pool-and-short-connections.md#1512-f2之后每次退役调用的通知排空限额)。以下各节保留各自开发时的测量与验证状态。
+
+2026-10-22 在已有批量/预注册合同上增加提交游标、常驻 scratch 和 CQ 通知消费优化，见 14.7；[该轮测量](24-20261022-performance-analysis.md)属于改前二进制，不是这些改动的收益验证。
 
 ## 14.1 配置、建链与内存布局
 
@@ -449,4 +451,4 @@ error路径释放尚未交付链；普通不可移动读回调仍走原`getReadB
 Release与ASan/UBSan均通过，Folly依赖仍不是全库sanitizer构建。
 [微基准](validation/20261023-progress-batch/README.md)显示独立单次API约增加6ns，
 8次/轮的空FakeProvider中位改善不足1ns且有主机噪声；RMW次数减少不等于全场景CPU或RPC性能改善。
-目标C1、idle恢复、event、K4与大包的收益/退化仍待验证。
+上述为 F.2 前的软件验证记录。F.2 已补 adaptive/timer 下 C1、K4 与大包的组合收益/退化，见[34.2](34-20261023-f2-performance-and-next.md#342-吞吐时延与cpu代价)；独立 idle 恢复、event 策略和各补丁消融不因此视为已验收。

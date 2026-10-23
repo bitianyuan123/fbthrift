@@ -68,6 +68,46 @@ class FocusedTests(unittest.TestCase):
         duplicate=copy.deepcopy(plan);duplicate['cases'].append(selected[0])
         with self.assertRaisesRegex(ValueError,'ambiguous'):focus.select(duplicate,['large'])
 
+    def test_targeted_variants_preserve_actual_cases_and_control_repeats(self):
+        index = focus.prepare(self.source, self.output, ['medium', 'large'],
+                              ['diagnostic-control', 'app'], 3, variants=['tcp', 'send'])
+        self.assertEqual(index['process_pair_runs'], 16)  # 4*3 control +4 app
+        self.assertEqual(index['variants'], ['tcp', 'send'])
+        for entry in index['plans']:
+            plan = json.loads((self.output / entry['plan_relative']).read_text())
+            self.assertEqual(len(plan['cases']), 4)
+            self.assertEqual({focus.coordinate(c)[:2] for c in plan['cases']},
+                             {('tcp', 'send'), ('urma', 'send')})
+            self.assertTrue(all(c in self.plans[entry['suite']]['cases'] for c in plan['cases']))
+        self.assertEqual(len(focus.select(self.plans['app'], ['multi'], ['read'])), 1)
+        for bad in ([], ['unknown']):
+            with self.assertRaisesRegex(ValueError, 'variants'):
+                focus.select(self.plans['app'], ['large'], bad)
+
+    def test_targeted_saved_print_keeps_real_offset_and_never_executes(self):
+        folder = self.source / 'results/v2-perf-record'
+        cases = focus.select(self.plans['perf-record'], ['large'])
+        for i, case in enumerate(cases):
+            path = folder / f'{i:04}-saved'
+            path.mkdir()
+            (path / 'run.json').write_text(json.dumps({'run_id': path.name,
+                'parameters': case, 'effective_plan': self.plans['perf-record']}))
+        target = next(i for i, c in enumerate(cases) if c['transport'] == 'urma' and c['transfer_mode'] == 'send')
+        before = {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()}
+        with patch.object(focus, 'active_runners', return_value=[]), \
+                patch.object(focus, 'execute') as execute, \
+                patch('profile_terminal.print_report', return_value=0) as printer, \
+                contextlib.redirect_stdout(io.StringIO()):
+            rc = focus.main([str(self.source), '--group', 'large', '--variant', 'send',
+                             '--layers', 'perf-record', '--print-existing', '--top', '10',
+                             '--max-bytes', '131072'])
+        self.assertEqual(rc, 0)
+        execute.assert_not_called()
+        self.assertEqual(printer.call_count, 1)
+        self.assertEqual(printer.call_args.args[2:4], (target, 1))
+        self.assertEqual(printer.call_args.kwargs['max_bytes'], 131072)
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()})
+
     def test_poll_sweep_changes_only_explicit_budget_and_never_repeats_tcp_variants(self):
         index=focus.prepare(self.source,self.output,['hotpath'],['diagnostic-control'],3,[8,32,64])
         self.assertEqual(index['process_pair_runs'],90)
@@ -81,6 +121,150 @@ class FocusedTests(unittest.TestCase):
             plain=dict(case);plain.pop('polls_per_turn')
             self.assertIn(plain,source['cases'])
         self.assertEqual(plan['profile'],source['profile'])
+
+    def test_poll_modes_cli_generates_exactly_six_multi_send_runs(self):
+        before = {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()}
+        args = [str(self.source), '--output', str(self.output), '--group', 'multi',
+                '--variant', 'send', '--poll-modes', 'adaptive,busy',
+                '--layers', 'diagnostic-control', '--repeats', '3']
+        with patch.object(focus, 'execute') as execute, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main(args), 0)
+        execute.assert_not_called()
+        index = json.loads((self.output / 'workflow-index.json').read_text())
+        self.assertEqual(index['process_pair_runs'], 6)
+        self.assertTrue(index['source_contract_validated_before_override'])
+        self.assertEqual(index['focused_overrides'][0]['values'], ['adaptive', 'busy'])
+        self.assertEqual(index['focused_overrides'][0]['roles'], ['server', 'client'])
+        plan = json.loads((self.output / index['plans'][0]['plan_relative']).read_text())
+        self.assertEqual(len(plan['cases']), 2)
+        self.assertEqual(plan['focused_overrides'], index['focused_overrides'])
+        source = focus.select(self.plans['diagnostic-control'], ['multi'], ['send'])[0]
+        for case in plan['cases']:
+            self.assertEqual({**case, 'poll_mode': 'adaptive'}, source)
+            for role in ('server', 'client'):
+                argv = focus.workload_contract(plan, case)[role]['start']['argv']
+                self.assertIn('--urma_poll_mode=' + case['poll_mode'], argv)
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.source.rglob('*') if p.is_file()})
+
+    def test_poll_modes_duplicate_only_urma_and_preserve_all_other_fields(self):
+        index = focus.prepare(self.source, self.output, ['multi'],
+                              ['diagnostic-control', 'app'], 3,
+                              variants=['tcp', 'send'], poll_modes=['adaptive', 'busy'])
+        self.assertEqual(index['process_pair_runs'], 12)  # 3*3 control +3 app
+        for entry in index['plans']:
+            plan = json.loads((self.output / entry['plan_relative']).read_text())
+            original = self.plans[entry['suite']]
+            self.assertEqual(sum(c['transport'] == 'tcp' for c in plan['cases']), 1)
+            self.assertEqual(sum(c['transport'] == 'urma' for c in plan['cases']), 2)
+            self.assertEqual(plan['profile'], original['profile'])
+            self.assertEqual(plan['collector'], original['collector'])
+            for role in ('server', 'client'):
+                expected = copy.deepcopy(original)
+                v2_plans.set_flag(expected, role, 'urma_poll_mode', '{poll_mode}')
+                self.assertEqual(plan[role], expected[role])
+            for case in plan['cases']:
+                self.assertIn({**case, 'poll_mode': 'adaptive'}, original['cases'])
+                self.assertEqual(case['idle_fallback'], 'timer')
+
+    def test_single_busy_mode_and_tcp_only_refusal(self):
+        with self.assertRaisesRegex(ValueError, 'at least one selected URMA'):
+            focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                          3, variants=['tcp'], poll_modes=['busy'])
+        self.assertFalse(self.output.exists())
+        index = focus.prepare(self.source, self.output, ['multi'], ['app'], 3,
+                              variants=['send'], poll_modes=['busy'])
+        self.assertEqual(index['process_pair_runs'], 1)
+        plan = json.loads((self.output / index['plans'][0]['plan_relative']).read_text())
+        self.assertEqual(plan['cases'][0]['poll_mode'], 'busy')
+
+    def test_poll_override_never_masks_original_workload_host_or_case_drift(self):
+        path = self.source / 'results/v2-app/plan.json'
+        original = json.loads(path.read_text())
+        def change_case(plan):
+            key = focus.coordinate(focus.select(plan, ['multi'], ['send'])[0])
+            next(c for c in plan['cases'] if focus.coordinate(c) == key
+                 and c['poll_mode'] == 'adaptive' and c['idle_fallback'] == 'timer')['tx_slots'] += 1
+        changes = {
+            'poll_flag': lambda p: v2_plans.set_flag(p, 'client', 'urma_poll_mode', 'busy'),
+            'host': lambda p: p['hosts']['client'].update(ssh='root@192.0.2.17'),
+            'load': lambda p: p['client']['argv'].append('--rate_rps=123'),
+            'case': change_case,
+        }
+        for name, change in changes.items():
+            with self.subTest(name=name):
+                altered = copy.deepcopy(original)
+                change(altered)
+                path.write_text(json.dumps(altered))
+                with self.assertRaisesRegex(ValueError, 'source layers differ'):
+                    focus.prepare(self.source, self.output, ['multi'],
+                                  ['diagnostic-control', 'app'], 3,
+                                  variants=['send'], poll_modes=['adaptive', 'busy'])
+                self.assertFalse(self.output.exists())
+
+    def test_invalid_mode_and_incompatible_options_never_generate(self):
+        for modes in ([], ['event'], ['adaptive', 'adaptive'], ['adaptive', '']):
+            with self.subTest(modes=modes), self.assertRaisesRegex(ValueError, 'poll-modes'):
+                focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                              3, poll_modes=modes)
+        with self.assertRaisesRegex(ValueError, 'mutually exclusive'):
+            focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                          3, [8, 32], poll_modes=['busy'])
+        with contextlib.redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            focus.main([str(self.source), '--output', str(self.output),
+                        '--poll-modes', 'adaptive,busy', '--polls-per-turn', '8,32'])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main([str(self.source), '--print-existing',
+                '--layers', 'perf-record', '--poll-modes', 'busy']), 2)
+        self.assertFalse(self.output.exists())
+
+    def test_post_execution_prints_only_requested_sections(self):
+        sections = ['identity', 'cpu', 'transport', 'threads']
+        index = focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                              3, variants=['send'], poll_modes=['adaptive', 'busy'],
+                              print_sections=sections)
+        commands = []
+        def command(argv):
+            commands.append(argv)
+            return 0
+        with patch.object(focus, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.execute(self.output, index, command), 0)
+        printed = [argv for argv in commands if 'print-workflow' in argv]
+        self.assertEqual(len(printed), 4)
+        self.assertEqual([argv[argv.index('--section') + 1] for argv in printed], sections)
+        self.assertFalse(any('os' in argv or 'all' in argv for argv in printed))
+        self.assertEqual(sum(argv[1].endswith('/run.py') for argv in commands), 1)
+        self.assertEqual(index['plans'][0]['process_pair_runs'], 6)
+
+    def test_print_failure_is_nonzero_and_keeps_other_requested_evidence(self):
+        index = focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
+                              3, variants=['send'], print_sections=['identity', 'transport'])
+        printed = []
+        def command(argv):
+            if 'print-workflow' not in argv:
+                return 0
+            section = argv[argv.index('--section') + 1]
+            printed.append(section)
+            return 1 if section == 'identity' else 0
+        with patch.object(focus, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.execute(self.output, index, command), 2)
+        self.assertEqual(printed, ['identity', 'transport'])
+        self.assertEqual(index['plans'][0]['status'], 'passed')
+
+    def test_print_sections_cli_deduplicates_and_rejects_all_mixed(self):
+        args = [str(self.source), '--output', str(self.output), '--group', 'multi',
+                '--variant', 'send', '--layers', 'diagnostic-control',
+                '--print-section', 'identity', '--print-section', 'identity',
+                '--print-section', 'threads']
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main(args), 0)
+        index = json.loads((self.output / 'workflow-index.json').read_text())
+        self.assertEqual(index['print_sections'], ['identity', 'threads'])
+        with self.assertRaisesRegex(ValueError, 'all must be selected alone'):
+            focus.prepare(self.source, self.root / 'bad', ['multi'], ['diagnostic-control'],
+                          3, print_sections=['all', 'identity'])
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main([str(self.source), '--print-existing',
+                '--layers', 'perf-record', '--print-section', 'identity']), 2)
 
     def test_cross_layer_case_drift_and_false_baseline_refused_before_output(self):
         file=self.source/'results/v2-app/plan.json'

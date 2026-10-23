@@ -1,30 +1,138 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：A–E 已完成，用户正在执行F.2。保持本次checkout、agent、二进制及环境参数不变。**
-[1256补充分析](31-20261023-poll-wire-retirement-analysis.md#317-1256补充旧os重复打印与内存状态变化)确认F.1仍用了旧reporter、原始MemAvailable为0且两端MemTotal各少4GiB；本日志没有F.2进度/完成证据。
-先读[31章](31-20261023-poll-wire-retirement-analysis.md)的性能与证据边界；本轮新代码为owner-turn/RX链合并、Native退役进度修复和OS报表分预算。
-源码交付与SDK离线检查见[32章](32-independent-urma-sdk.md)，当前软件验证见[验证清单](validation/20261023-modular-optimization.json)。
+**2026-10-23：1400确认F.2完成，1405确认35个旧OS缺项补回。停止全量采集，当前执行G。**
+[34章](34-20261023-f2-performance-and-next.md)保留165次新执行、吞吐/CPU/阶段/系统分析：SEND多数点中位约提高3.5%，六项退役仍全12端点completion0。
+本轮继续修改的是冷退役的有界通知排空；运行时热路径与poll默认8保持不变。F.2前后在同一新boot且内存报值稳定，旧Available0不能当作当前状态。
+源码包的具体使用与Redis复审见[33章](33-generic-sdk-redis-review.md)；它是C++源码SDK，尚非Redis可替换库。
 
 | 已完成步骤 | 实际目录（均在`/home/bty/fbthrift_diag/`） | 结果与剩余问题 |
 |---|---|---|
 | A旧全景补打印 | `panorama-MKmv3gTz/run`，0906/1107 | 54池数值、936身份、16record展开；不重复整批 |
 | B/C前后定向 | 0921/0925/0949日志 | 36旧control、31功能、60+20新定向完成 |
-| D轮询预算8/32/64 | `poll-budget-joWHMO8o/run`，1102 | 90执行完成；末23轮OS打印partial，31端点有省略 |
-| E wire-before | `wire-before-4rShLkrr/run`，1113 | 12 control完成；OS12轮/24端点partial |
+| D轮询预算8/32/64 | `poll-budget-joWHMO8o/run`，1102 | 90执行完成；原末23轮OS缺项已在1405补回 |
+| E wire-before | `wire-before-4rShLkrr/run`，1113 | 12 control完成；原OS缺项已在1405补回 |
 | E构建/功能 | `focus-functional-A8NgudSs/run`，1115 | 31功能通过 |
 | E wire-after | `wire-after-IMxSl0k9/run`，1130 | 20执行/打印完成；2MiB吞吐无明确改善，1256确认原始MemAvailable=0；两端MemTotal各少4GiB，原因待查 |
 | E退役原因 | `retirement-VdxAHlSw/run`，1130 | 6项RPC完成，12端点retire_completions均0；不是资源生命周期验收通过 |
 
 不再全量重采553项，也不重跑D的90项来修复打印。默认poll预算保持8；大预算影响C1/多连接公平性。
-所有目标命令在 **server1** 执行；当前F.2继续运行，不叠加补打印或采样。原件留在环境内，只回传终端文本。
-本地提交/推送不自动更新目标；采集中更新agent/工具/二进制可能混版，以下补打印和系统状态核对均等F.2结束后执行。
+所有目标命令在 **server1** 执行，先确认本项目没有在跑的采样且测试资源空闲。原件留在环境内，只回传终端文本。
+本地提交/推送不自动更新目标。G中的代码更新只在采集停止后进行；后续运行中保持工具、二进制和配置不变。
 
 [构建依赖/在线与离线](../../tools/fbthrift-build/README.md)、[benchmark连接/线程/负载](../../thrift/benchmark/transport_lab/README.md)、
-[统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。F.2已在执行，不重复启动；F.1剩余补打印放在它结束后。后面的A–E及0–4为历史步骤/专项参考。
+[统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。F.1/F.2已完成，不重复；后面的A–F及0–4均为历史步骤/专项参考。
 
-## F. 当前有限验收与结束后的补打印
+## G. 当前操作：六项退役、七项旧record、六次timer对照
 
-### F.1 只读补旧OS与异常meminfo
+### G.1 更新、构建功能并只验退役
+
+此轮不做48个旧control和80个新定向的完整F.2。新改动仅影响冷退役，先构建/功能验收，再运行原6个短链条件。
+复用已安装依赖、Folly、IDL及构建缓存；详细构建日志保留在新目录，成功只打印功能概览，失败打印最后80行。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_G_IDLE'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目runner仍在执行；先等待结束，不更新采集中的工具')
+PY_G_IDLE
+  git pull --ff-only
+  scp tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_G_ROOT=$(mktemp -d /home/bty/fbthrift_diag/retire-notify-XXXXXXXX)
+  printf 'RETIRE_NOTIFY_ROOT=%s\n' "$LAB_G_ROOT"
+  git rev-parse HEAD
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --output "$LAB_G_ROOT/functional" >"$LAB_G_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_G_ROOT/functional"
+  else
+    tail -n 80 "$LAB_G_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/retirement_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --output "$LAB_G_ROOT/retirement" --execute
+)
+```
+
+前台一次执行，错误立即停止，不自动重试或覆盖目录；寿命由增量构建、31功能、启动/关闭与六个退役决定。
+六条件业务窗口下界合计3秒，不代表总耗时3秒。F.2同一退役打印约340KiB，保留必要阶段/计数/窗口，不再夹带数MiB的OS表与构建命令。
+只回传上述终端和`RETIRE_NOTIFY_ROOT`；构建成功无需再打印build-functional.log。
+
+退出0仍只表示执行/打印成功。必须另查server停止阶段的`retire_completions`、receive windows、active/quarantine和import refs是否回落；client最后4连接按快照stage解释。
+新实现允许`retire_wait_calls > retire_attempts`，这是每轮多批ACK的预期，不是重复记账；看实际events/call和最终FD empty。
+若仍全completion0或持续pending，不继续G.3；保留6项输出，只追失败退出阶段，不增池掩盖、不取消DMA安全条件。
+
+### G.2 只展开七个已有record，不新采样
+
+此步骤读取F.2已有self/children解码文本，不重新执行perf或用新二进制重解旧samples。
+所选为K4四传输、SEND64KiB、SEND2MiB和TCP2MiB，共7个run、14端点；用于热点符号与累计调用归属，不包含完整调用链，也不替代control成绩。
+G.1已更新工具；不需重新构建。每run输出预算128KiB，七项主体上限896KiB，另有少量结束标记。
+
+```bash
+(
+  cd /home/bty/dev_fbthrift || exit
+  LAB_F2_AFTER=/home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after
+  LAB_G_PRINT_RC=0
+  for LAB_VARIANT in tcp send write_imm read; do
+    python3 -B tools/fbthrift-lab/focused_workflow.py "$LAB_F2_AFTER" \
+      --group multi --variant "$LAB_VARIANT" --layers perf-record --print-existing \
+      --top 8 --thread-limit 4 --max-bytes 131072 || LAB_G_PRINT_RC=2
+  done
+  python3 -B tools/fbthrift-lab/focused_workflow.py "$LAB_F2_AFTER" \
+    --group medium --group large --variant send --layers perf-record --print-existing \
+    --top 8 --thread-limit 4 --max-bytes 131072 || LAB_G_PRINT_RC=2
+  python3 -B tools/fbthrift-lab/focused_workflow.py "$LAB_F2_AFTER" \
+    --group large --variant tcp --layers perf-record --print-existing \
+    --top 8 --thread-limit 4 --max-bytes 131072 || LAB_G_PRINT_RC=2
+  printf 'FOCUSED_RECORD_PRINT_EXIT=%s\n' "$LAB_G_PRINT_RC"
+  exit "$LAB_G_PRINT_RC"
+)
+```
+
+只读、前台、读完退出；无RPC/perf/BPF进程。预算不足仍返回非零，保留具体run/offset后只补该项；不要重印全16个record或整个workflow。
+Top8/4TID只是符号排行，没有完整调用链：若关键路径仍省略，只按对应TID/符号扩展。未解析libc保持unknown，不能猜作memcpy/allocator。
+
+### G.3 退役验收后，仅验证K4 SEND的timer假设
+
+现有计数已显示K4平均请求timer约89–95µs、实际迟到约14µs，且server IO的runqueue等待很小；还不能证明timer是全部吞吐差距。
+固定budget8和全部业务/资源参数，仅比较adaptive/timer与busy各3次control，共6run；不加app、record、stat或BPF。
+busy仍有每EventBase turn预算，不是新增专用CQ核。这个配置覆盖只属于新计划，不修改应用默认。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_TIMER_PARENT=$(mktemp -d /home/bty/fbthrift_diag/send-k4-timer-XXXXXXXX)
+  printf 'SEND_K4_TIMER_ROOT=%s\n' "$LAB_TIMER_PARENT"
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after \
+    --group multi --variant send --poll-modes adaptive,busy \
+    --layers diagnostic-control --repeats 3 \
+    --print-section identity --print-section cpu --print-section transport --print-section threads \
+    --output "$LAB_TIMER_PARENT/run" --execute
+)
+```
+
+前台串行、一次、错误即停，业务窗口下界102秒（6×17秒），另有启动/排空和proc收集。
+原件继续留目标，终端只打印六轮身份、业务/CPU、传输策略与线程；不输出完整OS/IRQ/网络表。
+比较QPS/RTT/P99、错误、CPU/RPC及CPU bounds、线程CPU/runqueue、timer请求/实际迟到、WR/post；先核对实际安装制品身份。
+若busy改善但CPU明显增加，下一步只做一个adaptive折中候选；若busy无改善，则转向Rocket批次与handler→IO交接，不继续放大poll预算。
+
+这三步总计新31功能+6退役+6control，七项record复用原件。只有发现新的故障或稳定候选进入长稳/混合负载阶段，才扩大矩阵；当前不重采553全景，不重跑D90或F.2。
+
+## F. 已完成的有限验收与补打印，保留历史参数
+
+### F.1 只读补旧OS与异常meminfo（1405已完成，不重复）
 
 1256已经完整遍历D90和before12，但102个OS记录与原日志逐字段相同；仍有35个partial run。
 旧块复用了`report-args.sh`，实际输出仍是旧工具特征，但没有打印工具路径/提交。本轮改成**从当前已提交源码导出独立工具目录并核验模块和SHA256**，不再依赖旧变量文件。
@@ -121,7 +229,7 @@ D调度离群已有TID证据；上述补打印不能消除当时的调度干扰�
 
 ### F.2 一键保留对照、构建功能、新退役与定向性能
 
-**本块用户已在执行，不重复运行，不中途修改。** 原顺序为：更新代码/工具但先保留当前安装制品的16条件×3=48 control；再构建部署与31功能；
+**本块已由1400确认完成，不重复运行。** 原顺序为：更新代码/工具但先保留当前安装制品的16条件×3=48 control；再构建部署与31功能；
 之后六项退役专项；最后hotpath+large共80项（48 control+16 app+16 record）。不修改poll预算/SDK锁/IRQ/allocator。
 此轮评价的是组合补丁；若需归因owner-turn与RX各自收益，再做两个同源单项构建对照，不能用组合结果给单项记功。
 
