@@ -61,6 +61,8 @@ DOCS = [
     "28-app-on-urma-performance-method.md",
     "29-20261023-performance-analysis.md",
     "30-20261023-focused-performance-analysis.md",
+    "31-20261023-poll-wire-retirement-analysis.md",
+    "32-independent-urma-sdk.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

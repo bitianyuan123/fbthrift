@@ -1261,10 +1261,50 @@ void Core::repostReleased() noexcept {
     counters_.receivePosts += n;
   }
 }
+Core::ProgressBatch::ProgressBatch(Core& core) noexcept : core_(
+    core.state_ == State::Ready || core.state_ == State::Draining ? &core : nullptr) {
+  if (core_) core_->beginProgressBatch();
+}
+Core::ProgressBatch::~ProgressBatch() {
+  if (core_) core_->endProgressBatch();
+}
+void Core::beginProgressBatch() noexcept {
+  assertOwner();
+  if (progressBatchDepth_++) return;
+  // Acquire publications before this turn as well as during it. A store can
+  // overwrite a producer's false RMW without acquiring its queued release.
+  resources_->releaseArmed.exchange(false, std::memory_order_acq_rel);
+  if (resources_->releaseWakeups.load(std::memory_order_acquire) != releaseDrained_)
+    consumeReleaseEvents();
+}
+void Core::endProgressBatch() noexcept {
+  assertOwner();
+  assert(progressBatchDepth_);
+  if (progressBatchDepth_ == 1) {
+    // Producer before this RMW: acquire its queue publication. Producer after:
+    // it observes true and writes eventfd. The final drain closes the race.
+    resources_->releaseArmed.exchange(true, std::memory_order_acq_rel);
+    if (state_ == State::Ready || state_ == State::Draining) {
+      repostReleased();
+      // A last release may unblock a READ or return WRITE_IMM credit even if
+      // no later CQE exists. Keep depth=1 through this drain: callbacks can
+      // reenter progress, but must not disarm the outer scope's final arm.
+      if (config_.transferMode != TransferMode::Send) pumpBulk();
+    }
+  }
+  --progressBatchDepth_;
+}
 size_t Core::progress(size_t budget) noexcept {
   assertOwner();
   if (state_ != State::Ready && state_ != State::Draining)
     return 0;
+  // An enclosing owner scope stays alive through this synchronous call and
+  // its callbacks. Do not charge every poll another depth update/guard pair.
+  if (progressBatchDepth_) return progressInBatch(budget);
+  ProgressBatch batch(*this);
+  return progressInBatch(budget);
+}
+size_t Core::progressInBatch(size_t budget) noexcept {
   // Native and fake providers overwrite the returned prefix. Empty polling
   // therefore needs no array initialization. Keep recursive progress separate
   // so it cannot overwrite CQEs still owned by the enclosing invocation.
@@ -1283,12 +1323,6 @@ size_t Core::progress(size_t budget) noexcept {
 }
 size_t Core::progressWithCompletions(
     size_t budget, Completion* completions) noexcept {
-  // Acquire publications made before entering progress as well as while it
-  // runs. Stores would overwrite a producer's false RMW without acquiring its
-  // queued release, permitting both the queue check and event wake to miss it.
-  resources_->releaseArmed.exchange(false, std::memory_order_acq_rel);
-  if (resources_->releaseWakeups.load(std::memory_order_acquire) != releaseDrained_)
-    consumeReleaseEvents();
   repostReleased();
   pump();
   size_t done = 0;
@@ -1315,15 +1349,6 @@ size_t Core::progressWithCompletions(
     deliver();
     repostReleased();
     pump();
-  }
-  // Producer before this RMW: acquire its queue publication. Producer after:
-  // it observes true and writes eventfd. The final drain closes the race.
-  resources_->releaseArmed.exchange(true, std::memory_order_acq_rel);
-  if (state_ == State::Ready || state_ == State::Draining) {
-    repostReleased();
-    // A release consumed after the last CQ poll may unblock a READ or return
-    // WRITE_IMM credit. Drive it before sleeping; no later CQE need exist yet.
-    if (config_.transferMode != TransferMode::Send) pumpBulk();
   }
   return done;
 }
@@ -1398,6 +1423,14 @@ void Core::complete(const Completion& raw) noexcept {
     }
     return;
   }
+}
+bool Core::hasContiguousRead() const noexcept {
+  assertOwner();
+  if (!read_ || !readyCount_ || residentRx_.empty() ||
+      (state_ != State::Ready && state_ != State::Draining)) return false;
+  const auto slot = residentRx_.front();
+  return rxOffsets_[slot] == receiveOffset_ && !rxFlags_[slot] &&
+      resources_->rx[slot].load(std::memory_order_relaxed) == kReady;
 }
 void Core::deliver() noexcept {
   if (dispatching_ || !read_ || !readyCount_ || (state_ != State::Ready && state_ != State::Draining))

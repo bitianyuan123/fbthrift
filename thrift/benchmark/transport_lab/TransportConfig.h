@@ -261,6 +261,15 @@ inline void writeProcessPoolSnapshot(
         << (native.asyncConsumerDead ? "true" : "false");
     out << ",\"retire_attempts\":" << native.retireAttempts;
     out << ",\"retire_completions\":" << native.retireCompletions;
+    out << ",\"retire_wait_calls\":" << native.retireWaitCalls;
+    out << ",\"retire_wait_events\":" << native.retireWaitEvents;
+    out << ",\"retire_wait_empty\":" << native.retireWaitEmpty;
+    out << ",\"retire_wait_again\":" << native.retireWaitAgain;
+    out << ",\"retire_wait_interrupted\":" << native.retireWaitInterrupted;
+    out << ",\"retire_wait_errors\":" << native.retireWaitErrors;
+    out << ",\"retire_notify_fd_empty\":" << native.retireNotifyFdEmpty;
+    out << ",\"retire_notify_fd_ready\":" << native.retireNotifyFdReady;
+    out << ",\"retire_notify_fd_errors\":" << native.retireNotifyFdErrors;
     for (size_t i = 0; i < urmalab::kNativeRetireStageNames.size(); ++i) {
       const auto* name = urmalab::kNativeRetireStageNames[i];
       out << ",\"retire_pending_" << name << "\":" << native.retirePending[i];

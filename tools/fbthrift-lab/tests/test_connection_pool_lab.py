@@ -256,6 +256,20 @@ class MetricTests(unittest.TestCase):
         self.assertEqual(reset_field["status"], "counter_reset_or_invalid")
         self.assertIsNone(reset_field["delta"])
 
+    def test_retirement_notification_counters_and_old_missing_fields(self):
+        names = ("retire_wait_calls", "retire_wait_events", "retire_wait_empty",
+                 "retire_wait_again", "retire_wait_interrupted", "retire_wait_errors",
+                 "retire_notify_fd_empty", "retire_notify_fd_ready", "retire_notify_fd_errors")
+        result = lab.pool_snapshots([
+            snapshot(1, dict.fromkeys(names, 3)),
+            snapshot(2, dict.fromkeys(names, 5))])
+        for name in names:
+            self.assertEqual(result["pools"][0]["fields"][name]["delta"], 2)
+        old = lab.pool_snapshots([snapshot(1, {"retire_attempts": 1})])
+        for name in names:
+            self.assertNotIn(name, old["pools"][0]["fields"])
+            self.assertIn(name, old["pools"][0]["missing_counters"])
+
     def test_linux_hugetlb_status_field_and_missing_are_distinct(self):
         def proc(status, smaps=""):
             return {"host_id": "host", "processes": {"client": {

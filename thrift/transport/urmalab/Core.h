@@ -215,6 +215,21 @@ class Core {
   Status writeCopy(
       const Span* parts, size_t count, WriteCallback, void*) noexcept;
   void setReadCallback(ReadCallback, ErrorCallback, void*) noexcept;
+  // Owner-only snapshot of the next already-ready data range. Does not poll,
+  // wait, or include FIN. Useful for bounded aggregation within a read callback.
+  bool hasContiguousRead() const noexcept;
+  // Group consecutive owner-thread progress calls within one bounded turn.
+  // The outer scope arms RX-release notification and drains again on exit;
+  // it must end before the owner sleeps or returns to the event loop.
+  class ProgressBatch {
+   public:
+    explicit ProgressBatch(Core&) noexcept;
+    ~ProgressBatch();
+    ProgressBatch(const ProgressBatch&) = delete;
+    ProgressBatch& operator=(const ProgressBatch&) = delete;
+   private:
+    Core* core_;
+  };
   // Bounded CQ drain; re-post only released RX leases. Does not sleep.
   size_t progress(size_t budget = 64) noexcept;
   // poll -> arm -> poll closes the notification race. No read() of JFCE fd.
@@ -281,6 +296,9 @@ class Core {
     bool active{false}, cancelled{false};
   };
   void assertOwner() const noexcept;
+  void beginProgressBatch() noexcept;
+  void endProgressBatch() noexcept;
+  size_t progressInBatch(size_t) noexcept;
   size_t progressWithCompletions(size_t, Completion*) noexcept;
   size_t progressReentrant(size_t) noexcept;
   void pump() noexcept;
@@ -313,6 +331,7 @@ class Core {
   // this cold-initialized CQ storage; nested invocations keep their own array.
   std::array<Completion, kPollBatch> completionScratch_;
   bool completionScratchInUse_{false};
+  size_t progressBatchDepth_{0};
   std::vector<Lease> copyScratch_;
   std::vector<Flight> flights_;
   std::vector<uint32_t> freeFlights_, freeReadRx_, pendingReadOffers_;

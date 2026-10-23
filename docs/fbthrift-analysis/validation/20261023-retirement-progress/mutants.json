@@ -1,0 +1,14 @@
+[
+  {
+    "mutation": "restore_notification_gate",
+    "exit": -6,
+    "rejected": true,
+    "stderr": "native ABI check failed: provider->retire() line 849\n"
+  },
+  {
+    "mutation": "omit_final_readiness_guard",
+    "exit": -6,
+    "rejected": true,
+    "stderr": "native ABI check failed: !provider->retire() line 848\n"
+  }
+]

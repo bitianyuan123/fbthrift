@@ -205,6 +205,10 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   ReadCallback* read_{nullptr};
   BufferCallback* bufferCallback_{nullptr};
   Lease pendingRead_;
+  // Only already-ready contiguous data from the current Core::deliver call.
+  // Flush at 16 nodes or its last data range; never retain across a CQ poll.
+  std::unique_ptr<folly::IOBuf> readyReadBatch_;
+  size_t readyReadCount_{0};
   size_t readOffset_{0};
   uint32_t sendTimeout_{0};
   std::optional<DestructorGuard> gracefulGuard_;

@@ -1,0 +1,418 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-23",
+  "base_commit": "94b8502b46a82d3ccef3060fb90ac1adbc033265",
+  "status": "local_checks_and_documentation_passed_target_pending",
+  "target_accessed": false,
+  "hardware_validated": false,
+  "hardware_performance_claimed": false,
+  "scope": "Local x86 software and packaging checks; target occupied. Prior cfd1/98f8 results exclude these new runtime changes.",
+  "platform": "Linux-6.12.95+deb13-amd64-x86_64-with-glibc2.41",
+  "source_sha256": {
+    "thrift/transport/urmalab/Core.cpp": "9f3b24b2cb09a70b1917c5998edb242874a963529c0339e7838a8fa4695c13bf",
+    "thrift/transport/urmalab/Core.h": "1715cc74da276254ae5a30a3b1a8b2cb019d45c5826873c552c1ebd097d75a9c",
+    "thrift/transport/urmalab/NativeProvider.cpp": "8b92e9e30428e080663fe72f9b88ad1efe3ec894f0b04ceb20dfa22e1f203a9a",
+    "thrift/transport/urmalab/NativeProvider.h": "9dfc437c03f3a0e7c8f82388d4766efe7b8c61b224a7c01b1d4cb51984804e6c",
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "866e638175d96d282b1d4ea065fb718d6fa9165d7ae2f66e4e5b3426aee6e4ed",
+    "thrift/transport/urmalab/UrmaAsyncTransport.h": "1a312c1f5729823bf289a54c9dfbd41f1e50dd821e02f10375e14228c8a03bd6",
+    "thrift/transport/urmalab/CMakeLists.txt": "a57504f9c9d66288b2d14b21e522413411f7412b169c6bdd1d3d360287cac5ef",
+    "tools/urma-package/package.py": "28a9b114bf0d6453211301704b165a8fd5ded8025b45b10ff139ec6dd18cde1e",
+    "tools/fbthrift-lab/os_terminal.py": "87c24fea268881af97843fb9297b513f42743f1fae76923c3ee5eafb2a5be5bf",
+    "tools/fbthrift-lab/connection_pool_lab.py": "4b223a230aa3cd92145eb72846c05021f5e4fa99626b92b19b7e5a9d14021420",
+    "tools/fbthrift-lab/poll_wire_terminal_analysis.py": "6c874fed017445d584eddd8f5a0e3a3711e7236b31b6b48452bc064a09323815",
+    "thrift/benchmark/transport_lab/TransportConfig.h": "11646ff5505367597d8401e9f5fed22f2f7b23a73cfbe8ad14f4f65a77bccdb8"
+  },
+  "integrated_build": {
+    "targets": 13,
+    "returncode": 0,
+    "log": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/integrated-final-build.log"
+  },
+  "integrated_cpp": [
+    {
+      "name": "urmalab_core_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.11400677300116513,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/urmalab_core_test"
+      ]
+    },
+    {
+      "name": "urmalab_arena_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.015794633000041358,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/urmalab_arena_test"
+      ]
+    },
+    {
+      "name": "urmalab_free_slots_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.12495013799343724,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/urmalab_free_slots_test"
+      ]
+    },
+    {
+      "name": "urmalab_polling_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.00351730699185282,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/urmalab_polling_test"
+      ]
+    },
+    {
+      "name": "urmalab_process_pool_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.007506085006752983,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/urmalab_process_pool_test"
+      ]
+    },
+    {
+      "name": "urmalab_transport_test",
+      "returncode": 0,
+      "elapsed_seconds": 5.127016519996687,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/urmalab_transport_test"
+      ]
+    },
+    {
+      "name": "urmalab_native_load_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.03187614100170322,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/urmalab_native_load_test",
+        "/root/redis_dev/.build-fbthrift-lab/build/lib/liburmalab_native_shim.so"
+      ]
+    },
+    {
+      "name": "fbthrift_transport_lab_histogram_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.015663705999031663,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_histogram_test"
+      ]
+    },
+    {
+      "name": "fbthrift_response_factory_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.06385890999808908,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_response_factory_test"
+      ]
+    },
+    {
+      "name": "fbthrift_urma_prepared_pool_test",
+      "returncode": 0,
+      "elapsed_seconds": 0.015772543993080035,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_urma_prepared_pool_test"
+      ]
+    },
+    {
+      "name": "fbthrift_urma_rocket_shutdown_test",
+      "returncode": 0,
+      "elapsed_seconds": 2.117113888001768,
+      "argv": [
+        "/root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_urma_rocket_shutdown_test"
+      ]
+    }
+  ],
+  "tcp_smoke": {
+    "passed": 15,
+    "log": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/tcp-smoke.log"
+  },
+  "hardware_free_handshake": {
+    "passed": 6,
+    "log": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/handshake.log"
+  },
+  "python_tools": {
+    "passed": 384,
+    "log": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/python-tests.log",
+    "sha256": "ba686ec24ffc8c21af665eaf1bcdee1fa3f6dac6b88df90826dd30288f0f9763"
+  },
+  "owner_rx_validation": "20261023-owner-rx-optimization.json",
+  "native_retirement_validation": "20261023-retirement-progress.json",
+  "independent_packages": {
+    "final-core-static": {
+      "ctest_passed": 5,
+      "relocated_consumer_passed": 1,
+      "manifest": "20261023-modular/final-core-static.json",
+      "artifacts": [
+        {
+          "file": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/final-core-static/urmalab-source.tar.gz",
+          "sha256": "1fa07d888af83e5f9833176adb185ed6bd15dcf2799d522bcf2f88a739e933b3",
+          "bytes": 97992
+        },
+        {
+          "file": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/final-core-static/urmalab-sdk.tar.gz",
+          "sha256": "0449e8c57a1ec56574fe04ff0a923d18f9fa0f0c70705e19b991097a68e72ca8",
+          "bytes": 352904
+        }
+      ],
+      "compiler": "Debian clang version 19.1.7 (3+b1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/lib/llvm-19/bin\n",
+      "source_hashes_match_final_tree": true
+    },
+    "final-native-static": {
+      "ctest_passed": 7,
+      "relocated_consumer_passed": 1,
+      "manifest": "20261023-modular/final-native-static.json",
+      "artifacts": [
+        {
+          "file": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/final-native-static/urmalab-source.tar.gz",
+          "sha256": "5a4636dd588165c8d24cca929ec98b358ff73dc26ef74e3299403dd30cbe5555",
+          "bytes": 98024
+        },
+        {
+          "file": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/final-native-static/urmalab-sdk.tar.gz",
+          "sha256": "6197de46ed969b9764ed49aabe5617501609cb324b7164f4acf2adb678838c1b",
+          "bytes": 571602
+        }
+      ],
+      "compiler": "Debian clang version 19.1.7 (3+b1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/lib/llvm-19/bin\n",
+      "source_hashes_match_final_tree": true
+    },
+    "final-native-shared": {
+      "ctest_passed": 7,
+      "relocated_consumer_passed": 1,
+      "manifest": "20261023-modular/final-native-shared.json",
+      "artifacts": [
+        {
+          "file": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/final-native-shared/urmalab-source.tar.gz",
+          "sha256": "3a0cc4827d49acb9b98c71c1142c059cbe4223d83783011ad2dea8deae7b46a3",
+          "bytes": 97994
+        },
+        {
+          "file": "/root/redis_dev/.build-fbthrift-lab/modular-20261023/final-native-shared/urmalab-sdk.tar.gz",
+          "sha256": "d8c3a113f3bded483993b2645252a68e8d4bca9866e534f3f3174b05663a99ea",
+          "bytes": 511629
+        }
+      ],
+      "compiler": "Debian clang version 19.1.7 (3+b1)\nTarget: x86_64-pc-linux-gnu\nThread model: posix\nInstalledDir: /usr/lib/llvm-19/bin\n",
+      "source_hashes_match_final_tree": true
+    }
+  },
+  "package_contract_checks": [
+    {
+      "check": "final_source_hashes_final-core-static",
+      "passed": true,
+      "differences": []
+    },
+    {
+      "check": "final_source_hashes_final-native-shared",
+      "passed": true,
+      "differences": []
+    },
+    {
+      "check": "final_source_hashes_final-native-static",
+      "passed": true,
+      "differences": []
+    },
+    {
+      "check": "missing_native_component",
+      "passed": true,
+      "returncode": 1
+    },
+    {
+      "check": "missing_adapter_source",
+      "passed": true,
+      "returncode": 1
+    },
+    {
+      "check": "existing_output_rejected",
+      "passed": true,
+      "returncode": 2
+    }
+  ],
+  "not_established": [
+    "target new patch performance",
+    "target retirement recovery",
+    "real device DMA/error completion",
+    "sustained connection churn",
+    "stable C ABI or Redis wire interoperability"
+  ],
+  "review": "Independent read-only Core/adapter/native safety review found no blocking defect; actual SDK/bond JFCE readiness and asynchronous error behavior still require target validation.",
+  "documentation": {
+    "local_links": 939,
+    "external_workspace_references": 219,
+    "diagrams": 41,
+    "browser": {
+      "title": "fbthrift 架构与组件性能分析",
+      "headings": 509,
+      "diagrams": 41,
+      "documentWidth": 1600,
+      "viewportWidth": 1600,
+      "brokenAnchors": [],
+      "missingImages": 0,
+      "errors": []
+    },
+    "guide_bash_blocks": [
+      {
+        "block": 1,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 2,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 3,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 4,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 5,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 6,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 7,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 8,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 9,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 10,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 11,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 12,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 13,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 14,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 15,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 16,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 17,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 18,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 19,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 20,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 21,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 22,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 23,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 24,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 25,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 26,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 27,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 28,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 29,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 30,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 31,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 32,
+        "passed": true,
+        "stderr": ""
+      },
+      {
+        "block": 33,
+        "passed": true,
+        "stderr": ""
+      }
+    ],
+    "saved_meminfo_python_parse": true
+  }
+}

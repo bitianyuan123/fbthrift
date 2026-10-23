@@ -30,13 +30,21 @@ struct Writer : folly::AsyncTransport::WriteCallback {
 struct Reader : folly::AsyncTransport::ReadCallback {
   std::string bytes;
   size_t eof{0}, errors{0};
+  std::vector<size_t> batchSizes;
   bool hold{false};
   std::unique_ptr<folly::IOBuf> held;
   void getReadBuffer(void**, size_t*) override { std::abort(); }
   void readDataAvailable(size_t) noexcept override { std::abort(); }
   bool isBufferMovable() noexcept override { return true; }
   void readBufferAvailable(std::unique_ptr<folly::IOBuf> b) noexcept override {
-    bytes.append(reinterpret_cast<const char*>(b->data()), b->length());
+    size_t nodes = 0;
+    auto* node = b.get();
+    do {
+      bytes.append(reinterpret_cast<const char*>(node->data()), node->length());
+      ++nodes;
+      node = node->next();
+    } while (node != b.get());
+    batchSizes.push_back(nodes);
     if (hold)
       held = std::move(b);
   }
@@ -446,8 +454,123 @@ void registeredBatchBeyondSixteenNodes() {
   REQUIRE(pair.right->counters().copiedRxBytes == 0);
   REQUIRE(pair.left->counters().registrationCalls == registrations);
   REQUIRE(pair.left->counters().txHeldSlots == 0);
+  REQUIRE(reader.batchSizes == std::vector<size_t>({16, 16, 16}));
   pair.left->closeNow();
   pair.right->closeNow();
+}
+
+std::string writeRegisteredPieces(Pair& pair, Writer& writer, size_t pieces) {
+  auto factory = pair.left->makeIOBufFactory();
+  std::unique_ptr<folly::IOBuf> chain;
+  std::string expected;
+  for (size_t i = 0; i < pieces; ++i) {
+    auto buffer = (*factory)(1);
+    const char value = char('a' + i % 26);
+    buffer->writableData()[0] = uint8_t(value);
+    buffer->append(1);
+    expected.push_back(value);
+    if (chain) chain->appendToChain(std::move(buffer));
+    else chain = std::move(buffer);
+  }
+  pair.left->writeChain(&writer, std::move(chain));
+  return expected;
+}
+
+void movableBatchesPreserveOrderAndOwnership() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config config{64, 64, 128, 8};
+    config.transferMode = mode;
+    Pair pair(config);
+    struct HoldingReader : Reader {
+      std::vector<std::unique_ptr<folly::IOBuf>> chains;
+      void readBufferAvailable(std::unique_ptr<folly::IOBuf> buffer) noexcept override {
+        hold = true;
+        Reader::readBufferAvailable(std::move(buffer));
+        chains.push_back(std::move(held));
+      }
+    } reader;
+    Writer writer;
+    pair.right->setReadCB(&reader);
+    // Later CQEs may precede the stream prefix. No callback may bridge a gap.
+    pair.rightProvider->reverseCq = true;
+    const auto expected = writeRegisteredPieces(pair, writer, 33);
+    pair.tick();
+    REQUIRE(reader.bytes == expected && writer.success == 1 && !writer.errors);
+    size_t delivered = 0;
+    for (auto count : reader.batchSizes) {
+      REQUIRE(count > 0 && count <= 16);
+      delivered += count;
+    }
+    REQUIRE(delivered == 33 && reader.batchSizes.size() < 33);
+    REQUIRE(pair.right->counters().rxHeldSlots == 33);
+    std::thread release([&] { reader.chains.clear(); });
+    release.join();
+    pair.tick();
+    REQUIRE(pair.right->counters().rxHeldSlots == 0);
+    REQUIRE(pair.left->counters().copiedTxBytes == 0);
+    REQUIRE(pair.right->counters().copiedRxBytes == 0);
+    pair.rightProvider->reverseCq = false;
+    // WRITE/READ exposed arenas need the real STOP/QUIESCED proof even with
+    // FakeProvider; aborting here correctly quarantines them until exit.
+    pair.left->closeGracefully(); pair.right->closeGracefully();
+    pair.tick();
+    REQUIRE(pair.left->shutdownComplete() && pair.right->shutdownComplete());
+    REQUIRE(!pair.left->error() && !pair.right->error());
+  }
+}
+
+void movableBatchCallbacksCanPauseReplaceAndDestroy() {
+  for (unsigned action = 0; action < 3; ++action) {
+    Pair pair(Config{64, 64, 128, 8});
+    Reader second;
+    struct SwitchingReader : Reader {
+      Pair* pair;
+      Reader* second;
+      unsigned action;
+      void readBufferAvailable(std::unique_ptr<folly::IOBuf> buffer) noexcept override {
+        Reader::readBufferAvailable(std::move(buffer));
+        if (action == 0) pair->right->setReadCB(nullptr);
+        else if (action == 1) pair->right->setReadCB(second);
+        else {
+          pair->right->closeNow();
+          pair->right.reset(); // Current drive's DestructorGuard retains it.
+        }
+      }
+    } first;
+    first.pair = &pair; first.second = &second; first.action = action;
+    pair.right->setReadCB(&first);
+    Writer writer;
+    const auto expected = writeRegisteredPieces(pair, writer, 33);
+    pair.tick();
+    REQUIRE(first.bytes == expected.substr(0, 16));
+    REQUIRE(first.batchSizes == std::vector<size_t>({16}));
+    if (action == 0) {
+      REQUIRE(second.bytes.empty());
+      pair.right->setReadCB(&second);
+      pair.tick();
+    }
+    if (action != 2) {
+      REQUIRE(first.bytes + second.bytes == expected);
+      pair.right->closeNow();
+    } else {
+      REQUIRE(!pair.right && first.eof == 1);
+    }
+    pair.left->closeNow();
+  }
+}
+
+void movablePartialBatchFlushesBeforeFin() {
+  Pair pair(Config{32, 32, 128, 8});
+  Reader reader;
+  Writer writer;
+  pair.right->setReadCB(&reader);
+  const auto expected = writeRegisteredPieces(pair, writer, 5);
+  pair.left->shutdownWrite();
+  pair.tick();
+  REQUIRE(reader.bytes == expected && reader.eof == 1 && !reader.errors);
+  REQUIRE(reader.batchSizes == std::vector<size_t>({5}));
+  REQUIRE(writer.success == 1 && !writer.errors);
+  pair.left->closeNow(); pair.right->closeNow();
 }
 
 void pollingModesYieldAndDoNotArmWhenPolling() {
@@ -733,11 +856,14 @@ int main(int argc, char** argv) {
   gracefulCloseSendsFinAfterData();
   peerFinMissingTxCompletionHasBoundedWait();
   registeredBatchBeyondSixteenNodes();
+  movableBatchesPreserveOrderAndOwnership();
+  movableBatchCallbacksCanPauseReplaceAndDestroy();
+  movablePartialBatchFlushesBeforeFin();
   pollingModesYieldAndDoNotArmWhenPolling();
   cqFdSubscriptionSurvivesReattach();
   gracefulBulkShutdownCanDestroyFromCallback();
   abortedConnectionIsNotSuccessfulGracefulShutdown();
   reentrantWorkSurvivesLastEmptyPoll();
   readWriteAndBufferCallbacksCanSubmitWork();
-  std::cout << "17 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "20 AsyncTransport scenarios passed (fake provider)\n";
 }

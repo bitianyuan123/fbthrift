@@ -480,6 +480,26 @@ void UrmaAsyncTransport::readDone(void* context, Lease&& lease) noexcept {
     lease.reset();
     return;
   }
+  if (self->read_ && self->read_->isBufferMovable()) {
+    try {
+      auto buffer = self->metadata_->wrap(std::move(lease));
+      if (self->readyReadBatch_)
+        self->readyReadBatch_->appendToChain(std::move(buffer));
+      else
+        self->readyReadBatch_ = std::move(buffer);
+      ++self->readyReadCount_;
+      // No timer, threshold wait, allocation of payload, or copy: aggregate
+      // only the Core's already-ready prefix, within this delivery loop.
+      if (self->readyReadCount_ < 16 && self->core_->hasContiguousRead())
+        return;
+      auto batch = std::move(self->readyReadBatch_);
+      self->readyReadCount_ = 0;
+      self->read_->readBufferAvailable(std::move(batch));
+    } catch (...) {
+      self->readError(Status::Exhausted);
+    }
+    return;
+  }
   assert(!self->pendingRead_);
   self->pendingRead_ = std::move(lease);
   self->readOffset_ = 0;
@@ -545,6 +565,8 @@ void UrmaAsyncTransport::readError(Status status) noexcept {
   polling_.stop();
   cancelPollTimer();
   pendingRead_.reset();
+  readyReadBatch_.reset();
+  readyReadCount_ = 0;
   if (cb)
     cb->readErr(exception(status));
 }
@@ -552,6 +574,8 @@ void UrmaAsyncTransport::eof() noexcept {
   auto* cb = read_;
   read_ = nullptr;
   pendingRead_.reset();
+  readyReadBatch_.reset();
+  readyReadCount_ = 0;
   if (cb)
     cb->readEOF();
 }
@@ -679,38 +703,43 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
   }
   polling_.beginTurn(now);
   bool yield = false;
-  while (core_->state() == State::Ready || core_->state() == State::Draining) {
-    progressRequested_ = false;
-    const auto done = core_->progress(64);
-    // A SEND peer FIN can arrive before our response TX CQE. The Core stops
-    // new sends and retains DMA leases while waiting for that completion.
-    // Bound this wait even when no application send timeout was configured.
-    if (core_->peerFinDraining() && !isScheduled()) {
-      scheduleTimeout(sendTimeout_ ? sendTimeout_ : 5000, {});
-    }
-    if (core_->state() != State::Ready && core_->state() != State::Draining) {
-      break;
-    }
-    const auto decision = polling_.afterPoll(monotonicNs(), done);
-    if (decision.action == PollingAction::Continue) {
-      continue;
-    }
-    if (decision.action == PollingAction::ArmEvent) {
-      if (!core_->arm()) {
+  {
+    // Coalesce release notification arming across this bounded polling turn.
+    // The scope must end before callback-driven scheduling and event-loop sleep.
+    Core::ProgressBatch progressBatch(*core_);
+    while (core_->state() == State::Ready || core_->state() == State::Draining) {
+      progressRequested_ = false;
+      const auto done = core_->progress(64);
+      // A SEND peer FIN can arrive before our response TX CQE. The Core stops
+      // new sends and retains DMA leases while waiting for that completion.
+      // Bound this wait even when no application send timeout was configured.
+      if (core_->peerFinDraining() && !isScheduled()) {
+        scheduleTimeout(sendTimeout_ ? sendTimeout_ : 5000, {});
+      }
+      if (core_->state() != State::Ready && core_->state() != State::Draining) {
         break;
       }
-      polling_.noteArmed();
-      // Mandatory CQ recheck before allowing WaitEvent, even at the end of
-      // this turn's normal budget. A CQE may race with the arm operation.
-      continue;
+      const auto decision = polling_.afterPoll(monotonicNs(), done);
+      if (decision.action == PollingAction::Continue) {
+        continue;
+      }
+      if (decision.action == PollingAction::ArmEvent) {
+        if (!core_->arm()) {
+          break;
+        }
+        polling_.noteArmed();
+        // Mandatory CQ recheck before allowing WaitEvent, even at the end of
+        // this turn's normal budget. A CQE may race with the arm operation.
+        continue;
+      }
+      if (decision.action == PollingAction::Yield || progressRequested_) {
+        cancelPollTimer();
+        yield = true;
+      } else if (decision.action == PollingAction::Timer) {
+        schedulePollTimer(decision.delayNs);
+      }
+      break;
     }
-    if (decision.action == PollingAction::Yield || progressRequested_) {
-      cancelPollTimer();
-      yield = true;
-    } else if (decision.action == PollingAction::Timer) {
-      schedulePollTimer(decision.delayNs);
-    }
-    break;
   }
   if (core_->counters().sendCqes != before && core_->bufferedBytes() &&
       sendTimeout_ && !core_->peerFinDraining())

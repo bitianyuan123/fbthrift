@@ -379,4 +379,74 @@ return n;
 这不是免序列化；普通Thrift对象仍按协议编码。`memcpy`在此是固定宽安全访问的C++表达，不是新增大块staging。
 [测试](../../thrift/transport/urmalab/tests/CoreTest.cpp)使用文字黄金字节、16种偏移、边界值和写入哨兵，不只检验互逆round-trip。
 [局部微基准](validation/20261023-core-wire-integers/README.md)在x86上减少helper成本；不作为ARM/UB或RPC收益证明。
-上一14.9补丁已由0925/0949目标日志验收；本节新代码尚待19章E目标对照。
+上一14.9补丁已由0925/0949目标日志验收；本节字段读写修改由1115/1130目标构建及定向完成验证。
+wire前后2MiB control三重复未显示端到端收益；get64未出现在新record的top3不能证明成本为0，见31章。
+
+## 14.11 20261023 轮次级释放通知与连续 RX 合链
+
+[31章](31-20261023-poll-wire-retirement-analysis.md)中的新目标制品仍有高比例空poll；2MiB SEND的server IO线程
+`Core::complete/deliver/progressWithCompletions`分别占该record的self 6.03%/2.97%/2.55%，
+worker `Lease::reset`为5.72%。这些是同端点、同record的观察，不把跨线程百分比相加。
+本节是这些记录之后的开发版本；1130中的目标制品没有下述两项修改。
+
+`Core::ProgressBatch`在一个有界owner轮次中摊薄RX释放通知的原子操作。
+接口见[Core.h:224](../../thrift/transport/urmalab/Core.h#L224)，实现见
+[Core.cpp:1271](../../thrift/transport/urmalab/Core.cpp#L1271)，使用点见
+[UrmaAsyncTransport.cpp:705](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L705)。
+
+```cpp
+// 伪代码。所有progress与scope必须位于同一owner线程，scope跨越的工作有界。
+{
+  Core::ProgressBatch turn(core); // outer entry: exchange(false, acq_rel)
+  while (polling_budget_allows()) {
+    done = core.progress(64);     // 有外层scope：不重复depth增减/arm RMW
+    // CQ仍按既有策略poll -> arm -> poll；不能省略arm后的CQ重查。
+  }
+}                                // outer exit: exchange(true, acq_rel)
+                                 // 然后repostReleased；bulk再pumpBulk
+updateBufferState();
+if (yield || progressRequested_) schedule_next_turn();
+```
+
+独立调用`progress()`仍建立自己的scope；0预算仍消费释放并推进可提交的READ/credit。
+显式嵌套scope计深度，回调内的同步`progress()`借用仍在调用栈上的外层scope。
+最终drain期间深度保持1，重入不能再把`releaseArmed`设回false；之后才退出外层scope。
+最后一次释放发生在arm前，由RMW acquire其发布，再由最终drain消费；发生在arm后，生产者观察true并写eventfd。
+`Lease::reset`先发布MPSC节点、再RMW通知的顺序、跨线程原子及DMA安全条件保持。
+不能用普通load/store替代这些RMW。Core增加一个owner深度字段，不增加payload申请或注册。
+
+`drive`在scope析构和`updateBufferState`之后再次检查`progressRequested_`。
+即使最终bulk推进/错误回调或buffer回调写入新请求且provider返回`Unposted`，仍保留下一轮重试；
+不能因为while内部已经决定等待而忽略回调中新提交的工作。`ProgressBatch`必须在返回事件循环或睡眠之前析构。
+默认`maxPollsPerTurn=8`、时间上限和CQ/Timer策略未改。D的32/64单连接退化不能用本地空循环的结果覆盖。
+
+接收优化只作用于movable ReadCallback。`hasContiguousRead()`是owner对当前队首的只读判断，
+要求offset正好连接已交付前缀、状态为Ready且不是FIN；不poll、不等数据、不消费槽。
+[readDone:477](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L477)在同一次`Core::deliver`内合并已就绪连续片：
+
+```cpp
+buffer = metadata.wrap(move(rx_lease));   // 每节点继续持有原注册RX lease
+chain.appendToChain(move(buffer));       // 只链接节点，不拼接/复制payload
+if (++nodes < 16 && core.hasContiguousRead()) return;
+auto delivered = move(chain);
+nodes = 0;                              // 先清内部状态，再调用可重入的业务代码
+readCallback->readBufferAvailable(move(delivered));
+```
+
+末片、空洞或FIN之前立即flush，不等16片、不跨后续CQ poll保留待交付链。
+这把可用连续片的多次Rocket读取回调合为一次；Folly的IOBuf链长度与Rocket parser链输入已有支持，
+参见[FrameLengthParserStrategy.h:236](../../thrift/lib/cpp2/transport/rocket/framing/parser/FrameLengthParserStrategy.h#L236)。
+单个到达片仍立即交付；若已就绪的多个RPC帧被合在一起，最早帧会多等最多其余15个节点包装的同步计算，
+因此必须复测尾时延。上限是节点数，不是16个RPC，也不是固定字节数。
+
+回调可以暂停/替换ReadCallback、close或销毁transport；外层DestructorGuard和Core dispatching守护继续有效。
+error路径释放尚未交付链；普通不可移动读回调仍走原`getReadBuffer`同步copy和暂停/恢复逻辑。
+每片lease、IOBuf元数据、RX信用与worker最后引用释放的成本仍然存在，READ ACK仍由本地READ完成决定，
+不等待业务释放；WRITE信用仍等待业务引用归还。SEND WR/CQE数、批尾signal、控制消息和线上格式未改。
+
+[验证记录](validation/20261023-owner-rx-optimization.json)包括Core45场景、适配器20场景、
+跨线程释放/arm竞争、bulk最后释放推进、逆序CQ、33节点边界、暂停换回调、回调销毁和不足16片的FIN交付。
+Release与ASan/UBSan均通过，Folly依赖仍不是全库sanitizer构建。
+[微基准](validation/20261023-progress-batch/README.md)显示独立单次API约增加6ns，
+8次/轮的空FakeProvider中位改善不足1ns且有主机噪声；RMW次数减少不等于全场景CPU或RPC性能改善。
+目标C1、idle恢复、event、K4与大包的收益/退化仍待验证。

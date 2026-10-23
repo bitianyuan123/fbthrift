@@ -2,7 +2,9 @@
 
 本文提炼 fbthrift 和 Redis 适配中已经遇到的问题，供后续应用使用。性能目标是减少每次有效业务操作的 CPU 工作、复制、完成发现延迟和不必要交接，并明确占用的核、注册内存及连接资源。低开销传输不自动消除应用分配、序列化和调度成本。
 
-源码审阅基线为 fbthrift `3626c9fe2c`、平级 Redis `d06076e7a`。**fbthrift `3626c9fe2c` 的新增优化只有本地验证，新目标机采集正在进行；本文不预判结果。** 10 月 22 日已分析的是旧二进制的 control/app/stat、record 与服务端 BPF。Redis 实测来自各自固定负载和窗口，不与 fbthrift 做跨应用速度排名。本文只修改文档，不修改或启动正在执行的采集。
+源码审阅基线为 fbthrift `3626c9fe2c`、平级 Redis `d06076e7a`；10月23日后续实测见[29](29-20261023-performance-analysis.md)、[30](30-20261023-focused-performance-analysis.md)、[31](31-20261023-poll-wire-retirement-analysis.md)。
+全景与A–E定向已完成，包括客户端BPF；scratch/元数据合槽/wire补丁已回传目标结果。最新owner-turn/RX链/退役进度修复只有本地验证。
+Redis实测来自各自固定负载和窗口，不做跨应用速度排名。目标环境暂被占用，本轮没有远程操作。
 
 Redis 引用指向工作区平级 `redis/`，其当前入口为 [URMA.md](../../../redis/docs/URMA.md)，不能用早期 `/docs/redis-urma-design.md` 的“拟议/未实现”覆盖后来的实现和验收。
 
@@ -331,6 +333,32 @@ failure_matrix:
 | fbthrift client BPF 未启动仍称 completed | 工具只看业务退出，缺采没有进入诊断验收 | workload/capture/decode三个状态分开 | 请求端点都有有效启动和非空聚合，缺失不能补零 |
 | Redis “无遗留 PID”掩盖强杀 | 主线程Z态不等于线程组结束，清理状态过粗 | 退出码/线程组/升级信号分别保存 | graceful、escalated、forced不同；SIGKILL不是退役验收 |
 
-当前结论分为三类保留：①fbthrift 旧制品的热点和 OS 行为已测；②`3626c9fe2c` 的槽计数/完成游标/READ 邻居、推进合并、IOBuf 单遍历等已实现且本地验证；③新制品双机收益、完整客户端 BPF、故障长稳及跨负载策略仍待本轮或后续证据。Redis 的完成发现、注册源、READ 目标和 owner 交接教训用于设计假设，不替代 fbthrift 的验收。[fbthrift 当前状态](CURRENT_STATE.md)、[Redis 当前状态](../../../redis/docs/urma/performance/status.md)
+当前实现、本地软件验证、目标功能、目标收益必须分别记账，[CURRENT_STATE](CURRENT_STATE.md)是当前入口。
+以下把最新证据变成通用规则：
 
-新测试进行中时保持其制品、计划和采集器不变；等结果落盘后按二进制 hash、条件、窗口归并。本文的动作是离线复核与整理，后续执行命令仍以[第 19 章](19-performance-diagnostics-workflow.md)为单一入口。
+| 新证据 | 可以复用的规则 | 不能据此做什么 |
+|---|---|---|
+| D预算8→32→64，小包C1 SEND约46.3k→33.3k→24.0k；K4 SEND约73.3k→74.5k→79.0k | 每turn预算同时影响完成发现、其他连接、业务回调和补发；按C/K/尺寸与CPU一起评价 | 不能把一次K4收益变成全应用默认busy/更大预算 |
+| D64KiB SEND个别轮ThriftIO runqueue等待1.18–1.71秒 | 对离群先核对TID调度/背景负载，区分源代码成本与运行环境 | 不把被抢占的吞吐中位当协议的固定性能 |
+| wire整数访问局部微基准变快，2MiB control前后近乎不变 | 以端到端control确认收益，函数Self和微基准只验证机制 | 不按微基准比例预测RPC涨幅；不能把未知libc地址猜成copy |
+| SEND实际15.6 WR/post、2MiB约516 WR/transport write | 同时数WR/业务、WR/post、CQE/WR、回调/数据片 | 已有批量不意味着分片/上层回调成本已消除；继续增加batch未必有效 |
+| 6项短链server通知empty阻塞次数等于全部retire尝试，完成为0 | 回收每个阶段必须有进度来源；通知、CQ、flush都要有界推进和独立完成证明 | 业务valid或连接close成功不等于资源回收通过；不能绕过DMA安全强制free |
+| 大量临时veth挤掉512项OS预算 | core与高基数设备指标分预算；按窗口有效delta投影，省略数和unknown保留 | 打印partial不是RPC失败；修reporter不能把历史缺失数字补成0 |
+| MemAvailable恒0而MemFree很高、无reclaim/swap | 标记字段异常，核对保存原件/采集器/内核语义 | 既不能断言内存耗尽，也不能用MemFree替代Available |
+| 独立core/native可以不链接Folly/Thrift | 可把provider/lease/credit/pool/retire作为同源库交付，应用保留六个合同 | 库能编译不等于C ABI、Redis互通或目标设备性能已验收 |
+
+新应用的最小工程闭环为：
+
+```text
+固定业务与存储合同
+  → 画线程/事件/内存寿命图
+  → 冷准备和有界准入，明确失败/不确定提交语义
+  → 一个owner有界推进，接入最终编码输出与RX最后引用
+  → 先协议/错误/释放测试，再control和分层采集
+  → 用同窗工作量找瓶颈，单项消融后测组合
+  → 故障、短链、idle、多连接、混合尺寸验收
+  → 携源码/制品/SDK身份、容量模型、计数器、测试与指南交付
+```
+
+复用软件测试也要复用负向场景：回调重入、Unposted后无新CQE、未知接受范围、最后跨线程release、arm竞态、通知/CQ互相推进、旧epoch、注册池耗尽、远端死亡与不确定DMA隔离。
+已实现的独立交付与下一阶段接口见[32章](32-independent-urma-sdk.md)。后续目标操作以[19章](19-performance-diagnostics-workflow.md)为单一入口；旧全量日志不重跑，缺失原件优先只读补打印。

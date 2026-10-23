@@ -503,6 +503,9 @@ POOL_COUNTERS = {
     "import_calls", "import_successes",
     "async_events", "async_faults", "tx_acquire_misses", "receive_window_misses",
     "retire_attempts", "retire_completions",
+    "retire_wait_calls", "retire_wait_events", "retire_wait_empty",
+    "retire_wait_again", "retire_wait_interrupted", "retire_wait_errors",
+    "retire_notify_fd_empty", "retire_notify_fd_ready", "retire_notify_fd_errors",
 } | {"retire_blocked_" + stage for stage in (
     "async_consumer_dead", "peer_quiescence", "jetty_error",
     "notification_drain", "notification_empty", "cq_drain", "cq_empty",
@@ -609,6 +612,7 @@ def pool_snapshots(records):
                 "retire_completions": "first successful provider retire; may include incomplete prepare; not equal to released RX windows",
                 "retire_blocked": "cumulative attempts returning false at the named stage; not failed connection counts",
                 "retire_pending": "gauge of providers in or waiting at the named stage; may be inside a synchronous SDK call",
+                "retire_notification": "wait calls, returned notification records, empty/again/interrupted/error classifications and independent JFCE fd readiness are cumulative; again is not proof of emptiness; missing old-version fields remain unknown",
                 "quarantined_receive_windows": "retained windows after a retirement failure; successful retirement can still retain external references",
                 "registrations": "successful SDK register_seg calls; not call attempts",
                 "registered_bytes": "cumulative registered ranges; overlapping LOCAL_ONLY/exported ranges are counted twice",

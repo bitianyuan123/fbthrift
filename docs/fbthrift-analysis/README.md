@@ -1,15 +1,18 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-23：A–C 定向验收完成，D 轮询预算 8/32/64 正在执行。** 阅读顺序：
+**2026-10-23：D与wire验收完成；测试环境暂被占用，已完成本地优化与模块交付。** 阅读顺序：
 
-1. [最新性能分析](30-20261023-focused-performance-analysis.md)：同内核前后36/80轮、时延/线程/IRQ、54池数值、热点和未解决问题。
-2. [下一步指南](19-performance-diagnostics-workflow.md)：已完成步骤、D结果打印、本轮补丁大包与六条件短链验收；不重跑全景。
-3. [当前状态](CURRENT_STATE.md)：实现、本地软件验证、目标执行与收益分别记账。
-4. [流程与负载模型](26-current-flow-and-load-model.md)、[通用适配设计](27-reusable-urma-adapter-design.md)、[性能方法](28-app-on-urma-performance-method.md)：架构及跨应用经验。
+1. [最新性能分析31](31-20261023-poll-wire-retirement-analysis.md)：159次新执行、轮询预算、wire前后对照、阶段/CPU/OS、退役阻塞和未确定项。
+2. [当前流程26](26-current-flow-and-load-model.md)：线程交接、CQ、内存/零拷贝、时延口径与最新修改位置。
+3. [独立模块交付32](32-independent-urma-sdk.md)：core/native源码包和安装SDK、真实API、六个应用接入合同、未实现的C ABI/Redis迁移。
+4. [通用适配27](27-reusable-urma-adapter-design.md)、[方法与经验28](28-app-on-urma-performance-method.md)：结合Redis、fbthrift及本地brpc/UBSocket/Datasystem源码。
+5. [下一步指南19](19-performance-diagnostics-workflow.md)：等待环境恢复后只读补OS原件、31功能、6退役与定向性能，不重复全景。
+6. [当前状态](CURRENT_STATE.md)及[本地验证](validation/20261023-modular-optimization.json)：实现、软件检查、目标功能、目标收益分别记账。
 
-上一版Completion scratch/IOBuf合槽已目标验证，小包单连接改善约1%–4%，K4 SEND基本不变。
-IRQ已有效：CQ event为0仍有大量CEQ中断；池注册/import复用有效但短链窗口末态需定位。
-本轮固定宽wire编解码和退役诊断尚待目标验收。旧553项全景和PMU/BPF保留在[29章](29-20261023-performance-analysis.md)，不混合二进制身份。
+默认poll预算保持8；小包C1增大预算明显退化，K4 SEND只见吞吐/CPU取舍。wire固定宽编解码通过目标功能，大包吞吐没有明确改善。
+新6项退役实验12端点完成数均0；本地已修通知门槛阻止CQ/flush进度的问题，仍待目标验证。
+本轮另做owner-turn release合并、已ready RX链合并、OS网络独立预算，并完成core静态/native静态及共享SDK的独立安装/外部链接检查。
+当前没有真实设备的新收益、稳定C ABI或Redis旧协议互通声明。旧553项全景见[29章](29-20261023-performance-analysis.md)，B/C同内核对照见[30章](30-20261023-focused-performance-analysis.md)。
 
 - [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
 - [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
@@ -28,7 +31,7 @@ IRQ已有效：CQ event为0仍有大量CEQ中断；池注册/import复用有效�
 - [源码版本与引用清单](evidence/20261022-cross-app-source-manifest.json)：本轮跨仓库引用的固定版本、文件哈希及已验证范围。
 - [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
 
-[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；当时客户端 BPF、IRQ、PSI等缺口按25章保存；10月23日客户端BPF已补齐，当前边界以30章为准。
+[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；当时客户端 BPF、IRQ、PSI等缺口按25章保存；10月23日客户端BPF已补齐，当前边界以31章为准。
 
 2026-10-21 的 `diag2.log`、[全景结果与优化台账](22-panorama-results-and-optimization.md)保留旧批次 319 完成、首个 record 失败的证据；48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。新旧成绩不混合，目标二进制身份、稳定收益和系统瓶颈仍需核对。
 

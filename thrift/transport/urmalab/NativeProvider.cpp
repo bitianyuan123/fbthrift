@@ -508,6 +508,15 @@ struct NativeProcessPool::Impl {
     { std::lock_guard guard(retirementMutex);
       result.retireAttempts = retirementCounters.retireAttempts;
       result.retireCompletions = retirementCounters.retireCompletions;
+      result.retireWaitCalls = retirementCounters.retireWaitCalls;
+      result.retireWaitEvents = retirementCounters.retireWaitEvents;
+      result.retireWaitEmpty = retirementCounters.retireWaitEmpty;
+      result.retireWaitAgain = retirementCounters.retireWaitAgain;
+      result.retireWaitInterrupted = retirementCounters.retireWaitInterrupted;
+      result.retireWaitErrors = retirementCounters.retireWaitErrors;
+      result.retireNotifyFdEmpty = retirementCounters.retireNotifyFdEmpty;
+      result.retireNotifyFdReady = retirementCounters.retireNotifyFdReady;
+      result.retireNotifyFdErrors = retirementCounters.retireNotifyFdErrors;
       result.retirePending = retirementCounters.retirePending;
       result.retireBlocked = retirementCounters.retireBlocked; }
     result.failed = failed.load(std::memory_order_acquire);
@@ -1056,6 +1065,10 @@ class NativeProvider final : public Provider {
     return jfc_ && api_->rearm_jfc(jfc_, false) == URMA_SUCCESS;
   }
   bool consumeEvents() noexcept override {
+    int result = 0, error = 0;
+    return consumeEvents(result, error);
+  }
+  bool consumeEvents(int& result, int& error) noexcept {
     if (!jfce_)
       return false;
     // One bounded SDK wait per readiness notification. In bonding this is an
@@ -1065,10 +1078,11 @@ class NativeProvider final : public Provider {
     urma_jfc_t* ready[kPollBatch]{};
     errno = 0;
     int n = api_->wait_jfc(jfce_, kPollBatch, 0, ready);
-    notificationsDrained_ = n == 0 && (errno == 0 || errno == EAGAIN);
+    result = n;
+    error = errno; // Capture before ACK, diagnostics, or any other SDK call.
     if (n <= 0)
-      return (n == 0 && errno == 0) || errno == EAGAIN ||
-          errno == EINTR || errno == 512;
+      return (n == 0 && error == 0) || error == EAGAIN ||
+          error == EINTR || error == 512;
     if (size_t(n) > kPollBatch) return false;
     bool own = true;
     uint32_t events[kPollBatch];
@@ -1162,19 +1176,33 @@ class NativeProvider final : public Provider {
     }
     if (jfce_) {
       retirementStage(NativeRetireStage::NotificationDrain);
-      if (!consumeEvents())
+      int result = 0, error = 0;
+      const bool healthy = consumeEvents(result, error);
+      if (shared_) {
+        std::lock_guard guard(shared_->retirementMutex);
+        auto& counters = shared_->retirementCounters;
+        ++counters.retireWaitCalls;
+        if (!healthy) ++counters.retireWaitErrors;
+        else if (result > 0) counters.retireWaitEvents += uint64_t(result);
+        else if (error == EINTR || error == 512) ++counters.retireWaitInterrupted;
+        else if (result < 0 && error == EAGAIN) ++counters.retireWaitAgain;
+        else ++counters.retireWaitEmpty;
+      }
+      if (!healthy)
         return retirementBlocked(NativeRetireStage::NotificationDrain);
     }
-    // Do not enter a potentially waiting delete until an empty event drain
-    // was observed. A bounded hot-path batch need not empty the SDK queue.
-    if (jfce_ && !notificationsDrained_)
-      return retirementBlocked(NativeRetireStage::NotificationEmpty);
+    // Notifications and CQ/flush progress are separate. Waiting for a quiet
+    // notification channel before consuming the CQ can starve retirement if
+    // completion activity keeps that channel ready. Still do at most one
+    // bounded batch per source on this retirement-service turn.
+    bool cqDrained = true, flushDrained = true;
     if (jfc_) {
       retirementStage(NativeRetireStage::CqDrain);
       urma_cr_t cr[kPollBatch]{};
       int n = api_->poll_jfc(jfc_, int(kPollBatch), cr);
-      if (n < 0) return retirementBlocked(NativeRetireStage::CqDrain);
-      if (n == int(kPollBatch)) return retirementBlocked(NativeRetireStage::CqEmpty);
+      if (n < 0 || n > int(kPollBatch))
+        return retirementBlocked(NativeRetireStage::CqDrain);
+      cqDrained = n < int(kPollBatch);
     }
     if (jetty_) {
       retirementStage(NativeRetireStage::Flush);
@@ -1184,8 +1212,32 @@ class NativeProvider final : public Provider {
       if (!count)
         return retirementBlocked(NativeRetireStage::Flush);
       int n = api_->flush_jetty(jetty_, count, flushed);
-      if (n < 0) return retirementBlocked(NativeRetireStage::Flush);
-      if (n == count) return retirementBlocked(NativeRetireStage::FlushEmpty);
+      if (n < 0 || n > count)
+        return retirementBlocked(NativeRetireStage::Flush);
+      flushDrained = n < count;
+    }
+    if (!cqDrained) return retirementBlocked(NativeRetireStage::CqEmpty);
+    if (!flushDrained) return retirementBlocked(NativeRetireStage::FlushEmpty);
+    if (jfce_) {
+      retirementStage(NativeRetireStage::NotificationEmpty);
+      pollfd notification{jfce_->fd, POLLIN, 0};
+      const int ready = jfce_->fd < 0 ? -1 : ::poll(&notification, 1, 0);
+      const bool bad = ready < 0 ||
+          (notification.revents & ~POLLIN) != 0;
+      if (shared_) {
+        std::lock_guard guard(shared_->retirementMutex);
+        auto& counters = shared_->retirementCounters;
+        if (bad) ++counters.retireNotifyFdErrors;
+        else if (ready != 0) ++counters.retireNotifyFdReady;
+        else ++counters.retireNotifyFdEmpty;
+      }
+      if (bad) return retirementBlocked(NativeRetireStage::NotificationDrain);
+      if (ready != 0) return retirementBlocked(NativeRetireStage::NotificationEmpty);
+      // The event watcher uses this same JFCE readability contract. Check it
+      // after ERROR + CQ drain + flush, which may themselves generate events.
+      // No read(2) of the JFCE and no inference from EINTR/ERESTARTSYS/EAGAIN:
+      // poll()==0 is independent evidence that no notification is queued now.
+      // Already returned SDK records were ACKed above, including a short batch.
     }
     if (bound_) {
       retirementStage(NativeRetireStage::Unbind);
@@ -1266,7 +1318,6 @@ class NativeProvider final : public Provider {
   urma_jfce_t* jfce_{nullptr};
   urma_jfc_t* jfc_{nullptr};
   std::array<urma_cr_t, kPollBatch> completions_{};
-  bool notificationsDrained_{false};
   urma_jfr_t* jfr_{nullptr};
   urma_jetty_t* jetty_{nullptr};
   urma_target_jetty_t* target_{nullptr};

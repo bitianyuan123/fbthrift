@@ -1,46 +1,150 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：A–C 已完成；D 正在执行轮询预算 8/32/64。** 当前分析见
-[30 章](30-20261023-focused-performance-analysis.md)；前一轮全景保留在[29 章](29-20261023-performance-analysis.md)。
+**2026-10-23：A–E 已完成；测试环境暂被其他人占用。当前不执行远程操作。**
+先读[31章](31-20261023-poll-wire-retirement-analysis.md)的性能与证据边界；本轮新代码为owner-turn/RX链合并、Native退役进度修复和OS报表分预算。
+源码交付与SDK离线检查见[32章](32-independent-urma-sdk.md)，当前软件验证见[验证清单](validation/20261023-modular-optimization.json)。
 
-| 步骤 | 已返回证据 | 当前动作 |
+| 已完成步骤 | 实际目录（均在`/home/bty/fbthrift_diag/`） | 结果与剩余问题 |
 |---|---|---|
-| A 只读补打印 | [0906](../../tmp_log/20261023/0906-003)：54 池数值、16 条件扩展 record、六层 936 端点身份 | 完成，不再整批打印 |
-| B 旧二进制对照 | [0921](../../tmp_log/20261023/0921-004)：12 条件×3=36 control | 完成；源码 HEAD 已更新但二进制仍旧，以 SHA256 为准 |
-| B 构建/部署/功能 | [0925](../../tmp_log/20261023/0925-005)：31 功能通过 | 完成，不能再把上一补丁写成“未目标验证” |
-| C 新二进制定向 | [0949](../../tmp_log/20261023/0949-006)：hotpath60 + large20，采集/打印均成功 | 完成；large 缺旧二进制三重复，不能当作完整前后对照 |
-| D 单变量轮询预算 | 用户确认正在跑 8/32/64；以上文件无 D 结果 | 让原任务完成，保存终端和实际输出目录；不重复启动 |
+| A旧全景补打印 | `panorama-MKmv3gTz/run`，0906/1107 | 54池数值、936身份、16record展开；不重复整批 |
+| B/C前后定向 | 0921/0925/0949日志 | 36旧control、31功能、60+20新定向完成 |
+| D轮询预算8/32/64 | `poll-budget-joWHMO8o/run`，1102 | 90执行完成；末23轮OS打印partial，31端点有省略 |
+| E wire-before | `wire-before-4rShLkrr/run`，1113 | 12 control完成；OS12轮/24端点partial |
+| E构建/功能 | `focus-functional-A8NgudSs/run`，1115 | 31功能通过 |
+| E wire-after | `wire-after-IMxSl0k9/run`，1130 | 20执行/打印完成；2MiB吞吐无明确改善，MemAvailable=0异常待核原件 |
+| E退役原因 | `retirement-VdxAHlSw/run`，1130 | 6项RPC完成，12端点retire_completions均0；不是资源生命周期验收通过 |
 
-所有命令在 **server1** 执行，原件留在测试环境，只回传终端文本。D 期间保持两端 checkout、agent、二进制和设备配置稳定。
-本地修改和推送不会自动更新测试机；**暂不在目标机 pull、构建、部署、同步工具或叠加 profiler**。
-[构建依赖/在线与离线](../../tools/fbthrift-build/README.md)、[benchmark 连接/线程/负载](../../thrift/benchmark/transport_lab/README.md)、
-[统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。
+不再全量重采553项，也不重跑D的90项来修复打印。默认poll预算保持8；大预算影响C1/多连接公平性。
+所有目标命令在 **server1** 执行，等待测试资源可用；原件留在环境内，只回传终端文本。
+本地提交/推送不自动更新目标；采集中更新agent/工具/二进制可能混版，不能在别人的工作期间执行以下块。
 
-## 当前执行顺序
+[构建依赖/在线与离线](../../tools/fbthrift-build/README.md)、[benchmark连接/线程/负载](../../thrift/benchmark/transport_lab/README.md)、
+[统计分母和阶段边界](20-performance-diagnostics-reference.md)按需查阅。以下F是当前待办；后面的A–E及0–4为历史步骤/专项参考。
 
-1. D 完成后先保存其自动打印：`focused_end`、每轮状态、两端制品/内核、预算条件、control 三重复、CPU、P99、OS/IRQ。
-   若当前命令仅选 control，不会自动追加 app/record/BPF；现阶段不用补齐全部六层。
-2. 先判断 8/32/64 的吞吐、CPU/RPC、P99 与公平性；同时受 25µs 时间预算限制，不能把次数上限当成实际完成轮数。
-   本轮不预先改默认值。没有 D 日志，不能判断它是否完成、是否健康或哪档最优。
-3. 新增协议整数编解码优化和退役原因计数，等待 D 结束后再按下面 E 验收；不同补丁与轮询参数分开比较。
-4. 优先处理短链隔离积压和 `ubase2-ceq-0` 中断归因。SDK spinlock 有后台恢复线程参与，不能直接开启 lock-free。
-   IRQ 是主机行级计数，不能把全部增量直接记到本 RPC 的 JFC；应用 `cq_event=0` 也不表示无设备中断。
+## F. 环境恢复后的有限验收
 
-**D 的打印若已完整，不执行下面块。** 若终端被截断，用 D 实际启动输出中的目录，仅补打印一次。
-变量故意不自动选择“最新目录”，避免把其他实验当成 D。此步骤前台只读，读完退出，不启动 RPC/perf/BPF；读盘和终端输出也安排在 D 结束后。
+### F.1 只读补旧OS与异常meminfo
+
+先按A的“独立报告目录”块准备**包含本轮修复**的`LAB_REPORT_TOOLS`，不替换目标二进制。网络接口独立预算后，重新读取保存的proc.jsonl即可恢复核心指标。
+下面只打印D与wire-before的OS节；不会启动RPC/perf/BPF，不更新原件，读完退出。耗时取决于原件大小与终端速度。
+每节保留退出码，任一partial也继续下一节；这是读盘工作，同样等机器空闲再做。
+
+```bash
+(
+  cd /home/bty/dev_fbthrift || exit
+  source .fbthrift-lab-results/report-args.sh || exit
+  LAB_OS_RC=0
+  for LAB_OS_WORK in /home/bty/fbthrift_diag/poll-budget-joWHMO8o/run /home/bty/fbthrift_diag/wire-before-4rShLkrr/run; do
+    python3 -B "$LAB_REPORT_TOOLS/next_step.py" print-workflow \
+      --workflow "$LAB_OS_WORK" --section os \
+      --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab || LAB_OS_RC=2
+  done
+  printf 'OS_REPRINT_EXIT=%s\n' "$LAB_OS_RC"
+  exit "$LAB_OS_RC"
+)
+```
+
+MemAvailable异常只读两批首个control的两端首末原始meminfo；不重新采主机当前状态冒充旧窗口。
+以下最多8条摘要，每条保留原始字段行、host/role、本地时间、状态与截断标记；缺失明确失败。
+
+```bash
+python3 - <<'PY_MEMINFO'
+import json
+from pathlib import Path
+for name in ('wire-before-4rShLkrr', 'wire-after-IMxSl0k9'):
+    root = Path('/home/bty/fbthrift_diag') / name / 'run/results/focus-diagnostic-control'
+    files = sorted(root.glob('*/proc.jsonl'))
+    if not files:
+        raise SystemExit('missing saved proc.jsonl: ' + str(root))
+    first, last = {}, {}
+    with files[0].open() as stream:
+        for line in stream:
+            record = json.loads(line)
+            host = record.get('host') or {}
+            saved = (host.get('files') or {}).get('/proc/meminfo')
+            if saved is None:
+                continue
+            key = (record.get('host_id'), record.get('role'))
+            value = {'source': str(files[0]), 'host_id': key[0], 'role': key[1],
+                     'begin_ns': host.get('monotonic_begin_ns'),
+                     'status': saved.get('status'), 'truncated': saved.get('truncated'),
+                     'raw_lines': [x for x in saved.get('text', '').splitlines()
+                                   if x.startswith(('MemTotal:', 'MemFree:', 'MemAvailable:', 'Cached:', 'SReclaimable:', 'SwapFree:'))]}
+            first.setdefault(key, value)
+            last[key] = value
+    if not first:
+        raise SystemExit('no saved host meminfo: ' + str(files[0]))
+    for key in first:
+        for label, value in (('first', first[key]), ('last', last[key])):
+            print(json.dumps({'event': 'saved_meminfo', 'sample': label, **value}, ensure_ascii=False))
+PY_MEMINFO
+```
+
+D调度离群已有TID证据；上述补打印不能消除当时的调度干扰。待新基线时记录CPU占用/亲和性，不删除旧低值。
+
+### F.2 一键保留对照、构建功能、新退役与定向性能
+
+下面在机器空闲后运行一次：更新代码/工具但先保留当前安装制品的16条件×3=48 control；再构建部署与31功能；
+之后六项退役专项；最后hotpath+large共80项（48 control+16 app+16 record）。不修改poll预算/SDK锁/IRQ/allocator。
+此轮评价的是组合补丁；若需归因owner-turn与RX各自收益，再做两个同源单项构建对照，不能用组合结果给单项记功。
 
 ```bash
 (
   set -euo pipefail
   cd /home/bty/dev_fbthrift
-  LAB_D_WORKFLOW=/填写本次D实际输出目录/run
-  test -f "$LAB_D_WORKFLOW/workflow-index.json"
-  python3 -B tools/fbthrift-lab/next_step.py print-workflow \
-    --workflow "$LAB_D_WORKFLOW" --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab
+  source .fbthrift-lab-results/host-args.sh
+  git pull --ff-only
+  scp tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_NATIVE_PARENT=$(mktemp -d /home/bty/fbthrift_diag/owner-rx-retire-XXXXXXXX)
+  printf 'OPTIMIZATION_ROOT=%s\n' "$LAB_NATIVE_PARENT"
+  git rev-parse HEAD
+  sha256sum install/bin/fbthrift_transport_lab_server
+  ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
+    'sha256sum /home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client'
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --group hotpath --group large --layers diagnostic-control --repeats 3 \
+    --output "$LAB_NATIVE_PARENT/before" --execute
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+    --stages preflight,build,deploy,run,analyze \
+    --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+    --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+    --output "$LAB_NATIVE_PARENT/functional"
+  python3 -B tools/fbthrift-lab/overview_report.py "$LAB_NATIVE_PARENT/functional"
+  python3 -B tools/fbthrift-lab/retirement_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --output "$LAB_NATIVE_PARENT/retirement" --execute
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/panorama-MKmv3gTz/run \
+    --group hotpath --group large --layers diagnostic-control,app,perf-record --repeats 3 \
+    --output "$LAB_NATIVE_PARENT/after" --execute
 )
 ```
 
-不要执行旧 A–C 来“继续 D”。下面 A–C 保留为可复用的构建/对照步骤；这次实际完成情况以上表为准。
+寿命：前台串行，采集/工具错误立即停止，不自动重跑，不覆盖结果。control/定向业务窗口下界36分16秒（128×17秒），
+另有构建、31功能、退役、启动/排空、OS和record解码/打印。六项短链业务窗口仅3秒但退役重试可能占主要时间，不能据此承诺总时长。
+目标构建复用原Folly/依赖/IDL缓存；不清缓存。源HEAD与实际二进制身份分别保存，已被替换的制品不能再称旧基线。
+runner检查只能识别同路径任务，不能替代安排测试资源；若终端中断先核对已有PID/结束状态再继续。
+
+**退役工具退出0目前表示RPC、传输及证据打印通过，不自动验收资源全部归还。** 上面不会因`retire_completions=0`自动停掉后面的独立吞吐实验；
+读结果必须检查新9个wait/FD字段、attempt/completion、pending/blocked、active/window/quarantine/import refs。
+server最终停止后应有completion且资源回落；client快照可能含最后4条连接，按stage/时点解释。旧字段缺失保持unknown。
+未回落时先看失败阶段，禁止加池容量或放松DMA释放条件来“通过”。
+
+热点验收同时看C1小包/事件等待和大包：外层合并降低重复原子操作，但单次Core API有额外分支成本；RX合链只减少回调，不减少516个WR或编码字节。
+只统计同源、同负载、同窗的QPS/RTT/P99、CPU/RPC和错误；record Self不能当CPU利用率，app总体阶段不能相加为RTT。
+当前不追加全量perf-stat/BPF；后续需要的专项为CEQ/JFC归属、sendto栈/FD、unknown libc和TCP allocator，分别按D/E参考单变量执行。
+
+只补已保存的打印：
+
+```bash
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/next_step.py print-workflow \
+  --workflow /填写OPTIMIZATION_ROOT/after \
+  --capture-tools /home/bty/dev_fbthrift/tools/fbthrift-lab
+```
+
+以下A–E保留历史操作与参数解释，**本次不按顺序再执行一次**。
 
 ## A. 补打印已有证据，不重跑负载
 
@@ -195,7 +299,7 @@ record 的 Self 是采样份额，不是CPU利用率；函数退出Top不代表�
 
 ## D. 根据瓶颈再做单变量实验
 
-当前 8/32/64 已在执行，以下启动块不要重复运行。完成后优先分析其结果，再处理短链退役和 CEQ 中断来源；2MiB 普通对象与 TCP 触页另作单变量实验。
+8/32/64已完成，结果见31章；以下启动块仅历史参考，不重复运行。短链修复按F验收，CEQ/2MiB对象/TCP触页仍按单变量专项。
 BPF syscall层本轮相对control的QPS变化中位约−6.6%，不把带BPF的吞吐作为性能验收。
 
 | 问题 | 操作 | 判定/停止条件 |
@@ -246,11 +350,11 @@ AF_UNIX本地socket路径不等于目的路径。若证实正确性告警高频�
 **何时才再做全量：** 定向结果确认改善且功能通过后，进行一次版本级全矩阵回归；或者传输协议、内核/SDK、
 注册池/拓扑/负载合同发生影响广泛的变化时重建画像。不在每个局部补丁之后重采553项。
 
-## E. D 结束后验收本轮补丁（不与轮询参数一起改）
+## E. wire补丁历史验收（1113/1115/1130已完成）
 
 本轮传输修改是网络序整数的固定宽度读写；其目标是 SEND 大包逐片解析成本。
 退役原因计数只增加冷路径观测，不声称已经解决旧短链隔离积压。[30 章](30-20261023-focused-performance-analysis.md)列出依据及不能直接开启 SDK lock-free 的原因。
-先保存 D 结果，再执行以下各块；默认预算保持 8，不能顺便改为 D 中某个候选档。
+以下各块已在1113/1115/1130完成，当前不重复；默认预算保持8。固定宽wire目标功能通过但大包吞吐无明确收益，新退役修复按F执行。
 
 ### E.1 保留当前二进制的大包三重复基线
 

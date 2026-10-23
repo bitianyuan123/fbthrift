@@ -1,0 +1,96 @@
+Start testing: Oct 23 11:52 CST
+----------------------------------------------------------
+1/5 Testing: urmalab_free_slots_test
+1/5 Test: urmalab_free_slots_test
+Command: "/root/redis_dev/.build-core-batch-release/urmalab_free_slots_test"
+Directory: /root/redis_dev/.build-core-batch-release
+"urmalab_free_slots_test" start time: Oct 23 11:52 CST
+Output:
+----------------------------------------------------------
+FreeSlotBitmap boundary, exhaustion, reuse and MPMC tests passed
+<end of output>
+Test time =   0.14 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_free_slots_test" end time: Oct 23 11:52 CST
+"urmalab_free_slots_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/5 Testing: urmalab_arena_test
+2/5 Test: urmalab_arena_test
+Command: "/root/redis_dev/.build-core-batch-release/urmalab_arena_test"
+Directory: /root/redis_dev/.build-core-batch-release
+"urmalab_arena_test" start time: Oct 23 11:52 CST
+Output:
+----------------------------------------------------------
+URMA hugetlb allocation fallback: reason=huge_mapping_exceeds_budget errno=0 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=12 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=0 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=huge_page_size_unavailable errno=2 logical_bytes=1 mapped_bytes=1 requested_huge_page_bytes=0 attempted_huge_page_bytes=0 attempted_mapped_bytes=0 actual_mode=system
+URMA hugetlb allocation fallback: reason=huge_page_size_unavailable errno=61 logical_bytes=1 mapped_bytes=1 requested_huge_page_bytes=0 attempted_huge_page_bytes=0 attempted_mapped_bytes=0 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=12 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=1 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=22 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=95 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA further hugetlb fallback warnings suppressed; inspect allocation summaries
+real hugetlb mapping skipped: no free default hugetlb pages
+9 deterministic arena scenarios passed; real probe separately reported
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_arena_test" end time: Oct 23 11:52 CST
+"urmalab_arena_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/5 Testing: urmalab_core_test
+3/5 Test: urmalab_core_test
+Command: "/root/redis_dev/.build-core-batch-release/urmalab_core_test"
+Directory: /root/redis_dev/.build-core-batch-release
+"urmalab_core_test" start time: Oct 23 11:52 CST
+Output:
+----------------------------------------------------------
+RX index visits mode=0 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=1 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=2 slots=64/4096: 256/256 for 64 writes
+45 core scenarios passed (deterministic fake; not URMA hardware validation)
+<end of output>
+Test time =   0.08 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_core_test" end time: Oct 23 11:52 CST
+"urmalab_core_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/5 Testing: urmalab_process_pool_test
+4/5 Test: urmalab_process_pool_test
+Command: "/root/redis_dev/.build-core-batch-release/urmalab_process_pool_test"
+Directory: /root/redis_dev/.build-core-batch-release
+"urmalab_process_pool_test" start time: Oct 23 11:52 CST
+Output:
+----------------------------------------------------------
+7 process-pool scenarios passed (SEND/WRITE/READ, simulated DMA)
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_process_pool_test" end time: Oct 23 11:52 CST
+"urmalab_process_pool_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+5/5 Testing: urmalab_polling_test
+5/5 Test: urmalab_polling_test
+Command: "/root/redis_dev/.build-core-batch-release/urmalab_polling_test"
+Directory: /root/redis_dev/.build-core-batch-release
+"urmalab_polling_test" start time: Oct 23 11:52 CST
+Output:
+----------------------------------------------------------
+PollingPolicyTest: 14 cases passed
+<end of output>
+Test time =   0.00 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_polling_test" end time: Oct 23 11:52 CST
+"urmalab_polling_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Oct 23 11:52 CST

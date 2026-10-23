@@ -1,8 +1,9 @@
 # 当前处理流程、线程交接与负载模型
 
-2026-10-23定向结果更新：同内核B/C与有效IRQ、池数值以[30章](30-20261023-focused-performance-analysis.md)为准。
-K4推进等待尚未解决；大包SEND逐片WR/头部成本仍在，CQ event=0不等于设备IRQ=0。
-本章线程/所有权/阶段流程继续适用；最新固定宽字段实现和退役诊断见[14.10](14-v2-transport-and-validation.md)与[15.10](15-process-pool-and-short-connections.md)。
+2026-10-23 更新：[31 章](31-20261023-poll-wire-retirement-analysis.md)覆盖 D 轮90项、wire前后12/20项及6项退役实验。
+默认轮询预算保留8；小包C1增加预算退化，K4 SEND有局部改善，部分64KiB离群伴随调度等待。
+2MiB wire局部优化未显示端到端收益。当前新增 owner-turn release 合并、已就绪RX链合并、退役通知/CQ进度修复；
+这些新增实现只有本地验证，目标机暂被占用。流程增补见本章8.2，源码合同见[14章](14-v2-transport-and-validation.md)和[15章](15-process-pool-and-short-connections.md)。
 
 源码基准：`3626c9fe2c4c403dd33f66deed01b937d075c4dc`，2026-10-22；函数/行号按此版本核对，图表示代码语义。该版目标结果现已回传，见[29章](29-20261023-performance-analysis.md)；本轮空poll scratch和元数据合槽增补见[14.9](14-v2-transport-and-validation.md#149-20261023-空轮询与-iobuf-元数据)。图的协议/线程/寿命语义保持适用。
 
@@ -190,7 +191,7 @@ owner.collectReleased();           // owner 执行重投/credit/目的槽回收
 | TCP 2 MiB 缺页、copy_to_user、页管理热点 | 普通对象、TCP 缓冲分配/触页及收包复制 | 分配器/缓冲复用是独立对照；不能把所有差异记为硬件链路收益 |
 | CPU worker 的 Lease reset | 最后 RX 引用 → owner 归还队列 | 原子发布/唤醒合同保留；多核释放成本需新样本，不按热点删同步 |
 
-旧数据支持先减单 EventBase 无用工作再测 IO 扩展。新二进制的 control/app/record/BPF/OS 身份与窗口对齐后，才能判断热点转移、QPS/P99 和内存代价。当前全景已完成，按19章A–D转向只读补打印和定向实验，不重跑或覆盖原件。
+旧数据支持先减单 EventBase 无用工作再测 IO 扩展。新二进制的 control/app/record/BPF/OS 身份与窗口对齐后，才能判断热点转移、QPS/P99 和内存代价。当前全景及A–E定向均已完成；按19章处理OS只读补打印和本轮补丁的定向验收，不重跑或覆盖原件。
 
 ### 8.1 10月23日更新：热点已经转移
 
@@ -198,4 +199,42 @@ owner.collectReleased();           // owner 执行重投/credit/目的槽回收
 当前空poll约98%–99%，Core/SDK poll仍有成本；本轮新增scratch复用。IOBuf元数据分配约0.7%–2.69%的具体Top记录，
 本轮合并元数据位图操作。64B/K4 SEND进程平均CPU不高，应同时查推进等待、批量时机和回调，不能笼统说单IO满核。
 TCP echo_evb的chain capacity/length热点属于TCP，URMA层不能消除它；高频sendto/getpid/gettid需要同进程用户栈和fd定位。
-完整数值与时延区间见29章；以上新代码尚未目标验收，图中各等待/寿命边界不因此消失。
+完整数值与时延区间见29–31章；scratch/元数据合槽已在C轮目标验收，后续wire优化也已验收但大包端到端无明确收益。图中等待/寿命边界不因此消失。
+
+### 8.2 当前改动在流程中的位置
+
+![本轮owner、RX与退役修改位置](diagrams/26-05-owner-rx-retire.svg)
+
+[图源](diagrams/26-05-owner-rx-retire.mmd)。这张图表示本轮本地实现；不能把新流程的预期收益归给1130中的旧二进制。
+
+```cpp
+// EventBase：同一个有界turn，多次progress共用release通知守护。
+{
+  Core::ProgressBatch batch(core);
+  while (policy.continueTurn()) core.progress(64);
+} // 最外层重新arm release并重查归还，之后才返回事件循环。
+
+// 每次Core::deliver的已就绪前缀：只合并元数据链，最多16个节点。
+on_read(Lease rx) {
+  append_iobuf_node_without_payload_copy(rx);
+  if (nodes == 16 || !core.hasContiguousRead()) deliver_chain_now();
+} // 不等下一poll、不引入聚合定时器；非movable读仍按原复制合同。
+
+// 控制线程：退役时通知、CQ和flush都得到有界推进。
+set_jetty_error();
+consume_and_ack_notification_batch();
+poll_cq_batch(); flush_jetty_batch();
+if (cq_and_flush_drained && notification_fd_empty()) delete_resources_in_order();
+else retain_and_retry();
+```
+
+| 修改 | 减少的工作 | 保留的合同 / 验收 |
+|---|---|---|
+| ProgressBatch | 同turn重复false/true原子RMW及最终归还检查 | producer仍原子发布，最外层退出acquire/recheck；单次scope额外成本单独测量，不宣称所有模式收益 |
+| RX链合并 | 已ready多片逐片进入Rocket/应用回调 | 每片仍独立lease，跨线程最后引用才归还；FIN前交付，回调切换/close/重入有回归 |
+| 退役有界推进 | 通知不空时无法poll/flush导致的重试 | 不把EAGAIN/EINTR/错误当空；JFCE只poll不read；DMA/peer/资源删除前提不放松 |
+| OS打印分预算 | 大量veth占用core指标预算造成VM/TCP缺失 | 按窗口有效流量选Top16，输出省略量；真正身份预算溢出仍partial |
+
+大包SEND仍约516 WR/transport write，实际post约15.6 WR/次；RX链合并并不减少WR/协议头/lease数量。
+批量post、选择性CQE、直接READ/WRITE已经存在。自动按尺寸切mode会改变协议和资源承诺，当前仍按建链模式选择。
+K4小包的延迟不能全归CPU计算；调度、事件循环推进、write区间和补发间隙分别看，[31章](31-20261023-poll-wire-retirement-analysis.md)保留阶段数值与未知区间。

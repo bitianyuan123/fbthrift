@@ -33,6 +33,7 @@ bool failModeration = false;
 bool failImport = false;
 bool failAsyncGet = false;
 bool blockImport = false;
+bool blockFlush = false;
 int32_t failUnimport = 0;
 uint32_t unimportAsyncJetty = 0;
 uint32_t failRegisterAt = 0;
@@ -46,6 +47,7 @@ uint32_t nullNotificationIndex = UINT32_MAX;
 urma_cr_t completion{};
 bool completionPending = false;
 uint32_t retireFault = 0, retireFaultCount = 0;
+uint64_t retireFaultPollBaseline = 0;
 bool failRetirement(uint32_t operation) {
   if (retireFault != operation || !retireFaultCount) return false;
   --retireFaultCount;
@@ -123,6 +125,7 @@ void urmalab_shim_reset() {
   failImport = false;
   failAsyncGet = false;
   blockImport = false; failUnimport = 0; unimportAsyncJetty = 0;
+  blockFlush = false;
   failRegisterAt = 0;
   registerErrno = cleanupErrno = 0;
   extensionAt = extensionFlags = extensionLength = 0;
@@ -196,6 +199,12 @@ void urmalab_shim_retire_fault(uint32_t operation, uint32_t count) {
   std::lock_guard guard(mutex);
   retireFault = operation;
   retireFaultCount = count;
+  retireFaultPollBaseline = stats[SHIM_POLL_CALLS];
+}
+void urmalab_shim_block_flush(int32_t enabled) {
+  std::lock_guard guard(mutex);
+  blockFlush = enabled != 0;
+  condition.notify_all();
 }
 void urmalab_shim_limits(uint64_t message, uint32_t read, uint32_t write) {
   std::lock_guard guard(mutex);
@@ -399,11 +408,20 @@ urma_status_t urma_unbind_jetty(urma_jetty_t* j) {
   j->remote_jetty = nullptr;
   return URMA_SUCCESS;
 }
-int urma_flush_jetty(urma_jetty_t*, int count, urma_cr_t*) {
-  std::lock_guard guard(mutex);
+int urma_flush_jetty(urma_jetty_t* jetty, int count, urma_cr_t*) {
+  std::unique_lock guard(mutex);
   ++stats[SHIM_FLUSH_CALLS];
+  if (blockFlush) {
+    ++stats[SHIM_FLUSH_WAITING];
+    condition.wait(guard, [] { return !blockFlush; });
+    --stats[SHIM_FLUSH_WAITING];
+  }
   if (failRetirement(SHIM_RETIRE_FLUSH_ERROR)) return -1;
   if (failRetirement(SHIM_RETIRE_FLUSH_FULL)) return count;
+  if (failRetirement(SHIM_RETIRE_FLUSH_OVERSIZE)) return count + 1;
+  if (failRetirement(SHIM_RETIRE_FLUSH_NOTIFY)) {
+    check(urmalab_shim_notify(jetty->jetty_id.id, 1) == 0);
+  }
   return 0;
 }
 urma_target_seg_t* urma_register_seg(urma_context_t* c, urma_seg_cfg_t* config) {
@@ -579,6 +597,7 @@ int urma_poll_jfc(urma_jfc_t*, int capacity, urma_cr_t* out) {
   ++stats[SHIM_POLL_CALLS];
   if (failRetirement(SHIM_RETIRE_POLL_ERROR)) return -1;
   if (failRetirement(SHIM_RETIRE_POLL_FULL)) return capacity;
+  if (failRetirement(SHIM_RETIRE_POLL_OVERSIZE)) return capacity + 1;
   if (completionPending && capacity > 0) {
     out[0].user_ctx = completion.user_ctx;
     out[0].completion_len = completion.completion_len;
@@ -607,12 +626,27 @@ int urma_wait_jfc(urma_jfce_t* jfce, uint32_t capacity, int timeout, urma_jfc_t*
   if (failRetirement(SHIM_RETIRE_WAIT_ERROR)) { errno = EIO; return -1; }
   // URMA documents zero plus ERESTARTSYS as interrupted, not an empty proof.
   if (failRetirement(SHIM_RETIRE_WAIT_INTERRUPTED)) { errno = 512; return 0; }
+  if (failRetirement(SHIM_RETIRE_WAIT_AGAIN)) { errno = EAGAIN; return -1; }
   if (!notificationJfc || notificationJfc->jfc_cfg.jfce != jfce) return 0;
+  // Model a notification source that remains active until its CQ progresses.
+  // A retirement implementation that gates poll on wait returning zero never
+  // advances; a bounded CQ/flush pass does. No hardware completion is modeled.
+  if (stats[SHIM_POLL_CALLS] == retireFaultPollBaseline &&
+      failRetirement(SHIM_RETIRE_WAIT_UNTIL_POLL)) {
+    pendingNotifications = 1;
+    eventfd_t ignored;
+    (void)eventfd_read(jfce->fd, &ignored);
+    check(eventfd_write(jfce->fd, 1) == 0);
+  }
   auto n = std::min(capacity, pendingNotifications);
   for (uint32_t i = 0; i < n; ++i)
     out[i] = i == nullNotificationIndex ? nullptr : notificationJfc;
   if (n) nullNotificationIndex = UINT32_MAX;
   pendingNotifications -= n;
+  if (!pendingNotifications) {
+    eventfd_t ignored;
+    (void)eventfd_read(jfce->fd, &ignored);
+  }
   return int(n);
 }
 void urma_ack_jfc(urma_jfc_t* cq[], uint32_t count[], uint32_t n) {
@@ -629,6 +663,9 @@ int32_t urmalab_shim_notify(uint32_t id, uint32_t count) {
     if (!jetty || jetty->jetty_id.id != id) continue;
     notificationJfc = jetty->jetty_cfg.jfs_cfg.jfc;
     pendingNotifications = count;
+    eventfd_t ignored;
+    (void)eventfd_read(notificationJfc->jfc_cfg.jfce->fd, &ignored);
+    if (count) check(eventfd_write(notificationJfc->jfc_cfg.jfce->fd, 1) == 0);
     return 0;
   }
   return -1;

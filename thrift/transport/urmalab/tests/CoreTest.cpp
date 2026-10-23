@@ -1200,8 +1200,13 @@ void releasesAfterFinalPollDriveBulkProgress() {
     p.rightProvider->emptyPollHook = [](void* lease) noexcept {
       static_cast<Lease*>(lease)->reset();
     };
-    p.right.progress();
-    REQUIRE(!p.rightProvider->emptyPollHook);
+    {
+      Core::ProgressBatch batch(p.right);
+      p.right.progress();
+      REQUIRE(!p.rightProvider->emptyPollHook);
+      REQUIRE(p.right.counters().creditFrames == credit);
+      REQUIRE(p.right.counters().readWrs == reads);
+    }
     REQUIRE(mode == TransferMode::WriteImm
         ? p.right.counters().creditFrames == credit + 1
         : p.right.counters().readWrs == reads + 1);
@@ -1238,7 +1243,11 @@ void receiveReleaseRacingFinalArmIsNeverLost() {
     p.right.consumeReleaseEvents();
     const auto posted = p.right.counters().receivePosts;
     phase.store(1, std::memory_order_release);
-    p.right.progress(0); // Race the producer against entry and the final arm.
+    { // Race the producer against turn entry, nested progress and final arm.
+      Core::ProgressBatch batch(p.right);
+      p.right.progress(0);
+      p.right.progress(0);
+    }
     while (phase.load(std::memory_order_acquire) != 2) std::this_thread::yield();
     pollfd wake{p.right.releaseFd(), POLLIN, 0};
     REQUIRE(p.right.counters().receivePosts == posted + 1 ||
@@ -1248,6 +1257,46 @@ void receiveReleaseRacingFinalArmIsNeverLost() {
   }
   phase.store(3, std::memory_order_release);
   releaser.join();
+}
+
+void progressBatchDefersArmAndDrainsLastRelease() {
+  Pair p;
+  struct Holding { std::array<Lease, 3> leases; size_t count{0}; } held;
+  p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+    auto& h = *static_cast<Holding*>(ptr);
+    REQUIRE(h.count < h.leases.size());
+    h.leases[h.count++] = std::move(lease);
+  }, noError, &held);
+  Result result;
+  for (unsigned i = 0; i < 3; ++i) copy(p.left, "x", result);
+  p.left.progress(); p.right.progress();
+  REQUIRE(held.count == 3);
+  p.right.consumeReleaseEvents();
+  const auto before = p.right.counters().receivePosts;
+  pollfd wake{p.right.releaseFd(), POLLIN, 0};
+  {
+    Core::ProgressBatch outer(p.right);
+    {
+      Core::ProgressBatch nested(p.right);
+      p.right.progress(0);
+    }
+    // A nested progress/scope must not arm notification in the active turn.
+    std::thread producer([&] { held.leases[0].reset(); });
+    producer.join();
+    REQUIRE(::poll(&wake, 1, 0) == 0);
+    p.right.progress(0);
+    REQUIRE(p.right.counters().receivePosts == before + 1);
+    held.leases[1].reset(); // No further progress call before scope exit.
+    REQUIRE(::poll(&wake, 1, 0) == 0);
+  }
+  REQUIRE(p.right.counters().receivePosts == before + 2);
+  REQUIRE(::poll(&wake, 1, 0) == 0);
+  std::thread producer([&] { held.leases[2].reset(); });
+  producer.join();
+  REQUIRE(::poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN));
+  p.right.progress(0);
+  REQUIRE(p.right.counters().receivePosts == before + 3);
+  REQUIRE(::poll(&wake, 1, 0) == 0);
 }
 
 void readOffersReusePreparedSession() {
@@ -1376,6 +1425,7 @@ int main(int argc, char** argv) {
   readOffersReusePreparedSession();
   releasesAfterFinalPollDriveBulkProgress();
   receiveReleaseRacingFinalArmIsNeverLost();
+  progressBatchDefersArmAndDrainsLastRelease();
   oversizedPostBatchMakesBoundedReceiveProgress();
   reversedReadOffersCannotExhaustDestinationsBehindGap();
   sparseRxWorkTracksTrafficNotCapacity();
@@ -1412,5 +1462,5 @@ int main(int argc, char** argv) {
   quarantineConsumesAdmissionCapacity();
   applicationLeaseConsumesAdmissionCapacity();
   std::cout
-      << "44 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "45 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Export and optionally build/test a standalone Linux C++20 core/native SDK.
+
+No network, target SSH, dependency download, deployment or device access.
+Every output directory must be new. --build enables local compilation/tests.
+"""
+from __future__ import annotations
+import argparse
+import hashlib
+import json
+from pathlib import Path
+import platform
+import shutil
+import subprocess
+import sys
+import tarfile
+
+ROOT = Path(__file__).resolve().parents[2]
+MODULE = ROOT / 'thrift/transport/urmalab'
+FILES = [
+    'CMakeLists.txt', 'LICENSE', 'SDK.md', 'cmake/UrmaLabConfig.cmake.in',
+    'ArenaMemory.cpp', 'ArenaMemory.h', 'Core.cpp', 'Core.h',
+    'ProcessMemoryPool.cpp', 'ProcessMemoryPool.h', 'PollingPolicy.h',
+    'FreeSlotBitmap.h', 'MemoryLayout.h', 'NativeProvider.cpp', 'NativeProvider.h',
+    'examples/consumer/CMakeLists.txt', 'examples/consumer/main.cpp',
+    *('tests/' + name for name in (
+        'ArenaMemoryTest.cpp', 'FreeSlotBitmapTest.cpp', 'CoreTest.cpp',
+        'ProcessPoolTest.cpp', 'PollingPolicyTest.cpp', 'FakeProvider.cpp',
+        'FakeProvider.h', 'NativeLoadTest.cpp', 'NativeShim.cpp', 'NativeShim.h')),
+]
+
+
+def digest(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
+
+def save(path, data):
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + '\n')
+
+
+def command(argv, log):
+    with log.open('w') as stream:
+        result = subprocess.run([str(a) for a in argv], stdout=stream, stderr=subprocess.STDOUT)
+    if result.returncode:
+        raise RuntimeError(f'command failed ({result.returncode}); see {log}')
+
+
+def archive(directory, destination):
+    with tarfile.open(destination, 'w:gz') as tar:
+        tar.add(directory, arcname=directory.name)
+    return {'file': str(destination), 'sha256': digest(destination),
+            'bytes': destination.stat().st_size}
+
+
+def snapshot(output, module=MODULE, repository=ROOT):
+    output, module, repository = output.resolve(), module.resolve(), repository.resolve()
+    if output.exists() or output.is_relative_to(repository):
+        raise ValueError('output must be a new directory outside the source repository')
+    data = {name: (module / name).read_bytes() for name in FILES}
+    hashes = {name: hashlib.sha256(content).hexdigest() for name, content in data.items()}
+    # No shell interpolation; these are read-only identity queries.
+    commit = subprocess.run(['git', '-C', str(repository), 'rev-parse', 'HEAD'],
+                            capture_output=True, text=True, check=True).stdout.strip()
+    dirty = subprocess.run(['git', '-C', str(repository), 'status', '--porcelain'],
+                           capture_output=True, text=True, check=True).stdout != ''
+    output.mkdir(parents=True)
+    source = output / 'urmalab-source'
+    for name, content in data.items():
+        destination = source / name
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_bytes(content)
+    manifest = {'schema_version': 1, 'package': 'UrmaLab', 'version': '0.1.0',
+                'source_commit': commit, 'source_worktree_dirty': dirty,
+                'source_sha256': hashes, 'source_scope': 'curated core/native sources and tests; no SDK vendor code, Thrift or Folly adapter',
+                'platform': platform.platform(), 'machine': platform.machine(),
+                'cxx_abi': 'same toolchain/standard-library ABI required; no stable C ABI',
+                'hardware_validated': False, 'status': 'source_exported'}
+    save(source / 'SOURCE.json', manifest)
+    return source, manifest
+
+
+def build(output, source, manifest, *, urma_include=None, shared=False, jobs=4, cxx=None):
+    native = urma_include is not None
+    directory, prefix = output / 'build', output / 'install'
+    args = ['cmake', '-S', source, '-B', directory, '-DCMAKE_BUILD_TYPE=RelWithDebInfo',
+            '-DURMALAB_INSTALL=ON', '-DURMALAB_FOLLY=OFF', '-DURMALAB_TESTS=ON',
+            f'-DURMALAB_NATIVE={"ON" if native else "OFF"}',
+            f'-DBUILD_SHARED_LIBS={"ON" if shared else "OFF"}', f'-DCMAKE_INSTALL_PREFIX={prefix}']
+    if native: args.append(f'-DURMA_INCLUDE_DIR={urma_include.resolve()}')
+    if cxx: args.append(f'-DCMAKE_CXX_COMPILER={cxx}')
+    command(args, output / 'configure.log')
+    cache = (directory / 'CMakeCache.txt').read_text()
+    compiler = next(line.split('=', 1)[1] for line in cache.splitlines()
+                    if line.startswith(('CMAKE_CXX_COMPILER:FILEPATH=', 'CMAKE_CXX_COMPILER:STRING=')))
+    compiler_version = subprocess.run([compiler, '--version'], capture_output=True,
+                                      text=True, check=True).stdout
+    command(['cmake', '--version'], output / 'cmake-version.log')
+    command(['cmake', '--build', directory, '--parallel', jobs], output / 'build.log')
+    command(['ctest', '--test-dir', directory, '--output-on-failure'], output / 'ctest.log')
+    command(['cmake', '--install', directory], output / 'install.log')
+    # Prove relocation: the configured prefix no longer exists. The consumer
+    # finds only the installed SDK, not an add_subdirectory into this checkout.
+    relocated = output / 'urmalab-sdk'
+    prefix.rename(relocated)
+    consumer = output / 'consumer-build'
+    consumer_args = ['cmake', '-S', relocated / 'share/urmalab/examples/consumer', '-B', consumer,
+                    f'-DCMAKE_PREFIX_PATH={relocated}', f'-DTEST_NATIVE={"ON" if native else "OFF"}']
+    if cxx: consumer_args.append(f'-DCMAKE_CXX_COMPILER={cxx}')
+    command(consumer_args, output / 'consumer-configure.log')
+    command(['cmake', '--build', consumer, '--parallel', jobs], output / 'consumer-build.log')
+    command(['ctest', '--test-dir', consumer, '--output-on-failure'], output / 'consumer-ctest.log')
+    # Exported build paths and proprietary SDK headers must not leak into the
+    # package dependency closure. Relative shared-library symlinks are valid.
+    for path in relocated.rglob('*.cmake'):
+        text = path.read_text()
+        if str(source) in text or str(prefix) in text or (urma_include and str(urma_include.resolve()) in text):
+            raise RuntimeError(f'nonrelocatable installed CMake file: {path}')
+    installed = {str(p.relative_to(relocated)): digest(p)
+                 for p in sorted(relocated.rglob('*')) if p.is_file()}
+    manifest.update(status='local_build_tests_and_relocated_consumer_passed', native=native,
+                    library_type='shared' if shared else 'static',
+                    configure_argv=[str(x) for x in args], installed_sha256=installed,
+                    cxx_compiler=compiler, cxx_compiler_version=compiler_version,
+                    sdk_header_sha256={str(p.relative_to(urma_include)): digest(p)
+                                       for p in sorted(urma_include.rglob('*.h'))} if native else {},
+                    test_scope='deterministic core tests, optional native ABI shim, installed external consumer; no device/ARM performance claim')
+    save(relocated / 'BUILD.json', manifest)
+    return relocated
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--build', action='store_true')
+    parser.add_argument('--urma-include', type=Path, help='enable native; use headers matching deployed runtime')
+    parser.add_argument('--shared', action='store_true')
+    parser.add_argument('--jobs', type=int, default=4)
+    parser.add_argument('--cxx', help='local C++20 compiler; default is CMake selection')
+    args = parser.parse_args(argv)
+    if not 1 <= args.jobs <= 256: parser.error('--jobs must be 1..256')
+    if args.urma_include and not (args.urma_include / 'urma_api.h').is_file():
+        parser.error('--urma-include must contain urma_api.h')
+    output = args.output.resolve()
+    manifest = None
+    try:
+        source, manifest = snapshot(output)
+        archives = [archive(source, output / 'urmalab-source.tar.gz')]
+        if args.build:
+            installed = build(output, source, manifest, urma_include=args.urma_include,
+                              shared=args.shared, jobs=args.jobs, cxx=args.cxx)
+            archives.append(archive(installed, output / 'urmalab-sdk.tar.gz'))
+        manifest['archives'] = archives
+        save(output / 'manifest.json', manifest)
+        print(json.dumps({'status': manifest['status'], 'manifest': str(output / 'manifest.json'),
+                          'archives': archives, 'hardware_validated': False}, ensure_ascii=False))
+        return 0
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        if manifest is not None:
+            manifest.update(status='failed', error=str(error))
+            save(output / 'manifest.json', manifest)
+        print(str(error), file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

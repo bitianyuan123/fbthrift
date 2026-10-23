@@ -55,6 +55,7 @@ enum UrmalabShimStat {
   SHIM_ASYNC_ACK_CALLS,
   SHIM_LAST_REMOTE_ADDR,
   SHIM_IMPORT_WAITING,
+  SHIM_FLUSH_WAITING,
   SHIM_LAST_WAIT_CAPACITY,
   SHIM_ACKED_EVENTS,
   SHIM_LIVE_OBJECTS,
@@ -64,7 +65,9 @@ enum UrmalabShimRetireFault {
   SHIM_RETIRE_MODIFY_JETTY = 1, SHIM_RETIRE_WAIT_ERROR,
   SHIM_RETIRE_WAIT_INTERRUPTED, SHIM_RETIRE_POLL_ERROR, SHIM_RETIRE_POLL_FULL,
   SHIM_RETIRE_FLUSH_ERROR, SHIM_RETIRE_FLUSH_FULL, SHIM_RETIRE_UNBIND,
-  SHIM_RETIRE_DELETE_JETTY
+  SHIM_RETIRE_DELETE_JETTY, SHIM_RETIRE_WAIT_AGAIN,
+  SHIM_RETIRE_WAIT_UNTIL_POLL, SHIM_RETIRE_FLUSH_NOTIFY,
+  SHIM_RETIRE_POLL_OVERSIZE, SHIM_RETIRE_FLUSH_OVERSIZE
 };
 
 #ifdef __cplusplus
@@ -97,6 +100,7 @@ void urmalab_shim_cleanup_errno(int32_t error_number);
 void urmalab_shim_fail_async_get(int32_t enabled);
 // Inject this cold retirement operation's next count failures; 0 disables.
 void urmalab_shim_retire_fault(uint32_t operation, uint32_t count);
+void urmalab_shim_block_flush(int32_t enabled);
 // Inject a bounded notification count for the Jetty's send CQ.
 int32_t urmalab_shim_notify(uint32_t jetty_id, uint32_t count);
 // Replace one entry of the next nonempty notification batch with nullptr.

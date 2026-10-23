@@ -294,3 +294,128 @@ post/poll热路径不增加锁或原子，原完成、ACK、故障隔离条件�
 [六条件工具](../../tools/fbthrift-lab/retirement_workflow.py)沿用旧K4共享池churn/churn-pause合同，
 默认只生成，显式`--execute`串行运行并打印identity/pool。它用于确定阻塞阶段，不是长稳验收；
 完成后再决定是否需要延长停止后观测或修复具体回收路径。操作与生命周期见[19章E](19-performance-diagnostics-workflow.md)。
+
+## 15.11 20261023 六条件复测：通知门槛阻止退役推进
+
+[1130-011](../../tmp_log/20261023/1130-011)完成 SEND / WRITE_IMM / READ、K4、5轮、
+轮间暂停0 / 20ms共六项。1953–1956行身份记录覆盖这六项的全部12个端点：
+server制品SHA256为`cfd1f45760ce16d15752dcaf19f758d8a6d5601acbb43a2ca6c2eab48bc53394`，
+client为`98f8e93d28c4d756744592df4adce317712f73dc29184face6b7c2be76a01eb6`；
+server checkout为`4302447dd47444a7130fccb5190439af50dad111`，工作树干净。
+该制品已经包含15.10的诊断，**尚不包含下面的退役流程修复**。
+
+六项的RPC执行均完成，但12个端点的`retire_completions`全为0。server末态均为
+`connections_active=20`、`receive_windows_in_use=20`、`quarantined_receive_windows=20`、
+`retire_pending_notification_empty=20`；通知阶段分别阻止了15,208–16,262次退役尝试。
+client通常仍有16个窗口停在同一阶段，最后一轮的4个连接还受末快照时点影响。
+`retire_blocked_peer_quiescence`、异步消费者死亡、flush和删除错误计数均为0。
+详见[六条件逐端点证据](validation/20261023-retirement-progress/six-conditions.json)。
+
+因此这些未完成退役的provider不能仅解释成“SDK对象已清理、应用引用还没释放”。
+但原指标没有记录`wait_jfc`的返回值与errno，不能判断现场反复返回的是正数通知、
+中断，还是负值EAGAIN。现有`pool_run.valid_for_comparison=true`描述连接/RPC采样合同，
+**不代表资源生命周期验收通过**。[1107-008](../../tmp_log/20261023/1107-008)重打印的旧54项
+没有新退役字段，不能用打印器更新把历史缺失指标变成0。
+
+### 退役推进与删除条件分开
+
+[NativeProvider::retire](../../thrift/transport/urmalab/NativeProvider.cpp)原先执行：
+
+```cpp
+modify_jetty(ERROR);
+consume_and_ack_one_notification_batch();
+if (!sdk_wait_returned_empty) return false;
+poll_one_cq_batch();
+flush_one_jetty_batch();
+```
+
+如果通知源持续活跃，且必须消费CQ才会安静，这个顺序将使CQ和flush始终得不到推进。
+即使刚消费的是最后一个短通知批次，也必须多等一次后台退役轮次来取得SDK返回0。
+本地回归可复现前者；它是已修正的进度缺陷，尚不能宣称是目标环境的唯一触发原因。
+
+新流程保留每轮有界处理和原DMA安全条件，最后独立检查通知FD：
+
+```cpp
+require_peer_quiescence_if_bulk_region_was_exported();
+require_shared_async_ack_consumer_alive();
+modify_jetty(ERROR);
+consume_and_ack_one_notification_batch(); // 致命错误仍停止退役
+
+cq_drained = poll_one_cq_batch_is_short();
+flush_drained = flush_one_jetty_batch_is_short();
+// CQ满批时仍推进flush；每个来源最多一个有界批次。
+// n < 0或n >调用者提供的容量均拒绝，不能解释为已排空。
+if (!cq_drained || !flush_drained) return false;
+
+pollfd notification{jfce_fd, POLLIN, 0};
+int ready = poll(&notification, 1, 0);
+if (invalid_fd || ready < 0 || unexpected_revents) return false;
+if (ready != 0) return false;            // 下一轮由SDK取出并ACK
+unbind_and_delete_native_objects();     // 此前条件全部满足才进入
+```
+
+`poll`在jetty进入ERROR、CQ和flush推进之后执行；flush可能产生新的通知，不能复用更早的
+“空”观察。代码不直接`read(jfce_fd)`，不把SDK的负EAGAIN、EINTR或ERESTARTSYS当成空队列。
+POLLERR、POLLHUP、POLLNVAL和无效FD均阻止删除。此前SDK返回的每条有效通知已执行ACK；
+返回短批次后FD无可读事件，可以直接继续，而不强制再等一个返回0的SDK调用。
+
+### FD判空的源码依据和适用边界
+
+这是现有EventBase通知watcher使用的同一可读性合同。检查依据是以下固定版本的本地源码：
+
+| 仓库与版本 | 源码与合同 |
+|---|---|
+| kernel `b4dd2fe430c3639bee54ae12d50b7db124211a04` | [uburma_event.c:263](/root/redis_dev/kernel/drivers/ub/urma/uburma/uburma_event.c:263)：非阻塞wait在`event_list`空时返回`-EAGAIN`；[297行](/root/redis_dev/kernel/drivers/ub/urma/uburma/uburma_event.c:297)的JFCE poll在同一锁下检查同一个列表，非空时报告EPOLLIN；343行在timeout=0时选择非阻塞路径。 |
+| UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28` | [urma_cmd.c:2557](/root/redis_dev/umdk/src/urma/lib/urma/core/urma_cmd.c:2557)：timeout=0/EAGAIN转为0；[urma_cmd_tlv.c:1284](/root/redis_dev/umdk/src/urma/lib/urma/core/urma_cmd_tlv.c:1284)执行并返回ioctl结果；[bondp_api.c:2383](/root/redis_dev/umdk/src/urma/lib/urma/bond/bondp_api.c:2383)通过嵌套epoll等待物理JFCE、读取并ACK物理通知。 |
+
+FD无可读事件只证明检查时没有排队通知，不能单独证明远端不会继续DMA。peer quiescence、
+ERROR、CQ/flush排空、异步ACK消费者存活和最后引用释放等条件仍分别执行。
+以上是本地源码合同，不是部署SDK/驱动的二进制同源证明；设备故障、延迟通知以及SDK删除阶段
+仍需目标验收。15.6说明的“SDK删除已经同步阻塞后无法安全取消”的边界没有因此消失。
+
+### 新增九个冷路径累计计数
+
+[NativePoolSnapshot](../../thrift/transport/urmalab/NativeProvider.h)和
+[process_pool_snapshot输出](../../thrift/benchmark/transport_lab/TransportConfig.h)增加：
+
+| 字段 | 含义 |
+|---|---|
+| `retire_wait_calls` | 退役阶段调用SDK wait次数。 |
+| `retire_wait_events` | 健康正返回累计的通知记录数，不是调用次数。 |
+| `retire_wait_empty` | SDK返回0且errno为0/EAGAIN的次数；与最终FD检查分开记录。 |
+| `retire_wait_again` | SDK负返回且errno为EAGAIN的次数；只分类重试，不据此认定为空。 |
+| `retire_wait_interrupted` | 非正返回、errno为EINTR/512的次数。 |
+| `retire_wait_errors` | 该次SDK通知消费不健康，包括异常记录；继续隔离资源。 |
+| `retire_notify_fd_empty` | CQ/flush推进后，最终FD检查没有就绪事件的次数。 |
+| `retire_notify_fd_ready` | 最终FD检查仍可读，需再消费/ACK通知的次数。 |
+| `retire_notify_fd_errors` | FD无效、poll失败或异常revents的次数。 |
+
+errno在SDK wait返回后立即保存，避免ACK或其他调用覆盖。计数仅由`retire()`更新，
+不在post/poll数据路径增加锁或原子。`retire_pending_*`仍是当前阶段数量，
+`retire_blocked_*`仍是失败尝试累计，`retire_completions`仍不等于已经释放的RX窗口数。
+
+### 本地回归与六条件目标复测
+
+[验证清单](validation/20261023-retirement-progress.json)保存准确源码SHA256、Release Native 2/2、
+ASAN/UBSAN Native 2/2及两项变异测试。三个传输模式均覆盖12类故障连续失败两次，另检查：
+CQ推进前持续产生通知；flush之后到达通知；后台线程停在flush时由另一线程投递通知；
+真实POLLNVAL；通知/完成记录越界；中断返回后仍须独立FD证据。将旧通知前置门槛放回，
+或删掉最后FD检查，回归都会失败。ASAN关闭泄漏检查是因为既有末尾测试故意保留未ACK的
+SDK对象到进程退出，不表示已经证明无泄漏。shim没有模拟真实DMA、网络或设备故障。
+
+环境恢复后，按[19章](19-performance-diagnostics-workflow.md)的
+[retirement_workflow.py](../../tools/fbthrift-lab/retirement_workflow.py)再次执行同六项，
+沿用K4、5轮、暂停0/20ms、CPU/NUMA和内存配置；使用新输出目录，打印双端制品身份、
+Native计数和每轮池快照。不要先扩大矩阵来掩盖资源未回收。
+
+```text
+运行合同：六项RPC/连接成功；注册/import复用仍成立。
+资源合同：停止后provider完成退役；当前pending不持续增长；窗口最终可归还。
+诊断合同：新九字段实际存在；缺失不能当0；SDK返回分类与FD判空分别解释。
+```
+
+server最终停止后应观察到active/pending/quarantine回到0；client末快照若仍处于最后4个连接
+活跃或异步退休阶段，应先核对stage、时间和后续快照，不能机械要求每条快照为0。
+若provider已退役而窗口仍在，才继续检查外部引用。若仍停在通知阶段，用新SDK返回分类和
+FD结果确定下一步；不得为了通过验收强制归还窗口。六项成功之后仍需持续短链和故障测试，
+不能从5轮推断网状拓扑和长时间运行已经通过。

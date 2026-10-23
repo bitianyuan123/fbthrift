@@ -1,6 +1,8 @@
 # 27. 可复用 URMA 传输库与应用适配边界
 
-核对日期：2026-10-22。fbthrift `3626c9fe2c`、Redis `d06076e7a`、ubs-comm `42aca4ad`、brpc `a7b16316`。本文是**提取设计，未实现新的通用库、C ABI 或跨项目协议互通**；现状见 [CURRENT_STATE](CURRENT_STATE.md)。此次仅修改文档，没有连接测试机。
+核对日期：2026-10-23。跨项目源码基线仍为 fbthrift `3626c9fe2c`、Redis `d06076e7a`、ubs-comm `42aca4ad`、brpc `a7b16316`。
+本章保留接口草案；本轮已将现有 core/native 做成独立构建、安装、外部消费者可链接的 C++20 SDK 原型，实际产物和边界见[32章](32-independent-urma-sdk.md)。
+C ABI、第二应用迁移、通用对象API和共享CQ仍未实现；当前没有跨项目协议互通。测试机被占用，本轮仅本地实现和验证。
 
 可以复用状态机、注册池、批量提交、CQ、信用和退役；应用仍需适配连接、事件循环及内存所有权。只接 `read/write/close` 不会自动获得直接序列化到注册内存。
 
@@ -19,13 +21,13 @@
 | brpc/UBSocket | brpc [iobuf.cpp](/root/redis_dev/brpc/src/butil/iobuf.cpp:174) 有块分配/释放函数指针；UBSocket [RecordAndSetBrpcAllocator](/root/redis_dev/ubs-comm/src/ubsocket/csrc/iobuf/ubsocket_zcopy_adapter.cpp:419) 替换这对入口 | 证明零拷贝包含内存分配器适配。动态符号查找和内部布局是版本相关实现，不宜成为新通用 ABI 的要求 |
 | Datasystem | 本地 `8fc5f28ae821` 的 [UrmaManager](/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp:385) 有独立 CQ 线程、注册池和对象读写接口 | 对象搬运应复用 registered-region/transfer 接口及已有控制面，不必伪装成 socket 字节流 |
 
-[CMakeLists.txt](../../thrift/transport/urmalab/CMakeLists.txt) 已分 core、native、Folly adapter：core 链接 Threads，native 增加 SDK 头和动态加载库，Folly adapter 单独启用。提取可沿此边界，保留状态机和退役线程。
+[CMakeLists.txt](../../thrift/transport/urmalab/CMakeLists.txt) 已分 core、native、Folly adapter：core 链接 Threads，native 增加 SDK 头和动态加载库，Folly adapter 单独启用。本轮已沿此边界增加安装/导出，保留状态机和退役线程；打包器不复制Folly/Thrift adapter。
 
 ## 27.2 建议分层与依赖方向
 
 ![应用适配、字节流与对象传输的分层](diagrams/27-reusable-urma-layers.svg)
 
-图源：[27-reusable-urma-layers.mmd](diagrams/27-reusable-urma-layers.mmd)。拟议产物如下，名称只表示设计边界：
+图源：[27-reusable-urma-layers.mmd](diagrams/27-reusable-urma-layers.mmd)。下列名称仍是完整设计草案；当前可交付target仅为`UrmaLab::core`和可选`UrmaLab::native`：
 
 ```text
 urma_stream_core      state machine, leases, credit, framing, poll policy
@@ -210,4 +212,4 @@ fbthrift 通过 [ResponseIOBufFactory.h](../../thrift/lib/cpp2/transport/core/Re
 
 验收结合采样与计数：无同步注册/资源创建、无未声明 staging/控制往返。故障覆盖部分接受、不确定返回、arm 竞态、最后 RX release、owner/peer 消失、异步错误和旧 epoch；不能证明安全退役时保留隔离容量，不强制 free。
 
-本文不开发新库。固定目标机基线后逐阶段提取，保留可运行 adapter 与旧协议。
+本轮已完成阶段1的软件包与依赖边界验证；原adapter与wire保持。目标同源A/B、设备故障/长稳尚未完成，阶段2–5不能标记为已交付。实际构建、源码归档、安装SDK与manifest见[32章](32-independent-urma-sdk.md)。

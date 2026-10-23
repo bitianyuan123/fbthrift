@@ -42,6 +42,11 @@ struct NativePoolSnapshot {
   uint64_t importedEntries{}, importedActiveRefs{}, connectionsActive{};
   uint64_t asyncEvents{}, asyncFaults{};
   uint64_t retireAttempts{}, retireCompletions{};
+  // SDK wait classifications and independent final FD readiness, counted only
+  // by retire(). Positive event counts do not themselves prove queue emptiness.
+  uint64_t retireWaitCalls{}, retireWaitEvents{}, retireWaitEmpty{};
+  uint64_t retireWaitAgain{}, retireWaitInterrupted{}, retireWaitErrors{};
+  uint64_t retireNotifyFdEmpty{}, retireNotifyFdReady{}, retireNotifyFdErrors{};
   std::array<uint64_t, size_t(NativeRetireStage::Count)> retirePending{}, retireBlocked{};
   bool failed{false};
   bool asyncConsumerDead{false};

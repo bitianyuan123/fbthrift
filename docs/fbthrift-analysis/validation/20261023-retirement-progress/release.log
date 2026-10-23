@@ -1,0 +1,39 @@
+Start testing: Oct 23 11:55 CST
+----------------------------------------------------------
+6/7 Testing: urmalab_native_load_test
+6/7 Test: urmalab_native_load_test
+Command: "/tmp/fbthrift-native-retirement-20261023/urmalab_native_load_test"
+Directory: /tmp/fbthrift-native-retirement-20261023
+"urmalab_native_load_test" start time: Oct 23 11:55 CST
+Output:
+----------------------------------------------------------
+missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_native_load_test" end time: Oct 23 11:55 CST
+"urmalab_native_load_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+7/7 Testing: urmalab_native_api_test
+7/7 Test: urmalab_native_api_test
+Command: "/tmp/fbthrift-native-retirement-20261023/urmalab_native_load_test" "/tmp/fbthrift-native-retirement-20261023/liburmalab_native_shim.so"
+Directory: /tmp/fbthrift-native-retirement-20261023
+"urmalab_native_api_test" start time: Oct 23 11:55 CST
+Output:
+----------------------------------------------------------
+native retirement diagnostics: 3 modes, 12 injected blockers twice, notification/CQ progress, post-flush arrival, invalid FD, peer proof, stage transitions and retry recovery passed
+native process-pool ABI: 3 modes, shared registration/context, window bounds, 25 reconnects/mode, bounded import cache/epoch/eviction/failure, nonblocking cache hits, async ACK during SDK eviction, async queue isolation/context broadcast passed (test-only SDK recorder)
+async consumer death: unacknowledged SDK objects quarantined; zero subsequent delete/unregister calls (intentional process-lifetime retention)
+native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, READ fence, remote bounds, moderation, cap limits, partial-post, batched notification ACK, CQ decoding and retirement passed (injected API records; no device, DMA or network simulation)
+missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback
+<end of output>
+Test time =   0.11 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_native_api_test" end time: Oct 23 11:55 CST
+"urmalab_native_api_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Oct 23 11:55 CST

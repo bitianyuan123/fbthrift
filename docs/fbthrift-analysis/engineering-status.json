@@ -1,12 +1,12 @@
 {
-  "schema_version": 10,
+  "schema_version": 11,
   "updated_date": "2026-10-23",
   "timezone": "Asia/Shanghai",
-  "status": "A_B_C_targeted_complete_D_poll_budget_in_progress_new_wire_and_retirement_changes_pending_target",
+  "status": "A_E_complete_local_owner_rx_retirement_and_sdk_validated_target_occupied_new_changes_pending_target",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261023-focused-optimization.json",
+  "validation": "validation/20261023-modular-optimization.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "operator running D polls-per-turn8/32/64; developer does not modify target"
+    "current_availability": "occupied by other users; no target SSH, deployment or load this turn"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -78,7 +78,7 @@
     "pre_optimization_hardware_execution_observed": true,
     "post_optimization_hardware_validated": true,
     "complete_capability_matrix_hardware_validated": false,
-    "hardware_validation_scope": "58e430 installed binaries46e7/92fe:31 functional and80 targeted passed; latest fixed-width wire and retirement diagnostics not yet target tested; long-soak/fault/full capability matrix not established",
+    "hardware_validation_scope": "cfd1/98f8:31 functional,20 large control/app/record,6 retirement workloads observed; no proven large throughput improvement, retirement completions0; latest owner/RX/native progress fix untested on target",
     "cq_watcher_policy_gated": true,
     "bounded_batch_jfce_wait_ack": true,
     "cold_cq_and_submission_scratch": true,
@@ -88,7 +88,12 @@
     "paired_iobuf_metadata_slots": true,
     "fixed_width_network_integers": true,
     "retirement_stage_and_retry_counters": true,
-    "latest_wire_retirement_patch_hardware_validated": false
+    "latest_wire_retirement_patch_hardware_validated": true,
+    "owner_turn_release_batch": true,
+    "ready_rx_iobuf_chain": true,
+    "bounded_retirement_notification_cq_flush_progress": true,
+    "latest_owner_rx_retirement_progress_hardware_validated": false,
+    "standalone_core_native_sdk": true
   },
   "workflow": {
     "default_stages": [
@@ -117,39 +122,51 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "python_tooling": 376,
+    "python_tooling": 384,
     "integrated_cpp_programs": 11,
-    "core_scenarios": 44,
+    "core_scenarios": 45,
+    "adapter_scenarios": 20,
     "tcp_functional": 15,
     "hardware_free_handshake": 6,
-    "core_release_ctest": "5/5",
-    "core_asan_ubsan_ctest": "7/7, Core validation build; x86 shim, not target",
-    "native_release_ctest": "2/2",
-    "native_asan_ubsan_ctest": "2/2, leak detection disabled for intentionally retained SDK objects",
-    "validation": "validation/20261023-focused-optimization.json",
-    "scope": "latest wire/native diagnostic/tree software only; no new ARM/UB run",
+    "core_release_and_asan_ctest": "5/5 each",
+    "adapter_release_asan_lsan": "20/20 each",
+    "native_release_asan_ubsan": "2/2 each; intentional SDK retention case excludes leak detection; see native validation",
+    "sdk_core_static": "5 tests + relocated consumer",
+    "sdk_native_static_shared": "7 tests + relocated consumer each",
+    "validation": "validation/20261023-modular-optimization.json",
+    "scope": "Final combined local source closure; no new target execution",
     "documentation": {
-      "local_links": 875,
-      "external_workspace_references": 215,
-      "diagrams": 39,
-      "browser_errors": 0,
-      "guide_bash_blocks": 11
+      "local_links": 939,
+      "external_workspace_references": 219,
+      "diagrams": 41,
+      "browser": {
+        "title": "fbthrift 架构与组件性能分析",
+        "headings": 509,
+        "diagrams": 41,
+        "documentWidth": 1600,
+        "viewportWidth": 1600,
+        "brokenAnchors": [],
+        "missingImages": 0,
+        "errors": []
+      },
+      "saved_meminfo_python_parse": true,
+      "guide_bash_blocks": 33
     }
   },
   "hardware_execution": {
     "performed": true,
-    "executor": "operator on server1 / agent1",
-    "evidence": "evidence/20261023-focused-summary.json",
-    "acceptance": "A supplemental54 pool numerics/936 identities; B36 controls; build31 functional; C80 controls/app/record completed",
+    "executor": "operator on server1/agent1 before environment occupied",
+    "evidence": "evidence/20261023-poll-wire-summary.json",
+    "acceptance": "159 new workload executions completed, some saved OS projections partial, zero retire completions in6 cases",
     "new_changes_hardware_tested": false,
-    "new_changes_scope": "current wire helper optimization and Native retirement metrics, not previous58e430 patch"
+    "new_changes_scope": "owner-turn release batch, ready RX chain, native retirement progress/readiness; SDK install/export"
   },
   "next_steps": [
-    "Let D8/32/64 finish with unchanged source/tools/binaries; print actual result directory only if automatic output incomplete",
-    "Evaluate D control3 QPS/CPU/P99/fairness without prematurely changing default",
-    "Guide E: before-large12 controls, build/deploy31 functional, after-large20, retirement6 targeted cases",
-    "Attribute ubase CEQ IRQs and SDK sendto by queue/driver/FD/stack evidence before altering locks/logging/IRQs",
-    "No553 rerun per patch; version-level broad regression after focused acceptance"
+    "Wait for target availability; no current remote action",
+    "Read-only old D/before OS and meminfo; no workload rerun for printing",
+    "Preserve current48 controls, build31 functional, test6 retirement and80 focused with default8",
+    "Check actual retire completions/window/refs by snapshot stage; RPC/pass is not lifetime acceptance",
+    "Attribute CEQ/sendto/unknown libc and allocator independently; broaden once candidate passes"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -199,57 +216,45 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "report": "30-20261023-focused-performance-analysis.md",
-    "status": "before36_after80_completed_print0",
+    "report": "31-20261023-poll-wire-retirement-analysis.md",
+    "evidence": "evidence/20261023-poll-wire-summary.json",
     "sources": [
-      "../../tmp_log/20261023/0906-003",
-      "../../tmp_log/20261023/0921-004",
-      "../../tmp_log/20261023/0925-005",
-      "../../tmp_log/20261023/0949-006"
+      "../../tmp_log/20261023/1102-007",
+      "../../tmp_log/20261023/1107-008",
+      "../../tmp_log/20261023/1113-009",
+      "../../tmp_log/20261023/1115-010",
+      "../../tmp_log/20261023/1130-011"
     ],
-    "evidence": "evidence/20261023-focused-summary.json",
-    "outputs": {
-      "before": "/home/bty/fbthrift_diag/focus-before-0PjmbwzL/run",
-      "functional": "/home/bty/fbthrift_diag/focus-functional-8rugtkKQ/run",
-      "after_hotpath": "/home/bty/fbthrift_diag/focus-after-jluEgSmn/run",
-      "after_large": "/home/bty/fbthrift_diag/focus-after-m6lUcdtF/run"
+    "status": "159 new workload executions completed, some saved OS projections partial, zero retire completions in6 cases",
+    "counts": {
+      "D": 90,
+      "before_large": 12,
+      "functional": 31,
+      "after_large": 20,
+      "retirement": 6
     },
-    "checkout_both": "58e4302bb4d96f3aee7df4fe0300103d2282a564",
     "before_binary_sha256": {
-      "server": "d5646f1b5b97571d6a3e3aef70d26545745acd762b19ac500d4d349c68725713",
-      "client": "445aefe29559c3d3bd56f02fc4ff2f4a9bd056c54971772c6d4fb9af42d7ff13"
-    },
-    "after_binary_sha256": {
       "server": "46e7d5c910ddde6ab7310e4db9c1bc434310d3bf3cabd2d752058576219f46ee",
       "client": "92fe543d94a621cf47827e077629b52f1bb053322457d2aed29636b028fbc031"
     },
-    "kernel_both": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
-    "same_boot_instances": true,
-    "counts": {
-      "before_control": 36,
-      "functional": 31,
-      "after_control": 48,
-      "after_app": 16,
-      "after_record": 16,
-      "record_valid_endpoint_decodes": 32,
-      "valid_control_irq_endpoints": 168
+    "after_binary_sha256": {
+      "server": "cfd1f45760ce16d15752dcaf19f758d8a6d5601acbb43a2ca6c2eab48bc53394",
+      "client": "98f8e93d28c4d756744592df4adce317712f73dc29184face6b7c2be76a01eb6"
     },
-    "pending_evidence": [
-      "D8/32/64 results",
-      "CEQ IRQ/JFC attribution",
-      "Native retirement blocking stage vs retained references",
-      "unknown libc symbols",
-      "UB port counters",
-      "target test of current local changes"
-    ],
-    "comparison_limit": "B and C share kernel/boot and use binary hashes; sequential experiment, no isolated Core-vs-IOBuf attribution; large lacks B three repeats",
+    "outputs": {
+      "D": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run",
+      "wire_before": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run",
+      "wire_after": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run",
+      "retirement": "/home/bty/fbthrift_diag/retirement-VdxAHlSw/run"
+    },
     "findings": [
-      "64B C1 SEND+3.70%,WRITE+3.32%,READ+1.01% median QPS; TCP+5.94% with overlapping ranges warns of background drift",
-      "64B C64K4 SEND-0.02% QPS, still43.5% ofTCP",
-      "64KiB WRITE-1.57%,READ+0.49% within overlapping ranges",
-      "software cq_event0 coexists with millions ofhost ubase2-ceq-0 IRQ increments",
-      "pool registration/import reuse measured;16quarantined windows at churn endpoint not long-soak acceptance"
-    ]
+      "budget8 retained; C1 larger budgets regress, K4 SEND throughput/CPU tradeoff",
+      "64KiB SEND8 outliers have seconds of TID runqueue wait",
+      "wire helper change no clear large RPC throughput gain",
+      "all12 retirement endpoints completions0; server blocked notification_empty",
+      "D23 OS runs/before12 partial due high-cardinality network metric budget; after MemAvailable anomalous0"
+    ],
+    "comparison_limit": "same boot/kernel not background isolation; no new PMU/BPF; phase aggregates not additive request traces"
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -399,8 +404,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "30-20261023-focused-performance-analysis.md",
-  "latest_hardware_validation": "evidence/20261023-focused-summary.json",
+  "latest_results_report": "31-20261023-poll-wire-retirement-analysis.md",
+  "latest_hardware_validation": "evidence/20261023-poll-wire-summary.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -442,64 +447,52 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "report": "30-20261023-focused-performance-analysis.md",
-    "status": "before36_after80_completed_print0",
+    "report": "31-20261023-poll-wire-retirement-analysis.md",
+    "evidence": "evidence/20261023-poll-wire-summary.json",
     "sources": [
-      "../../tmp_log/20261023/0906-003",
-      "../../tmp_log/20261023/0921-004",
-      "../../tmp_log/20261023/0925-005",
-      "../../tmp_log/20261023/0949-006"
+      "../../tmp_log/20261023/1102-007",
+      "../../tmp_log/20261023/1107-008",
+      "../../tmp_log/20261023/1113-009",
+      "../../tmp_log/20261023/1115-010",
+      "../../tmp_log/20261023/1130-011"
     ],
-    "evidence": "evidence/20261023-focused-summary.json",
-    "outputs": {
-      "before": "/home/bty/fbthrift_diag/focus-before-0PjmbwzL/run",
-      "functional": "/home/bty/fbthrift_diag/focus-functional-8rugtkKQ/run",
-      "after_hotpath": "/home/bty/fbthrift_diag/focus-after-jluEgSmn/run",
-      "after_large": "/home/bty/fbthrift_diag/focus-after-m6lUcdtF/run"
+    "status": "159 new workload executions completed, some saved OS projections partial, zero retire completions in6 cases",
+    "counts": {
+      "D": 90,
+      "before_large": 12,
+      "functional": 31,
+      "after_large": 20,
+      "retirement": 6
     },
-    "checkout_both": "58e4302bb4d96f3aee7df4fe0300103d2282a564",
     "before_binary_sha256": {
-      "server": "d5646f1b5b97571d6a3e3aef70d26545745acd762b19ac500d4d349c68725713",
-      "client": "445aefe29559c3d3bd56f02fc4ff2f4a9bd056c54971772c6d4fb9af42d7ff13"
-    },
-    "after_binary_sha256": {
       "server": "46e7d5c910ddde6ab7310e4db9c1bc434310d3bf3cabd2d752058576219f46ee",
       "client": "92fe543d94a621cf47827e077629b52f1bb053322457d2aed29636b028fbc031"
     },
-    "kernel_both": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
-    "same_boot_instances": true,
-    "counts": {
-      "before_control": 36,
-      "functional": 31,
-      "after_control": 48,
-      "after_app": 16,
-      "after_record": 16,
-      "record_valid_endpoint_decodes": 32,
-      "valid_control_irq_endpoints": 168
+    "after_binary_sha256": {
+      "server": "cfd1f45760ce16d15752dcaf19f758d8a6d5601acbb43a2ca6c2eab48bc53394",
+      "client": "98f8e93d28c4d756744592df4adce317712f73dc29184face6b7c2be76a01eb6"
     },
-    "pending_evidence": [
-      "D8/32/64 results",
-      "CEQ IRQ/JFC attribution",
-      "Native retirement blocking stage vs retained references",
-      "unknown libc symbols",
-      "UB port counters",
-      "target test of current local changes"
-    ],
-    "comparison_limit": "B and C share kernel/boot and use binary hashes; sequential experiment, no isolated Core-vs-IOBuf attribution; large lacks B three repeats",
+    "outputs": {
+      "D": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run",
+      "wire_before": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run",
+      "wire_after": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run",
+      "retirement": "/home/bty/fbthrift_diag/retirement-VdxAHlSw/run"
+    },
     "findings": [
-      "64B C1 SEND+3.70%,WRITE+3.32%,READ+1.01% median QPS; TCP+5.94% with overlapping ranges warns of background drift",
-      "64B C64K4 SEND-0.02% QPS, still43.5% ofTCP",
-      "64KiB WRITE-1.57%,READ+0.49% within overlapping ranges",
-      "software cq_event0 coexists with millions ofhost ubase2-ceq-0 IRQ increments",
-      "pool registration/import reuse measured;16quarantined windows at churn endpoint not long-soak acceptance"
-    ]
+      "budget8 retained; C1 larger budgets regress, K4 SEND throughput/CPU tradeoff",
+      "64KiB SEND8 outliers have seconds of TID runqueue wait",
+      "wire helper change no clear large RPC throughput gain",
+      "all12 retirement endpoints completions0; server blocked notification_empty",
+      "D23 OS runs/before12 partial due high-cardinality network metric budget; after MemAvailable anomalous0"
+    ],
+    "comparison_limit": "same boot/kernel not background isolation; no new PMU/BPF; phase aggregates not additive request traces"
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
     "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "full_old_campaign_complete_A_C_targeted_complete_D_active",
-    "recommended_first_point": "D existing output",
+    "status": "old_panorama_A_E_complete_target_occupied_focused_validation_next",
+    "recommended_first_point": "read-only D/before OS and saved meminfo when idle",
     "recommended_first_suites": [],
     "automatic_uninstrumented_control": true,
     "hardware_profile_evidence_observed": true,
@@ -517,12 +510,12 @@
     "total_process_pairs_for_guide": 553,
     "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
     "continue_after_incomplete_capture": true,
-    "hardware_profile_evidence_scope": "old553 complete with both BPF; new C16 app/16 record and48 control complete; no new C perf-stat/BPF",
-    "target_evidence": "evidence/20261023-focused-summary.json",
+    "hardware_profile_evidence_scope": "old553 with both BPF; C80 plus D90 control and wirebefore12/after20; latest after4app/4record only, no new PMU/BPF",
+    "target_evidence": "evidence/20261023-poll-wire-summary.json",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
-    "latest_local_validation": "validation/20261023-focused-optimization.json",
+    "latest_local_validation": "validation/20261023-modular-optimization.json",
     "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite.",
-    "latest_report": "30-20261023-focused-performance-analysis.md"
+    "latest_report": "31-20261023-poll-wire-retirement-analysis.md"
   },
   "historical_operator_run_1600": {
     "evidence": "validation/20261021-functional-baseline-1600.json",
@@ -610,38 +603,35 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "30-20261023-focused-performance-analysis.md",
-    "source": "four A-C logs, source review, local tests; D running by user report",
+    "current_report": "31-20261023-poll-wire-retirement-analysis.md",
+    "module_delivery": "32-independent-urma-sdk.md",
+    "source": "five operator logs, local source reviews/tests/package checks",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "knowledge_review": {
     "updated": "2026-10-23",
     "basis": [
-      "../../tmp_log/20261023/0906-003",
-      "../../tmp_log/20261023/0921-004",
-      "../../tmp_log/20261023/0925-005",
-      "../../tmp_log/20261023/0949-006"
+      "../../tmp_log/20261023/1102-007",
+      "../../tmp_log/20261023/1107-008",
+      "../../tmp_log/20261023/1113-009",
+      "../../tmp_log/20261023/1115-010",
+      "../../tmp_log/20261023/1130-011"
     ],
     "obsolete_current_claims": [
-      "client BPF missing",
-      "new capture still running/no identity",
-      "all IRQ absence due to old1MiB truncation",
-      "all URMA small-packet failures are sustained IO CPU saturation",
-      "this turn changes documentation only",
-      "pool numeric evidence missing",
-      "all current IRQ snapshots partial",
-      "58e430 Core/metadata patch not target measured",
-      "cq_event0 proves no device IRQ",
-      "prepared pause0/10 variants are independent repeats"
+      "D still running/results absent",
+      "wire helper untested on target",
+      "wire helper microbenchmark predicts RPC gain",
+      "short-chain quarantine only post-retire external references",
+      "new generic module still documentation-only"
     ],
     "preserved_limits": [
-      "D results absent",
+      "new runtime patch target pending",
       "PSI absent",
-      "unknown libc",
-      "UB port counters",
-      "SDK/CEQ attribution",
-      "retirement vs external-reference lifetime",
-      "strict same-window per-WR latency"
+      "MemAvailable anomalous0",
+      "unknown libc and SDK sendto origin",
+      "UB port and JFC/CEQ attribution",
+      "strict same-window per-WR latency",
+      "no C ABI/Redis interoperability"
     ],
     "hardware_gains_not_code_only": true
   },
@@ -786,25 +776,15 @@
     }
   },
   "terminal_evidence_workflow": {
-    "guide": "19-performance-diagnostics-workflow.md",
-    "read_only_tools": [
-      "next_step.py print-workflow --section identity",
-      "saved_supplement.py",
-      "focused_workflow.py --print-existing"
-    ],
-    "targeted_execution": "focused_workflow.py --execute",
+    "guide": "19-performance-diagnostics-workflow.md#f-环境恢复后的有限验收",
     "default_full_rerun": false,
     "remaining_readonly_sections": [
-      "D only if automatic terminal output incomplete"
+      "saved D/before OS using updated reporter",
+      "first/last raw meminfo before/after"
     ],
-    "prints_existing_only_without_execute": true,
-    "completed_supplement": [
-      "936 six-layer identities",
-      "54 pool metrics",
-      "old IRQ partial reason",
-      "16 expanded record conditions"
-    ],
-    "targeted_retirement": "retirement_workflow.py --execute after D and new functional pass"
+    "after_environment_available": "before48 controls ->31 functional ->6 retirement ->80 focused",
+    "targeted_execution": "focused_workflow.py / retirement_workflow.py --execute",
+    "prints_existing_only_without_execute": true
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1056,17 +1036,15 @@
   },
   "operator_reported_current_capture": {
     "date": "2026-10-23",
-    "status": "D_reported_in_progress",
-    "parameter": "urma_polls_per_turn",
-    "values": [
-      8,
-      32,
-      64
-    ],
-    "output": null,
-    "results_returned": false,
-    "source": "user clarification",
-    "target_updates_allowed_now": false
+    "status": "completed D and wire/retirement; target now occupied",
+    "results_returned": true,
+    "target_updates_allowed_now": false,
+    "outputs": {
+      "D": "/home/bty/fbthrift_diag/poll-budget-joWHMO8o/run",
+      "wire_before": "/home/bty/fbthrift_diag/wire-before-4rShLkrr/run",
+      "wire_after": "/home/bty/fbthrift_diag/wire-after-IMxSl0k9/run",
+      "retirement": "/home/bty/fbthrift_diag/retirement-VdxAHlSw/run"
+    }
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1459,10 +1437,242 @@
       "A-C terminal evidence parser"
     ],
     "local_validation": "validation/20261023-focused-optimization.json",
+    "target_functional": "31 passed in1115",
+    "target_performance": "wire-before12 andafter20 complete, no clear URMA large throughput gain",
+    "wire_protocol_changed": false,
+    "default_polling_changed": false,
+    "dma_release_conditions_relaxed": false,
+    "target_evidence": "evidence/20261023-poll-wire-summary.json"
+  },
+  "historical_latest_validation_before_20261023_poll_wire": {
+    "python_tooling": 376,
+    "integrated_cpp_programs": 11,
+    "core_scenarios": 44,
+    "tcp_functional": 15,
+    "hardware_free_handshake": 6,
+    "core_release_ctest": "5/5",
+    "core_asan_ubsan_ctest": "7/7, Core validation build; x86 shim, not target",
+    "native_release_ctest": "2/2",
+    "native_asan_ubsan_ctest": "2/2, leak detection disabled for intentionally retained SDK objects",
+    "validation": "validation/20261023-focused-optimization.json",
+    "scope": "latest wire/native diagnostic/tree software only; no new ARM/UB run",
+    "documentation": {
+      "local_links": 875,
+      "external_workspace_references": 215,
+      "diagrams": 39,
+      "browser_errors": 0,
+      "guide_bash_blocks": 11
+    }
+  },
+  "historical_hardware_execution_before_20261023_poll_wire": {
+    "performed": true,
+    "executor": "operator on server1 / agent1",
+    "evidence": "evidence/20261023-focused-summary.json",
+    "acceptance": "A supplemental54 pool numerics/936 identities; B36 controls; build31 functional; C80 controls/app/record completed",
+    "new_changes_hardware_tested": false,
+    "new_changes_scope": "current wire helper optimization and Native retirement metrics, not previous58e430 patch"
+  },
+  "historical_latest_operator_run_before_20261023_poll_wire": {
+    "report": "30-20261023-focused-performance-analysis.md",
+    "status": "before36_after80_completed_print0",
+    "sources": [
+      "../../tmp_log/20261023/0906-003",
+      "../../tmp_log/20261023/0921-004",
+      "../../tmp_log/20261023/0925-005",
+      "../../tmp_log/20261023/0949-006"
+    ],
+    "evidence": "evidence/20261023-focused-summary.json",
+    "outputs": {
+      "before": "/home/bty/fbthrift_diag/focus-before-0PjmbwzL/run",
+      "functional": "/home/bty/fbthrift_diag/focus-functional-8rugtkKQ/run",
+      "after_hotpath": "/home/bty/fbthrift_diag/focus-after-jluEgSmn/run",
+      "after_large": "/home/bty/fbthrift_diag/focus-after-m6lUcdtF/run"
+    },
+    "checkout_both": "58e4302bb4d96f3aee7df4fe0300103d2282a564",
+    "before_binary_sha256": {
+      "server": "d5646f1b5b97571d6a3e3aef70d26545745acd762b19ac500d4d349c68725713",
+      "client": "445aefe29559c3d3bd56f02fc4ff2f4a9bd056c54971772c6d4fb9af42d7ff13"
+    },
+    "after_binary_sha256": {
+      "server": "46e7d5c910ddde6ab7310e4db9c1bc434310d3bf3cabd2d752058576219f46ee",
+      "client": "92fe543d94a621cf47827e077629b52f1bb053322457d2aed29636b028fbc031"
+    },
+    "kernel_both": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
+    "same_boot_instances": true,
+    "counts": {
+      "before_control": 36,
+      "functional": 31,
+      "after_control": 48,
+      "after_app": 16,
+      "after_record": 16,
+      "record_valid_endpoint_decodes": 32,
+      "valid_control_irq_endpoints": 168
+    },
+    "pending_evidence": [
+      "D8/32/64 results",
+      "CEQ IRQ/JFC attribution",
+      "Native retirement blocking stage vs retained references",
+      "unknown libc symbols",
+      "UB port counters",
+      "target test of current local changes"
+    ],
+    "comparison_limit": "B and C share kernel/boot and use binary hashes; sequential experiment, no isolated Core-vs-IOBuf attribution; large lacks B three repeats",
+    "findings": [
+      "64B C1 SEND+3.70%,WRITE+3.32%,READ+1.01% median QPS; TCP+5.94% with overlapping ranges warns of background drift",
+      "64B C64K4 SEND-0.02% QPS, still43.5% ofTCP",
+      "64KiB WRITE-1.57%,READ+0.49% within overlapping ranges",
+      "software cq_event0 coexists with millions ofhost ubase2-ceq-0 IRQ increments",
+      "pool registration/import reuse measured;16quarantined windows at churn endpoint not long-soak acceptance"
+    ]
+  },
+  "historical_latest_performance_run_before_20261023_poll_wire": {
+    "report": "30-20261023-focused-performance-analysis.md",
+    "status": "before36_after80_completed_print0",
+    "sources": [
+      "../../tmp_log/20261023/0906-003",
+      "../../tmp_log/20261023/0921-004",
+      "../../tmp_log/20261023/0925-005",
+      "../../tmp_log/20261023/0949-006"
+    ],
+    "evidence": "evidence/20261023-focused-summary.json",
+    "outputs": {
+      "before": "/home/bty/fbthrift_diag/focus-before-0PjmbwzL/run",
+      "functional": "/home/bty/fbthrift_diag/focus-functional-8rugtkKQ/run",
+      "after_hotpath": "/home/bty/fbthrift_diag/focus-after-jluEgSmn/run",
+      "after_large": "/home/bty/fbthrift_diag/focus-after-m6lUcdtF/run"
+    },
+    "checkout_both": "58e4302bb4d96f3aee7df4fe0300103d2282a564",
+    "before_binary_sha256": {
+      "server": "d5646f1b5b97571d6a3e3aef70d26545745acd762b19ac500d4d349c68725713",
+      "client": "445aefe29559c3d3bd56f02fc4ff2f4a9bd056c54971772c6d4fb9af42d7ff13"
+    },
+    "after_binary_sha256": {
+      "server": "46e7d5c910ddde6ab7310e4db9c1bc434310d3bf3cabd2d752058576219f46ee",
+      "client": "92fe543d94a621cf47827e077629b52f1bb053322457d2aed29636b028fbc031"
+    },
+    "kernel_both": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
+    "same_boot_instances": true,
+    "counts": {
+      "before_control": 36,
+      "functional": 31,
+      "after_control": 48,
+      "after_app": 16,
+      "after_record": 16,
+      "record_valid_endpoint_decodes": 32,
+      "valid_control_irq_endpoints": 168
+    },
+    "pending_evidence": [
+      "D8/32/64 results",
+      "CEQ IRQ/JFC attribution",
+      "Native retirement blocking stage vs retained references",
+      "unknown libc symbols",
+      "UB port counters",
+      "target test of current local changes"
+    ],
+    "comparison_limit": "B and C share kernel/boot and use binary hashes; sequential experiment, no isolated Core-vs-IOBuf attribution; large lacks B three repeats",
+    "findings": [
+      "64B C1 SEND+3.70%,WRITE+3.32%,READ+1.01% median QPS; TCP+5.94% with overlapping ranges warns of background drift",
+      "64B C64K4 SEND-0.02% QPS, still43.5% ofTCP",
+      "64KiB WRITE-1.57%,READ+0.49% within overlapping ranges",
+      "software cq_event0 coexists with millions ofhost ubase2-ceq-0 IRQ increments",
+      "pool registration/import reuse measured;16quarantined windows at churn endpoint not long-soak acceptance"
+    ]
+  },
+  "historical_operator_reported_current_capture_before_20261023_poll_wire": {
+    "date": "2026-10-23",
+    "status": "D_reported_in_progress",
+    "parameter": "urma_polls_per_turn",
+    "values": [
+      8,
+      32,
+      64
+    ],
+    "output": null,
+    "results_returned": false,
+    "source": "user clarification",
+    "target_updates_allowed_now": false
+  },
+  "historical_current_context_before_20261023_poll_wire": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "30-20261023-focused-performance-analysis.md",
+    "source": "four A-C logs, source review, local tests; D running by user report",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
+  },
+  "historical_knowledge_review_before_20261023_poll_wire": {
+    "updated": "2026-10-23",
+    "basis": [
+      "../../tmp_log/20261023/0906-003",
+      "../../tmp_log/20261023/0921-004",
+      "../../tmp_log/20261023/0925-005",
+      "../../tmp_log/20261023/0949-006"
+    ],
+    "obsolete_current_claims": [
+      "client BPF missing",
+      "new capture still running/no identity",
+      "all IRQ absence due to old1MiB truncation",
+      "all URMA small-packet failures are sustained IO CPU saturation",
+      "this turn changes documentation only",
+      "pool numeric evidence missing",
+      "all current IRQ snapshots partial",
+      "58e430 Core/metadata patch not target measured",
+      "cq_event0 proves no device IRQ",
+      "prepared pause0/10 variants are independent repeats"
+    ],
+    "preserved_limits": [
+      "D results absent",
+      "PSI absent",
+      "unknown libc",
+      "UB port counters",
+      "SDK/CEQ attribution",
+      "retirement vs external-reference lifetime",
+      "strict same-window per-WR latency"
+    ],
+    "hardware_gains_not_code_only": true
+  },
+  "historical_terminal_evidence_workflow_before_20261023_poll_wire": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "read_only_tools": [
+      "next_step.py print-workflow --section identity",
+      "saved_supplement.py",
+      "focused_workflow.py --print-existing"
+    ],
+    "targeted_execution": "focused_workflow.py --execute",
+    "default_full_rerun": false,
+    "remaining_readonly_sections": [
+      "D only if automatic terminal output incomplete"
+    ],
+    "prints_existing_only_without_execute": true,
+    "completed_supplement": [
+      "936 six-layer identities",
+      "54 pool metrics",
+      "old IRQ partial reason",
+      "16 expanded record conditions"
+    ],
+    "targeted_retirement": "retirement_workflow.py --execute after D and new functional pass"
+  },
+  "historical_next_steps_before_20261023_poll_wire": [
+    "Let D8/32/64 finish with unchanged source/tools/binaries; print actual result directory only if automatic output incomplete",
+    "Evaluate D control3 QPS/CPU/P99/fairness without prematurely changing default",
+    "Guide E: before-large12 controls, build/deploy31 functional, after-large20, retirement6 targeted cases",
+    "Attribute ubase CEQ IRQs and SDK sendto by queue/driver/FD/stack evidence before altering locks/logging/IRQs",
+    "No553 rerun per patch; version-level broad regression after focused acceptance"
+  ],
+  "modular_optimization_20261023": {
+    "base_commit": "94b8502b46a82d3ccef3060fb90ac1adbc033265",
+    "implementation": [
+      "owner-turn release RMW amortization",
+      "already-ready RX chain<=16 nodes",
+      "native bounded notification CQ flush retirement progress",
+      "9 cold retirement counters",
+      "OS core/network metric budget isolation",
+      "standalone core/native build/install/export and source/package manifests"
+    ],
+    "local_validation": "validation/20261023-modular-optimization.json",
     "target_functional": "pending",
     "target_performance": "pending",
     "wire_protocol_changed": false,
-    "default_polling_changed": false,
-    "dma_release_conditions_relaxed": false
+    "poll_default_changed": false,
+    "dma_release_conditions_relaxed": false,
+    "delivery": "32-independent-urma-sdk.md"
   }
 }

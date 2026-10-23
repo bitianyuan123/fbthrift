@@ -339,8 +339,68 @@ class OsTerminalTests(unittest.TestCase):
             value = report.run_report(path, self.root)
         self.assertEqual(value['omitted_snapshots'], 2)
         self.assertEqual(len(value['segments']), 1)
-        self.assertEqual(len(value['segments'][0]['metrics']), 3)
+        self.assertEqual(len([name for name in value['segments'][0]['metrics']
+                              if not name.startswith('host.net.')]), 3)
         self.assertGreater(value['segments'][0]['omitted_metric_observations'], 0)
+        self.assertEqual(sum(value['segments'][0]['omitted_metric_observations_by_prefix'].values()),
+                         value['segments'][0]['omitted_metric_observations'])
+
+    def test_many_interfaces_do_not_evict_vm_tcp_process_or_cpu_metrics(self):
+        rows = [snapshot(), snapshot(time=200, counter=30)]
+        for step, row in enumerate(rows):
+            files = row['host']['files']
+            # Late physical interface has the highest observed traffic; the
+            # early interface has huge lifetime counters but no new traffic.
+            lines = ['veth0: ' + ' '.join(['999999999'] * 16)]
+            lines += [f'veth{i}: ' + ' '.join([str(step * i)] * 16) for i in range(1, 500)]
+            lines += ['enp43s0: ' + ' '.join([str(step * 10000)] * 16)]
+            files['/proc/net/dev'] = source('\n'.join(lines))
+            files['/proc/vmstat'] = source(f'pgfault {10+step}\npgmajfault 0\npswpin 0\n')
+            files['/proc/net/snmp'] = source(f'Tcp: RetransSegs CurrEstab\nTcp: {step} 2\n')
+            files['/proc/interrupts'] = source(f'CPU0\n1: {step} ceq\n')
+        self.save(rows)
+        code, output, _ = self.output(compact=True)
+        self.assertEqual(code, 0)
+        segment = expand_compact(output[1])['segments'][0]
+        self.assertEqual(segment['omitted_metric_observations'], 0)
+        for name in ('host.vmstat.pgfault', 'host.Tcp.RetransSegs', 'process.cpu.user_ticks',
+                     'host.cpu_ticks.user', 'process.smaps_rollup.Private_Hugetlb'):
+            self.assertIn(name, segment['metrics'])
+        network = segment['network']
+        self.assertEqual((network['records_total_observed'], network['omitted_records']), (501, 485))
+        self.assertEqual(network['selected_interfaces'][0], {'name': 'enp43s0', 'ranking_delta': 20000})
+        self.assertNotIn('host.net.veth0.tx_bytes', segment['metrics'])
+        self.assertEqual(segment['metrics']['host.net.enp43s0.tx_bytes']['delta'], 10000)
+        self.assertEqual(segment['irqs']['records'][0]['metrics']['interrupts']['delta'], 1)
+
+    def test_network_tracking_overflow_is_partial_not_silent_top_selection(self):
+        rows = [snapshot(), snapshot(time=200)]
+        for step, row in enumerate(rows):
+            row['host']['files']['/proc/net/dev'] = source('\n'.join(
+                name + ': ' + ' '.join([str(step * rate)] * 16)
+                for name, rate in [('first', 1), ('later', 100)]))
+        self.save(rows)
+        with mock.patch.object(report, 'MAX_NET_INTERFACES', 1):
+            code, output, _ = self.output()
+        self.assertEqual(code, 2)
+        network = output[1]['segments'][0]['network']
+        self.assertEqual(network['omitted_observations_due_to_identity_limit'], 2)
+        self.assertEqual(network['identity_limit_reason'], 'interface_tracking_budget_exhausted')
+        self.assertEqual(output[-1]['errors'], ['run_partial:0000-abc'])
+
+    def test_network_counter_reset_and_late_arrival_keep_exact_status_and_window(self):
+        rows = [snapshot(), snapshot(time=200), snapshot(time=300)]
+        for step, row in enumerate(rows):
+            row['host']['files']['/proc/net/dev'] = source(
+                'reset: ' + ' '.join([str([100, 2, 150][step])] * 16) + '\n' +
+                ('late: ' + ' '.join(['20'] * 16) if step == 2 else ''))
+        segment = report.run_report(self.save(rows), self.root)['segments'][0]
+        self.assertEqual(segment['metrics']['host.net.reset.rx_bytes']['status'], 'counter_decreased')
+        self.assertNotIn('delta', segment['metrics']['host.net.reset.rx_bytes'])
+        late = segment['metrics']['host.net.late.tx_bytes']
+        self.assertEqual(late['status'], 'insufficient_samples')
+        self.assertEqual((late['begin_ns'], late['end_ns']), (302, 302))
+        self.assertEqual(segment['network']['records_with_incomplete_deltas'], 2)
 
     def test_source_parameters_and_status_are_preserved_without_commands(self):
         path = self.save([snapshot()])

@@ -15,6 +15,8 @@ MAX_SEGMENTS = 32
 MAX_SERIES = 512
 MAX_DEVICES = 4096
 DEVICE_LIMIT = 16
+MAX_NET_INTERFACES = 1024
+NET_INTERFACE_LIMIT = 16
 IO = ('rchar', 'wchar', 'syscr', 'syscw', 'read_bytes', 'write_bytes')
 CPU = ('user', 'nice', 'system', 'idle', 'iowait', 'irq', 'softirq', 'steal', 'guest', 'guest_nice')
 MEMORY = ('VmRSS', 'VmHWM', 'RssAnon', 'RssFile', 'RssShmem', 'VmSwap', 'HugetlbPages')
@@ -126,14 +128,15 @@ class Segment:
         self.identity, self.reason = identity, reason
         self.series, self.availability = {}, Counter()
         self.samples = self.omitted_series = 0
+        self.omitted_series_by_prefix = Counter()
         self.last_clock = None
-        self.devices = {'disk': {}, 'irq': {}}
+        self.devices = {'disk': {}, 'irq': {}, 'network': {}}
         self.omitted_device_observations = Counter()
 
     def device(self, kind, name, identity, timestamp, fields, components=None):
         devices = self.devices[kind]
         if name not in devices:
-            if len(devices) >= MAX_DEVICES:
+            if len(devices) >= (MAX_NET_INTERFACES if kind == 'network' else MAX_DEVICES):
                 self.omitted_device_observations[kind] += 1
                 return
             devices[name] = {'identity': identity, 'changed': False, 'fields': {},
@@ -163,18 +166,22 @@ class Segment:
                     field.update(status='counter_decreased',
                                  decreases=max(field.get('decreases', 0), device['component_decreases']),
                                  reason='individual_cpu_counter_decreased')
-            score_fields = ('interrupts',) if kind == 'irq' else ('reads_completed', 'writes_completed')
+            score_fields = (('interrupts',) if kind == 'irq' else
+                            ('rx_bytes', 'tx_bytes') if kind == 'network' else
+                            ('reads_completed', 'writes_completed'))
             score = sum(fields[key].get('delta', 0) for key in score_fields if key in fields)
             valid = all(fields.get(key, {}).get('status') == 'valid_delta' for key in score_fields)
             rows.append({'name': name, 'identity': device['identity'], 'metrics': fields,
                          'ranking_delta': score if valid else None})
         rows.sort(key=lambda row: (row['ranking_delta'] is None, -(row['ranking_delta'] or 0), row['name']))
         issues = sum(any(field['status'] != 'valid_delta' for field in row['metrics'].values()) for row in rows)
-        return {'records': rows[:DEVICE_LIMIT], 'records_total_observed': len(rows),
-                'omitted_records': max(0, len(rows) - DEVICE_LIMIT), 'records_limit': DEVICE_LIMIT,
+        limit = NET_INTERFACE_LIMIT if kind == 'network' else DEVICE_LIMIT
+        return {'records': rows[:limit], 'records_total_observed': len(rows),
+                'omitted_records': max(0, len(rows) - limit), 'records_limit': limit,
                 'records_with_incomplete_deltas': issues,
                 'omitted_observations_due_to_identity_limit': self.omitted_device_observations[kind],
                 'ordering': 'descending valid interrupt delta' if kind == 'irq' else
+                            'descending valid rx_bytes+tx_bytes delta' if kind == 'network' else
                             'descending valid reads_completed+writes_completed delta',
                 'scope': 'Host-shared; identity is saved CPU columns/IRQ label or disk major:minor/name, '
                          'not hardware lifetime proof. Missing/reset records are not zero; no RPC attribution.'}
@@ -186,6 +193,7 @@ class Segment:
         if key not in self.series:
             if len(self.series) >= MAX_SERIES:
                 self.omitted_series += 1
+                self.omitted_series_by_prefix['.'.join(key.split('.')[:2])] += 1
                 return
             self.series[key] = Series(unit, counter)
         self.series[key].add(timestamp, value)
@@ -256,9 +264,13 @@ class Segment:
                 if len(parts) != 16 or not all(value.isdigit() for value in parts):
                     self.availability['netdev:malformed_interface'] += 1
                     continue
-                for key, value in zip(NET, parts[:4] + parts[8:12]):
-                    self.add('host.net.' + name.strip() + '.' + key, t, int(value),
-                             'bytes' if key.endswith('bytes') else 'packets')
+                # Interface cardinality must not consume the core VM/TCP/CPU
+                # budget. Keep bounded complete series, then select by observed
+                # byte delta, never by lifetime bytes or arrival order.
+                name = name.strip()
+                self.device('network', name, {'interface_name': name}, t,
+                    {key: (int(value), 'bytes' if key.endswith('bytes') else 'packets')
+                     for key, value in zip(NET, parts[:4] + parts[8:12])})
         for kind in ('cpu', 'memory', 'io'):
             text = file_text(files, '/proc/pressure/' + kind, self.availability)
             if text is None:
@@ -419,12 +431,30 @@ class Segment:
     def report(self):
         verified = self.identity['host_id'] is not None and self.identity['btime'] is not None
         process_verified = verified and self.identity['pid'] is not None and self.identity['start_ticks'] is not None
+        network = self.device_report('network', verified)
+        selected = network.pop('records')
+        network.update(prefix='host.net',
+            selection_status='top_interfaces' if network['omitted_records'] else 'all_observed_interfaces',
+            selected_interfaces=[{'name': row['name'], 'ranking_delta': row['ranking_delta']} for row in selected],
+            selection_reason='bounded_terminal_projection; core_metrics_use_an_independent_budget',
+            identity_limit_reason='interface_tracking_budget_exhausted' if
+                network['omitted_observations_due_to_identity_limit'] else None,
+            scope='Host namespace interfaces. Ranking is rx+tx byte delta per interface window; '
+                  'virtual and physical interfaces may account for the same packets. '
+                  'No RPC/UB attribution, no sum across interfaces, no replacement proof from names. '
+                  'Tracking overflow prevents a claim of the globally most active interfaces.')
+        metrics = {key: value.report(process_verified if key.startswith('process.') else verified)
+                   for key, value in sorted(self.series.items())}
+        for row in selected:
+            metrics.update({'host.net.' + row['name'] + '.' + key: value
+                            for key, value in row['metrics'].items()})
         return {'identity': self.identity, 'segment_reason': self.reason, 'samples': self.samples,
                 'identity_status': 'btime_checked_per_snapshot' if verified else 'identity_unverified',
                 'availability': dict(self.availability), 'omitted_metric_observations': self.omitted_series,
+                'omitted_metric_observations_by_prefix': dict(self.omitted_series_by_prefix),
+                'network': network,
                 'disks': self.device_report('disk', verified), 'irqs': self.device_report('irq', verified),
-                'metrics': {key: value.report(process_verified if key.startswith('process.') else verified)
-                            for key, value in sorted(self.series.items())}}
+                'metrics': metrics}
 
 
 def run_report(directory, root):
@@ -603,13 +633,20 @@ def print_report(root, offset=0, limit=2, max_bytes=32768, output=print, compact
                    'host overlap and must not be summed. Memory ranges are sampled values, not allocation totals. '
                    'NUMA pages remain split by reported kernel page size; no assumed byte conversion. '
                    'CPU guest ticks overlap user/nice; no CPU-total sum. net/dev does not establish UB device traffic. '
+                   'Interface detail is a bounded Top16 projection by valid rx+tx byte delta, independent of '
+                   'core metric capacity. Unprinted interface detail is not a lost raw capture; selection and '
+                   'tracking overflow are reported separately. Virtual/physical interface bytes may overlap. '
                    'Boot UUID is initialization metadata; btime is checked per snapshot, not a per-snapshot UUID. '
                    'Absent metrics are unavailable, not zero. TCP/IP kernel_counter_units retain original field '
                    'semantics; they are not uniformly packets. Disk sectors are not converted to physical bytes. '
                    'Disk partitions/whole devices and shared IRQs must not be summed as RPC costs.',
           'limits': {'file_bytes': MAX_FILE_BYTES, 'line_bytes': MAX_LINE_BYTES,
                      'metadata_bytes': 16 * 1024 * 1024,
-                     'segments_per_run': MAX_SEGMENTS, 'metrics_per_segment': MAX_SERIES,
+                     'segments_per_run': MAX_SEGMENTS,
+                     'metrics_per_segment': MAX_SERIES + NET_INTERFACE_LIMIT * len(NET),
+                     'core_metrics_per_segment': MAX_SERIES,
+                     'network_tracked_interfaces_per_segment': MAX_NET_INTERFACES,
+                     'network_printed_interfaces_per_segment': NET_INTERFACE_LIMIT,
                      'device_identities_per_kind_segment': MAX_DEVICES, 'device_records_per_kind_segment': DEVICE_LIMIT},
           'not_reported': ['unselected vmstat/TCP fields', 'thread CPU (use system_report)',
                            'UB port counters', 'interface/disk replacement with unchanged saved identifiers']})
@@ -623,7 +660,8 @@ def print_report(root, offset=0, limit=2, max_bytes=32768, output=print, compact
                 break
             printed += 1
             if (record['read_errors'] or record['read_truncated'] or record['omitted_snapshots'] or
-                    any(segment['omitted_metric_observations'] or any(
+                    any(segment['omitted_metric_observations'] or
+                        segment['network']['omitted_observations_due_to_identity_limit'] or any(
                         segment[kind]['omitted_observations_due_to_identity_limit'] for kind in ('disks', 'irqs'))
                         for segment in record['segments'])):
                 errors.append('run_partial:' + directory.name[:80])
