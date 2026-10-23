@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-23",
+  "artifact": "docs/fbthrift-analysis/urma-adaptation-briefing.html",
+  "artifact_sha256": "e2877a2956f5f17fec50b74c7b482c5dcf6bcb828c3bf3e10dba8d058bef724f",
+  "source_baseline": "3ec3ca2b0f567f824260d950687325f0abb812e0",
+  "scope": "Documentation-only HTML briefing; no build, benchmark, target-host action or SDK repackaging.",
+  "sections": 16,
+  "link_count": 44,
+  "all_local_links_and_fragments_valid": true,
+  "duplicate_ids": false,
+  "javascript_errors": [],
+  "external_http_requests": [],
+  "responsive_viewports": [
+    {
+      "width": 1440,
+      "document_width": 1440,
+      "uncontained_section_overflow": []
+    },
+    {
+      "width": 1024,
+      "document_width": 1024,
+      "uncontained_section_overflow": []
+    },
+    {
+      "width": 768,
+      "document_width": 768,
+      "uncontained_section_overflow": []
+    },
+    {
+      "width": 390,
+      "document_width": 390,
+      "uncontained_section_overflow": []
+    },
+    {
+      "width": 320,
+      "document_width": 320,
+      "uncontained_section_overflow": []
+    }
+  ],
+  "presentation": {
+    "all_sections_selectable": true,
+    "one_visible_section": true,
+    "arrow_navigation": true,
+    "evidence_anchor_navigation": true,
+    "escape_restores_reading": true
+  },
+  "print": {
+    "format": "A4 landscape",
+    "pages_from_desktop": 16,
+    "pages_from_mobile": 16,
+    "all_sections_print_from_presentation": true
+  },
+  "no_javascript_reading": {
+    "visible_sections": 16
+  },
+  "browser": "153.0.8010.12",
+  "review": {
+    "performance": "F.2/H/I values and denominators reviewed against archived reports; client-only timer growth clarified.",
+    "sdk": "API, package layout, ownership and Redis limits reviewed against source; source root layout and safe GET release clarified.",
+    "visual": "Desktop cover, performance, SDK and delivery; mobile cover and retirement; print delivery inspected."
+  },
+  "limits": [
+    "Hardware performance figures are historical evidence, not new measurements.",
+    "Shared timer target performance remains pending J.",
+    "Evidence links require the repository; briefing body and visuals are self-contained."
+  ]
+}

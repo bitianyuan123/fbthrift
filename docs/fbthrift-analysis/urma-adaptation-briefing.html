@@ -1,0 +1,452 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<meta name="description" content="fbthrift on URMA：修改方案、双机实测、跨应用经验及独立适配层与SDK交付。证据截至2026年10月23日I轮。">
+<title>fbthrift on URMA · 改造、效果与独立 SDK</title>
+<style>
+:root{--ink:#182b3a;--muted:#526574;--paper:#fff;--bg:#e8edf1;--navy:#102c41;--teal:#087f83;--teal-soft:#e5f3f1;--blue:#365fa8;--blue-soft:#edf2fb;--amber:#8d580a;--amber-soft:#fff4dc;--red:#a44136;--line:#d7e1e8;--mono:ui-monospace,"Cascadia Code",Consolas,monospace;--sans:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
+*{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:80px}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.65}a{color:var(--teal);text-underline-offset:3px}button,select{font:inherit}button,a,select{-webkit-tap-highlight-color:transparent}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #e0ad43;outline-offset:4px}button{cursor:pointer}code{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}p{margin:.6em 0}strong{font-weight:700}h1,h2,h3{line-height:1.28;margin:0 0 .55em;font-weight:700;letter-spacing:-.025em}h1{font-size:clamp(36px,4.3vw,62px)}h2{font-size:clamp(26px,2.8vw,37px)}h3{font-size:20px}small,.small{font-size:12px;line-height:1.6}.muted{color:var(--muted)}.nowrap{white-space:nowrap}.accent{color:var(--teal)}.danger{color:var(--red)}
+.toolbar{height:62px;position:sticky;top:0;z-index:20;display:flex;align-items:center;gap:12px;padding:0 max(20px,calc((100vw - 1240px)/2));background:var(--navy);color:white;box-shadow:0 2px 8px #0002}.brand{font-weight:700;letter-spacing:.08em;white-space:nowrap;font-size:13px}.toolbar select{min-width:0;max-width:320px;flex:1;background:#1b3d54;color:#fff;border:1px solid #567084;border-radius:5px;padding:5px 8px}.toolbar button{color:white;border:1px solid #718797;background:transparent;padding:5px 11px;border-radius:5px;white-space:nowrap}.toolbar button:hover{background:#315166}.counter{font-variant-numeric:tabular-nums;font-size:12px;white-space:nowrap}.progress{height:3px;background:#5ed1c5;width:0;position:fixed;top:59px;left:0;z-index:21;transition:width .2s}.skip{position:fixed;top:-100px;left:16px;z-index:30;background:white;padding:8px}.skip:focus{top:8px}
+main{max-width:1280px;margin:28px auto 70px;padding:0 20px}.page{background:var(--paper);padding:42px 48px 28px;margin:0 0 28px;border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 24px #142e4010;position:relative;scroll-margin-top:80px;min-height:690px;display:flex;flex-direction:column}.page-head{display:flex;gap:18px;align-items:center;margin-bottom:17px}.eyebrow{text-transform:uppercase;letter-spacing:.14em;font-size:11px;font-weight:700;color:var(--teal)}.page-no{margin-left:auto;color:#75909f;font-family:var(--mono);font-size:12px}.lead{color:var(--muted);font-size:17px;max-width:1020px;margin:0 0 23px}.page-foot{margin-top:auto;padding-top:20px;display:flex;justify-content:space-between;gap:12px;color:var(--muted);font-size:11px;line-height:1.6}.page-foot a{color:var(--muted)}.body-content{flex:1}.grid{display:grid;gap:20px}.grid>*{min-width:0}.two{grid-template-columns:repeat(2,minmax(0,1fr))}.three{grid-template-columns:repeat(3,minmax(0,1fr))}.four{grid-template-columns:repeat(4,minmax(0,1fr))}.wide-left{grid-template-columns:1.2fr 1fr}.card{border:1px solid var(--line);padding:20px;border-radius:7px;min-width:0}.card h3{font-size:18px}.tint{background:#f5f8fa}.teal{background:var(--teal-soft);border-color:#b9dcd6}.blue{background:var(--blue-soft);border-color:#cedaf0}.amber{background:var(--amber-soft);border-color:#ebd8b0}.callout{padding:13px 17px;background:var(--teal-soft);border-left:4px solid var(--teal);margin-top:18px;font-size:14px}.callout.warn{background:var(--amber-soft);border-color:#c28c2f}.tag{display:inline-block;padding:2px 8px;margin:0 4px 5px 0;border-radius:4px;background:var(--blue-soft);color:var(--blue);font-size:11px;font-weight:700;vertical-align:middle}.tag.device{background:var(--teal-soft);color:var(--teal)}.tag.pending{background:var(--amber-soft);color:var(--amber)}.big{font-size:38px;line-height:1.2;letter-spacing:-.03em;font-weight:700;font-variant-numeric:tabular-nums;margin:8px 0}.metric-label{font-size:12px;color:var(--muted)}.section-gap{margin-top:20px}.tight p{font-size:13px}.tight h3{font-size:17px}.plain-list{padding-left:20px;margin:10px 0}.plain-list li{margin:8px 0}.step{display:flex;gap:12px;align-items:flex-start;margin:13px 0}.step b:first-child{background:var(--navy);color:#fff;min-width:27px;text-align:center;border-radius:4px;font-size:13px;line-height:27px}.step p{margin:0}.rule{border:0;border-top:1px solid var(--line);margin:18px 0}.status-line{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.cover{background:var(--navy);color:white;overflow:hidden;min-height:720px}.cover:before{content:"";position:absolute;width:550px;height:550px;border:1px solid #ffffff13;border-radius:50%;right:-180px;top:-230px;pointer-events:none;box-shadow:0 0 0 65px #ffffff06,0 0 0 130px #ffffff04}.cover .eyebrow,.cover .accent{color:#81dfcf}.cover .lead{color:#c8d9e4;max-width:780px;font-size:19px}.cover .card{background:#1b3d54;border-color:#486478}.cover .card p{color:#d0dfe8}.cover .page-foot{color:#b2c6d3}.cover .page-head{margin-bottom:50px}.cover h1{position:relative}.cover .subline{font-size:21px;font-weight:400;color:#b8cedb;display:block;margin-top:12px}.cover .grid{margin-top:32px}.cover .tag{background:#274d62;color:#bceadd}.cover .page-no{color:#a7c2d3}
+table{width:100%;border-collapse:collapse;font-size:13px}th{text-align:left;background:#eef3f6;color:#314a5b;font-weight:700}th,td{padding:11px 12px;border-bottom:1px solid var(--line);vertical-align:top}td:first-child{font-weight:600}tr:last-child td{border-bottom:0}.table-wrap{border:1px solid var(--line);border-radius:6px;overflow:auto}.num{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.table-caption{font-size:12px;color:var(--muted);margin:9px 0}.good{color:var(--teal);font-weight:700}.bad{color:var(--red);font-weight:700}.compact th,.compact td{padding:8px 10px}.method-tag{font-family:var(--mono);font-size:11px;color:var(--muted)}
+.flow{display:flex;align-items:stretch;gap:10px;margin:16px 0}.flow .node{flex:1;min-width:0;border:1px solid var(--line);border-top:4px solid var(--teal);border-radius:5px;padding:14px 12px;background:#f6fafb}.flow .node b{display:block;margin-bottom:5px;font-size:14px}.flow .node span{display:block;font-size:12px;color:var(--muted)}.flow .arrow{align-self:center;color:#78919f;font-size:22px}.lane{display:grid;grid-template-columns:125px 1fr;gap:15px;margin:10px 0}.lane-label{font-size:12px;font-weight:700;color:var(--muted);padding-top:12px}.lane-body{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:11px 14px;background:#f2f6f8;border-radius:5px}.pill{padding:5px 10px;background:white;border:1px solid var(--line);border-radius:4px;font-size:12px}.connector{color:var(--teal);font-size:16px}.stack{display:grid;gap:8px}.stack-row{padding:14px 17px;border:1px solid var(--line);border-left:5px solid var(--teal);border-radius:5px;background:#f5f9fa}.stack-row.app{border-left-color:var(--blue);background:var(--blue-soft)}.stack-row.vendor{border-left-color:#9aabbb;background:#f0f2f5}.stack-row b{font-size:15px}.stack-row p{margin:3px 0 0;font-size:12px;color:var(--muted)}
+pre{margin:12px 0 0;padding:17px 18px;border-radius:6px;background:#132e40;color:#e0eef5;overflow:auto;font:12px/1.7 var(--mono);tab-size:2;white-space:pre-wrap;overflow-wrap:anywhere}pre code{font-size:inherit;overflow-wrap:anywhere}.comment{color:#a4c2ce}.fn{color:#7fdfcf}.code-label{font:11px var(--mono);color:var(--muted);margin:10px 0 0}.mini-code{font-size:11px}.bar-row{display:grid;grid-template-columns:78px 1fr 68px;gap:9px;align-items:center;margin:8px 0;font-size:12px}.bar-track{background:#edf1f4;border-radius:2px;height:14px;overflow:hidden}.bar{height:100%;background:var(--teal);border-radius:2px}.bar.tcp{background:#8093a4}.bar.write{background:var(--blue)}.bar.read{background:#927dba}.bar-value{text-align:right;font-variant-numeric:tabular-nums}.bar-title{font-size:16px;font-weight:700;margin-bottom:11px}.legend{display:flex;gap:18px;flex-wrap:wrap;font-size:11px;color:var(--muted);margin:6px 0 18px}.dot{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px}.comparison{display:flex;align-items:baseline;gap:10px;flex-wrap:wrap}.before{color:#657c8a;font-size:22px;text-decoration:line-through;text-decoration-thickness:1px}.after{font-size:34px;font-weight:700;color:var(--teal);font-variant-numeric:tabular-nums}.delta{font-size:12px;font-weight:700;color:var(--teal)}.delta.cost{color:var(--amber)}.source-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px 24px}.source{font-size:12px;border-top:1px solid var(--line);padding-top:10px}.source b{display:block;font-size:13px;margin-bottom:4px}.source p{margin:4px 0;overflow-wrap:anywhere}.source code{font-size:11px}.index-link{font-size:11px}
+body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present .page{display:none;margin:0;min-height:calc(100vh - 100px)}body.present .page.active{display:flex}body.present .page-foot{padding-top:24px}body.present .toolbar{position:sticky}.noscript{margin:10px auto;max-width:1200px;background:var(--amber-soft);padding:12px}
+@media(max-width:900px){.page{padding:30px 25px}.four{grid-template-columns:repeat(2,minmax(0,1fr))}.toolbar{gap:8px;padding:0 15px}.brand{font-size:11px}.three{grid-template-columns:1fr}.three .card{padding:16px}.flow{gap:6px}.flow .node{padding:10px 8px}.lead{font-size:15px}.cover .page-head{margin-bottom:28px}}
+@media(max-width:650px){body{font-size:14px}.toolbar{gap:6px;height:106px;flex-wrap:wrap;padding:9px 12px}.brand{flex-basis:100%;font-size:12px}.toolbar select{max-width:none;font-size:12px}.toolbar button{font-size:12px;padding:4px 7px}.counter{display:none}.progress{top:103px}main{padding:0 9px;margin-top:12px}.page{padding:25px 20px 20px;margin-bottom:15px;min-height:0;scroll-margin-top:118px}.page h2{font-size:27px}.two,.three,.four,.wide-left,.source-grid{grid-template-columns:1fr}.grid{gap:14px}.cover{min-height:790px}.cover .lead{font-size:16px}.cover .subline{font-size:18px}.cover .grid{margin-top:20px}.page-foot{display:block}.page-foot span{display:block;margin-top:5px}.flow{flex-direction:column}.flow .arrow{transform:rotate(90deg);line-height:1}.lane{grid-template-columns:1fr;gap:3px}.lane-label{padding-top:2px}.page-head{gap:8px}.eyebrow{font-size:10px}.table-wrap{margin-right:-4px}.table-wrap table{min-width:570px}.small-table table{min-width:410px}.page-foot{padding-top:22px}body.present main{padding:0 9px;margin-top:12px}body.present .page{min-height:calc(100vh - 130px)}html{scroll-padding-top:118px}}
+@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}.progress{transition:none}}
+@page{size:A4 landscape;margin:9mm}
+@media print{html,body{background:#fff;font-size:10px;scroll-behavior:auto;-webkit-print-color-adjust:exact;print-color-adjust:exact}.toolbar,.progress,.skip,.noscript{display:none!important}main,body.present main{max-width:none;margin:0;padding:0}.page,body.present .page,body.present .page.active{display:flex!important;border:0;border-radius:0;box-shadow:none;padding:7mm 8mm 4mm;margin:0;min-height:189mm;break-after:page;page-break-after:always}.page:last-child{break-after:auto;page-break-after:auto}.page-head{margin-bottom:10px}.page h1{font-size:37px}.page h2{font-size:26px}.page h3{font-size:15px}.lead{font-size:12px;margin-bottom:14px}.grid{gap:12px}.card{padding:12px}.card h3{font-size:14px}.card p,.tight p{font-size:10px}.cover .page-head{margin-bottom:25px}.cover .lead{font-size:15px}.cover .subline{font-size:19px}.cover .grid{margin-top:25px}.cover{min-height:189mm}.page-foot{font-size:8px;padding-top:10px}.eyebrow,.page-no{font-size:9px}.tag{font-size:8px;padding:1px 5px}.callout{font-size:10px;margin-top:12px;padding:9px 12px}.small,small,.table-caption,.metric-label{font-size:9px}.big{font-size:29px}.lane{margin:6px 0;grid-template-columns:100px 1fr}.lane-label,.pill,.lane-body{font-size:9px}.lane-body{padding:7px 10px}.flow{margin:11px 0}.flow .node{padding:10px}.flow .node b{font-size:11px}.flow .node span{font-size:9px}.stack-row{padding:10px 13px}.stack-row b{font-size:12px}.stack-row p{font-size:9px}.source-grid{gap:10px 20px}.source{font-size:9px;padding-top:8px}.source b{font-size:10px}.source code{font-size:8px}pre{font-size:9px;padding:11px;line-height:1.55}.code-label{font-size:9px}table{font-size:10px}th,td{padding:7px 9px}.compact th,.compact td{padding:6px 8px}.section-gap{margin-top:13px}.bar-row{font-size:10px;margin:6px 0}.bar-track{height:10px}.bar-title{font-size:12px}.before{font-size:18px}.after{font-size:27px}.delta{font-size:10px}.plain-list li{margin:5px 0}.step{margin:8px 0}.step b:first-child{font-size:10px;min-width:22px;line-height:22px}a{color:inherit;text-decoration:none}h2,h3,pre,.card,tr,.source{break-inside:avoid}.legend{font-size:9px;margin-bottom:10px}}
+</style>
+</head>
+<body>
+<a class="skip" href="#overview">跳到正文</a>
+<nav class="toolbar" aria-label="材料导航">
+  <span class="brand">URMA / ENGINEERING REVIEW</span>
+  <label for="chapter" class="small">章节</label><select id="chapter" aria-label="选择章节"></select>
+  <span id="counter" class="counter" aria-live="polite">01 / 16</span>
+  <button id="prev" title="上一页（←）" aria-label="上一页">←</button>
+  <button id="next" title="下一页（→）" aria-label="下一页">→</button>
+  <button id="mode" aria-pressed="false">演示模式</button>
+  <button id="print">打印 / PDF</button>
+</nav>
+<div class="progress" id="progress" aria-hidden="true"></div>
+<noscript><p class="noscript">正文和全部图表可直接离线阅读；启用 JavaScript 后可切换演示模式。浏览器打印可导出 PDF。</p></noscript>
+<main>
+
+<section class="page cover" id="overview" data-title="结论与汇报范围">
+  <div class="page-head"><span class="eyebrow">工程汇报 · 经验交流</span><span class="page-no">01 / 16</span></div>
+  <h1>fbthrift on URMA<br><span class="accent">从应用改造到独立 SDK</span><span class="subline">修改方案、实测效果与跨应用接入</span></h1>
+  <p class="lead">将设备能力接入 RPC，关键在于让事件推进、注册内存和请求寿命相互配合。已有性能收益，也有多连接、通知和应用对象接管方面的明确边界。</p>
+  <div class="grid three">
+    <div class="card"><span class="tag">双机实测 · F.2</span><h3>收益取决于负载</h3><p>64 B / 单并发 SEND 达 TCP 的 <b>2.72×</b>；2 MiB WRITE 为 <b>7.31×</b>。小包 C64 / K4 仍低于 TCP。</p></div>
+    <div class="card"><span class="tag">调优实测 · H / I</span><h3>等待和 CPU 必须一起看</h3><p>短退避吞吐 <b>+50.88%</b>，client CPU/RPC <b>+29.96%</b>；退役收尾缩短，但通知工作量未减少。</p></div>
+    <div class="card"><span class="tag">独立交付 · 已有软件验收</span><h3>可复用传输核心</h3><p>core/native 已有独立包和 CMake 接口。应用需接入六项合同；Redis 与纯 Folly 桥接仍需开发。</p></div>
+  </div>
+  <div class="page-foot"><span>2026-10-23 · 证据截至 I 轮（1619-017）<br>源码审阅基点 3ec3ca2b0f；各实测保留各自制品身份</span><span>单文件离线材料 · 阅读 / 演示 / 打印<br>箭头键翻页 · Esc 退出演示</span></div>
+</section>
+
+<section class="page" id="architecture" data-title="修改方案：沿真实请求路径落点">
+  <div class="page-head"><span class="eyebrow">01 · 修改方案 / 责任边界</span><span class="page-no">02 / 16</span></div>
+  <h2>保留 RPC 语义，接通连接、分配器与完成回调</h2>
+  <p class="lead">fbthrift 的 IDL、Processor、Rocket 仍负责 RPC。Folly 提供 EventBase、IOBuf 和 executor；URMA 适配不只发生在 socket 替换处。</p>
+  <div class="flow" role="img" aria-label="请求经过客户端序列化、服务端EventBase、CPU执行器、服务端EventBase，再返回客户端。URMA适配于连接和缓冲区之间。">
+    <div class="node"><b>客户端</b><span>生成客户端 / 编码<br>注册输出分配 → post</span></div><span class="arrow">→</span>
+    <div class="node"><b>服务端 EventBase</b><span>CQ → RX Lease → IOBuf<br>Rocket 解析 / 准入</span></div><span class="arrow">→</span>
+    <div class="node"><b>CPU executor</b><span>解码 → handler → 编码<br>结果写入注册 TX</span></div><span class="arrow">→</span>
+    <div class="node"><b>服务端 EventBase</b><span>响应交接 / post / CQ<br>客户端接收与完成</span></div>
+  </div>
+  <div class="grid two section-gap">
+    <div class="card blue"><h3>框架内：建立最小必要接点</h3><p><code>TransportFactory</code>：连接与控制握手。</p><p><code>UrmaAsyncTransport</code>：连接回调、IOBuf、EventBase、轮询与通知。</p><p><code>ResponseIOBufFactory</code>、生成客户端、Rocket payload：让编码直接获得注册输出内存。</p></div>
+    <div class="card teal"><h3>通用层：承担设备与资源寿命</h3><p><code>Core</code>：字节流、分片、credit、Lease、完成与关闭。</p><p><code>NativeProvider</code>：post / CQ / arm、注册与导入、Jetty 等原生资源。</p><p><code>ProcessMemoryPool</code>：进程级注册 arena、窗口分配、缓存与回收。</p></div>
+  </div>
+  <div class="callout">普通 CPU unary 主线包含 EventBase → CPU → EventBase 两次交接；EVB 方法和同步池可以内联执行。异步 API 不代表没有排队、没有线程唤醒，也不代表请求资源立即释放。</div>
+  <div class="page-foot"><span>修改位置对应具体职责；不把 legacy ThreadManager、ResourcePool 和 handler executor 混为同一线程池。</span><a href="#sources-code">源码 / 流程依据 [S1–S3]</a></div>
+</section>
+
+<section class="page" id="memory" data-title="注册内存、零拷贝与大块传输">
+  <div class="page-head"><span class="eyebrow">02 · 修改方案 / 数据与内存</span><span class="page-no">03 / 16</span></div>
+  <h2>把最终输出放进注册池，把接收寿命交给 Lease</h2>
+  <p class="lead">“零拷贝”在本工程中有可检查的边界：消除适配器中间搬运；序列化写入、普通对象反序列化和业务分配仍然存在。Lease 持有缓冲区使用权；credit 表示可用接收额度。</p>
+  <div class="lane"><div class="lane-label">建链 / 准备阶段</div><div class="lane-body"><span class="pill">分配 + prefault</span><span class="connector">→</span><span class="pill">注册 segment</span><span class="connector">→</span><span class="pill">交换 Endpoint / 窗口</span><span class="connector">→</span><span class="pill">import / bind / RX 预投递</span></div></div>
+  <div class="lane"><div class="lane-label">请求热路径</div><div class="lane-body"><span class="pill">acquireTx() 子分配</span><span class="connector">→</span><span class="pill">编码到 TX Lease</span><span class="connector">→</span><span class="pill">SEND / WRITE / READ</span><span class="connector">→</span><span class="pill">RX Lease → IOBuf → 解析</span></div></div>
+  <div class="grid two section-gap">
+    <div class="card"><h3>进程池避免按连接重复注册 arena</h3><p>同设备、内存策略和权限域内共享 context、arena、segment 和 TX 槽；RX/control 窗口、队列、CQ/JFCE 设备通知及 credit 仍按连接管理。连接数不能乘以一份完整进程 arena 估算内存。</p><p class="small muted">进程池为显式开关 <code>--urma_process_pool=1</code>，默认关闭。导入缓存复用同一 peer；N 个进程全互连的独立 peer 关系仍可达到 O(N²)。</p></div>
+    <div class="card"><h3>大块数据有三条已实现路径</h3><p><b>SEND</b>：双边收发，接收窗口提供 credit。<b>WRITE_IMM</b>：写对端已交换的窗口，以完成信息推进。<b>READ</b>：接收端读已公布的源描述，源端在 offer 本地完成且收到远端 READ ACK 后释放。</p><p class="small muted">模式在建链时选定，无自动大小切换。READ 有 offer / ACK；credit 不能捎带时会发控制消息，不能承诺所有模式“零额外通信”。</p></div>
+  </div>
+  <div class="callout warn"><b>容量不足必须回压或报错。</b> 不在请求慢路径临时注册。<code>Core::write()</code> 只接收该 Core 借出的 TX Lease；任意 IOBuf、其他连接 Lease 或 Redis SDS 尚不能直接提交。严格零拷贝需显式开启并核验 copy 计数，默认 benchmark 不作这一保证。</div>
+  <div class="page-foot"><span>借鉴 brpc + ubsocket 的输出分配接管；HugeTLB、prepared 连接与导入缓存已实现，独立收益需分别验证。</span><a href="#sources-code">内存与接口依据 [S2–S4]</a></div>
+</section>
+
+<section class="page" id="completion" data-title="CQ、事件循环与运行时优化">
+  <div class="page-head"><span class="eyebrow">03 · 修改方案 / 完成与推进</span><span class="page-no">04 / 16</span></div>
+  <h2>完成发现要及时；空轮询与通知也要有预算</h2>
+  <p class="small muted">CQ 是完成队列，CQE 是完成项，JFCE 是用户通知通道；轮询处理完成项，通知唤醒处理线程，两者不是一一对应。</p>
+  <div class="table-wrap compact">
+    <table><thead><tr><th style="width:21%">修改</th><th style="width:37%">机制与作用位置</th><th>状态与边界</th></tr></thead><tbody>
+      <tr><td>批量 post / 选择性 CQE</td><td>合并 WR，控制 signaled 比例，批尾保留完成点；CQ 推进后释放对应在途资源。</td><td><span class="tag device">已实现 / 目标功能覆盖</span><br>batch、signal、moderation 是不同参数；不删除接收完成、ACK 和资源证明。</td></tr>
+      <tr><td>event / busy / adaptive</td><td>event 用 poll → arm → poll 关闭通知竞态；busy / adaptive 在 owner 有界推进并让出。</td><td><span class="tag device">已实现 / 已测</span><br>RPC 工厂默认 adaptive/timer。busy 不是专用线程无限自旋；策略 arms=0 不证明设备 IRQ=0。</td></tr>
+      <tr><td>减少重复推进与搬运</td><td>owner turn 内合并 RX-release 通知；复用 ready RX 链；缓冲区与 CQ 状态按实际进展推进。</td><td><span class="tag device">F.2 组合改动已测</span><br>SEND 吞吐约 +3.3%～3.6%，K4 区间重叠；不能分配每条 patch 的独立收益。</td></tr>
+      <tr><td>退役按进展重试</td><td>有实际进展立即重试；无进展才退避；预算和 cursor 保留多连接公平性。</td><td><span class="tag device">I 轮已测</span><br>减少等待，通知与 SDK 调用数量没有相应下降。</td></tr>
+      <tr><td>同 EventBase 共享 timer</td><td>一个 timerfd 管理各连接 deadline；节点冷分配，调度 O(log K)，减少重复 settime/read。</td><td><span class="tag">本地测试通过</span><span class="tag pending">目标收益待 J</span><br>默认关闭；不是共享 CQ，不增加每连接忙轮询预算。</td></tr>
+    </tbody></table>
+  </div>
+  <div class="grid two section-gap tight">
+    <div class="card tint"><h3>目前保留的成本</h3><p>通知 wait / ACK、注册内存的占用、跨线程引用释放、每连接 credit 与生命周期判断。删除它们需要替代语义，不能只凭热点百分比。</p></div>
+    <div class="card amber"><h3>尚未使能的方向及原因</h3><p>无 JFCE 路径需显式能力和无 FD 退役验收；共享 CQ 需重做完成归属与隔离；未解析 SDK 锁缺调用链，暂不能判定安全删减。均不计入已获收益。</p></div>
+  </div>
+  <div class="page-foot"><span>共享 timer：每回调最多派发 16 个到期连接；每连接 8 次 / 25 μs 预算不等于整个回调的 25 μs 上限。</span><a href="#sources-perf">实现和实测依据 [P1、P3]</a></div>
+</section>
+
+<section class="page" id="f2" data-title="效果：TCP / URMA 同批对比">
+  <div class="page-head"><span class="eyebrow">04 · 实测 / F.2 同批 control</span><span class="page-no">05 / 16</span></div>
+  <h2>单并发与大包收益明确，小包多连接仍是短板</h2>
+  <p class="lead">双机 <code>serialize_cpu</code>，闭环异步；C 为总在途上限，K 为连接数。每条件 3 次，2 s 预热 + 15 s 测量；以下为 QPS 中位数。</p>
+  <div class="table-wrap"><table><thead><tr><th>负载：payload / C / K</th><th class="num">TCP</th><th class="num">SEND</th><th class="num">WRITE_IMM</th><th class="num">READ</th><th>同批观察</th></tr></thead><tbody>
+    <tr><td>64 B / 1 / 1</td><td class="num">17,512</td><td class="num good">47,712</td><td class="num">37,397</td><td class="num">38,155</td><td>SEND 为 TCP 的 <b>2.72×</b></td></tr>
+    <tr><td>64 B / 64 / 4</td><td class="num good">168,594</td><td class="num">75,406</td><td class="num">120,232</td><td class="num">107,993</td><td class="bad">URMA 均未超过 TCP</td></tr>
+    <tr><td>64 KiB / 4 / 1</td><td class="num">13,968</td><td class="num">26,772</td><td class="num">52,488</td><td class="num good">58,222</td><td>READ 为 TCP 的 <b>4.17×</b></td></tr>
+    <tr><td>2 MiB / 1 / 1</td><td class="num">185.80</td><td class="num">683.00</td><td class="num good">1,359.07</td><td class="num">1,353.87</td><td>WRITE 为 TCP 的 <b>7.31×</b></td></tr>
+  </tbody></table></div>
+  <div class="grid two section-gap">
+    <div class="card"><div class="bar-title">64 B / C64 / K4 · QPS</div>
+      <div class="bar-row"><span>TCP</span><div class="bar-track"><div class="bar tcp" style="width:100%"></div></div><span class="bar-value">168,594</span></div>
+      <div class="bar-row"><span>SEND</span><div class="bar-track"><div class="bar" style="width:44.73%"></div></div><span class="bar-value">75,406</span></div>
+      <div class="bar-row"><span>WRITE</span><div class="bar-track"><div class="bar write" style="width:71.31%"></div></div><span class="bar-value">120,232</span></div>
+      <div class="bar-row"><span>READ</span><div class="bar-track"><div class="bar read" style="width:64.05%"></div></div><span class="bar-value">107,993</span></div>
+      <p class="small muted">较高并发不保证 URMA 吞吐更高；应继续拆轮询间隔、EventBase 工作量、唤醒与连接间公平性。</p>
+    </div>
+    <div class="card teal"><h3>这个数字说明什么</h3><p>这是当前应用实现与配置的端到端比较。大包 TCP 路径还包含更多分配和页故障；不能把 7.31× 解释为裸链路或 DMA 提速。</p><p class="small">F.2 同时保留回归：WRITE 小包 C1 约 −2.18%；READ K4 约 −2.52% 且区间重叠；2 MiB WRITE/READ 前后基本持平。</p></div>
+  </div>
+  <div class="page-foot"><span>adaptive/timer；poll budget 8；batch / signal 16；serialize_copy。F.2 制品基点 89bd640bf3。图内同轴；所有值也列于表格。</span><a href="#sources-perf">原始汇总与制品 [P1]</a></div>
+</section>
+
+<section class="page" id="h" data-title="效果：短退避提高吞吐，也增加CPU">
+  <div class="page-head"><span class="eyebrow">05 · 实测 / H 单参数对照</span><span class="page-no">06 / 16</span></div>
+  <h2>缩短完成发现等待：收益与代价同时成立</h2>
+  <p class="lead">固定 SEND、64 B、C64/K4；adaptive timer 的空闲退避上限（cap）从 1 ms 改为 10 μs，其余预算不变。两组使用同一 H 制品，各 3 次 control。</p>
+  <div class="grid three">
+    <div class="card teal"><div class="metric-label">吞吐 / QPS</div><div class="comparison"><span class="before">75,631.8</span><span>→</span><span class="after">114,114.9</span></div><div class="delta">+50.88%</div></div>
+    <div class="card teal"><div class="metric-label">客户端 RTT 均值 / μs</div><div class="comparison"><span class="before">790.359</span><span>→</span><span class="after">504.798</span></div><div class="delta">−36.13%</div></div>
+    <div class="card amber"><div class="metric-label">client 近似业务窗 CPU/RPC / μs</div><div class="comparison"><span class="before">5.068</span><span>→</span><span class="after" style="color:var(--amber)">6.586</span></div><div class="delta cost">+29.96% · system 部分 +107.54%</div></div>
+  </div>
+  <div class="grid two section-gap">
+    <div class="card"><h3>分位数改善不等于所有尾部改善</h3><p>P99 桶：<b>1,081.343 → 679.935 μs</b>。</p><p>各次最大值的中位数：<b>1.727 → 5.274 ms</b>，没有改善。</p><p class="small muted">短 cap 仅在这一负载得到验证；不推广为所有应用、并发和 CPU 预算的默认最优值。</p></div>
+    <div class="card"><h3>新成本已有采样支持</h3><p>H 的 client 逻辑 timer 请求约增至 5.3 倍，自愿上下文切换约增至 5.1 倍。I 的同负载 record 采到 <code>timerfd_settime</code> 与 syscall 入口成本。</p><p class="small muted">I 权重不能乘以 H 的 CPU 秒数；无调用链不能断言 system 增量全部由 timer 引起。</p></div>
+  </div>
+  <div class="callout"><b>下一项工程改动：合并同一 EventBase 的物理定时器。</b> 保持每连接 deadline 和轮询预算，测试能否减少实际 settime/read 与 CPU/RPC。代码已完成、本地通过；尚无目标机性能收益。</div>
+  <div class="page-foot"><span>H 基点 227250e176；min=10 μs，turn=8 poll / 25 μs，spin=50 / 8 μs。与 F.2 TCP 不能拼成一次同批 A/B。</span><a href="#sources-perf">H 对照与 I 采样 [P2、P3]</a></div>
+</section>
+
+<section class="page" id="retirement" data-title="效果：收尾变快，不等于通知成本消失">
+  <div class="page-head"><span class="eyebrow">06 · 实测 / I 生命周期</span><span class="page-no">07 / 16</span></div>
+  <h2>有进展就继续退役，避免每步固定等待 2 ms</h2>
+  <div class="grid wide-left">
+    <div><div class="table-wrap compact"><table><thead><tr><th>模式 / 轮间隔</th><th class="num">H / ms</th><th class="num">I / ms</th><th class="num">等待下降</th></tr></thead><tbody>
+      <tr><td>SEND / 0 ms</td><td class="num">573.646</td><td class="num">30.506</td><td class="num good">94.68%</td></tr>
+      <tr><td>READ / 0 ms</td><td class="num">1,026.474</td><td class="num">45.320</td><td class="num good">95.58%</td></tr>
+      <tr><td>WRITE / 0 ms</td><td class="num">976.938</td><td class="num">45.267</td><td class="num good">95.37%</td></tr>
+      <tr><td>SEND / 20 ms</td><td class="num">566.446</td><td class="num">30.542</td><td class="num good">94.61%</td></tr>
+      <tr><td>READ / 20 ms</td><td class="num">1,042.152</td><td class="num">46.342</td><td class="num good">95.55%</td></tr>
+      <tr><td>WRITE / 20 ms</td><td class="num">988.402</td><td class="num">45.285</td><td class="num good">95.42%</td></tr>
+    </tbody></table></div><p class="table-caption">4 连接 × 5 轮。值为 client 全部 worker 结束后的剩余退役等待；不是 RTT、逐连接关闭时间或退役 CPU。</p></div>
+    <div class="card tint"><h3>实现要点</h3><pre><code><span class="comment">// 语义伪代码；Core.cpp / RetirementService</span>
+while (calls &lt; 32 &amp;&amp; between_calls &lt; 250us) {
+  entry = next_eligible(cursor);
+  result = retire(entry, &amp;progress);
+  if (result == done) release(entry);
+  else retry_after = progress ? now : now + 2ms;
+}</code></pre><p class="small">预算在 provider 调用之间检查，不抢占单次 SDK 调用。cursor 保证跨轮继续遍历。</p></div>
+  </div>
+  <div class="grid two section-gap tight">
+    <div class="card teal"><h3>12 个端点都完成资源验收</h3><p>每端 20 次退役完成、20 次通知 FD 最终判空；在用连接、TX 槽、RX 窗口、import 引用、隔离及待退役均归零。</p></div>
+    <div class="card amber"><h3>真实通知工作量基本没变</h3><p>通知数变化约 −0.87%～+2.08%；仍为一条事件 / wait 调用。ACK、CQ/flush、peer 静默和最后 Lease 仍是释放前提。</p></div>
+  </div>
+  <div class="page-foot"><span>H/I 为不同制品顺序运行，不是重复的孤立 patch 消融；机制与量级一致，但无退役窗口 CPU 读数。I 基点 219f6fa14b。</span><a href="#sources-perf">退役证据 [P3]</a></div>
+</section>
+
+<section class="page" id="model" data-title="性能认知：时延、CPU与负载模型">
+  <div class="page-head"><span class="eyebrow">07 · 经验 / 用正确分母定位瓶颈</span><span class="page-no">08 / 16</span></div>
+  <h2>先问哪个请求在等、哪个线程在忙、什么资源没释放</h2>
+  <div class="grid three tight">
+    <div class="card blue"><h3>时延</h3><p>client 编码 → post → 完成发现 / 链路 → Rocket → 入队 → decode / handler / encode → owner 交接 → 回包 → client 完成。</p><p><b>RTT 包含等待。</b> executor run wall 与内部阶段重叠；write 回调也不等于对端业务完成。</p></div>
+    <div class="card teal"><h3>CPU</h3><p><code>CPU/RPC = 同窗 CPU 秒 / 同窗完成数</code>；分 client/server、user/system、IO/worker/退役线程。</p><p><b>perf self 是事件权重。</b> 不是 RTT 占比；children 存在祖先重叠，不能相加。</p></div>
+    <div class="card amber"><h3>负载与容量</h3><p>闭环稳定时：<code>QPS × RTT ≈ 平均在途</code>，不等于配置上限 C。</p><p><b>短连接另计。</b> 容量包含 active + prepared + retiring + quarantine；仅看稳态 QPS 会漏掉收尾和峰值内存。</p></div>
+  </div>
+  <div class="table-wrap compact section-gap"><table><thead><tr><th>观测</th><th>支持的判断</th><th>仍不能推出</th></tr></thead><tbody>
+    <tr><td>F.2 2 MiB：TCP RTT 5,374.681 μs；WRITE 732.631，READ 730.230</td><td>同负载整体路径差异显著；TCP decode/handler/encode 也较重，应同时检查 allocator / fault。</td><td>不能用 RTT 差减去跨线程阶段得到“纯网络耗时”。</td></tr>
+    <tr><td>WRITE write 区间 135.790 μs；READ 382.700 μs，RTT 近似</td><td>两模式的完成、ACK 和源内存释放边界不同。</td><td>不能按 write 回调时间直接排列用户端时延。</td></tr>
+    <tr><td>F.2 OS：major fault=0；TCP 大包 server minor fault 约 475 万</td><td>有分配/映射压力证据，URMA 对应量级为数千。</td><td>major fault=0 不等于内存无压力；缺 PSI、UB IRQ 归属等数据。</td></tr>
+    <tr><td>I：client 主 IO 线程权重约 99.9%；timer 与 syscall 被采到</td><td>继续聚焦 owner 定时/推进成本；无需立即重做全部采集。</td><td>未解析地址和无调用链热点不能直接归到特定 SDK 锁或日志。</td></tr>
+  </tbody></table></div>
+  <div class="page-foot"><span>F.2 阶段来自 app 诊断窗；H 吞吐来自 control；I 来自 record。不同窗口只相互解释，不拼成一个可相加时延账本。</span><a href="#sources-perf">测量口径 [P1–P3] · <span>方法 [M1]</span></a></div>
+</section>
+
+<section class="page" id="sdk" data-title="独立SDK：哪些已经可以交付">
+  <div class="page-head"><span class="eyebrow">08 · 独立层 / 现有边界</span><span class="page-no">09 / 16</span></div>
+  <h2>可交付 core/native，应用桥接层按事件循环分别实现</h2>
+  <div class="grid wide-left">
+    <div class="stack">
+      <div class="stack-row app"><b>应用与协议</b><p>fbthrift IDL / Rocket，Redis RESP / 对象，其他 C++ 协议、业务及治理</p></div>
+      <div class="stack-row app"><b>应用桥接层</b><p>fbthrift：已实现 UrmaAsyncTransport / factory / IOBuf 分配接点<br>纯 Folly / Redis C + ae：仍需提取或开发</p></div>
+      <div class="stack-row"><b>UrmaLab::core <span class="tag device">独立交付已有</span></b><p>有序字节流、SEND/WRITE_IMM/READ、Lease、credit、进程池、退役</p></div>
+      <div class="stack-row"><b>UrmaLab::native <span class="tag device">独立交付已有</span></b><p>设备操作、postBatch / poll / arm、注册 / import、队列及完成资源</p></div>
+      <div class="stack-row vendor"><b>URMA runtime / provider / 驱动 / 设备</b><p>由部署环境提供，SDK 包不携带厂商实现；native 运行时加载 liburma</p></div>
+    </div>
+    <div>
+      <div class="card teal"><h3>独立性已经做到哪里</h3><p>Linux / C++20 core/native 无 Folly、Thrift 或 Redis 链接依赖；保留 <code>apache::thrift::urmalab</code> 命名空间不构成链接依赖。</p><p>当前为可独立构建的 SDK 工程原型；已有安装目录迁移、外部消费者及软件 provider 验收。</p></div>
+      <div class="card amber section-gap"><h3>尚未提供的通用能力</h3><p>没有通用 listener / 认证服务、稳定 C ABI、任意注册对象发送 API，也没有覆盖所有事件循环的即用适配库。</p><p class="small">共享 timer 的当前实现绑定 Folly EventBase，不在 core/native 包内；可以借鉴机制，不能直接宣称 SDK 全部包含。</p></div>
+    </div>
+  </div>
+  <div class="callout">连接层和 IOBuf 抽象良好的 C++ 应用具备接入条件。实际复用的是传输状态机与资源管理；应用仍须明确回调、内存所有权、回压及退出语义。</div>
+  <div class="page-foot"><span>现有产品形态是仓库内可独立导出的 SDK，不等于已经建立独立维护仓库或跨版本 ABI 承诺。</span><a href="#sources-sdk">独立性、包和复审 [D1–D3]</a></div>
+</section>
+
+<section class="page" id="contracts" data-title="接入必须满足的六项合同">
+  <div class="page-head"><span class="eyebrow">09 · 接入 / 编程合同</span><span class="page-no">10 / 16</span></div>
+  <h2>复用成功的前提：六项合同在应用侧都有对应实现</h2>
+  <div class="table-wrap"><table><thead><tr><th style="width:18%">合同</th><th style="width:39%">应用桥接层需要实现</th><th>省略后的具体问题</th></tr></thead><tbody>
+    <tr><td>① 控制面与认证</td><td>交换、校验 Endpoint / 版本 / 能力，选择连接池与 owner；实现认证、路由、建链超时。</td><td>Endpoint 是设备描述，不是已认证连接；同名 transport 不证明 wire 兼容。</td></tr>
+    <tr><td>② owner 推进</td><td>接入 CQ、release、async error 事件源，安排 timer / yield；progress 有界，休眠前完成通知协议。</td><td>只监听一个 FD 会漏推进；Unposted 不保证未来 CQ，必须自行重调度。</td></tr>
+    <tr><td>③ 最终输出分配</td><td>序列化前 acquireTx，直接写注册输出；池不足回压；提交后不再修改旧指针。</td><td>先写普通堆再复制只实现功能接通；不能获得相同复制收益。</td></tr>
+    <tr><td>④ RX 最后引用</td><td>Lease 包装 IOBuf / view；解析器保存 offset，最后引用后才归还窗口。</td><td>提前归还会产生 DMA / 解析竞态；长期占用会耗尽接收 credit。</td></tr>
+    <tr><td>⑤ 回压与完成</td><td>区分接受、完成、远端执行；建好请求状态再调用 write，允许同步回调与重入。</td><td>状态表晚于回调初始化会出错；把“接受”当成“远端成功”会丢失错误语义。</td></tr>
+    <tr><td>⑥ 关闭与退役</td><td>停止提交、解绑 owner 回调、证明 DMA / peer 静默、等最后 Lease，再释放资源。</td><td>close 后立即 free 会释放在途 DMA 内存；Uncertain 不能自动切 TCP 重放。</td></tr>
+  </tbody></table></div>
+  <div class="callout warn"><b>冷路径与热路径必须分开。</b> 分配、prefault、注册、导入与可能阻塞的 retire 放在控制路径；owner 构造仍有元数据和 watcher 分配，不能声称整个建链过程都没有 I/O 线程工作。热路径资源不足采用有界队列和回压。</div>
+  <div class="page-foot"><span>“冷路径”指建链/准备/退役等不随每个请求重复的阶段；“owner”指负责连接状态机和回调推进的线程。</span><a href="#sources-sdk">真实 API 与合同 [D1、D2]</a></div>
+</section>
+
+<section class="page" id="cpp" data-title="C++应用接入：接口与伪代码">
+  <div class="page-head"><span class="eyebrow">10 · 接入 / C++</span><span class="page-no">11 / 16</span></div>
+  <h2>先接通正确寿命，再把编码器输出接到 TX Lease</h2>
+  <div class="grid two">
+    <div><h3>真实公开接口节选</h3><pre><code><span class="comment">// Core.h；省略非必要声明</span>
+Endpoint <span class="fn">endpoint</span>() const;
+bool <span class="fn">connect</span>(const Endpoint&amp;);
+void <span class="fn">bindOwner</span>();
+Lease <span class="fn">acquireTx</span>() noexcept;
+Status <span class="fn">write</span>(Lease* parts, size_t count,
+             WriteCallback, void*) noexcept;
+void <span class="fn">setReadCallback</span>(ReadCallback,
+                     ErrorCallback, void*) noexcept;
+size_t <span class="fn">progress</span>(size_t budget = 64) noexcept;
+bool <span class="fn">arm</span>() noexcept;
+void <span class="fn">close</span>(Status reason = Status::Cancelled)
+    noexcept;
+bool <span class="fn">retire</span>() noexcept;</code></pre><p class="small muted">write 消费所有输入 Lease，包括拒绝路径；回调恰好一次且可能同步触发。retire 可能阻塞，不属于 owner 热路径。</p></div>
+    <div><h3>应用接入伪代码</h3><pre><code><span class="comment">// 控制路径：Core 必须先为 Prepared</span>
+peer = exchange_and_authenticate(core.endpoint());
+if (!core.connect(peer)) fail_setup();
+
+<span class="comment">// 转到 owner；同时接入全部事件源和重调度</span>
+core.bindOwner();
+core.setReadCallback(on_rx, on_error, app);
+Lease tx = core.acquireTx();
+if (!tx) return apply_backpressure();
+size_t n = encode_into(tx.mutableData(), tx.capacity());
+if (!tx.resize(n)) return encoding_failure();
+request = register_request_before_callback();
+core.write(&amp;tx, 1, on_write, request);
+
+<span class="comment">// 每次有界 owner turn；scope 在休眠前结束</span>
+{ Core::ProgressBatch turn(core); core.progress(64); }</code></pre><p class="small muted">exchange / encode / request / backpressure 是应用函数；片段省略完整错误与事件处理，不是可直接编译的完整适配器。</p></div>
+  </div>
+  <div class="callout"><code>PostResult::Unposted</code>：未投递，需要后续推进。<code>PostResult::Uncertain</code>：可能已 DMA，保留资源并失败处理。把两者统一为“返回错误、立即释放、TCP 重试”会破坏数据和调用语义。</div>
+  <div class="page-foot"><span>Core 提供有序字节流；Provider 抽象设备操作。独立消费者示例包含显式复制，证明 API 寿命，不是端到端零拷贝成绩。</span><a href="#sources-sdk">Core.h / SDK.md / consumer [D1–D3]</a></div>
+</section>
+
+<section class="page" id="ecosystem" data-title="生态改造：可以保留什么，必须改什么">
+  <div class="page-head"><span class="eyebrow">11 · 生态 / 兼容与边界</span><span class="page-no">12 / 16</span></div>
+  <h2>北向接口尽量保留，运行时与内存接点需要显式改造</h2>
+  <div class="table-wrap"><table><thead><tr><th>场景</th><th>可保留</th><th>接入与生态工作</th><th>当前状态</th></tr></thead><tbody>
+    <tr><td>fbthrift C++ / Rocket</td><td>IDL、业务方法、Processor、RPC 编码语义</td><td>工厂/路由、双方传输能力、IOBufFactory、EventBase 推进；流控、超时、取消需回归</td><td><span class="tag device">已集成</span><br>现有功能与指定负载双机已测，不代表所有 RPC 特性覆盖</td></tr>
+    <tr><td>纯 Folly 应用</td><td>AsyncTransport / EventBase / IOBuf 使用习惯</td><td>从当前 Thrift BufferedTransport / IOBufFactoryProvider 依赖中提取通用桥，建立独立消费者</td><td><span class="tag pending">桥接库待提取</span></td></tr>
+    <tr><td>其他 Linux C++ 应用</td><td>业务协议与连接接口，满足合同的 buffer/view</td><td>owner 调度、缓冲区分配、读写完成、bootstrap；不用 Folly 也可直接接 core/native</td><td><span class="tag">SDK 可用作接入基础</span><br>软件示例已验；具体应用需验收</td></tr>
+    <tr><td>Redis / C + ae</td><td>RESP、命令处理与 DB 语义</td><td>C ABI、ConnectionType / ae、短写/恢复、对象 pin、fork 和 wire 迁移</td><td><span class="tag pending">新 SDK 桥尚未实现</span><br>已有 Redis URMA 实现不能等同于已迁移</td></tr>
+  </tbody></table></div>
+  <div class="grid two section-gap tight">
+    <div class="card blue"><h3>跨语言、TLS、治理</h3><p>保持 IDL 不会自动让 Java/Python 客户端获得 URMA。两端需要兼容实现；认证、TLS、压缩、追踪和服务发现应逐项验证。保留明确配置的 TCP 接入，但不能对执行状态不确定的 RPC 自动重放。</p></div>
+    <div class="card tint"><h3>免序列化是另一项北向设计</h3><p>当前注册输出优化仍执行编码。Frozen2 库存在，公开协议枚举中的 Frozen2 已弃用，当前 Rocket 未启用该协议；Lazy / IOBufChain 也不等于全面免反序列化。FlatBuffers / view 方向会改变字段访问、验证和寿命，需要独立评估。</p></div>
+  </div>
+  <div class="page-foot"><span>先定义协议与功能兼容矩阵，再决定适配包范围。不能由“C++ 可链接”推断线程、内存或业务语义兼容。</span><a href="#sources-sdk">接入复审 [D2] · <span>序列化 [S3]</span></a></div>
+</section>
+
+<section class="page" id="redis" data-title="Redis对照：复用思路，不直接替换库">
+  <div class="page-head"><span class="eyebrow">12 · 经验复审 / Redis</span><span class="page-no">13 / 16</span></div>
+  <h2>Redis 的主要差距在对象寿命、短写和事件循环语义</h2>
+  <div class="grid two">
+    <div class="card"><h3>两个写接口的合同不同</h3><p class="code-label">Redis 现有 ub_stream.h · 真实接口</p><pre><code>ssize_t ub_stream_write_registered_ready(
+    ub_stream *, unsigned handle, size_t offset,
+    size_t length, unsigned *ready);</code></pre><p class="small">接受前缀，未接受后缀与 handle 仍归调用方；需要短写和可写恢复。</p><p class="code-label">新 SDK Core.h · 真实接口</p><pre><code>Status Core::write(Lease*, size_t,
+                   WriteCallback, void*) noexcept;</code></pre><p class="small">消费所有传入 Lease，回调可能同步；不能直接映射成相同的字节数返回值。</p></div>
+    <div class="card amber"><h3>GET / SET 都有额外内存合同</h3><p><b>GET</b>：注册 SDS / robj 要 pin 到成功本地完成或已证明 DMA 退役，再在 Redis owner 线程释放引用；错误回调本身不是释放证明。当前 Core 没有任意注册对象接口。</p><p><b>SET</b>：数据库 value 可长期存在，不能无限占用 RX 窗口。需要物化复制，或单独设计注册对象分配器与接管接口。</p><p class="small">ae 回调阶段与持久化屏障、fork 子进程、PID / epoch、关闭和迁移均须保留原语义。</p></div>
+  </div>
+  <div class="flow section-gap">
+    <div class="node"><b>1. C opaque bridge</b><span>异常不跨 C 边界<br>显式复制先验合同<br>不作为性能交付</span></div><span class="arrow">→</span>
+    <div class="node"><b>2. 独立 transport 选项</b><span>ConnectionType / ae<br>双方 wire / 握手迁移</span></div><span class="arrow">→</span>
+    <div class="node"><b>3. 注册对象接口</b><span>pin / slice / owner release<br>GET、SET 分别验收</span></div><span class="arrow">→</span>
+    <div class="node"><b>4. 双机与连接抖动</b><span>并行业务 + fork / 故障<br>性能与资源同时验证</span></div>
+  </div>
+  <div class="callout">已有 SDK <code>stream_consumer</code> 使用软件 SEND provider，覆盖 GET/SET 形状字节、Unposted、跨线程 Lease 释放和取消；没有运行 Redis、没有真实 DMA。它支持“合同可编程”，尚不证明“Redis 已接入”。</div>
+  <div class="page-foot"><span>Redis 原有 ub_stream wire 版本与 Core 的 UBL1 / Endpoint 不同；需要显式迁移，不能把旧端与新端直接拼接。</span><a href="#sources-sdk">跨仓库审阅和验证 [D2、D3]</a></div>
+</section>
+
+<section class="page" id="delivery" data-title="交付件、构建条件与实际使用">
+  <div class="page-head"><span class="eyebrow">13 · 交付 / 可执行入口</span><span class="page-no">14 / 16</span></div>
+  <h2>源码包 + 安装包 + 身份清单，按目标架构重建</h2>
+  <div class="grid two">
+    <div><h3>已有交付格式</h3><pre><code>urmalab-source.tar.gz
+  CMakeLists.txt / *.h / *.cpp / cmake/ / tests/
+  SDK.md / LICENSE / examples / SOURCE.json
+
+urmalab-sdk.tar.gz              <span class="comment"># --build</span>
+  include/urmalab/
+  lib*/liburmalab_core.{a,so}
+  lib*/liburmalab_native.{a,so}  <span class="comment"># 可选</span>
+  lib*/cmake/UrmaLab/
+  share/urmalab/ / BUILD.json
+
+manifest.json + configure/build/test/consumer 日志</code></pre><p class="small muted">源码版本、dirty 状态、逐文件哈希、工具链、SDK 头、验证及制品哈希进入清单。默认静态库；<code>--shared</code> 选择共享库。</p>
+      <p class="code-label">安装后的消费者 · 真实 CMake 接口</p><pre><code>find_package(UrmaLab 0.1.0 EXACT CONFIG REQUIRED
+             COMPONENTS core native)
+target_link_libraries(my_app PRIVATE UrmaLab::native)</code></pre>
+    </div>
+    <div><h3>从当前仓库导出</h3><p class="code-label">在仓库根执行；输出为仓库外的新目录</p><pre><code><span class="comment"># 只导出源码，无网络与设备访问</span>
+python3 tools/urma-package/package.py \
+  --output /tmp/urmalab-source-export
+
+<span class="comment"># 示例：native 共享库 + 软件验收 + 打包</span>
+python3 tools/urma-package/package.py \
+  --output /tmp/urmalab-native-package \
+  --build --shared --jobs 4 \
+  --cxx clang++-17 \
+  --urma-include /path/to/deployed-sdk/include</code></pre>
+      <div class="card tint section-gap tight"><h3>构建与部署条件</h3><p>Linux、C++20、CMake ≥ 3.24、Threads；native 构建增加匹配 SDK 头。可离线，不下载 Folly，不构建 Thrift 编译器，不生成 IDL。</p><p>运行仍需 liburma、provider、驱动和设备；消费者不需 vendor 头。需匹配编译器/标准库 ABI，x86 产物不能用于 ARM；ABI 改动须重建消费者。</p></div>
+    </div>
+  </div>
+  <div class="callout warn">历史包验收不等于最新包验收：33 章历史 tar.gz 早于 I/J 的 Core / NativeProvider 修改。发布当前版本时应重新导出、构建、迁移安装目录并运行外部消费者；不复用旧包名作为新版本证明。</div>
+  <div class="page-foot"><span>消费者用 CMAKE_PREFIX_PATH 指向安装根；core-only 请求 COMPONENTS core / 链接 UrmaLab::core。包不含应用桥和 vendor SDK。</span><a href="#sources-sdk">打包器与 SDK 说明 [D1、D3]</a></div>
+</section>
+
+<section class="page" id="method" data-title="通用方法与下一步验收">
+  <div class="page-head"><span class="eyebrow">14 · 经验 / 下一步</span><span class="page-no">15 / 16</span></div>
+  <h2>把复用能力写成合同，把性能结论落到同窗对照</h2>
+  <div class="grid two">
+    <div class="card teal"><h3>适用于下一种应用的工作顺序</h3>
+      <div class="step"><b>1</b><p><b>画出真实路径。</b> 连接、事件源、线程交接、buffer 来源、最后引用、peer 静默；先识别可复用点。</p></div>
+      <div class="step"><b>2</b><p><b>把资源准备前移。</b> 池化、预注册、prefault、导入缓存和 prepared 连接；给 active/retiring/quarantine 留容量。</p></div>
+      <div class="step"><b>3</b><p><b>把正确性做成验收。</b> credit 耗尽、Unposted/Uncertain、取消、跨线程释放、断链、短连接与退出都要覆盖。</p></div>
+      <div class="step"><b>4</b><p><b>先建立负载面，再缩小实验。</b> 大小包、C/K、CPU/EVB、稳态/抖动；发现候选后单变量 control，按需采样。</p></div>
+    </div>
+    <div class="card"><h3>当前下一步已经收敛</h3><span class="tag">共享 timer 已实现</span><span class="tag pending">J 目标对照待执行</span>
+      <p>同一新制品：31 项 shared=1 功能，再固定 min=max 10 μs，shared=0/1 各 3 次 control，共 37 次执行。</p>
+      <p>同时比较 QPS、RTT/P99/max、CPU/RPC、两端 CPU、逻辑 timer 请求与物理 settime/read、迟到和错误。</p>
+      <p class="small muted">无需预先重跑全量 app/perf/BPF/OS。只有出现解释不了的差额，再围绕一个候选补调用链或 syscall 计数。</p><hr class="rule">
+      <h3>独立 SDK 下一项交付门槛</h3><p class="small">当前源码重新打包及消费者验收 → 纯 Folly 桥的独立构建 → Redis C harness / transport / 对象合同分阶段落地 → 真实双机、并行业务与长时间连接抖动。</p>
+    </div>
+  </div>
+  <div class="callout warn"><b>保留不成立的优化结论。</b> 小包 K4 未赢 TCP、短 cap 增加 CPU 与 max、退役通知量未降、共享 timer 尚无目标收益，这些都是下一步设计输入。优化目标应明确为吞吐、RTT、CPU 或资源，而不是只追求一个更大的 QPS。</div>
+  <div class="page-foot"><span>SDK 共用机制，应用负责合同；不同场景复审边界，避免把单一 benchmark 的最优配置复制到所有系统。</span><a href="#sources-method">方法、当前状态与操作指南 [M1、M2]</a></div>
+</section>
+
+<section class="page" id="sources" data-title="证据与源码索引">
+  <div class="page-head"><span class="eyebrow">附录 · 证据、范围与复核入口</span><span class="page-no">16 / 16</span></div>
+  <h2>所有效果绑定实验批次，所有能力绑定实现状态</h2>
+  <p class="lead">本材料自身无外部脚本、字体或图片依赖。下面是同仓库证据链接；单独复制 HTML 仍可阅读全部正文，查原件时需要仓库目录。</p>
+  <div class="source-grid">
+    <div class="source" id="sources-perf"><b>[P1] F.2：同批 TCP / URMA 与阶段、OS</b><p><a href="34-20261023-f2-performance-and-next.md">34 · F.2 性能分析</a> · <a href="evidence/20261023-f2-performance.json">performance JSON</a> · <a href="evidence/20261023-f2-os.json">OS JSON</a></p><p>制品基点 89bd640bf3；server 381a8cc4… / client 48411eb6…。旧新制品与区间在原件完整保存。</p></div>
+    <div class="source"><b>[P2] H：timer cap 的吞吐 / CPU 对照</b><p><a href="36-20261023-h-retirement-and-idle-cap.md">36 · H 退役与短 cap</a></p><p>制品基点 227250e176；同 H 制品 1 ms / 10 μs 各 3 次 control。不得用 F.2 TCP 拼作同期 baseline。</p></div>
+    <div class="source"><b>[P3] I：退役与定时器采样；J 是新工程</b><p><a href="37-20261023-i-retirement-and-timer-profile.md">37 · I 轮分析</a> · <a href="evidence/20261023-i-retirement.json">retirement JSON</a> · <a href="evidence/20261023-i-record.json">record JSON</a></p><p>I 制品 219f6fa14b；39 次执行通过。共享 timer 在此后实现，26 项 Release 与 26 项 ASAN/UBSAN 本地场景通过，目标收益待测。</p></div>
+    <div class="source" id="sources-code"><b>[S1–S2] 流程、设备核心与内存</b><p><a href="26-current-flow-and-load-model.md">26 · 流程与负载模型</a> · <a href="../../thrift/transport/urmalab/Core.h">Core.h</a> · <a href="../../thrift/transport/urmalab/NativeProvider.h">NativeProvider.h</a> · <a href="../../thrift/transport/urmalab/ProcessMemoryPool.h">ProcessMemoryPool.h</a></p><p><a href="../../thrift/transport/urmalab/UrmaAsyncTransport.h">UrmaAsyncTransport.h</a> · <a href="../../thrift/transport/urma_rpc/TransportFactory.cpp">TransportFactory.cpp</a></p></div>
+    <div class="source"><b>[S3–S4] 注册输出与资源准备</b><p><a href="13-serialization-and-registered-memory.md">13 · 序列化与注册内存</a> · <a href="15-process-pool-and-short-connections.md">15 · 进程池与短连接</a> · <a href="17-memory-allocation.md">17 · 分配与大页</a></p><p><a href="../../thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h">ResponseIOBufFactory.h</a> · <a href="../../thrift/lib/cpp2/transport/rocket/payload/DefaultPayloadSerializerStrategy.h">DefaultPayloadSerializerStrategy.h</a></p></div>
+    <div class="source" id="sources-sdk"><b>[D1–D3] SDK 的真实能力、包与 Redis 差距</b><p><a href="32-independent-urma-sdk.md">32 · 独立交付</a> · <a href="33-generic-sdk-redis-review.md">33 · SDK / Redis 复审</a> · <a href="../../thrift/transport/urmalab/SDK.md">SDK.md</a></p><p><a href="../../tools/urma-package/README.md">打包说明</a> · <a href="../../thrift/transport/urmalab/examples/stream_consumer/main.cpp">软件 stream_consumer</a> · <a href="validation/20261023-sdk-redis-review.json">历史包验证清单</a></p></div>
+    <div class="source" id="sources-method"><b>[M1–M2] 方法、当前状态与后续操作</b><p><a href="28-app-on-urma-performance-method.md">28 · app on URMA 方法</a> · <a href="CURRENT_STATE.md">CURRENT_STATE</a> · <a href="19-performance-diagnostics-workflow.md">19.J · 下一步指南</a> · <a href="validation/20261023-i-integration.json">I 后集成清单</a></p><p>最新代码基点 3ec3ca2b0f；工程变更与前轮硬件成绩分别记录。</p></div>
+    <div class="source"><b>阅读口径</b><p><span class="tag device">目标实测</span> 指标仅对注明配置/窗口/制品有效。<span class="tag">本地验证</span> 不替代 UB 设备验收。<span class="tag pending">待开发 / 待测</span> 不计入已获效果。</p><p>来源为本地源码、已归档终端和分析文档；不新增实验、不改运行配置、不把未测能力写成性能收益。</p></div>
+  </div>
+  <div class="page-foot"><span>汇报主线：应用路径 → 实测取舍 → 六项接入合同 → SDK 交付与验收</span><a href="#overview">回到封面 ↑</a></div>
+</section>
+</main>
+<script>
+(() => {
+  'use strict';
+  const pages = [...document.querySelectorAll('.page')];
+  const chapter = document.getElementById('chapter');
+  const mode = document.getElementById('mode');
+  let active = 0;
+  let presenting = false;
+  pages.forEach((page, index) => {
+    const option = document.createElement('option');
+    option.value = String(index);
+    option.textContent = `${String(index + 1).padStart(2, '0')} · ${page.dataset.title}`;
+    chapter.appendChild(option);
+  });
+  function reflect(index) {
+    active = index;
+    chapter.value = String(index);
+    document.getElementById('counter').textContent = `${String(index + 1).padStart(2, '0')} / ${pages.length}`;
+    document.getElementById('progress').style.width = `${(index + 1) * 100 / pages.length}%`;
+    document.getElementById('prev').disabled = index === 0;
+    document.getElementById('next').disabled = index === pages.length - 1;
+  }
+  function navigate(index, updateHash = true) {
+    index = Math.max(0, Math.min(index, pages.length - 1));
+    reflect(index);
+    pages.forEach((page, i) => page.classList.toggle('active', i === index));
+    if (updateHash) history.replaceState(null, '', `#${pages[index].id}`);
+    if (presenting) window.scrollTo({top: 0, behavior: 'instant'});
+    else pages[index].scrollIntoView({block: 'start', behavior: 'instant'});
+  }
+  function toggleMode(force) {
+    presenting = typeof force === 'boolean' ? force : !presenting;
+    document.body.classList.toggle('present', presenting);
+    mode.textContent = presenting ? '阅读模式' : '演示模式';
+    mode.setAttribute('aria-pressed', String(presenting));
+    navigate(active);
+  }
+  chapter.addEventListener('change', () => navigate(Number(chapter.value)));
+  mode.addEventListener('click', () => toggleMode());
+  document.getElementById('prev').addEventListener('click', () => navigate(active - 1));
+  document.getElementById('next').addEventListener('click', () => navigate(active + 1));
+  document.getElementById('print').addEventListener('click', () => window.print());
+  document.addEventListener('keydown', event => {
+    if (event.target.closest('input,textarea,select,button,[contenteditable]')) return;
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowRight' || (presenting && event.key === 'PageDown')) {
+      event.preventDefault(); navigate(active + 1);
+    } else if (event.key === 'ArrowLeft' || (presenting && event.key === 'PageUp')) {
+      event.preventDefault(); navigate(active - 1);
+    } else if (event.key === 'Escape' && presenting) toggleMode(false);
+  });
+  function indexForHash(hash) {
+    const target = document.getElementById(decodeURIComponent(hash.slice(1)));
+    return target ? pages.indexOf(target.closest('.page')) : -1;
+  }
+  document.querySelectorAll('a[href^="#"]').forEach(link => link.addEventListener('click', event => {
+    const index = indexForHash(link.hash);
+    if (index < 0) return;
+    event.preventDefault();
+    navigate(index, false);
+    history.replaceState(null, '', link.hash);
+    if (!presenting) document.getElementById(decodeURIComponent(link.hash.slice(1))).scrollIntoView({block: 'start'});
+  }));
+  const observer = new IntersectionObserver(entries => {
+    if (presenting) return;
+    for (const entry of entries) if (entry.isIntersecting) reflect(pages.indexOf(entry.target));
+  }, {rootMargin: '-15% 0px -60% 0px', threshold: 0});
+  pages.forEach(page => observer.observe(page));
+  window.addEventListener('hashchange', () => {
+    const index = indexForHash(location.hash);
+    if (index >= 0) navigate(index, false);
+  });
+  const initial = indexForHash(location.hash);
+  if (initial >= 0) navigate(initial, false);
+  else { reflect(0); pages[0].classList.add('active'); }
+})();
+</script>
+</body>
+</html>

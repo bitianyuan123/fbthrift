@@ -1,5 +1,7 @@
 # fbthrift 架构、传输与双机性能实验
 
+**汇报与经验交流材料：** [fbthrift on URMA：改造、效果与独立 SDK](urma-adaptation-briefing.html)。16 页独立 HTML，支持离线阅读、演示翻页与横向 A4 打印；涵盖修改落点、F.2/H/I 实测取舍、六项接入合同、C++/Folly/Redis 生态改造和交付方式。所有图表与样式内嵌，证据链接指向本目录；共享 timer 的目标收益仍待 J 验证。[页面校验记录](validation/20261023-urma-briefing.json)。
+
 **2026-10-23：I轮39次执行完成，六项双端退役和两项record均有效。** 退役收尾从566–1042ms降到30.5–46.3ms；真实通知工作量未下降。短周期timer系统调用进入热点，下一项验证同EventBase共享timer。
 
 1. [最新分析37](37-20261023-i-retirement-and-timer-profile.md)：完整性、退役、CPU路径、时延边界和共享timer设计。
