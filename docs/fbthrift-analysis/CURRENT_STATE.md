@@ -6,7 +6,7 @@ J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29c
 
 当前分析：[内部共享timer报告38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)；[I专题37](37-20261023-i-retirement-and-timer-profile.md)保留退役与采样。19.J已经完成，命令仅供复现；目前无需重复全景采集或I退役/record。共享timer只有本地验证的旧状态已由J更新。
 
-面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 更新为 12 页：性能正文按用户要求只展示三类收益场景，完整对照保留在[10 页备份](urma-adaptation-briefing-20261024-comparison.html)、[计算证据](evidence/20261024-briefing-performance-comparison.json)及本内部文档。新增三页应用接入详解：四类接口映射、setup/I/O/CPU 线程与三个 FD、注册编码/RX 引用/重试/关闭；明确应用 helper 并非 SDK 新接口。[13 页原版](urma-adaptation-briefing-20261023.html)亦保留。此次展示范围调整不改写无收益结果；源码与 API 审阅依据仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次未修改运行时代码、默认配置或实测状态。
+面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 更新为通用接入版，保持 12 页。第 7–10 页区分：已独立的 core/native/PollingPolicy、从 UrmaAsyncTransport 拟提取但尚未交付的 ConnectionDriver、按框架实现的连接/LoopPort/BufferBridge、应用协议。用 producer/consumer/token 替代固定 RPC/编码/线程池假设，并对照 RPC、Redis、文件分块及阻塞/协程包装；通用设计与当前 API 限制见[32.6 节](32-independent-urma-sdk.md#generic-application-integration)。正文性能仍只展示用户指定的三类收益场景，完整对照与无收益记录未改写。[前版 12 页接入说明](urma-adaptation-briefing-20261024-integration.html)、[10 页完整对照版](urma-adaptation-briefing-20261024-comparison.html)、[13 页原版](urma-adaptation-briefing-20261023.html)和[计算证据](evidence/20261024-briefing-performance-comparison.json)均保留。本次是文档/接口设计审阅，未新增驱动实现、框架桥、运行时修改或目标实测。[校验记录](validation/20261024-urma-briefing-generic.json)。
 
 ## 2. 已实现的传输与资源机制
 

@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程；性能正文展示三类已验证收益场景的 QPS、RTT 均值、P99 及变化百分比。第 8–10 页用接口映射图、执行流程和伪代码说明应用连接/事件循环/缓冲区/回调适配、线程交接、重试与关闭。现有 SDK API 与应用辅助函数明确区分。[10 页完整对照版备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-integration.json)。内部完整对照、定位进展与实测状态不变。
+**汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 

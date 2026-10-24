@@ -3020,14 +3020,14 @@
   },
   "reporting_material": {
     "artifact": "urma-adaptation-briefing.html",
-    "structure": "original connection/RPC/URMA flows; selected measured gain scenarios; measurement method; independent modules; three application integration sections covering abstractions, setup/event loop, registered encode/RX ownership/close; UBSocket comparison",
+    "structure": "original connection/RPC/URMA flows; selected measured gain scenarios; measurement method; delivered core/native vs proposed ConnectionDriver; generic framework connection/LoopPort/BufferBridge; producer/consumer/token mappings for RPC, Redis and file chunks; UBSocket comparison",
     "slides": 12,
     "internal_detail_report": "38-20261023-shared-timer-results.md",
-    "validation": "validation/20261024-urma-briefing-integration.json",
+    "validation": "validation/20261024-urma-briefing-generic.json",
     "runtime_changes": false,
     "revision_date": "2026-10-24",
-    "previous_version": "urma-adaptation-briefing-20261024-comparison.html",
-    "previous_version_sha256": "2da0db321788e62af6c77e679605af6a597ef02b011f55c3b47f72336d93c4e0",
+    "previous_version": "urma-adaptation-briefing-20261024-integration.html",
+    "previous_version_sha256": "6d90a26a858949f6cc85c52fbc335cd35733fc14e39c85cc37406edf3b1effe2",
     "performance_comparison": "evidence/20261024-briefing-performance-comparison.json",
     "new_hardware_measurements": false,
     "older_version": "urma-adaptation-briefing-20261023.html",
@@ -3036,6 +3036,11 @@
       "integration",
       "integration-loop",
       "integration-buffers"
-    ]
+    ],
+    "full_comparison_archive": "urma-adaptation-briefing-20261024-comparison.html",
+    "generic_integration_design": "32-independent-urma-sdk.md#generic-application-integration",
+    "connection_driver_status": "proposed extraction from UrmaAsyncTransport; no independent driver delivered",
+    "framework_bridge_status": "current complete adapter depends on fbthrift/Folly; pure Folly and C/ae bridges are not delivered",
+    "cross_application_scope": "RPC integration exists; Redis and file mappings are design review, not new application/device validation"
   }
 }
