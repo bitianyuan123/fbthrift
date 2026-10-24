@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**汇报与经验交流材料：** [当前 10 页 HTML](urma-adaptation-briefing.html)。合并体系结构与建链、收发与 CQ 处理、SDK 与交付，保留核心流程图和技术说明；新增同批各场景 URMA 最高 QPS 模式与 TCP 的 QPS、RTT 均值、P99 及百分比对照。支持离线阅读、演示与横向 A4 打印。[上一版 13 页原样备份](urma-adaptation-briefing-20261023.html) · [指标计算与证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-compact.json)。本次只整理已有证据，无新增硬件结果；定位进展保留在内部报告。
+**汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程；性能正文展示三类已验证收益场景的 QPS、RTT 均值、P99 及变化百分比。第 8–10 页用接口映射图、执行流程和伪代码说明应用连接/事件循环/缓冲区/回调适配、线程交接、重试与关闭。现有 SDK API 与应用辅助函数明确区分。[10 页完整对照版备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-integration.json)。内部完整对照、定位进展与实测状态不变。
 
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 

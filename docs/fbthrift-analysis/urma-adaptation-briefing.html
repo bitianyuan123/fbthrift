@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="light">
 <meta name="description" content="从fbthrift连接建立和RPC通信流程说明URMA改造、性能分析方法、通用传输组件及与UBSocket的接入差异。">
-<title>fbthrift on URMA · 通信流程、场景性能与独立交付</title>
+<title>fbthrift on URMA · 收益场景与应用接入</title>
 <style>
 :root{--ink:#182b3a;--muted:#526574;--paper:#fff;--bg:#e8edf1;--navy:#102c41;--teal:#087f83;--teal-soft:#e5f3f1;--blue:#365fa8;--blue-soft:#edf2fb;--amber:#8d580a;--amber-soft:#fff4dc;--red:#a44136;--line:#d7e1e8;--mono:ui-monospace,"Cascadia Code",Consolas,monospace;--sans:"Noto Sans CJK SC","Microsoft YaHei","PingFang SC",system-ui,sans-serif}
 *{box-sizing:border-box}html{scroll-behavior:smooth;scroll-padding-top:80px}body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--sans);font-size:15px;line-height:1.65}a{color:var(--teal);text-underline-offset:3px}button,select{font:inherit}button,a,select{-webkit-tap-highlight-color:transparent}button:focus-visible,a:focus-visible,select:focus-visible{outline:3px solid #e0ad43;outline-offset:4px}button{cursor:pointer}code{font-family:var(--mono);font-size:.9em;overflow-wrap:anywhere}p{margin:.6em 0}strong{font-weight:700}h1,h2,h3{line-height:1.28;margin:0 0 .55em;font-weight:700;letter-spacing:-.025em}h1{font-size:clamp(36px,4.3vw,62px)}h2{font-size:clamp(26px,2.8vw,37px)}h3{font-size:20px}small,.small{font-size:12px;line-height:1.6}.muted{color:var(--muted)}.nowrap{white-space:nowrap}.accent{color:var(--teal)}.danger{color:var(--red)}
@@ -35,6 +35,12 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
 @media(max-width:650px){.page{padding:24px 18px 20px;min-height:0}.page h2{font-size:25px}.architecture-strip{gap:5px 8px}.sdk-stack .stack-row{padding:11px 13px}.perf-table{font-size:12px}.perf-table th,.perf-table td{padding:9px 8px}}
 @media print{.page,body.present .page,body.present .page.active{min-height:189mm;padding:5mm 6mm 3mm}.page h2{font-size:24px}.page-head{margin-bottom:8px}.lead{margin-bottom:9px}.card{padding:10px 12px}.page-foot{font-size:8px;padding-top:10px}.grid{gap:11px}.section-gap{margin-top:10px}.architecture-strip{padding:7px 10px;font-size:10px;margin-bottom:7px}.compact-lead{font-size:10px}.sdk-stack .stack-row{padding:8px 10px}.sdk-stack .stack-row b{font-size:11px}.sdk-stack .stack-row p{font-size:9px}.sdk-stack{gap:5px}.tuning .muted-box{font-size:9px}.perf-table{font-size:10px}.perf-table th,.perf-table td{padding:8px}.metric-heading{font-size:13px;margin:11px 0 7px}.unit{font-size:8px}.formula-strip{font-size:9px;margin-top:8px;gap:12px}}
 
+
+/* Application integration detail: explicit interface and execution views. */
+.page > *{flex-shrink:0}
+.code-detail h3{font-size:16px;margin-bottom:7px}.code-detail pre{margin-top:0;font-size:12px;line-height:1.65;padding:13px 15px}.connection-flow{margin:8px 0 0}.connection-flow .node{padding:10px 12px}.connection-flow .node code{font-size:11px}.shutdown-flow{border:1px solid var(--line);border-left:4px solid var(--teal);padding:10px 14px;background:#f2f8f8;font-size:13px}.shutdown-flow b{display:block;margin-bottom:4px}.shutdown-flow code{font-size:12px;line-height:1.9}.code-detail{gap:18px}
+@media print{.code-detail h3{font-size:12px}.code-detail pre{font-size:9px;line-height:1.55;padding:9px 11px}.connection-flow .node{padding:7px 9px}.connection-flow .node code{font-size:8px}.shutdown-flow{font-size:9px;padding:7px 10px}.shutdown-flow code{font-size:9px;line-height:1.7}.code-detail{gap:12px}}
+
 </style>
 </head>
 <body>
@@ -42,7 +48,7 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
 <nav class="toolbar" aria-label="材料导航">
   <span class="brand">URMA / ENGINEERING REVIEW</span>
   <label for="chapter" class="small">章节</label><select id="chapter" aria-label="选择章节"></select>
-  <span id="counter" class="counter" aria-live="polite">01 / 10</span>
+  <span id="counter" class="counter" aria-live="polite">01 / 12</span>
   <button id="prev" title="上一页（←）" aria-label="上一页">←</button>
   <button id="next" title="下一页（→）" aria-label="下一页">→</button>
   <button id="mode" aria-pressed="false">演示模式</button>
@@ -51,7 +57,7 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
 <div class="progress" id="progress" aria-hidden="true"></div>
 <noscript><p class="noscript">正文和全部图表可直接离线阅读；启用 JavaScript 后可切换演示模式。浏览器打印可导出 PDF。</p></noscript>
 <main>
-<section class="page" id="overview" data-title="fbthrift on URMA：协议复用与连接建立"><div class="page-head"><span class="eyebrow">01 / 体系结构与连接建立</span><span class="page-no">01 / 10</span></div><h2>fbthrift on URMA：协议复用与连接建立</h2>
+<section class="page" id="overview" data-title="fbthrift on URMA：协议复用与连接建立"><div class="page-head"><span class="eyebrow">01 / 体系结构与连接建立</span><span class="page-no">01 / 12</span></div><h2>fbthrift on URMA：协议复用与连接建立</h2>
 <span id="connection" class="anchor-alias"></span>
 <div class="architecture-strip"><b>IDL / 生成代码 / Handler</b><span>→</span><b>Rocket RPC</b><span>→</span><b>Folly · EventBase / IOBuf / AsyncTransport</b></div>
 <p class="lead compact-lead">保留业务接口、编码与线程分发；TCP 使用 <code>AsyncSocket</code>，URMA 接入 <code>UrmaAsyncTransport</code>，分别承载相同 Rocket 帧。</p>
@@ -63,7 +69,7 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
 
 <div class="page-foot"><span>URMA 控制 TCP 成功后关闭；RPC 数据走 URMA。图中省略设备库内部建链过程，不据此推算总建链往返数。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="rpc" data-title="原有 RPC 线程流程与 URMA 修改位置"><div class="page-head"><span class="eyebrow">02 / RPC 场景与修改模块</span><span class="page-no">02 / 10</span></div><h2>原有 RPC 线程流程与 URMA 修改位置</h2>
+<section class="page" id="rpc" data-title="原有 RPC 线程流程与 URMA 修改位置"><div class="page-head"><span class="eyebrow">02 / RPC 场景与修改模块</span><span class="page-no">02 / 12</span></div><h2>原有 RPC 线程流程与 URMA 修改位置</h2>
 <div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 340" role="img" aria-label="Rocket请求跨客户端I/O线程、服务端I/O线程和CPU线程；响应返回客户端。"><defs><marker id="arr3" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#087f83"/></marker></defs><rect x="30" y="12" width="304" height="310" rx="6" fill="#f2f7fa"/><text x="182" y="38" font-size="15" fill="#182b3a" text-anchor="middle">Client · EventBase</text><rect x="398" y="12" width="304" height="310" rx="6" fill="#f2f7fa"/><text x="550" y="38" font-size="15" fill="#182b3a" text-anchor="middle">Server · EventBase</text><rect x="766" y="12" width="304" height="310" rx="6" fill="#f2f7fa"/><text x="918" y="38" font-size="15" fill="#182b3a" text-anchor="middle">Server · CPU executor</text><rect x="42" y="58" width="280" height="58" rx="6" fill="#fff" stroke="#cfdae2"/><text x="182.0" y="81" font-size="14" fill="#182b3a" text-anchor="middle">生成客户端：encode(request)</text><text x="182.0" y="101" font-size="11" fill="#526574" text-anchor="middle">RocketClientChannel::sendRequestResponse()</text><rect x="42" y="139" width="280" height="58" rx="6" fill="#fff" stroke="#cfdae2"/><text x="182.0" y="162" font-size="14" fill="#182b3a" text-anchor="middle">Rocket：SETUP / REQUEST_RESPONSE</text><text x="182.0" y="182" font-size="11" fill="#526574" text-anchor="middle">writeScheduledRequestsToSocket()</text><rect x="410" y="139" width="280" height="58" rx="6" fill="#fff" stroke="#cfdae2"/><text x="550.0" y="162" font-size="14" fill="#182b3a" text-anchor="middle">Rocket：Parser / handleFrame()</text><text x="550.0" y="182" font-size="11" fill="#526574" text-anchor="middle">ThriftRocketServerHandler → dispatchRequest()</text><rect x="778" y="139" width="280" height="58" rx="6" fill="#fff" stroke="#cfdae2"/><text x="918.0" y="162" font-size="14" fill="#182b3a" text-anchor="middle">decode → handler → encode</text><text x="918.0" y="182" font-size="11" fill="#526574" text-anchor="middle">executeRequest() / serializeResponseImpl()</text><rect x="410" y="242" width="280" height="58" rx="6" fill="#fff" stroke="#cfdae2"/><text x="550.0" y="265" font-size="14" fill="#182b3a" text-anchor="middle">响应队列 → flushWrites()</text><text x="550.0" y="285" font-size="11" fill="#526574" text-anchor="middle">writeChain(response)</text><rect x="42" y="242" width="280" height="58" rx="6" fill="#fff" stroke="#cfdae2"/><text x="182.0" y="265" font-size="14" fill="#182b3a" text-anchor="middle">handleFrame() → onResponsePayload()</text><text x="182.0" y="285" font-size="11" fill="#526574" text-anchor="middle">decode(response) → user callback</text><path d="M182 116 L182 138" fill="none" stroke="#087f83" stroke-width="2" marker-end="url(#arr3)"/><path d="M322 167 L410 167" fill="none" stroke="#087f83" stroke-width="2" marker-end="url(#arr3)"/><text x="366.0" y="157.0" font-size="11" fill="#087f83" text-anchor="middle">TCP</text><path d="M690 167 L778 167" fill="none" stroke="#087f83" stroke-width="2" marker-end="url(#arr3)"/><text x="734.0" y="157.0" font-size="11" fill="#087f83" text-anchor="middle">enqueue</text><path d="M918 198 L918 271 L690 271" fill="none" stroke="#087f83" stroke-width="2" marker-end="url(#arr3)"/><text x="813" y="259" font-size="11" fill="#087f83" text-anchor="middle">sendReply() → I/O线程</text><path d="M410 271 L322 271" fill="none" stroke="#087f83" stroke-width="2" marker-end="url(#arr3)"/><text x="366.0" y="261.0" font-size="11" fill="#087f83" text-anchor="middle">TCP</text></svg></div><div class="table-wrap matrix section-gap"><table><thead><tr><th>修改位置</th><th>源码模块</th><th>执行内容</th></tr></thead><tbody>
 <tr><td>连接建立</td><td><code>urma_rpc/TransportFactory</code></td><td>准备资源、交换端点；将新 transport 接入原 Rocket channel / routing。</td></tr>
 <tr><td>I/O 事件</td><td><code>UrmaAsyncTransport / PollingPolicy</code></td><td>连接 EventBase 处理 CQ；实现 <code>writeChain()</code>、读写回调及有界轮询。</td></tr>
@@ -72,20 +78,16 @@ body.present main{max-width:1320px;margin:18px auto;padding:0 20px}body.present 
 </tbody></table></div>
 <div class="page-foot"><span>图示原 TCP 路径，URMA 保持相同线程分工。客户端调用调度到 EventBase，服务端使用 CPU 方法与异步 ResourcePool；EVB 方法可内联执行。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="changes" data-title="收发沿原 I/O 回调接入，批量处理提交与完成"><div class="page-head"><span class="eyebrow">03 / URMA 收发与事件处理</span><span class="page-no">03 / 10</span></div><h2>收发沿原 I/O 回调接入，批量处理提交与完成</h2>
+<section class="page" id="changes" data-title="收发沿原 I/O 回调接入，批量处理提交与完成"><div class="page-head"><span class="eyebrow">03 / URMA 收发与事件处理</span><span class="page-no">03 / 12</span></div><h2>收发沿原 I/O 回调接入，批量处理提交与完成</h2>
 <div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 324" role="img" aria-label="发送端Rocket经URMA提交数据，接收端I/O线程主动轮询完成项后交给原Rocket解析器。"><defs><marker id="arr4" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#087f83"/></marker></defs><rect x="20" y="55" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="141.0" y="78" font-size="14" fill="#182b3a" text-anchor="middle">Rocket</text><text x="141.0" y="98" font-size="11" fill="#526574" text-anchor="middle">writeChain(IOBuf)</text><rect x="292" y="55" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="413.0" y="78" font-size="14" fill="#182b3a" text-anchor="middle">UrmaAsyncTransport</text><text x="413.0" y="98" font-size="11" fill="#526574" text-anchor="middle">writeChain()</text><rect x="564" y="55" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="685.0" y="78" font-size="14" fill="#182b3a" text-anchor="middle">Core</text><text x="685.0" y="98" font-size="11" fill="#526574" text-anchor="middle">write()</text><rect x="836" y="55" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="957.0" y="78" font-size="14" fill="#182b3a" text-anchor="middle">NativeProvider</text><text x="957.0" y="98" font-size="11" fill="#526574" text-anchor="middle">postBatch()</text><rect x="836" y="204" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="957.0" y="227" font-size="14" fill="#182b3a" text-anchor="middle">NativeProvider</text><text x="957.0" y="247" font-size="11" fill="#526574" text-anchor="middle">poll()</text><rect x="564" y="204" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="685.0" y="227" font-size="14" fill="#182b3a" text-anchor="middle">Core</text><text x="685.0" y="247" font-size="11" fill="#526574" text-anchor="middle">deliver()：处理接收数据</text><rect x="292" y="204" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="413.0" y="227" font-size="14" fill="#182b3a" text-anchor="middle">UrmaAsyncTransport</text><text x="413.0" y="247" font-size="11" fill="#526574" text-anchor="middle">deliverRead()</text><rect x="20" y="204" width="242" height="65" rx="6" fill="#eaf5f3" stroke="#b9dcd6"/><text x="141.0" y="227" font-size="14" fill="#182b3a" text-anchor="middle">Rocket Parser</text><text x="141.0" y="247" font-size="11" fill="#526574" text-anchor="middle">readBufferAvailable(IOBuf)</text><line x1="262" y1="87" x2="292" y2="87" stroke="#087f83" stroke-width="2" marker-end="url(#arr4)"/><line x1="534" y1="87" x2="564" y2="87" stroke="#087f83" stroke-width="2" marker-end="url(#arr4)"/><line x1="806" y1="87" x2="836" y2="87" stroke="#087f83" stroke-width="2" marker-end="url(#arr4)"/><line x1="836" y1="236" x2="806" y2="236" stroke="#087f83" stroke-width="2" marker-end="url(#arr4)"/><line x1="564" y1="236" x2="534" y2="236" stroke="#087f83" stroke-width="2" marker-end="url(#arr4)"/><line x1="292" y1="236" x2="262" y2="236" stroke="#087f83" stroke-width="2" marker-end="url(#arr4)"/><text x="549" y="29" font-size="15" fill="#087f83" text-anchor="middle">发送端：writeChain() 提交已注册缓冲区</text><text x="550" y="171" font-size="14" fill="#182b3a" text-anchor="middle">接收端 EventBase 主动调用：drive() → Core::progress() → NativeProvider::poll()</text><path d="M958 120 L958 203" stroke="#087f83" stroke-width="2" marker-end="url(#arr4)"/><text x="1035" y="150" font-size="11" fill="#087f83" text-anchor="middle">URMA</text><text x="1035" y="168" font-size="10" fill="#087f83" text-anchor="middle">对端 RX 完成</text><text x="550" y="304" font-size="12" fill="#526574" text-anchor="middle">箭头表示数据 / 处理结果；发送端另行 poll 本地发送完成项，再触发写完成回调。</text></svg></div><span id="polling" class="anchor-alias"></span>
 <div class="table-wrap matrix section-gap"><table><thead><tr><th>执行位置</th><th>处理流程</th><th>实现要点</th></tr></thead><tbody>
 <tr><td>提交 / 完成队列</td><td><code>postBatch(WR[]) → poll(CQ, batch)</code></td><td>批量 post / poll；选择性发送 CQE，批尾保留完成点；按传输模式处理完成项与回调。</td></tr>
 <tr><td>通知 / 轮询</td><td><code>event: poll → arm → poll → wait</code><br><code>busy: poll(count_limit, time_limit)</code><br><code>adaptive: active poll / idle timer</code></td><td>arm 后重查，避免漏通知；busy 有界返回 EventBase；通知合并独立配置和计数。</td></tr>
 <tr><td>同 EventBase 多连接</td><td><code>connection deadline → shared timerfd</code></td><td>各连接保留独立状态；可选合并 timer，减少 settime/read；不合并 CQ。</td></tr>
 </tbody></table></div>
-<div class="grid two section-gap tuning">
-<div class="muted-box"><b>轮询间隔上限 1 ms → 10 μs：</b>QPS <b>+50.88%</b>，RTT 均值 <b>−36.13%</b>；client CPU/RPC <b>+29.96%</b>，最大时延未同步改善。</div>
-<div class="muted-box"><b>每连接 timer → 共享 timer：</b>client CPU/RPC <b>−4.83%</b>；QPS <b>+1.82%</b>，重复范围重叠；自愿切换 <b>+160%</b>。</div>
-</div>
-<div class="page-foot"><span>CQ：完成队列；CQE：完成项；WR：设备工作请求。轮询在连接 I/O 线程执行。两项各为同制品对照：SEND 64 B / C64 / K4，各 3 次；C 为总在途上限，K 为连接数。CPU 为客户端近似业务窗口；不与后文 TCP 对照合并。</span><a href="#sources">源码与测量依据</a></div></section>
+<div class="page-foot"><span>CQ：完成队列；CQE：完成项；WR：设备工作请求。批量大小、完成项比例与通知合并分别配置；应用通过发送、完成和通知计数核验实际行为。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="memory" data-title="直接编码到注册池，接收数据引用交给解析器"><div class="page-head"><span class="eyebrow">04 / 注册内存与大块传输</span><span class="page-no">04 / 10</span></div><h2>直接编码到注册池，接收数据引用交给解析器</h2>
+<section class="page" id="memory" data-title="直接编码到注册池，接收数据引用交给解析器"><div class="page-head"><span class="eyebrow">04 / 注册内存与大块传输</span><span class="page-no">04 / 12</span></div><h2>直接编码到注册池，接收数据引用交给解析器</h2>
 <div class="grid two">
  <div class="card tint"><h3>普通堆缓冲区再搬入注册区</h3><pre><code>encode(object, heap_buffer);
 memcpy(registered_buffer, heap_buffer, n);
@@ -107,17 +109,17 @@ on_receive(iobuf_view(rx_buf));   // 交给解析器</code></pre><p class="small
 
 <div class="page-foot"><span>当前模式在建链时选择；READ 包含 offer/ACK。任意已有 IOBuf 并不自动满足已注册、不可修改和完成前保留的要求。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="performance" data-title="各场景 URMA 最优配置与 TCP 对比"><div class="page-head"><span class="eyebrow">05 / TCP 与 URMA：同场景性能</span><span class="page-no">05 / 10</span></div><h2>各场景 URMA 最优配置与 TCP 对比</h2>
-<p class="lead compact-lead">双机 <code>serialize_cpu</code> 闭环异步；C = 总在途请求上限，K = 连接数。每场景在同批 SEND / WRITE_IMM / READ 中，选择 <b>QPS 中位数最高</b>的模式；时延使用同一模式。</p>
-<div class="table-wrap perf-table"><table id="qps-comparison"><thead><tr><th>负载 / 并发 / 连接</th><th>选定 URMA 模式</th><th class="num">TCP QPS</th><th class="num">URMA QPS</th><th class="num">QPS 提升</th></tr></thead><tbody><tr data-condition="675b07aada23"><td>64 B / C1 / K1</td><td><code>SEND</code></td><td class="num">17,512.00</td><td class="num">47,712.20</td><td class="num good">+172.45%</td></tr><tr data-condition="858302462790"><td>64 B / C64 / K4</td><td><code>WRITE_IMM</code></td><td class="num">168,594.00</td><td class="num">120,232.20</td><td class="num bad">-28.69%</td></tr><tr data-condition="b554656dc5d6"><td>64 KiB / C4 / K1</td><td><code>READ</code></td><td class="num">13,967.67</td><td class="num">58,222.00</td><td class="num good">+316.83%</td></tr><tr data-condition="c2ec787063f3"><td>2 MiB / C1 / K1</td><td><code>WRITE_IMM</code></td><td class="num">185.80</td><td class="num">1,359.07</td><td class="num good">+631.47%</td></tr></tbody></table></div>
+<section class="page" id="performance" data-title="URMA 收益场景：同负载 TCP 对比"><div class="page-head"><span class="eyebrow">05 / TCP 与 URMA：同场景性能</span><span class="page-no">05 / 12</span></div><h2>URMA 收益场景：同负载 TCP 对比</h2>
+<p class="lead compact-lead">选取已测得吞吐与时延同时改善的三类负载。在同批 SEND / WRITE_IMM / READ 中选择 <b>QPS 中位数最高</b>的模式；均值与 P99 使用同一模式。C = 总在途请求上限，K = 连接数。</p>
+<div class="table-wrap perf-table"><table id="qps-comparison"><thead><tr><th>负载 / 并发 / 连接</th><th>选定 URMA 模式</th><th class="num">TCP QPS</th><th class="num">URMA QPS</th><th class="num">QPS 提升</th></tr></thead><tbody><tr data-condition="675b07aada23"><td>64 B / C1 / K1</td><td><code>SEND</code></td><td class="num">17,512.00</td><td class="num">47,712.20</td><td class="num good">+172.45%</td></tr><tr data-condition="b554656dc5d6"><td>64 KiB / C4 / K1</td><td><code>READ</code></td><td class="num">13,967.67</td><td class="num">58,222.00</td><td class="num good">+316.83%</td></tr><tr data-condition="c2ec787063f3"><td>2 MiB / C1 / K1</td><td><code>WRITE_IMM</code></td><td class="num">185.80</td><td class="num">1,359.07</td><td class="num good">+631.47%</td></tr></tbody></table></div>
 <h3 class="metric-heading">对应模式的 RTT 均值与 P99 <span class="unit">单位：μs；负的变化值表示时延降低</span></h3>
-<div class="table-wrap perf-table"><table id="latency-comparison"><thead><tr><th>同一负载</th><th class="num">TCP 均值</th><th class="num">URMA 均值</th><th class="num">均值变化</th><th class="num">TCP P99</th><th class="num">URMA P99</th><th class="num">P99 变化</th></tr></thead><tbody><tr data-condition="675b07aada23"><td>64 B / C1 / K1</td><td class="num">56.734</td><td class="num">19.712</td><td class="num good">-65.26%</td><td class="num">63.487</td><td class="num">22.015</td><td class="num good">-65.32%</td></tr><tr data-condition="858302462790"><td>64 B / C64 / K4</td><td class="num">348.709</td><td class="num">467.128</td><td class="num bad">+33.96%</td><td class="num">434.175</td><td class="num">712.703</td><td class="num bad">+64.15%</td></tr><tr data-condition="b554656dc5d6"><td>64 KiB / C4 / K1</td><td class="num">283.279</td><td class="num">61.384</td><td class="num good">-78.33%</td><td class="num">372.735</td><td class="num">76.799</td><td class="num good">-79.40%</td></tr><tr data-condition="c2ec787063f3"><td>2 MiB / C1 / K1</td><td class="num">5,380.129</td><td class="num">733.596</td><td class="num good">-86.36%</td><td class="num">5,636.095</td><td class="num">1,032.191</td><td class="num good">-81.69%</td></tr></tbody></table></div>
-<div class="muted-box section-gap"><b>2 MiB 的时延选择：</b>READ QPS 1,353.87（较 TCP +628.67%），P99 827.391 μs（-85.32%）。WRITE 与 READ 的 QPS 中位接近、重复范围重叠；若优先降低 P99，可选 READ。64 B / C64 / K4 的已测 URMA 模式仍落后于 TCP。</div>
+<div class="table-wrap perf-table"><table id="latency-comparison"><thead><tr><th>同一负载</th><th class="num">TCP 均值</th><th class="num">URMA 均值</th><th class="num">均值变化</th><th class="num">TCP P99</th><th class="num">URMA P99</th><th class="num">P99 变化</th></tr></thead><tbody><tr data-condition="675b07aada23"><td>64 B / C1 / K1</td><td class="num">56.734</td><td class="num">19.712</td><td class="num good">-65.26%</td><td class="num">63.487</td><td class="num">22.015</td><td class="num good">-65.32%</td></tr><tr data-condition="b554656dc5d6"><td>64 KiB / C4 / K1</td><td class="num">283.279</td><td class="num">61.384</td><td class="num good">-78.33%</td><td class="num">372.735</td><td class="num">76.799</td><td class="num good">-79.40%</td></tr><tr data-condition="c2ec787063f3"><td>2 MiB / C1 / K1</td><td class="num">5,380.129</td><td class="num">733.596</td><td class="num good">-86.36%</td><td class="num">5,636.095</td><td class="num">1,032.191</td><td class="num good">-81.69%</td></tr></tbody></table></div>
+<div class="muted-box section-gap"><b>2 MiB 的时延选择：</b>READ QPS 1,353.87（较 TCP +628.67%），P99 827.391 μs（-85.32%）。WRITE 与 READ 的 QPS 中位接近、重复范围重叠；若优先降低 P99，可选 READ。</div>
 <div class="formula-strip"><code>变化(%) = (URMA / TCP − 1) × 100</code><span>QPS 增加、时延降低表示改善；百分比由未舍入值计算。</span></div>
-<p class="note">每条件 3 次，预热 2 s、测量 15 s，各指标分别取逐轮中位。P99 为直方图桶上界，未合并请求分布。URMA 使用 adaptive/timer，batch=signal=16、serialize_copy；“最优”仅指本批候选的 QPS 中位最高。</p>
+<p class="note">双机 <code>serialize_cpu</code> 闭环异步；每条件 3 次，预热 2 s、测量 15 s，各指标分别取逐轮中位。P99 为直方图桶上界，未合并请求分布。URMA 使用 adaptive/timer，batch=signal=16、serialize_copy；“最优”仅指本批候选的 QPS 中位最高。</p>
 <div class="page-foot"><span>端到端结果包含分配、编码与调度。QPS 计业务窗内完成请求，时延按请求批次统计并含排空；后续参数实验未并入本表。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="method" data-title="沿 RPC 路径设置测量点，核对业务与系统数据"><div class="page-head"><span class="eyebrow">06 / 性能分析方法</span><span class="page-no">06 / 10</span></div><h2>沿 RPC 路径设置测量点，核对业务与系统数据</h2>
+<section class="page" id="method" data-title="沿 RPC 路径设置测量点，核对业务与系统数据"><div class="page-head"><span class="eyebrow">06 / 性能分析方法</span><span class="page-no">06 / 12</span></div><h2>沿 RPC 路径设置测量点，核对业务与系统数据</h2>
 <div class="phase-grid">
  <div class="phase"><b>客户端编码与提交</b><code>encode → post</code><span>编码字节 / 复制字节<br>提交批次 / 完成项</span></div>
  <div class="phase"><b>服务端 I/O</b><code>read → enqueue</code><span>CQ 发现间隔<br>Rocket 解析 / 通知</span></div>
@@ -147,7 +149,7 @@ copy_per_rpc = copied_bytes / completed_rpc;</code></pre><p class="small">父子
 
 <div class="page-foot"><span>先建立 TCP/URMA 同业务对照，再一次只修改一项参数或实现；系统计数与业务分母采用同一窗口。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="sdk" data-title="core/native 独立交付，应用接入按框架封装"><div class="page-head"><span class="eyebrow">07 / 独立模块与交付方式</span><span class="page-no">07 / 10</span></div><h2>core/native 独立交付，应用接入按框架封装</h2>
+<section class="page" id="sdk" data-title="core/native 独立交付，应用接入按框架封装"><div class="page-head"><span class="eyebrow">07 / 独立模块与交付方式</span><span class="page-no">07 / 12</span></div><h2>core/native 独立交付，应用接入按框架封装</h2>
 <span id="delivery" class="anchor-alias"></span>
 <div class="grid two">
 <div class="stack sdk-stack">
@@ -176,38 +178,120 @@ target_link_libraries(my_app PRIVATE UrmaLab::native)</code></pre></div>
 </div>
 <div class="page-foot"><span>按目标 CPU、编译器与标准库 ABI 构建；当前不承诺跨版本 C++ ABI 或稳定 C ABI。打包目录需在仓库外且不存在；设备运行库和框架接入代码不包含在 core/native 源码包中。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="integration" data-title="适配连接、事件循环和缓冲区接口"><div class="page-head"><span class="eyebrow">08 / 通用软件接入</span><span class="page-no">08 / 10</span></div><h2>适配连接、事件循环和缓冲区接口</h2>
-<div class="flow">
- <div class="node"><b>① Connection</b><span>connect / close<br>端点交换、错误回调</span></div><span class="arrow">→</span>
- <div class="node"><b>② Event loop</b><span>设备通知 / timer<br>有界 poll 与回调</span></div><span class="arrow">→</span>
- <div class="node"><b>③ Buffer / encoder</b><span>从注册池取得输出<br>接收数据引用与释放</span></div><span class="arrow">→</span>
- <div class="node"><b>④ Application</b><span>解析、业务处理<br>线程调度与流控</span></div>
+<section class="page" id="integration" data-title="应用提供四类接口，适配器连接框架与 SDK"><div class="page-head"><span class="eyebrow">08 / 应用接口与适配模块</span><span class="page-no">08 / 12</span></div><h2>应用提供四类接口，适配器连接框架与 SDK</h2>
+<p class="lead compact-lead">已有接口可以复用；应用新增适配器，把框架接口映射到 core/native。下图为接口对应关系，代码为应用侧接口示意。</p><div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 285" role="img" aria-label="应用连接、事件循环、缓冲区和回调通过应用适配器映射到当前SDK接口"><defs><marker id="mapArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#087f83"/></marker></defs><rect x="15" y="10" width="245" height="72" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="137.5" y="33" font-size="14" fill="#182b3a" text-anchor="middle">Connection</text><text x="137.5" y="55" font-size="12" fill="#182b3a" text-anchor="middle">connect / writeAsync / close</text><line x1="137.5" y1="82" x2="137.5" y2="113" stroke="#92b7c3" stroke-width="1.8"/><line x1="137.5" y1="162" x2="137.5" y2="193" stroke="#92b7c3" stroke-width="1.8"/><rect x="15" y="193" width="245" height="72" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="137.5" y="216" font-size="14" fill="#182b3a" text-anchor="middle">Core</text><text x="137.5" y="238" font-size="12" fill="#182b3a" text-anchor="middle">connect / write / close</text><rect x="290" y="10" width="245" height="72" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="412.5" y="33" font-size="14" fill="#182b3a" text-anchor="middle">EventLoop</text><text x="412.5" y="55" font-size="12" fill="#182b3a" text-anchor="middle">watch / post / timer</text><line x1="412.5" y1="82" x2="412.5" y2="113" stroke="#92b7c3" stroke-width="1.8"/><line x1="412.5" y1="162" x2="412.5" y2="193" stroke="#92b7c3" stroke-width="1.8"/><rect x="290" y="193" width="245" height="72" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="412.5" y="216" font-size="14" fill="#182b3a" text-anchor="middle">Core</text><text x="412.5" y="238" font-size="12" fill="#182b3a" text-anchor="middle">progress / eventFd / releaseFd</text><rect x="565" y="10" width="245" height="72" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="687.5" y="33" font-size="14" fill="#182b3a" text-anchor="middle">Buffer / Encoder</text><text x="687.5" y="55" font-size="12" fill="#182b3a" text-anchor="middle">allocate / encode / release</text><line x1="687.5" y1="82" x2="687.5" y2="113" stroke="#92b7c3" stroke-width="1.8"/><line x1="687.5" y1="162" x2="687.5" y2="193" stroke="#92b7c3" stroke-width="1.8"/><rect x="565" y="193" width="245" height="72" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="687.5" y="216" font-size="14" fill="#182b3a" text-anchor="middle">Core + memory pool</text><text x="687.5" y="238" font-size="12" fill="#182b3a" text-anchor="middle">acquireTx / RX buffer</text><rect x="840" y="10" width="245" height="72" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="962.5" y="33" font-size="14" fill="#182b3a" text-anchor="middle">Callbacks</text><text x="962.5" y="55" font-size="12" fill="#182b3a" text-anchor="middle">on_read / on_write / on_error</text><line x1="962.5" y1="82" x2="962.5" y2="113" stroke="#92b7c3" stroke-width="1.8"/><line x1="962.5" y1="162" x2="962.5" y2="193" stroke="#92b7c3" stroke-width="1.8"/><rect x="840" y="193" width="245" height="72" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="962.5" y="216" font-size="14" fill="#182b3a" text-anchor="middle">Core callbacks</text><text x="962.5" y="238" font-size="12" fill="#182b3a" text-anchor="middle">read / write / error</text><rect x="15" y="113" width="1070" height="49" rx="6" fill="#17394e"/><text x="550" y="143" font-size="16" fill="#fff" text-anchor="middle">应用新增 AppUrmaAdapter：接口转换 · I/O 调度 · 缓冲区引用 · 请求与回调管理</text></svg></div>
+<div class="grid two section-gap code-detail">
+<div><h3>连接与调度</h3><pre><code>// 应用已有或需封装的接口；非 SDK 新增 API
+interface Connection {
+  connect(peer, on_ready);
+  writeAsync(request, on_done);
+  close(reason);
+};
+interface EventLoop {
+  watch(fd, callback); unwatch(fd);
+  post(task); schedule(delay, task);
+};</code></pre></div>
+<div><h3>数据与结果</h3><pre><code>interface BufferFactory {
+  tryAllocate();  // 当前连接的注册输出
+};
+encode(object, output_chain);
+parser.append(read_only_buffer); // 按字节流组帧
+
+on_read(buffer);       // 可保留未消费数据
+on_write(status, n);   // 传输结果，非业务响应
+on_error(status);     // 排队关闭，不原地销毁</code></pre></div>
 </div>
-<div class="grid two section-gap">
- <div class="card"><h3>C++ 接入示意</h3><pre><code>// 应用提供：监听、认证、端点交换
-core.connect(exchange(core.endpoint()));
-// 以下在连接所属 I/O 线程执行
-core.bindOwner();              // 记录当前线程
-core.setReadCallback(on_read, on_error, app);
+<div class="muted-box section-gap"><b>适配内容：</b>监听、地址解析、认证与 Endpoint 交换；三个 FD 与 timer；编码器分配与接收引用；有界待发送队列、回调顺序及关闭处理。<code>Core</code> 提供有序字节流，应用解析器仍负责消息边界。</div>
+<div class="page-foot"><span>fbthrift 使用 AsyncTransport / EventBase / IOBuf；Redis 需 ConnectionType / ae 与 C 接口转换。当前独立包提供 core/native，应用适配器需按框架实现。</span><a href="#sources">源码与测量依据</a></div></section>
 
-// 编码器使用当前连接分配的注册缓冲区
-auto out = core.acquireTx();
-if (!out) return retry_after_buffer_available();
-out.resize(encode_into(out.mutableData(), out.capacity()));
-core.write(&amp;out, 1, on_complete, request);
-
-// 事件循环有工作时执行；返回后可处理其他任务
-core.progress(batch_limit);</code></pre><p class="small">示意省略错误处理；提交后禁止修改数据，回调可能立即发生。事件循环还需接入完成通知、缓冲区释放通知与异步错误。</p></div>
- <div class="table-wrap matrix"><table><thead><tr><th>应用</th><th>必要修改</th></tr></thead><tbody>
-  <tr><td>有异步连接与 IOBuf 的 C++ 服务</td><td>实现 transport；将编码器输出分配与接收引用接入注册池；保留原业务分发。</td></tr>
-  <tr><td>基于 read/write 的 C/C++ 服务</td><td>增加接口转换；保持返回字节数、EAGAIN、可读/可写通知行为；显式处理排队与容量限制。</td></tr>
-  <tr><td>Redis</td><td>C 接口 + ConnectionType/ae；GET 确认设备不再访问数据后释放，SET 数据入库后不能长期占用连接接收窗口；保留 fork、持久化和事件回调顺序。</td></tr>
- </tbody></table></div>
+<section class="page" id="integration-loop" data-title="资源准备放在建链线程，收发由同一 I/O 线程推进"><div class="page-head"><span class="eyebrow">09 / 建链与事件循环适配</span><span class="page-no">09 / 12</span></div><h2>资源准备放在建链线程，收发由同一 I/O 线程推进</h2>
+<div class="flow connection-flow">
+<div class="node"><b>进程初始化</b><span><code>ProcessMemoryPool</code><br><code>NativeProcessPool::prewarm()</code></span></div><span class="arrow">→</span>
+<div class="node"><b>每连接：建链线程</b><span><code>Core → Endpoint 交换</code><br><code>connect(peer)</code></span></div><span class="arrow">→</span>
+<div class="node"><b>所属 I/O 线程</b><span><code>bindOwner → watch FD</code><br><code>write / progress / callbacks</code></span></div><span class="arrow">↔</span>
+<div class="node"><b>业务 / CPU 线程</b><span><code>decode / handler / encode</code><br>提交结果到 I/O 线程</span></div>
 </div>
+<div class="grid two section-gap code-detail">
+<div><h3>建链完成后交给 I/O 线程</h3><pre><code>// setup 线程；进程池已提前初始化
+conn = make_unique&lt;Core&gt;(cfg,
+  makeNativeProvider(native_cfg, native_pool),
+  memory_pool);
+if (conn-&gt;state() != State::Prepared)
+  return app.fail_setup(move(conn));
+peer = app.exchange(conn-&gt;endpoint()); // 认证/超时
+if (!conn-&gt;connect(peer))
+  return app.fail_setup(move(conn));
+io.post([&amp;app, conn = move(conn)]() mutable {
+  app.adopt(move(conn)); // 保存连接
+  auto&amp; core = app.core();
+  core.bindOwner(); // 记录当前 I/O 线程
+  core.setReadCallback(on_read, on_error, &amp;app);
+  watch_valid(core.eventFd(), CQ_READY);
+  watch_valid(core.releaseFd(), RX_RELEASED);
+  watch_valid(core.asyncFd(), DEVICE_EVENT);
+  drive();
+});</code></pre></div>
+<div><h3>通知处理与有界推进</h3><pre><code>on_fd(events):              // 同一 I/O 线程
+  if events.has(CQ_READY) &amp;&amp; !core.consumeEvents():
+    return app.defer_close()
+  if events.has(DEVICE_EVENT) &amp;&amp; !core.consumeAsyncEvents():
+    return app.defer_close()
+  if events.has(RX_RELEASED): core.consumeReleaseEvents()
+  drive()
 
-<div class="page-foot"><span>已有连接和缓冲区抽象可以减少改动；任意已有注册地址发送与 Redis 数据对象接管仍需新增接口，不能直接替换库完成。</span><a href="#sources">源码与测量依据</a></div></section>
+drive():
+  if !app.is_running(): return app.defer_close()
+  n = core.progress(budget)
+  if !app.is_running(): return app.defer_close()
+  app.retry_pending(budget)
+  if !app.is_running(): return app.defer_close()
+  if mode == event:
+    if !core.arm(): return app.defer_close()
+    n += core.progress(budget) // arm 后重查
+  if !app.is_running(): return app.defer_close()
+  app.schedule_next(mode, n, pending)</code></pre></div>
+</div>
+<div class="table-wrap matrix section-gap"><table><thead><tr><th>事件源</th><th>应用适配要求</th></tr></thead><tbody>
+<tr><td><code>eventFd / asyncFd</code></td><td>通过 SDK 消费通知并处理设备错误；不直接读取设备完成事件 FD。</td></tr>
+<tr><td><code>releaseFd</code></td><td>仅通知 RX 缓冲区归还；随后 <code>progress()</code> 重投接收。不是 TX 可写通知。</td></tr>
+<tr><td>写完成 / 有界 timer</td><td><code>schedule_next</code>：有进展安排下一轮；待发送、缺槽或排空中保留重试 timer。无新 CQE 时也需推进。busy 有界让出，adaptive 调整间隔。</td></tr>
+</tbody></table></div>
+<div class="page-foot"><span>core.* 是现有接口；app.*、io.*、watch_valid 是应用伪代码。仅注册有效 FD，合并重复 FD/任务；<code>is_running = !close_requested &amp;&amp; state ∈ {Ready, Draining}</code>。初始化/交换异常走建链清理；回调不抛异常。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="posix" data-title="UBSocket 与异步传输组件：接入层次不同"><div class="page-head"><span class="eyebrow">09 / 接入方案比较</span><span class="page-no">09 / 10</span></div><h2>UBSocket 与异步传输组件：接入层次不同</h2>
+<section class="page" id="integration-buffers" data-title="接入缓冲区分配，并保持明确的提交与释放顺序"><div class="page-head"><span class="eyebrow">10 / 编码、接收引用与关闭</span><span class="page-no">10 / 12</span></div><h2>接入缓冲区分配，并保持明确的提交与释放顺序</h2>
+<div class="diagram"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1100 198" role="img" aria-label="发送缓冲区由编码线程分配编码，交回I/O线程提交；接收缓冲区引用最后释放后归还接收窗口"><defs><marker id="bufArrow" markerWidth="8" markerHeight="8" refX="7" refY="4" orient="auto"><path d="M0,0 L8,4 L0,8" fill="#087f83"/></marker></defs><rect x="15" y="15" width="245" height="65" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="137.5" y="38" font-size="14" fill="#182b3a" text-anchor="middle">编码线程</text><text x="137.5" y="60" font-size="12" fill="#182b3a" text-anchor="middle">注册输出 → encode</text><path d="M260 47 L290 47" fill="none" stroke="#087f83" stroke-width="1.7" marker-end="url(#bufArrow)"/><rect x="290" y="15" width="245" height="65" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="412.5" y="38" font-size="14" fill="#182b3a" text-anchor="middle">所属 I/O 线程</text><text x="412.5" y="60" font-size="12" fill="#182b3a" text-anchor="middle">Core::write(parts)</text><path d="M535 47 L565 47" fill="none" stroke="#087f83" stroke-width="1.7" marker-end="url(#bufArrow)"/><rect x="565" y="15" width="245" height="65" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="687.5" y="38" font-size="14" fill="#182b3a" text-anchor="middle">Core / NativeProvider</text><text x="687.5" y="60" font-size="12" fill="#182b3a" text-anchor="middle">post → 完成处理</text><path d="M810 47 L840 47" fill="none" stroke="#087f83" stroke-width="1.7" marker-end="url(#bufArrow)"/><rect x="840" y="15" width="245" height="65" rx="6" fill="#edf2fb" stroke="#cbdce4"/><text x="962.5" y="38" font-size="14" fill="#182b3a" text-anchor="middle">写完成回调</text><text x="962.5" y="60" font-size="12" fill="#182b3a" text-anchor="middle">更新请求状态</text><rect x="15" y="115" width="245" height="65" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="137.5" y="138" font-size="14" fill="#182b3a" text-anchor="middle">I/O：Core::progress</text><text x="137.5" y="160" font-size="12" fill="#182b3a" text-anchor="middle">on_read(buffer)</text><path d="M260 147 L290 147" fill="none" stroke="#087f83" stroke-width="1.7" marker-end="url(#bufArrow)"/><rect x="290" y="115" width="245" height="65" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="412.5" y="138" font-size="14" fill="#182b3a" text-anchor="middle">解析器 / 业务线程</text><text x="412.5" y="160" font-size="12" fill="#182b3a" text-anchor="middle">保留引用，消费数据</text><path d="M535 147 L565 147" fill="none" stroke="#087f83" stroke-width="1.7" marker-end="url(#bufArrow)"/><rect x="565" y="115" width="245" height="65" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="687.5" y="138" font-size="14" fill="#182b3a" text-anchor="middle">最后引用释放</text><text x="687.5" y="160" font-size="12" fill="#182b3a" text-anchor="middle">释放缓冲区句柄</text><path d="M810 147 L840 147" fill="none" stroke="#087f83" stroke-width="1.7" marker-end="url(#bufArrow)"/><rect x="840" y="115" width="245" height="65" rx="6" fill="#eaf5f3" stroke="#cbdce4"/><text x="962.5" y="138" font-size="14" fill="#182b3a" text-anchor="middle">I/O：RX 归还通知</text><text x="962.5" y="160" font-size="12" fill="#182b3a" text-anchor="middle">progress → 重投接收</text></svg></div>
+<div class="grid two section-gap code-detail">
+<div><h3>发送：注册输出与异步提交</h3><pre><code>// I/O 线程取得 resources，工厂可交给 CPU 线程
+resources = core.resources();
+allocate = [resources] { return Core::acquireTx(resources); };
+parts = app.encode_registered(request, allocate); // 编码线程
+if (!parts) return app.handle_encode_failure(request);
+io.post([self = app.share(), parts = move(parts),
+         request]() mutable {
+  if (self-&gt;closing()) return self-&gt;reject(request);
+  auto* ctx = self-&gt;record_request(request); // 先建立记录
+  self-&gt;core().write(parts.data(), parts.size(), on_write, ctx);
+  self-&gt;schedule_progress();
+});</code></pre></div>
+<div><h3>接收：数据视图与最后引用释放</h3><pre><code>on_read(context, rx):      // I/O 线程，伪代码
+  buffer = app.wrap_rx(move(rx))
+  parser.append(buffer)   // 只读，保留未消费部分
+  while parser.has_complete_message():
+    workers.post(parser.take_message())
+
+app.wrap_rx(rx):           // 应用包装器内部
+  view.owner = move(rx);
+  view.data = view.owner.data();
+  view.size = view.owner.size();
+  return view;             // 引用计数包装器
+// 最后引用释放：view.owner.reset()，可跨线程执行
+// 后续 I/O 线程处理 releaseFd，再重投接收</code></pre></div>
+</div>
+<div class="muted-box section-gap"><b>提交约束：</b>编码器逐段检查容量并 <code>resize</code>；失败归还已取得片段。只提交该连接的 TX 数据，提交后不再修改。<code>write()</code> 拒绝也消费输入，回调可能立即发生；按返回值再完成一次会重复通知。编码失败要区分关闭、编码错误与池满；池满有界重试，不在热路径临时注册。</div>
+<div class="shutdown-flow section-gap"><b>关闭流程</b><code>停止接收新请求 → core.drain() + progress/超时 → 解绑 FD/timer、停止排队任务访问 Core → core.close(reason)<br>→ 当前回调/drive 返回 → 控制线程 core.retire() 重试 → 销毁 Core</code></div>
+<div class="page-foot"><span>错误关闭可跳过 drain；回调内只排队关闭。适配器和请求上下文保持到回调结束；设备停止访问前保留注册区，RX 引用继续有效。不确定提交不自动重放；包装器/队列预分配且有界。Core::close 关闭整条连接，非单个 RPC 取消。</span><a href="#sources">源码与测量依据</a></div></section>
+
+<section class="page" id="posix" data-title="UBSocket 与异步传输组件：接入层次不同"><div class="page-head"><span class="eyebrow">11 / 接入方案比较</span><span class="page-no">11 / 12</span></div><h2>UBSocket 与异步传输组件：接入层次不同</h2>
 <div class="grid two tight">
  <div class="card blue"><h3>brpc + UBSocket</h3><div class="code-flow">brpc Socket / EventDispatcher / UBIOBuf
   → ubsocket_socket / connect / accept
@@ -229,17 +313,17 @@ core.progress(batch_limit);</code></pre><p class="small">示意省略错误处�
 
 <div class="page-foot"><span>UMQ 是 UBSocket 使用的通信队列层。对比基于本地已审阅实现，不推广为所有版本或其他 POSIX 兼容库的结论。</span><a href="#sources">源码与测量依据</a></div></section>
 
-<section class="page" id="sources" data-title="流程、指标与交付均可回到源码和记录"><div class="page-head"><span class="eyebrow">附录 / 源码与证据</span><span class="page-no">10 / 10</span></div><h2>流程、指标与交付均可回到源码和记录</h2>
+<section class="page" id="sources" data-title="流程、指标与交付均可回到源码和记录"><div class="page-head"><span class="eyebrow">附录 / 源码与证据</span><span class="page-no">12 / 12</span></div><h2>流程、指标与交付均可回到源码和记录</h2>
 <p class="lead">正文只保留方案、结果和方法。逐轮实验、制品身份、采集完整性及后续定位计划保存在内部文档。</p>
 <div class="source-grid">
  <div class="source"><b>原有连接与 RPC</b><p><a href="../../thrift/lib/cpp2/transport/rocket/client/RocketClient.cpp">RocketClient.cpp</a> · <a href="../../thrift/lib/cpp2/transport/rocket/server/RocketRoutingHandler.cpp">RocketRoutingHandler.cpp</a> · <a href="../../thrift/lib/cpp2/server/ResourcePool.cpp">ResourcePool.cpp</a></p><p><a href="26-current-flow-and-load-model.md">完整线程与请求流程</a></p></div>
  <div class="source"><b>URMA 连接和数据处理</b><p><a href="../../thrift/transport/urma_rpc/TransportFactory.cpp">TransportFactory.cpp</a> · <a href="../../thrift/transport/urmalab/UrmaAsyncTransport.cpp">UrmaAsyncTransport.cpp</a> · <a href="../../thrift/transport/urmalab/Core.h">Core.h</a> · <a href="../../thrift/transport/urmalab/NativeProvider.cpp">NativeProvider.cpp</a></p></div>
  <div class="source"><b>序列化与注册缓冲区</b><p><a href="../../thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h">ResponseIOBufFactory.h</a> · <a href="../../thrift/transport/urmalab/ProcessMemoryPool.h">ProcessMemoryPool.h</a></p><p><a href="13-serialization-and-registered-memory.md">序列化实现说明</a> · <a href="15-process-pool-and-short-connections.md">内存池与建链设计</a></p></div>
  <div class="source"><b>性能与分析方法</b><p><a href="34-20261023-f2-performance-and-next.md">TCP / URMA 端到端比较</a> · <a href="evidence/20261024-briefing-performance-comparison.json">场景汇总与计算口径</a> · <a href="36-20261023-h-retirement-and-idle-cap.md">轮询参数对照</a> · <a href="38-20261023-shared-timer-results.md">共享定时器对照</a></p><p><a href="28-app-on-urma-performance-method.md">应用性能分析方法</a> · <a href="CURRENT_STATE.md">内部当前状态与定位计划</a></p></div>
- <div class="source"><b>独立交付与应用接入</b><p><a href="32-independent-urma-sdk.md">独立组件设计</a> · <a href="33-generic-sdk-redis-review.md">C++ / Redis 接入审阅</a> · <a href="../../thrift/transport/urmalab/SDK.md">SDK 接口说明</a> · <a href="../../tools/urma-package/README.md">打包与安装说明</a></p></div>
+ <div class="source"><b>独立交付与应用接入</b><p><a href="32-independent-urma-sdk.md">独立组件设计</a> · <a href="33-generic-sdk-redis-review.md">C++ / Redis 接入审阅</a> · <a href="../../thrift/transport/urmalab/SDK.md">SDK 接口说明</a> · <a href="../../thrift/transport/urmalab/Core.cpp">Core 执行与回调</a> · <a href="../../thrift/transport/urmalab/NativeProvider.h">Native 公共接口</a> · <a href="../../thrift/transport/urmalab/examples/stream_consumer/main.cpp">独立软件接入示例</a> · <a href="../../tools/urma-package/README.md">打包与安装说明</a></p></div>
  <div class="source"><b>UBSocket 与 brpc 对照</b><p><a href="../../../brpc/src/butil/ubsocket_wrapper.cpp">brpc socket 包装</a> · <a href="../../../brpc/src/butil/ubiobuf.cpp">UBIOBuf 分配</a> · <a href="../../../ubs-comm/src/ubsocket/csrc/ubsocket_sock.cpp">UBSocket 接口</a> · <a href="../../../ubs-comm/src/ubsocket/csrc/ubsocket_epoll.cpp">UBSocket epoll</a></p><p>本地源码：brpc <code>a7b1631662</code>；UBSocket <code>42aca4ad15</code>。外部项目链接需工作区保留对应目录。</p></div>
 </div>
-<div class="muted-box section-gap"><b>阅读说明：</b>流程伪代码用于标识执行顺序；实际接口以链接源码为准。HTML 单文件包含全部图形与样式，可离线阅读、演示和打印。<a href="urma-adaptation-briefing-20261023.html">上一版 13 页材料</a>保留供对比。</div>
+<div class="muted-box section-gap"><b>阅读说明：</b>流程伪代码用于标识执行顺序；实际接口以链接源码为准。HTML 单文件包含全部图形与样式，可离线阅读、演示和打印。<a href="urma-adaptation-briefing-20261024-comparison.html">10 页完整对照版</a>与<a href="urma-adaptation-briefing-20261023.html">13 页原版</a>保留供对比。</div>
 
 <div class="page-foot"><span>本版整理：2026-10-24；性能来自已有双机测试，无新增实测。源码状态与历史测试制品分别记录。</span><a href="#overview">返回首页</a></div></section>
 </main>

@@ -1,0 +1,123 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-24",
+  "artifact": "docs/fbthrift-analysis/urma-adaptation-briefing.html",
+  "artifact_sha256": "6d90a26a858949f6cc85c52fbc335cd35733fc14e39c85cc37406edf3b1effe2",
+  "archive": "docs/fbthrift-analysis/urma-adaptation-briefing-20261024-comparison.html",
+  "archive_sha256": "2da0db321788e62af6c77e679605af6a597ef02b011f55c3b47f72336d93c4e0",
+  "archive_identical_to": "a3044a7f5bd46c3a3681d0361be1eb7fa2cb71b6:docs/fbthrift-analysis/urma-adaptation-briefing.html",
+  "scope": "Selected gain scenarios and detailed application integration only; no runtime changes or new hardware tests.",
+  "sections": 12,
+  "embedded_svg_diagrams": 6,
+  "link_count": 44,
+  "local_links_valid": true,
+  "duplicate_ids": false,
+  "svg_labels_outside_viewbox": [],
+  "browser_errors": [],
+  "external_http_requests": [],
+  "viewports": [
+    {
+      "width": 1440,
+      "uncontained_overflow": false
+    },
+    {
+      "width": 1024,
+      "uncontained_overflow": false
+    },
+    {
+      "width": 768,
+      "uncontained_overflow": false
+    },
+    {
+      "width": 390,
+      "uncontained_overflow": false
+    },
+    {
+      "width": 320,
+      "uncontained_overflow": false
+    }
+  ],
+  "presentation": {
+    "all_sections": true,
+    "single_visible_section": true,
+    "keyboard_navigation": true,
+    "source_anchor": true,
+    "escape_including_focused_select": true
+  },
+  "printing": {
+    "format": "A4 landscape",
+    "pages_from_desktop": 12,
+    "pages_from_mobile": 12,
+    "all_sections_print_from_presentation": true
+  },
+  "no_javascript_visible_sections": 12,
+  "metric_verification": {
+    "evidence": "evidence/20261024-briefing-performance-comparison.json",
+    "displayed_qps_mean_p99_and_percentages_match": true,
+    "medians_recomputed_from_per_run_values": true,
+    "original_evidence_and_log_hashes_verified": true,
+    "two_mib_p99_alternative_disclosed": true,
+    "new_hardware_measurements": false,
+    "displayed_conditions": [
+      "675b07aada23",
+      "b554656dc5d6",
+      "c2ec787063f3"
+    ],
+    "full_comparison_evidence_unchanged": true
+  },
+  "editorial": {
+    "excluded_visible_terms": [
+      "接收寿命",
+      "Lease",
+      "合同",
+      "成本",
+      "退役",
+      "寿命",
+      "短写",
+      "先问哪个",
+      "F.2",
+      "J轮",
+      "H轮",
+      "1719-018",
+      "1619-017"
+    ],
+    "prior_13_and_10_page_versions_preserved": true,
+    "original_svg_diagrams_preserved": 4,
+    "application_interface_and_buffer_diagrams_added": 2
+  },
+  "browser": "153.0.8010.12",
+  "limits": [
+    "Display includes three gain scenarios selected from the same campaign; for each displayed scenario the highest observed URMA QPS median selects the mode, and all metrics use that same mode.",
+    "Prior parameter tuning figures and remaining comparison scenarios are retained in internal records and the archived report; omitted from this presentation.",
+    "P99 values are per-run histogram bucket bounds summarized by median; not pooled quantiles.",
+    "Repository-relative source links require corresponding local sources; report body itself is offline."
+  ],
+  "source_api_review": {
+    "base_commit": "a3044a7f5bd46c3a3681d0361be1eb7fa2cb71b6",
+    "sources": [
+      "thrift/transport/urmalab/Core.h",
+      "thrift/transport/urmalab/Core.cpp",
+      "thrift/transport/urmalab/NativeProvider.h",
+      "thrift/transport/urmalab/ProcessMemoryPool.h",
+      "thrift/transport/urmalab/SDK.md",
+      "thrift/transport/urmalab/examples/stream_consumer/main.cpp",
+      "docs/fbthrift-analysis/33-generic-sdk-redis-review.md"
+    ],
+    "checks": [
+      "Core is stored in the application adapter after I/O-thread handoff, not destroyed with the setup lambda.",
+      "Core progress/write and callbacks remain on one I/O thread; static acquireTx(Resources) can allocate for CPU-thread encoding.",
+      "is_running checks both application closing state and Core Ready/Draining after callbacks/progress.",
+      "RX releaseFd is not TX readiness; application schedules bounded retries for pending, pool-starved and draining work.",
+      "Request context precedes write; write rejection also consumes input and can invoke the callback synchronously.",
+      "Received wrapper owns the moved input; only last reference releases its storage.",
+      "Queued TX tasks stop accessing Core before control-thread cleanup; callbacks do not destroy Core inline.",
+      "Application helpers are explicitly pseudocode, not newly delivered SDK interfaces."
+    ],
+    "software_runtime_tests": "not run; documentation-only changes"
+  },
+  "layout_review": {
+    "footer_within_section": true,
+    "desktop_section_height_max_for_new_pages_px": 898.21875,
+    "pdf_text_review": "Each of the twelve pages retains its own footer; no extra footer-only page."
+  }
+}

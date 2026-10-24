@@ -6,7 +6,7 @@ J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29c
 
 当前分析：[内部共享timer报告38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)；[I专题37](37-20261023-i-retirement-and-timer-profile.md)保留退役与采样。19.J已经完成，命令仅供复现；目前无需重复全景采集或I退役/record。共享timer只有本地验证的旧状态已由J更新。
 
-面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 合并为 10 页，保留连接/RPC流程和开发视图，补齐同批最高 QPS 模式与 TCP 的 QPS、均值、P99及变化百分比；[原 13 页材料](urma-adaptation-briefing-20261023.html)逐字节保留。[计算证据](evidence/20261024-briefing-performance-comparison.json)仅复算既有完整 TCP 对照，不混入后续参数实验。定位进展仍留在内部报告；应用接入仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次未修改运行时代码、默认配置或实测状态。
+面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 更新为 12 页：性能正文按用户要求只展示三类收益场景，完整对照保留在[10 页备份](urma-adaptation-briefing-20261024-comparison.html)、[计算证据](evidence/20261024-briefing-performance-comparison.json)及本内部文档。新增三页应用接入详解：四类接口映射、setup/I/O/CPU 线程与三个 FD、注册编码/RX 引用/重试/关闭；明确应用 helper 并非 SDK 新接口。[13 页原版](urma-adaptation-briefing-20261023.html)亦保留。此次展示范围调整不改写无收益结果；源码与 API 审阅依据仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次未修改运行时代码、默认配置或实测状态。
 
 ## 2. 已实现的传输与资源机制
 

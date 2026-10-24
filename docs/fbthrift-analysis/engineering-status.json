@@ -3020,15 +3020,22 @@
   },
   "reporting_material": {
     "artifact": "urma-adaptation-briefing.html",
-    "structure": "original connection plus architecture; RPC flow and changes; URMA flow with CQ handling; registered memory; comparable QPS/mean/P99; measurement method; independent modules and delivery; integration; UBSocket comparison",
-    "slides": 10,
+    "structure": "original connection/RPC/URMA flows; selected measured gain scenarios; measurement method; independent modules; three application integration sections covering abstractions, setup/event loop, registered encode/RX ownership/close; UBSocket comparison",
+    "slides": 12,
     "internal_detail_report": "38-20261023-shared-timer-results.md",
-    "validation": "validation/20261024-urma-briefing-compact.json",
+    "validation": "validation/20261024-urma-briefing-integration.json",
     "runtime_changes": false,
     "revision_date": "2026-10-24",
-    "previous_version": "urma-adaptation-briefing-20261023.html",
-    "previous_version_sha256": "973e182e365bb5c7d2c29d421042460224b51041714a18c4a50ec22df4ae7bfc",
+    "previous_version": "urma-adaptation-briefing-20261024-comparison.html",
+    "previous_version_sha256": "2da0db321788e62af6c77e679605af6a597ef02b011f55c3b47f72336d93c4e0",
     "performance_comparison": "evidence/20261024-briefing-performance-comparison.json",
-    "new_hardware_measurements": false
+    "new_hardware_measurements": false,
+    "older_version": "urma-adaptation-briefing-20261023.html",
+    "performance_display_scope": "User-requested selection of three gain scenarios; full four-scenario comparison and negative results unchanged in internal evidence and archived report.",
+    "application_integration_sections": [
+      "integration",
+      "integration-loop",
+      "integration-buffers"
+    ]
   }
 }
