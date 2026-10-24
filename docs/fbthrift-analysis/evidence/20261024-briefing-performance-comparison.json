@@ -1,0 +1,687 @@
+{
+  "schema_version": 1,
+  "generated_date": "2026-10-24",
+  "source_evidence": "docs/fbthrift-analysis/evidence/20261023-f2-performance.json",
+  "source_evidence_sha256": "ddced0592347383524731308004056aaca8e5ba63a11ef73d22f0ff4ded30889",
+  "source_log": "tmp_log/20261023/1400-013",
+  "source_log_sha256": "25b686975542eb77dace4d8158a1c87217538fd41e1294a3f030fbc2951cc446",
+  "source_report": "docs/fbthrift-analysis/34-20261023-f2-performance-and-next.md",
+  "campaign": "after",
+  "layer": "focus-diagnostic-control",
+  "scope": "Same complete TCP/URMA campaign only; excludes app, record, before/after patch effects and later H/J parameter experiments.",
+  "checks": {
+    "source_log_sha_matches": true,
+    "selected_runs_n_each": 3,
+    "original_rpc_projection_matches": true,
+    "selected_and_alternative_runs_completed_valid_no_errors": true,
+    "tcp_urma_feature_validation": "not_requested; applicable URMA runs valid"
+  },
+  "formula": {
+    "qps_increase_percent": "100*(URMA_QPS/TCP_QPS-1)",
+    "p99_reduction_percent": "100*(1-URMA_P99/TCP_P99)",
+    "rtt_mean_reduction_percent": "100*(1-URMA_mean/TCP_mean)"
+  },
+  "limits": [
+    "Per-condition three runs; 2 s warmup and 15 s measure each.",
+    "Each metric is the median of three per-run values; displayed QPS, mean and P99 need not come from one run.",
+    "P99 is the histogram bucket upper bound; medians are not pooled request percentiles.",
+    "Highest observed QPS median is not a statistical claim of best or a global optimum.",
+    "QPS uses completions inside the measurement window; latency uses the designated request cohort including drain.",
+    "Negative reduction means an increase; retain the 64 B C64 K4 regression.",
+    "Do not generalize to all application loads or external frameworks.",
+    "WRITE_IMM and READ at 2 MiB are close in QPS with overlapping observed ranges."
+  ],
+  "rows": [
+    {
+      "payload_bytes": 64,
+      "inflight": 1,
+      "connections": 1,
+      "selection_rule": "Highest QPS median among SEND, WRITE_IMM, READ in the same after control campaign; report all metrics of that one mode.",
+      "selected_urma_mode": "send",
+      "tcp": {
+        "condition_id": "ecad0a1a276d",
+        "parameters": {
+          "transport": "tcp",
+          "transfer_mode": "send",
+          "method": "serialize_cpu",
+          "payload_bytes": 64,
+          "inflight": 1,
+          "connections": 1,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0024-958b8424d9",
+          "0030-2bd0a26313",
+          "0047-9ebf753cbb"
+        ],
+        "raw_rpc_lines": [
+          10121,
+          10131,
+          10141
+        ],
+        "metrics": {
+          "qps": {
+            "median": 17512.0,
+            "min": 16596.666666666668,
+            "max": 18104.666666666668,
+            "per_run": [
+              16596.666666666668,
+              18104.666666666668,
+              17512.0
+            ],
+            "source_field": "comparison[condition_id=ecad0a1a276d].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=ecad0a1a276d].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 63.487,
+            "min": 61.951,
+            "max": 67.583,
+            "per_run": [
+              67.583,
+              61.951,
+              63.487
+            ],
+            "source_field": "comparison[condition_id=ecad0a1a276d].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=ecad0a1a276d].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 56.733555843611995,
+            "min": 54.84938391574916,
+            "max": 59.8858585258084,
+            "per_run": [
+              59.8858585258084,
+              54.84938391574916,
+              56.733555843611995
+            ],
+            "source_field": "comparison[condition_id=ecad0a1a276d].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=ecad0a1a276d].rpc.mean_ns"
+          }
+        }
+      },
+      "urma": {
+        "condition_id": "675b07aada23",
+        "parameters": {
+          "transport": "urma",
+          "transfer_mode": "send",
+          "method": "serialize_cpu",
+          "payload_bytes": 64,
+          "inflight": 1,
+          "connections": 1,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0000-79b929822e",
+          "0009-29997563ad",
+          "0019-6523c6edb9"
+        ],
+        "raw_rpc_lines": [
+          10162,
+          10172,
+          10182
+        ],
+        "metrics": {
+          "qps": {
+            "median": 47712.2,
+            "min": 47637.8,
+            "max": 47721.86666666667,
+            "per_run": [
+              47637.8,
+              47721.86666666667,
+              47712.2
+            ],
+            "source_field": "comparison[condition_id=675b07aada23].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=675b07aada23].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 22.015,
+            "min": 21.759,
+            "max": 22.015,
+            "per_run": [
+              21.759,
+              22.015,
+              22.015
+            ],
+            "source_field": "comparison[condition_id=675b07aada23].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=675b07aada23].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 19.71206343004185,
+            "min": 19.696331240227867,
+            "max": 19.754994010358722,
+            "per_run": [
+              19.754994010358722,
+              19.71206343004185,
+              19.696331240227867
+            ],
+            "source_field": "comparison[condition_id=675b07aada23].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=675b07aada23].rpc.mean_ns"
+          }
+        }
+      },
+      "percentages": {
+        "qps_increase": 172.45431703974415,
+        "p99_reduction": 65.32360955786224,
+        "rtt_mean_reduction": 65.25501859185623
+      },
+      "p99_optimal_urma_mode": "send",
+      "qps_and_p99_best_same_mode": true,
+      "p99_alternative": null
+    },
+    {
+      "payload_bytes": 64,
+      "inflight": 64,
+      "connections": 4,
+      "selection_rule": "Highest QPS median among SEND, WRITE_IMM, READ in the same after control campaign; report all metrics of that one mode.",
+      "selected_urma_mode": "write_imm",
+      "tcp": {
+        "condition_id": "b23a4f7c5efe",
+        "parameters": {
+          "transport": "tcp",
+          "transfer_mode": "send",
+          "method": "serialize_cpu",
+          "payload_bytes": 64,
+          "inflight": 64,
+          "connections": 4,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0004-52080da6c0",
+          "0008-5c7dc581e9",
+          "0039-2497d39ff0"
+        ],
+        "raw_rpc_lines": [
+          10622,
+          10632,
+          10642
+        ],
+        "metrics": {
+          "qps": {
+            "median": 168594.0,
+            "min": 167672.8,
+            "max": 168935.26666666666,
+            "per_run": [
+              168935.26666666666,
+              167672.8,
+              168594.0
+            ],
+            "source_field": "comparison[condition_id=b23a4f7c5efe].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=b23a4f7c5efe].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 434.175,
+            "min": 430.079,
+            "max": 434.175,
+            "per_run": [
+              430.079,
+              434.175,
+              434.175
+            ],
+            "source_field": "comparison[condition_id=b23a4f7c5efe].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=b23a4f7c5efe].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 348.7085494050797,
+            "min": 347.37895058703936,
+            "max": 350.28562174584465,
+            "per_run": [
+              347.37895058703936,
+              350.28562174584465,
+              348.7085494050797
+            ],
+            "source_field": "comparison[condition_id=b23a4f7c5efe].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=b23a4f7c5efe].rpc.mean_ns"
+          }
+        }
+      },
+      "urma": {
+        "condition_id": "858302462790",
+        "parameters": {
+          "transport": "urma",
+          "transfer_mode": "write_imm",
+          "method": "serialize_cpu",
+          "payload_bytes": 64,
+          "inflight": 64,
+          "connections": 4,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0017-6751b52e99",
+          "0025-e0cee767a4",
+          "0035-5a721d831a"
+        ],
+        "raw_rpc_lines": [
+          10745,
+          10755,
+          10765
+        ],
+        "metrics": {
+          "qps": {
+            "median": 120232.2,
+            "min": 117951.13333333333,
+            "max": 121476.46666666666,
+            "per_run": [
+              120232.2,
+              121476.46666666666,
+              117951.13333333333
+            ],
+            "source_field": "comparison[condition_id=858302462790].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=858302462790].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 712.703,
+            "min": 704.511,
+            "max": 729.087,
+            "per_run": [
+              712.703,
+              704.511,
+              729.087
+            ],
+            "source_field": "comparison[condition_id=858302462790].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=858302462790].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 467.1281517496977,
+            "min": 460.8857325265196,
+            "max": 476.08468871056533,
+            "per_run": [
+              467.1281517496977,
+              460.8857325265196,
+              476.08468871056533
+            ],
+            "source_field": "comparison[condition_id=858302462790].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=858302462790].rpc.mean_ns"
+          }
+        }
+      },
+      "percentages": {
+        "qps_increase": -28.685362468415242,
+        "p99_reduction": -64.15109114988195,
+        "rtt_mean_reduction": -33.95947777783191
+      },
+      "p99_optimal_urma_mode": "write_imm",
+      "qps_and_p99_best_same_mode": true,
+      "p99_alternative": null
+    },
+    {
+      "payload_bytes": 65536,
+      "inflight": 4,
+      "connections": 1,
+      "selection_rule": "Highest QPS median among SEND, WRITE_IMM, READ in the same after control campaign; report all metrics of that one mode.",
+      "selected_urma_mode": "read",
+      "tcp": {
+        "condition_id": "e6c463b24c27",
+        "parameters": {
+          "transport": "tcp",
+          "transfer_mode": "send",
+          "method": "serialize_cpu",
+          "payload_bytes": 65536,
+          "inflight": 4,
+          "connections": 1,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0006-39bb90d357",
+          "0032-667db5e34a",
+          "0044-0cbaaea462"
+        ],
+        "raw_rpc_lines": [
+          10578,
+          10588,
+          10598
+        ],
+        "metrics": {
+          "qps": {
+            "median": 13967.666666666666,
+            "min": 13342.666666666666,
+            "max": 13982.466666666667,
+            "per_run": [
+              13342.666666666666,
+              13982.466666666667,
+              13967.666666666666
+            ],
+            "source_field": "comparison[condition_id=e6c463b24c27].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=e6c463b24c27].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 372.735,
+            "min": 352.255,
+            "max": 385.023,
+            "per_run": [
+              385.023,
+              372.735,
+              352.255
+            ],
+            "source_field": "comparison[condition_id=e6c463b24c27].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=e6c463b24c27].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 283.2786600816171,
+            "min": 282.64586660023457,
+            "max": 295.64256736284597,
+            "per_run": [
+              295.64256736284597,
+              282.64586660023457,
+              283.2786600816171
+            ],
+            "source_field": "comparison[condition_id=e6c463b24c27].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=e6c463b24c27].rpc.mean_ns"
+          }
+        }
+      },
+      "urma": {
+        "condition_id": "b554656dc5d6",
+        "parameters": {
+          "transport": "urma",
+          "transfer_mode": "read",
+          "method": "serialize_cpu",
+          "payload_bytes": 65536,
+          "inflight": 4,
+          "connections": 1,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0013-b3787fdfeb",
+          "0016-d2e8af9764",
+          "0043-6cb0b40cf9"
+        ],
+        "raw_rpc_lines": [
+          10370,
+          10380,
+          10390
+        ],
+        "metrics": {
+          "qps": {
+            "median": 58222.0,
+            "min": 58159.8,
+            "max": 58438.86666666667,
+            "per_run": [
+              58159.8,
+              58222.0,
+              58438.86666666667
+            ],
+            "source_field": "comparison[condition_id=b554656dc5d6].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=b554656dc5d6].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 76.799,
+            "min": 76.799,
+            "max": 76.799,
+            "per_run": [
+              76.799,
+              76.799,
+              76.799
+            ],
+            "source_field": "comparison[condition_id=b554656dc5d6].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=b554656dc5d6].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 61.38368112012083,
+            "min": 61.116513863030015,
+            "max": 61.56361345835315,
+            "per_run": [
+              61.56361345835315,
+              61.116513863030015,
+              61.38368112012083
+            ],
+            "source_field": "comparison[condition_id=b554656dc5d6].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=b554656dc5d6].rpc.mean_ns"
+          }
+        }
+      },
+      "percentages": {
+        "qps_increase": 316.83411688900554,
+        "p99_reduction": 79.39581740378553,
+        "rtt_mean_reduction": 78.33099002147384
+      },
+      "p99_optimal_urma_mode": "read",
+      "qps_and_p99_best_same_mode": true,
+      "p99_alternative": null
+    },
+    {
+      "payload_bytes": 2097152,
+      "inflight": 1,
+      "connections": 1,
+      "selection_rule": "Highest QPS median among SEND, WRITE_IMM, READ in the same after control campaign; report all metrics of that one mode.",
+      "selected_urma_mode": "write_imm",
+      "tcp": {
+        "condition_id": "1bc5ab6ef239",
+        "parameters": {
+          "transport": "tcp",
+          "transfer_mode": "send",
+          "method": "serialize_cpu",
+          "payload_bytes": 2097152,
+          "inflight": 1,
+          "connections": 1,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0001-66601e4f0e",
+          "0002-ba38bb81ac",
+          "0034-2f00bd992f"
+        ],
+        "raw_rpc_lines": [
+          10455,
+          10465,
+          10475
+        ],
+        "metrics": {
+          "qps": {
+            "median": 185.8,
+            "min": 185.0,
+            "max": 186.2,
+            "per_run": [
+              186.2,
+              185.0,
+              185.8
+            ],
+            "source_field": "comparison[condition_id=1bc5ab6ef239].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=1bc5ab6ef239].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 5636.095,
+            "min": 5570.559,
+            "max": 5636.095,
+            "per_run": [
+              5570.559,
+              5636.095,
+              5636.095
+            ],
+            "source_field": "comparison[condition_id=1bc5ab6ef239].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=1bc5ab6ef239].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 5380.1293103695725,
+            "min": 5371.094008950949,
+            "max": 5403.779058378378,
+            "per_run": [
+              5371.094008950949,
+              5403.779058378378,
+              5380.1293103695725
+            ],
+            "source_field": "comparison[condition_id=1bc5ab6ef239].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=1bc5ab6ef239].rpc.mean_ns"
+          }
+        }
+      },
+      "urma": {
+        "condition_id": "c2ec787063f3",
+        "parameters": {
+          "transport": "urma",
+          "transfer_mode": "write_imm",
+          "method": "serialize_cpu",
+          "payload_bytes": 2097152,
+          "inflight": 1,
+          "connections": 1,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0014-0885880625",
+          "0042-bfdafb3733",
+          "0046-489584e122"
+        ],
+        "raw_rpc_lines": [
+          10244,
+          10254,
+          10264
+        ],
+        "metrics": {
+          "qps": {
+            "median": 1359.0666666666666,
+            "min": 1353.6666666666667,
+            "max": 1361.2666666666667,
+            "per_run": [
+              1353.6666666666667,
+              1361.2666666666667,
+              1359.0666666666666
+            ],
+            "source_field": "comparison[condition_id=c2ec787063f3].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=c2ec787063f3].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 1032.191,
+            "min": 1032.191,
+            "max": 1032.191,
+            "per_run": [
+              1032.191,
+              1032.191,
+              1032.191
+            ],
+            "source_field": "comparison[condition_id=c2ec787063f3].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=c2ec787063f3].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 733.5957998626508,
+            "min": 732.3798125275479,
+            "max": 736.6016852499384,
+            "per_run": [
+              736.6016852499384,
+              732.3798125275479,
+              733.5957998626508
+            ],
+            "source_field": "comparison[condition_id=c2ec787063f3].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=c2ec787063f3].rpc.mean_ns"
+          }
+        }
+      },
+      "percentages": {
+        "qps_increase": 631.4675278076784,
+        "p99_reduction": 81.68606100500435,
+        "rtt_mean_reduction": 86.36471806637194
+      },
+      "p99_optimal_urma_mode": "read",
+      "qps_and_p99_best_same_mode": false,
+      "p99_alternative": {
+        "condition_id": "967ab1fdf970",
+        "parameters": {
+          "transport": "urma",
+          "transfer_mode": "read",
+          "method": "serialize_cpu",
+          "payload_bytes": 2097152,
+          "inflight": 1,
+          "connections": 1,
+          "poll_mode": "adaptive",
+          "idle_fallback": "timer",
+          "iobuf_mode": "serialize_copy",
+          "batch_size": 16,
+          "signal_every": 16
+        },
+        "n": 3,
+        "run_ids": [
+          "0015-210daf7fb6",
+          "0027-8f5dd1c446",
+          "0040-b52b97ee5f"
+        ],
+        "raw_rpc_lines": [
+          10203,
+          10213,
+          10223
+        ],
+        "metrics": {
+          "qps": {
+            "median": 1353.8666666666666,
+            "min": 1351.6666666666667,
+            "max": 1360.7333333333333,
+            "per_run": [
+              1351.6666666666667,
+              1360.7333333333333,
+              1353.8666666666666
+            ],
+            "source_field": "comparison[condition_id=967ab1fdf970].after.metrics.qps.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=967ab1fdf970].rpc.successful_rpc_per_second"
+          },
+          "p99_us": {
+            "median": 827.391,
+            "min": 770.047,
+            "max": 827.391,
+            "per_run": [
+              827.391,
+              770.047,
+              827.391
+            ],
+            "source_field": "comparison[condition_id=967ab1fdf970].after.metrics.rtt_p99_upper_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=967ab1fdf970].rpc.p99_ns"
+          },
+          "rtt_mean_us": {
+            "median": 736.4430660330904,
+            "min": 732.7122915584733,
+            "max": 737.6123163008632,
+            "per_run": [
+              737.6123163008632,
+              732.7122915584733,
+              736.4430660330904
+            ],
+            "source_field": "comparison[condition_id=967ab1fdf970].after.metrics.rtt_mean_ns.median",
+            "raw_field": "runs[campaign=after, plan=focus-diagnostic-control, condition_id=967ab1fdf970].rpc.mean_ns"
+          }
+        }
+      }
+    }
+  ],
+  "presentation": {
+    "selection": "same campaign highest URMA QPS median; the same mode supplies QPS, mean and P99",
+    "percentage_display": "100 * (URMA / TCP - 1), positive QPS and negative latency indicate improvement",
+    "archived_html": "docs/fbthrift-analysis/urma-adaptation-briefing-20261023.html",
+    "source_commit": "b2a9fefa97790efd84988eb10d2a16fdeb5844ad",
+    "new_device_measurements": false
+  }
+}

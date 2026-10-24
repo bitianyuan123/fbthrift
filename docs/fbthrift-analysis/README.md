@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**汇报与经验交流材料：** [fbthrift on URMA：通信流程、性能与独立交付](urma-adaptation-briefing.html)。13 页独立 HTML，以原有建链、RPC 线程流程和修改模块为主线，说明注册内存、CQ 处理、性能分析方法、通用组件、应用接入及 UBSocket 对比；支持离线阅读、演示与横向 A4 打印。逐轮测量和定位进展保留在内部报告。[页面校验记录](validation/20261023-urma-briefing-scenarios.json)。
+**汇报与经验交流材料：** [当前 10 页 HTML](urma-adaptation-briefing.html)。合并体系结构与建链、收发与 CQ 处理、SDK 与交付，保留核心流程图和技术说明；新增同批各场景 URMA 最高 QPS 模式与 TCP 的 QPS、RTT 均值、P99 及百分比对照。支持离线阅读、演示与横向 A4 打印。[上一版 13 页原样备份](urma-adaptation-briefing-20261023.html) · [指标计算与证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-compact.json)。本次只整理已有证据，无新增硬件结果；定位进展保留在内部报告。
 
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 

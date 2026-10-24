@@ -3020,10 +3020,15 @@
   },
   "reporting_material": {
     "artifact": "urma-adaptation-briefing.html",
-    "structure": "original TCP connection and Rocket RPC; URMA connection/data flow; modified modules; performance and measurement; standalone SDK; generic integration and UBSocket comparison",
-    "slides": 13,
+    "structure": "original connection plus architecture; RPC flow and changes; URMA flow with CQ handling; registered memory; comparable QPS/mean/P99; measurement method; independent modules and delivery; integration; UBSocket comparison",
+    "slides": 10,
     "internal_detail_report": "38-20261023-shared-timer-results.md",
-    "validation": "validation/20261023-urma-briefing-scenarios.json",
-    "runtime_changes": false
+    "validation": "validation/20261024-urma-briefing-compact.json",
+    "runtime_changes": false,
+    "revision_date": "2026-10-24",
+    "previous_version": "urma-adaptation-briefing-20261023.html",
+    "previous_version_sha256": "973e182e365bb5c7d2c29d421042460224b51041714a18c4a50ec22df4ae7bfc",
+    "performance_comparison": "evidence/20261024-briefing-performance-comparison.json",
+    "new_hardware_measurements": false
   }
 }

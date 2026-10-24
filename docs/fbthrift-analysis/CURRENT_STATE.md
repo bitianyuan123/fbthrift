@@ -6,7 +6,7 @@ J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29c
 
 当前分析：[内部共享timer报告38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)；[I专题37](37-20261023-i-retirement-and-timer-profile.md)保留退役与采样。19.J已经完成，命令仅供复现；目前无需重复全景采集或I退役/record。共享timer只有本地验证的旧状态已由J更新。
 
-面向汇报的[独立HTML](urma-adaptation-briefing.html)以连接/RPC流程、开发视图、性能方法与UBSocket对比组织；定位进展不再放在汇报正文。应用接入与性能合同仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次只更新文档与证据，未修改运行时代码或默认配置。
+面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 合并为 10 页，保留连接/RPC流程和开发视图，补齐同批最高 QPS 模式与 TCP 的 QPS、均值、P99及变化百分比；[原 13 页材料](urma-adaptation-briefing-20261023.html)逐字节保留。[计算证据](evidence/20261024-briefing-performance-comparison.json)仅复算既有完整 TCP 对照，不混入后续参数实验。定位进展仍留在内部报告；应用接入仍见[流程26](26-current-flow-and-load-model.md)、[SDK复审33](33-generic-sdk-redis-review.md)、[方法28](28-app-on-urma-performance-method.md)。本次未修改运行时代码、默认配置或实测状态。
 
 ## 2. 已实现的传输与资源机制
 
