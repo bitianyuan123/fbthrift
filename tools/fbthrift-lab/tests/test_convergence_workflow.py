@@ -199,6 +199,29 @@ class ConvergenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'functional evidence missing'):
             workflow.profile_plan(output, 'app', 'multi', ['tcp', 'gather8-spin8us'])
 
+    def test_selected_turn_keeps_measured_load_contract_and_profiles_both_points(self):
+        output = self.root/'selected-turn'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'selected-turn', self.gate)
+        self.assertEqual([p['process_pair_runs'] for p in index['plans']], [4, 12])
+        self.assertAlmostEqual(index['workload_seconds_lower_bound'], 206.8)
+        for point, arm, spin in [('small', 'gather8-turn1', 50000), ('multi', 'gather8-spin8us-turn1', 8000)]:
+            cases = {c['convergence_arm']: c for c in plan['cases'] if c['convergence_point'] == point}
+            self.assertEqual(set(cases), {'tcp', arm})
+            self.assertEqual(cases[arm]['active_spin_ns'], spin)
+            self.assertEqual(cases[arm]['polls_per_turn'], 1)
+            self.assertEqual(cases[arm]['poll_turn_ns'], 25000)
+            self.assertEqual(cases[arm]['send_gather_parts'], 8)
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output/entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output/'workflow-index.json').write_text(json.dumps(index))
+        for point, arm in [('small', 'gather8-turn1'), ('multi', 'gather8-spin8us-turn1')]:
+            diagnostic, gate = workflow.profile_plan(output, 'app', point, ['tcp', arm])
+            self.assertEqual([c['convergence_arm'] for c in diagnostic['cases']], ['tcp', arm])
+            self.assertEqual(gate['binary_requirements'], self.hashes)
+
     def test_gate_requires_all_suites_originals_analysis_and_same_binary(self):
         gate = workflow.functional_gate(self.gate)
         self.assertEqual(gate['runs'], 31)

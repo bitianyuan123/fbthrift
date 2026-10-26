@@ -1,6 +1,11 @@
 # 14. URMA v2：大块传输、完成与资源寿命
 
-2026-10-26 R更新：[1750结果52](52-20261026-r-candidate-costs-and-reply-handoff.md)已验证`e2a0fd296e`制品的
+2026-10-26 T更新：[2020结果54](54-20261026-t-turn-budget-and-write-stages.md)已验证`bb29b00d4d`的
+31标准功能、6候选功能、18control、2app及2record。small turn1同时改善吞吐和CPU/RPC；multi turn1
+以QPS−1.65%换CPU/RPC−3.69%、P99−5.66%，仍比TCP多56.26% client CPU/RPC，不能称基线收敛。
+实际写入段已分成提交前与提交后；本轮仅消减共享timer常态保活引用，设计与边界见14.17，目标收益待测。
+
+2026-10-26 R历史：[1750结果52](52-20261026-r-candidate-costs-and-reply-handoff.md)已验证`e2a0fd296e`制品的
 31项标准功能、6项候选功能、18项control与2项app。SG8小包多并发仍有约1.89倍TCP的client CPU/RPC，
 接收后让出已命中但没有消除这一差距。本轮在成功TX回收处增加按位图word合并归还，并直接移动构造Lease，
 见14.15；两项仅有本地软件验证，1750不是其性能结果。普通unary回复增加采样`replyReady`，用于拆开原
@@ -685,3 +690,40 @@ wr = {}; // 完整保留未使用union字段和reserved flag的零值
 `flushWrites`入口、`socket_->writeChain`前观察该batch的采样回调，以拆分提交前/后的写段；
 FD拆分路径不补造时间点，保留missing。该字段须用新制品采集，细节见
 [流程与测量边界](26-current-flow-and-load-model.md#7-时延事件在哪里哪些数字可以一起看)。
+
+## 14.17 T：已测轮次取舍与共享timer保活范围
+
+[2020证据](evidence/20261026-t-results.json)只改变每个适配器turn的progress次数8→1，
+没有减少每个progress最多64CQE、provider单批最多16CQE的上限。small仍保留50µs活跃窗口，
+multi保留8µs；25µs时间预算仍在progress返回后判断。small QPS+6.88%、CPU/RPC−6.47%；
+multi QPS−1.65%、CPU/RPC−3.69%、P99−5.66%。保留显式参数，不据两个点修改全局默认。
+
+本轮multi client poll中位13.28M→6.15M，timer settime仍约1.29M。
+因此新源码只移除[SharedPollTimer](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)正常schedule/armNext路径的
+重复`shared_from_this()`，不改变deadline、设备提交或轮询策略：
+
+```cpp
+// 伪代码：普通路径由调用方transport的sharedPollTimer_保持所有权。
+schedule(node, deadline) {
+  cancel(node); insert(node, deadline);
+  if (failed) failPending();
+  else if (!dispatching) armNext();
+}
+failPending() {
+  auto keepAlive = shared_from_this(); // 失败回调可能关闭全部连接，必须保活
+  unregister(); cancel_continuation();
+  while (pending) remove_one_then_call_owner_error();
+}
+// handlerReady/runLoopCallback会调用owner逻辑，仍保留各自强引用保护。
+```
+
+普通插入/设定timer没有业务回调；失败分支返回后不再访问成员。错误、关闭、同owner最后连接销毁及
+到期next-turn续跑仍保留原合同，不增加线程、通信、注册或复制。源码减少引用计数不等于已测得同额CPU收益；
+不能把record中的pthread_spin_lock百分比归给这一调用。验证见
+[共享timer验证](validation/20261026-t-shared-timer.json)及[整合验证](validation/20261026-t-integration.json)。
+
+2020的multi turn8 app已测到URMA写前59.14µs、写后24.91µs；TCP为40.32/4.71µs。
+原先的整个write段不能再标作设备耗时；新字段的同请求范围、缺失和FD边界保持14.16及流程26的定义。
+直接每RPC flush会拆散当前约13Part/write的有效聚集；直接把poll搬到after-loop又不能保证backend不阻塞，
+本轮不以此替代有证据的定点修改。下一步[19.T](19-performance-diagnostics-workflow.md#t-selected-turn)
+只复测选定turn1对TCP，并用两对app验证六段，不重复turn8/SG12全矩阵。

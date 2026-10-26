@@ -105,7 +105,9 @@ class UrmaAsyncTransport::SharedPollTimer final
     // earlier deadline still replaces it immediately in armNext().
   }
   void schedule(SharedPollTimerNode& node, uint64_t deadline) noexcept {
-    auto keepAlive = shared_from_this();
+    // The caller owns this timer through sharedPollTimer_. Normal insertion
+    // and arming invoke no user callbacks, so do not lock the weak owner on
+    // every timer request. failPending() retains itself across error callbacks.
     cancel(node);
     node.deadline = deadline;
     pending_.insert(node);
@@ -123,6 +125,10 @@ class UrmaAsyncTransport::SharedPollTimer final
       throw std::runtime_error("URMA shared polling timer registration failed");
   }
   void failPending() noexcept {
+    // An error callback may close the current transport and every other
+    // registered owner. Retain the timer until the pending list is drained.
+    // Its callers return immediately afterward without accessing members.
+    auto keepAlive = shared_from_this();
     failed_ = true;
     cancelContinuation();
     unregisterHandler();

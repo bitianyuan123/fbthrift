@@ -4,11 +4,13 @@
 在约定负载/资源下不存在相对TCP显著的URMA引入瓶颈；见[验收标准49](49-performance-baseline-acceptance.md)
 与[逐项状态](performance-baseline-acceptance.json)。[48章](48-20261026-baseline-v1-and-bottlenecks.md)和
 [历史L48归档](baselines/fbthrift-urma-rpc-v1.json)保留测量参考，不能将归档校验当性能完成。
-最新[1915结果53](53-20261026-s-spin-window-and-write-handoff.md)完成65对及所需打印：multi active窗口50→8µs降低
-client CPU/RPC约15.01%，吞吐范围重叠，仍比同版TCP多59.46%的CPU/RPC。C1吞吐下降39.40%，不全局改默认。
-同请求观测确认SG8回复准备1.390µs、IO交接95.649µs；本轮落实Native SGE重复写消除、私有TX冗余原子写消除和写阶段提交计时。
-[指南S](19-performance-diagnostics-workflow.md#s-io-turn)提供31标准功能、6候选功能、18交错control、2app和2record，合计59对。
-只对照每轮progress次数8→1，按负载保留不同active窗口；不重采全景日志。新增代码收益仍需双机验证。
+最新[2020结果54](54-20261026-t-turn-budget-and-write-stages.md)完成59对及所需打印。每轮progress次数8→1：
+small QPS+6.88%、CPU/RPC−6.47%，业务窗仍约0.997核；multi CPU/RPC−3.69%、P99−5.66%，QPS−1.65%。
+剩余multi CPU/RPC仍比同版TCP高56.26%。新同请求计时把turn8写段拆成TCP40.32+4.71µs、URMA59.14+24.91µs，
+分别为提交前/后墙钟，不能全部归给设备。四端record有效，精确成本还需有限具名展开。
+本轮消除共享timer正常schedule中的临时引用计数，保留错误回调寿命；新增全self权重汇总，绝不累加Children。
+[指南T](19-performance-diagnostics-workflow.md#t-selected-turn)先只读展开旧record，再31标准功能、4候选功能、12control和2app，
+共49对，采用small50µs/multi8µs、turn1；不重复turn8扫描或全景采集。新增源码收益仍待目标验证。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 
@@ -19,7 +21,7 @@ client CPU/RPC约15.01%，吞吐范围重叠，仍比同版TCP多59.46%的CPU/RP
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
 1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
-2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前下一项为19.S；旧J至R命令只供复现。
+2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前下一项为19.T；旧J至S命令只供复现。
 3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
 5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。

@@ -34,7 +34,7 @@ PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield', 'gather12', 'ga
 POINTS = {'small': (1, 1), 'multi': (64, 4)}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn')
+CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn')
 CONTROL_PHASES = ('control', 'gather', *CANDIDATE_PHASES)
 PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
@@ -317,6 +317,17 @@ def io_turn_plan(base):
     return plan, byte_verification_plan(plan)
 
 
+def selected_turn_plan(base):
+    """Retest the measured lower-cost turn1 per load without repeating turn8."""
+    plan, _ = io_turn_plan(base)
+    plan['cases'] = [c for c in plan['cases']
+                     if c['convergence_arm'] == 'tcp' or c['convergence_arm'].endswith('-turn1')]
+    plan['purpose'] = ('TCP versus measured SG8 turn1: small50us/multi8us active window; '
+                       'byte validation before3 interleaved repeats on new artifact; '
+                       'multi throughput tradeoff retained, not final performance acceptance')
+    return plan, byte_verification_plan(plan)
+
+
 def gather_plan(reference, arms):
     if arms is None or len(arms) != 1 or arms[0] not in ('timer', 'fixed', 'shared', 'busy'):
         raise ValueError('gather requires one explicit existing URMA policy arm')
@@ -407,7 +418,9 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
         if gate_root is None or source is None or reference is not None or point is not None or arms:
             raise ValueError('control/candidate requires source plan and functional gate, no profile selection')
         gate = functional_gate(gate_root)
-        if phase == 'io-turn':
+        if phase == 'selected-turn':
+            plan, functional = selected_turn_plan(load(source))
+        elif phase == 'io-turn':
             plan, functional = io_turn_plan(load(source))
         elif phase in CANDIDATE_PHASES:
             plan, functional = candidate_plan(load(source), cpu_candidates=phase == 'cpu-candidates')
@@ -449,7 +462,8 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
             result_relative='results/convergence-' + functional_name, process_pair_runs=len(run.matrix(functional)),
             analysis_status='not_executed', scope=({'candidate': 'explicit TCP/gather8/gather8-rx-yield',
                     'cpu-candidates': 'explicit TCP/gather8/gather12/gather8-spin8us',
-                    'io-turn': 'explicit TCP/selected SG8 spin with8/1 polls per owner turn'}.get(phase, 'explicit gather1/8')) +
+                    'io-turn': 'explicit TCP/selected SG8 spin with8/1 polls per owner turn',
+                    'selected-turn': 'explicit TCP/selected SG8 spin with1 progress call per owner turn'}.get(phase, 'explicit gather1/8')) +
                 ' byte verification on both small and multi points'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',

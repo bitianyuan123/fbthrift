@@ -106,6 +106,50 @@ class ProfileTerminalTests(unittest.TestCase):
         self.assertTrue(all(r['percent_by_original_column'] ==
             ({'Overhead': 15.0} if r['report'] == 'self' else {'Children': 40.0, 'Self': 15.0}) for r in symbols))
 
+    def test_self_totals_include_unprinted_tids_and_do_not_double_count_filters(self):
+        self.add_run()
+        _, rows, _ = self.report(symbol_contains=['serialize', 'request'], thread_limit=1, top=1)
+        totals = [r for r in rows if r['event'] == 'perf_self_totals']
+        self.assertEqual(len(totals), 2)
+        for r in totals:
+            self.assertEqual(r['status'], 'observed_rows')
+            self.assertEqual(r['reported_self_percent_sum'], 50)
+            self.assertEqual(r['samples_column_sum'], 10)
+            self.assertEqual([g['self_percent'] for g in r['symbol_groups']], [15, 15])
+            self.assertEqual(r['symbol_union']['self_percent'], 15)
+            self.assertEqual(r['unresolved_addresses']['self_percent'], 25)
+            self.assertEqual(sum(d['self_percent'] for d in r['dsos']), 50)
+        self.assertFalse(any(r['event'] == 'perf_symbol' for r in rows))
+
+    def test_self_totals_keep_partial_unknown_and_multiple_event_boundaries(self):
+        parsed = terminal.parse_perf(SELF, 'self')
+        partial = terminal.self_totals(parsed, {'status': 'read', 'truncated': True}, ['absent'])
+        self.assertEqual(partial['status'], 'partial_rows')
+        self.assertFalse(partial['source_complete'])
+        self.assertEqual(partial['reported_self_percent_sum'], 50)
+        self.assertEqual(partial['symbol_union']['self_percent'], 0)
+        self.assertIn('does not prove zero', partial['scope'])
+        for text in (SELF.replace("# Samples: 20  of event 'cpu-clock'\n", ''),
+                     SELF + SELF.replace("'cpu-clock'", "'cycles'"), SELF + SELF, ''):
+            result = terminal.self_totals(terminal.parse_perf(text, 'self'), {'status': 'read'})
+            self.assertEqual(result['status'], 'unavailable')
+            self.assertIsNone(result['reported_self_percent_sum'])
+        same_name_sections = terminal.parse_perf(SELF + SELF, 'self')
+        self.assertEqual(same_name_sections['metadata']['event_sections'], 2)
+        self.assertEqual(same_name_sections['metadata']['events'], ['cpu-clock'])
+        self.assertEqual(same_name_sections['rows'], [])
+
+    def test_self_totals_bound_dsos_and_never_merge_truncated_dso_names(self):
+        text = SELF + ''.join(f'1.00%\t1\t103:worker\tlib{i}\t[.] item{i}\n' for i in range(20))
+        text += '2.00%\t2\t103:worker\t' + 'x' * 200 + '\t[.] item_long\n'
+        result = terminal.self_totals(terminal.parse_perf(text, 'self'), {'status': 'read'})
+        self.assertEqual(len(result['dsos']), 12)
+        self.assertEqual(result['omitted_dsos'], 10)
+        self.assertEqual(result['ungrouped_truncated_dso']['self_percent'], 2)
+        self.assertEqual(result['reported_self_percent_sum'], 72)
+        self.assertEqual(sum(d['self_percent'] for d in result['dsos']) +
+                         result['omitted_dso_self_percent'] + result['ungrouped_truncated_dso']['self_percent'], 72)
+
     def test_symbol_filter_matches_full_name_before_truncation_and_is_literal(self):
         self.add_run()
         _, rows, _ = self.report(symbol_contains=['loopMain(int)', 'serialize_request'],

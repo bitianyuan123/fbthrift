@@ -1,0 +1,115 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "passed_local_release_ASan_UBSan_target_pending",
+  "base_commit": "d87458d439d26447901d05b062f9e1cae25fc48c",
+  "source_sha256": {
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "26a3d3a967438dc82e1aa3115aa78fa20fcbb6071cf772640157e1708a10f1a3",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "e122691d02eec7381bae0e830ab3dfe99f9a52928d04bb5b01f83f361f796e1f"
+  },
+  "scope": "Folly adapter SharedPollTimer ownership only; no Core/Native/SDK public-layout, deadline, polling strategy, default, CQ recheck or DMA-lifetime change. No target access/deployment/performance claim.",
+  "change": {
+    "name": "shared_timer_schedule_retains_only_on_error_callbacks",
+    "before": "Every schedule() weak-locks shared_from_this and releases the temporary strong reference, even when only intrusive-tree changes and a successful timerfd_settime occur.",
+    "after": "Normal schedule() relies on the calling transport sharedPollTimer_ owner; failPending() takes a temporary strong reference before invoking error callbacks. schedule()/armNext() return after failPending without further member access. FD handler and loop continuation retain their existing strong guards.",
+    "hit_scope": "Every shared-timer scheduling request avoids that weak-lock/reference pair on success; no optional flag or threshold needed. Timer waits/dispatches count different lifecycle events and are not an exact new operation counter.",
+    "preserved": [
+      "Absolute deadlines, existing kernel-arm reuse and no-early dispatch",
+      "One fixed-cutoff/16-node dispatch bound and all per-connection poll count/wall-time limits",
+      "Mandatory CQ arm/recheck and ProgressBatch final release drain",
+      "Pending-node removal before user callbacks and failure cleanup",
+      "Last-owner fd release and deferred transport destruction"
+    ]
+  },
+  "tests": {
+    "release": {
+      "status": "passed",
+      "scenario_calls": 38,
+      "returncode": 0,
+      "seconds": 7.071051224018447,
+      "log": "20261026-t-shared-timer/release-test.log",
+      "commands": "20261026-t-shared-timer/release-commands.json",
+      "build_summary": "20261026-t-shared-timer/release-build-summary.json"
+    },
+    "asan-ubsan": {
+      "status": "passed",
+      "scenario_calls": 38,
+      "returncode": 0,
+      "seconds": 7.183076070970856,
+      "log": "20261026-t-shared-timer/asan-ubsan-test.log",
+      "commands": "20261026-t-shared-timer/asan-ubsan-commands.json",
+      "build_summary": "20261026-t-shared-timer/asan-ubsan-build-summary.json"
+    }
+  },
+  "added_coverage": [
+    "128 double-endpoint logical cancel/reschedule iterations, followed by a successful write and last timer-fd release.",
+    "Deterministic timerfd_settime EINVAL by replacing the test-only shared timer descriptor with an eventfd; earlier insertion triggers the error path while existing nodes remain pending.",
+    "Error callbacks close and drop each of eight transport owners; the later scheduled endpoint also exercises an already-failed shared timer. All eight callbacks occur once.",
+    "A first error callback closes and destroys every current/pending/queued owner: one error callback, no stale queued callback, and final fd closed.",
+    "Both destructive variants assert no pending retirement/quarantine and that all two reservations per pair can be reacquired.",
+    "Existing 36 lifetime/scheduling/FIN/unposted/reentrant/event-recheck scenarios remain enabled."
+  ],
+  "sanitizers": {
+    "compiler": "clang++-19",
+    "environment": {
+      "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+    },
+    "instrumented": [
+      "Core",
+      "ArenaMemory",
+      "ProcessMemoryPool",
+      "UrmaAsyncTransport",
+      "FakeProvider",
+      "AsyncTransportTest"
+    ],
+    "limits": [
+      "Linked Folly/system dependencies use existing builds.",
+      "LeakSanitizer disabled consistently with inherited scenarios retaining uncertain DMA resources; new timer-fd and retirement assertions are explicit.",
+      "No real device, ThreadSanitizer or target performance claim."
+    ]
+  },
+  "assembly": {
+    "scope": "Clang19 -O2 x86_64 isolated object comparison; machine instruction/lock presence is evidence for removed reference-count operations, not a runtime performance estimate or target AArch64 instruction count.",
+    "observations": {
+      "before-schedule": {
+        "machine_instructions": 181,
+        "lock_instructions": 2,
+        "artifact": "20261026-t-shared-timer/before-schedule.asm"
+      },
+      "after-schedule": {
+        "machine_instructions": 132,
+        "lock_instructions": 0,
+        "artifact": "20261026-t-shared-timer/after-schedule.asm"
+      },
+      "before-failPending": {
+        "machine_instructions": 99,
+        "lock_instructions": 1,
+        "artifact": "20261026-t-shared-timer/before-failPending.asm"
+      },
+      "after-failPending": {
+        "machine_instructions": 149,
+        "lock_instructions": 3,
+        "artifact": "20261026-t-shared-timer/after-failPending.asm"
+      }
+    },
+    "conclusion": "Normal schedule symbol now has zero lock-prefixed instructions; the failure-only keepalive moves into failPending. This does not remove timer syscalls or application-owned clock reads.",
+    "artifact_normalization": "Trailing whitespace removed from objdump text; instruction bytes and addresses unchanged."
+  },
+  "next_target": "Same new binary TCP/URMA selected small/multi control and narrow app/record only; compare client CPU/RPC, lifecycle endpoint CPU, QPS/RTT and timer activity. No gain inferred from local tests.",
+  "artifacts_sha256": {
+    "after-failPending.asm": "82df84325e88facf7d83e6f9f00158bddd227e7a4cb6a7c5552317398987fce9",
+    "after-schedule.asm": "6abd7444773a75fb714ecc8ebc19eabcabe57b14556ef3a74a2c78e98de6a49a",
+    "asan-ubsan-build-summary.json": "f7cca46b330ec96230c5ab4636bc44d4f00e3ca9b530bb29f396e1ff7fd494fa",
+    "asan-ubsan-commands.json": "a64d8a26da10da8c030662e964fc2b071e90385fb0f97ffb1d73c0994c8f99f5",
+    "asan-ubsan-test.log": "b44076bb610d5ee298332ed49b3e45d46de04d4cc3cb34699a975c663b41255c",
+    "before-compile.json": "a8c148381f46d217dccfdfb180d146c70a5f9a546b5c762301c59209ca799190",
+    "before-failPending.asm": "41494ec95e2ad15743a106ac31b22fe4ffe319ce8d27c50fc832fb1db9d5e5b6",
+    "before-schedule.asm": "a7a9af1b3adc7dbc7dfbea8b451b2007063bd0290d5c3c2104b4eef473cfb4df",
+    "rebuild-release.py": "974613e0812024b2b805b5856e8b612fd7bd23a61246ed639e4f2b0593d4aebe",
+    "rebuild-sanitizer.py": "31bb58d1c7cafa71fa216862d5caa038bd7f46660ece924b67c35b37419e45c8",
+    "release-build-summary.json": "eb5a72533b663794863ce5f034720a92b400df5aa0ea9a7da60b043c9d94b09a",
+    "release-commands.json": "4788c0c65ae3acaba43e70f962287205ed5579f27d04f4cd4e2c0a0120643485",
+    "release-test.log": "b44076bb610d5ee298332ed49b3e45d46de04d4cc3cb34699a975c663b41255c"
+  }
+}

@@ -1,0 +1,59 @@
+{
+  "compiler": "Debian clang version 19.1.7 (3+b1)",
+  "compile": [
+    {
+      "name": "Core",
+      "returncode": 0,
+      "seconds": 4.5068877509911545,
+      "log": "/tmp/fbthrift-t-shared-timer-20261026/release/Core.log"
+    },
+    {
+      "name": "ProcessMemoryPool",
+      "returncode": 0,
+      "seconds": 1.3811487220227718,
+      "log": "/tmp/fbthrift-t-shared-timer-20261026/release/ProcessMemoryPool.log"
+    },
+    {
+      "name": "ArenaMemory",
+      "returncode": 0,
+      "seconds": 1.5970173089881428,
+      "log": "/tmp/fbthrift-t-shared-timer-20261026/release/ArenaMemory.log"
+    },
+    {
+      "name": "UrmaAsyncTransport",
+      "returncode": 0,
+      "seconds": 7.327867211017292,
+      "log": "/tmp/fbthrift-t-shared-timer-20261026/release/UrmaAsyncTransport.log"
+    },
+    {
+      "name": "FakeProvider",
+      "returncode": 0,
+      "seconds": 1.3918582600308582,
+      "log": "/tmp/fbthrift-t-shared-timer-20261026/release/FakeProvider.log"
+    },
+    {
+      "name": "AsyncTransportTest",
+      "returncode": 0,
+      "seconds": 7.471193258010317,
+      "log": "/tmp/fbthrift-t-shared-timer-20261026/release/AsyncTransportTest.log"
+    }
+  ],
+  "link": {
+    "name": "link",
+    "returncode": 0,
+    "seconds": 0.0921803439850919,
+    "log": "/tmp/fbthrift-t-shared-timer-20261026/release/link.log"
+  },
+  "test": {
+    "argv": [
+      "/tmp/fbthrift-t-shared-timer-20261026/release/bin/urmalab_transport_test"
+    ],
+    "returncode": 0,
+    "seconds": 7.071051224018447,
+    "output": "38 AsyncTransport scenarios passed (fake provider)\n",
+    "environment": {
+      "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+    }
+  }
+}

@@ -84,6 +84,7 @@ DOCS = [
     "51-20261026-q-profile-and-candidate.md",
     "52-20261026-r-candidate-costs-and-reply-handoff.md",
     "53-20261026-s-spin-window-and-write-handoff.md",
+    "54-20261026-t-turn-budget-and-write-stages.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
@@ -303,7 +304,7 @@ with sync_playwright() as p:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>fbthrift 架构与组件性能分析</title><style>' + css + '</style>'
         '<aside><strong>fbthrift</strong><p>架构 · 流程 · 性能 · URMA<br>'
-        '2026 年 10 月 26 日<br>性能基线未验收 · S轮忙轮询与发送交接分析</p>' +
+        '2026 年 10 月 26 日<br>性能基线未验收 · T轮轮询预算与提交前后成本</p>' +
         "".join(navigation) + '</aside><main>' + "".join(sections) +
         '</main></html>'
     )

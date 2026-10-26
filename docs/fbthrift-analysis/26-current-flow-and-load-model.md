@@ -1,6 +1,15 @@
 # 当前处理流程、线程交接与负载模型
 
-最新实测为[53章S](53-20261026-s-spin-window-and-write-handoff.md)：1915新control为`0a13aad013`。
+最新实测为[54章T](54-20261026-t-turn-budget-and-write-stages.md)：2020目标`bb29b00d4d`已完成
+31标准功能、6候选功能、18control、2app和2新record。每turn的progress次数8→1在small使QPS+6.88%、
+client CPU/RPC−6.47%；multi使CPU/RPC−3.69%、P99−5.66%，同时QPS−1.65%。multi候选CPU/RPC仍高TCP56.26%。
+新app为multi turn8，首次给出同请求六段：URMA写段84.05µs由提交前59.14µs和提交后24.91µs组成，
+TCP为40.32+4.71µs；回复准备/交接分别1.41/83.30µs与1.09/105.84µs。不能将提交后叫作纯硬件时延。
+下一步[19.T](19-performance-diagnostics-workflow.md#t-selected-turn)只读补现record的全self/定点汇总，
+随后新制品31标准功能+4字节验证+12control，再做2对turn1 app，共49对。共享timer正常路径保活引用消减
+是新源码优化，目标收益待测；不重复turn8全矩阵。
+
+S历史见[53章](53-20261026-s-spin-window-and-write-handoff.md)：1915新control为`0a13aad013`。
 SEND64B/C64/K4、gather8的活跃窗口50→8µs，使client CPU/RPC中位3.893→3.309µs（−15.01%），
 吞吐约持平（179.18k→179.81k RPC/s）；C1/K1吞吐却下降39.40%，不能全局采用8µs。
 新app已把回复准备与交接分开，TCP/SG8准备1.126/1.390µs、交接106.562/95.649µs，
@@ -337,7 +346,20 @@ S另把Native SGE改为校验后一次完整构造，并省去private Core::writ
 `LogRequestSampleCallback`记录自身IO线程快照的`writeSubmitted`；支持的同样本必须满足
 `writeBegin <= writeSubmitted <= writeEnd`，两段逐样本之和等于原写段。
 FD batch拆成多个write而回调在最后一段，当前不观测整条消息的提交时间，明确计missing。
-1915制品没有新字段；重打印不能补齐，需用新制品app轮校验`server_local.write_split`覆盖与守恒。
+1915制品没有新字段，不能通过重打印补齐；2020新app已覆盖，TCP2826/URMA3097条server样本均有序、无缺失/丢弃。
+
+```text
+2020 multi、turn8；同端同请求均值，单位µs：
+                      readEnd → processBegin → replyReady → processEnd → writeBegin → writeSubmitted → writeEnd
+TCP 相邻区间              3.728         1.094        105.844        1.375        40.315             4.706
+URMA 相邻区间             3.760         1.405         83.297        1.412        59.142            24.907
+TCP 合计157.062；URMA合计173.924。相邻差可相加，P99不可相加；不能与client RTT作差推网络。
+```
+
+普通`WriteBatcher`的interval=0仍用`runInLoop(this,true)`，并非立即提交；flush与URMA drive共享
+EventBase的loop callback顺序。reply queue的`maxReadAtOnce=0`处理进入drive时的快照，
+不无限消费其后到来的任务。两处共同形成用户态等待的候选来源，但不能用独立EventBase均值相减求队列时间。
+现app没有turn1，需下一轮验证其六段变化；本轮writeSubmitted前后界限已经足够，不再增加未定义残差。
 
 ## 8. 旧热点在当前流程中的位置
 

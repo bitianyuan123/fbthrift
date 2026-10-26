@@ -1,0 +1,95 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "base_commit": "d87458d439d26447901d05b062f9e1cae25fc48c",
+  "status": "passed_local_software_TCP_target_performance_pending",
+  "scope": "Local x86_64 software and TCP; no Native URMA target access or deployment this turn",
+  "target_evidence": "../evidence/20261026-t-results.json",
+  "tests": {
+    "lab_python": {
+      "status": "passed",
+      "tests": 637,
+      "elapsed_seconds": 19.066,
+      "summary": "20261026-t-integration/python-summary.txt"
+    },
+    "evidence": {
+      "tests": 22,
+      "exact_reproduction": true,
+      "manifest": "20261026-t-results/manifest.json"
+    },
+    "fulltree": {
+      "status": "passed",
+      "targets": [
+        "fbthrift_transport_lab_client",
+        "fbthrift_transport_lab_server",
+        "urmalab_transport_test"
+      ],
+      "build": "/root/redis_dev/.build-fbthrift-lab/build",
+      "jobs": 2,
+      "steps_reported": 7,
+      "summary": "20261026-t-integration/fullbuild-summary.txt",
+      "note": "BUILD_TESTING=false;test binary invoked directly"
+    },
+    "adapter": {
+      "status": "passed",
+      "scenarios": 38,
+      "log": "20261026-t-integration/transport.log"
+    },
+    "TCP": {
+      "status": "passed",
+      "checks": 15,
+      "log": "20261026-t-integration/tcp-smoke.json"
+    },
+    "independent_adapter_ASAN_UBSAN": "20261026-t-shared-timer.json",
+    "guide_syntax": "20261026-t-integration/guide-syntax.json",
+    "documentation": {
+      "status": "passed",
+      "summary": "20261026-t-integration/documentation.json",
+      "local_links_checked": 1444,
+      "diagrams": 42,
+      "broken_links": 0,
+      "browser_errors": 0
+    }
+  },
+  "binary_sha256": {
+    "fbthrift_transport_lab_client": "256f68544454723e95e3bf7ace068e52941b25174c2d90dd2bf4b5e3a913b000",
+    "fbthrift_transport_lab_server": "efcf32c38a0e8d2e18da1c069d018835957d5163a615fdb293e910aeae4929c8",
+    "urmalab_transport_test": "4a5a2f53201368dd2eb929978d0127ac0d7979e0ee35dab125139f5917c05684"
+  },
+  "review": {
+    "independent_reviewers": [
+      "p_measurement",
+      "n_terminal_fix",
+      "p_batching"
+    ],
+    "boundaries": [
+      "Shared timer regular schedule has owning transport; failure and FD/continuation callbacks retain strong guards",
+      "Same-server CallTimestamps partition validated; cross-host proc versus client business-window alignment unverified",
+      "Profile sums self rows for one denominator; unknown, truncated reads and overlapping filter groups remain explicit",
+      "No target speedup claimed for new timer ownership change; turn1 throughput regression remains recorded"
+    ]
+  },
+  "target_pending": [
+    "47new-artifact functional/control pairs",
+    "2multi same-artifact TCP/turn1 app pairs",
+    "Existing bb29b00 record read-only exact-cost expansion",
+    "Remaining CPU,capacity,SDKvariance and final whole-workload acceptance"
+  ],
+  "source_sha256": {
+    "docs/fbthrift-analysis/build_report.py": "40c97749ee92e29b39bf52303f23ee618fe9e185487ca2e1876b4edf75ab0557",
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "26a3d3a967438dc82e1aa3115aa78fa20fcbb6071cf772640157e1708a10f1a3",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "e122691d02eec7381bae0e830ab3dfe99f9a52928d04bb5b01f83f361f796e1f",
+    "tools/fbthrift-lab/convergence_workflow.py": "7157824a234f555375e40e469939d82152f7513331f970e87ba2dcd5bdd5d69e",
+    "tools/fbthrift-lab/profile_terminal.py": "9794b9b2358da42af5ec96b83ed320a55f9149e89e70fdba7d1db84a2c62ebbf",
+    "tools/fbthrift-lab/tests/test_convergence_workflow.py": "514be0f2518756c83245191d111554ae520a416aafdb6683e796661a66654109",
+    "tools/fbthrift-lab/tests/test_profile_terminal.py": "572c4decbe926d26e993443aa67965f993c25b595d8099c42eb3127d282483d4"
+  },
+  "artifacts_sha256": {
+    "documentation.json": "e6960a38d893e28e30b40637c6542c1cac00b44d40c2b5eb7e673567cbb50f7e",
+    "fullbuild-summary.txt": "cd794cdb88d5039b1b2401ae16c52399d1a2897ad806b936978bdd0f101b2dad",
+    "guide-syntax.json": "55572cefe32c622c2598c1e46057ac43a92d3097107b2d4491231defd3dd9ae5",
+    "python-summary.txt": "2314ea00fbc9cc2bafd45698f64751944f9a29892c0cbac071b9d358ef56dc8c",
+    "tcp-smoke.json": "9c28e77a694b0a8ee4450230c5e0040ee112a3b48687d5217c554dff64b36686",
+    "transport.log": "b44076bb610d5ee298332ed49b3e45d46de04d4cc3cb34699a975c663b41255c"
+  }
+}

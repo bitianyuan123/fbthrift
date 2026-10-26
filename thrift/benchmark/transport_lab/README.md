@@ -8,7 +8,25 @@
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
-## 2026-10-26 S：按负载选择轮询窗口，继续拆分写段
+## 2026-10-26 T：保留选定配置，只补定点证据
+
+[2020结果54](../../../docs/fbthrift-analysis/54-20261026-t-turn-budget-and-write-stages.md)的`bb29b00d4d`制品完成
+31标准功能、6候选功能、18control、2app、2record，共59对，所有打印页已续完。
+small的50µs窗口下每轮progress8→1，使QPS48,824→52,183、client CPU/RPC20.426→19.104µs。
+multi的8µs窗口下，同一修改使QPS181,585→178,580、CPU/RPC3.319→3.196µs、P99434.175→409.599µs。
+multi仍比同制品TCP多56.26% client CPU/RPC，不能因功能通过或归档完成而标记性能验收。
+
+新app仍为multi turn8。TCP/URMA的write段分别为`40.315+4.706`与`59.142+24.907`µs，
+即入WriteBatcher→实际提交前、实际提交前→完成回调。完整六段来自同请求server样本，
+不能拿这些turn8数值证明turn1已减少了某一段。两端新字段全部有效，旧文件缺失不能补零。
+
+下一步[19.T](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#t-selected-turn)：
+先只读现有record，按符号字面filter和全self汇总打印，不重新record或decode；
+新制品仅31标准功能+4候选字节验证+12交错control，再做multi TCP/turn1两对app，共49对。
+small仍50µs、multi仍8µs，选定`--urma_polls_per_turn=1`；不重复turn8、SG12、RX yield或全景。
+本轮共享timer只消减正常schedule/armNext的保活引用操作，错误与事件回调继续保活，目标收益待这次复测。
+
+## 2026-10-26 S历史：按负载选择轮询窗口，继续拆分写段
 
 [1915结果53](../../../docs/fbthrift-analysis/53-20261026-s-spin-window-and-write-handoff.md)的新control/app为
 `0a13aad013`，日志开头还补印了旧R app，读取时必须按运行目录和制品区分。
@@ -426,8 +444,10 @@ write_begin_to_write_submitted + write_submitted_to_write_end
 两段均为墙钟，不能将第二段标成纯网络或DMA时间，P99也不能相加。
 FD批次会拆成多个transport write，回调跟随最后一段，当前保留该路径missing；旧记录无字段或0也计missing。
 必须另查`write_split`覆盖、顺序和守恒，原五点`complete=true`不能证明新字段完整。
-1915制品未包含这一观测，需按[19.S](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#s-io-turn)
-构建部署后采集app，不能通过重打印补齐。Native元数据优化、轮询次数候选和采样开销也不能混作同一个收益。
+1915制品未包含这一观测，不能通过重打印补齐；2020新app已经覆盖TCP2826/URMA3097条server样本，
+均有序、无missing/invalid/drop，六段可按同样本相加。该app是turn8，
+下一轮按[19.T](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#t-selected-turn)采turn1两对app。
+Native元数据优化、轮询次数候选和采样开销不能混作同一个收益。
 
 ### 公平比较时固定什么、报告什么
 

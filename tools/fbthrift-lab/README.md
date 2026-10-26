@@ -2,14 +2,19 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-1915已完成65对及所需打印；当前按[指南S](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#s-io-turn)
-构建新制品，通过同一SHA的31项标准功能，再运行`io-turn`的6项字节验证和18次交错control。
-small保留50µs、multi选8µs active上限，各自只比较每owner回调允许progress次数8/1，25µs预算与每progress64CQE上限不变。
-随后两臂app读取同请求writeSubmitted新拆分，两臂record定位剩余CPU差距；合计59对，不重采全景BPF。
-multi8µs比SG8降低CPU/RPC约15.01%，仍比TCP高59.46%；C1吞吐退化不全局推广。SDK SEND64稳定性调查独立保留。
+2020已完成59对及所需打印；当前按[指南T](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#t-selected-turn)
+先只读展开旧record的Core/provider/clock/timer函数和全self权重，再验证共享timer正常排队的引用计数消除。
+新`selected-turn`沿用small50µs/multi8µs，URMA每次owner回调只允许1次progress；先31标准功能，再4候选字节验证和12control，
+后续2app，共49对。旧turn8/1对照完整，不再重采；保留multi turn1吞吐−1.65%的代价，CPU/RPC仍比TCP高56.26%。
+SDK SEND64稳定性和最终全负载/容量验证独立保留，L归档不是性能验收。
+
+`profile_terminal.py`新增`perf_self_totals`：所有解析到的self行先汇总再做Top/TID筛选，保留单事件原百分比、DSO与未解析地址权重。
+字面filter分别汇总且给出去重union，组间可重叠不能相加；Children永远不求和。不重新归一，也不把百分比当业务窗CPU时间。
+读取截断/坏行/无事件名保留partial或unavailable，最多12个DSO，长DSO名称不合并，未匹配不代表零成本。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
+| `convergence_workflow.py CONTROL_PLAN --phase selected-turn --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 两工作点TCP与已测SG8-turn1，同版制品/实际窗口/turn预算校验 | `--execute`先4项字节验证再12次交错control；后续app只选两个已有条件 |
 | `convergence_workflow.py CONTROL_PLAN --phase io-turn --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；small50µs/multi8µs各自TCP/SG8-turn8/SG8-turn1；实际active/min/polls_per_turn/poll_turn_ns双端校验 | `--execute`先6项字节验证再18项交错control，默认有限双端CPU打印 |
 | `convergence_workflow.py CONTROL_PLAN --phase cpu-candidates --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；TCP/SG8/SG12/SG8-spin8us两点，每臂yield关闭；实际双端active/min字段校验 | `--execute`先8项功能再24项交错control，默认有限双端CPU打印；SGE不足直接失败 |
 | `convergence_supplement.py ROOT --app-directory APP --section app --section app-threads --section app-cpu` | 已存独立处理器/执行器/事件循环、线程与CPU；每节2页×32KiB，可按节续页 | 否；新同请求拆分仍由app业务`--print-existing`续页，不能用本工具替代 |

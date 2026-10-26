@@ -1,0 +1,10 @@
+COMMAND: cmake --build /root/redis_dev/.build-fbthrift-lab/build --target fbthrift_transport_lab_client fbthrift_transport_lab_server urmalab_transport_test -j 2
+Exit: 0 (unified exec session36333)
+Full local log SHA256: 2394d0a9e4f2a8ba42ef95680d3833aea0996c2a47c4a31dfd9b8c59f8139828
+[0/2] Re-checking globbed directories...
+[1/7] Building CXX object thrift/transport/urmalab/CMakeFiles/fbthrift_urmalab_transport.dir/UrmaAsyncTransport.cpp.o
+[2/7] Linking CXX static library lib/libfbthrift_urmalab_transport.a
+[3/7] Linking CXX executable bin/fbthrift_transport_lab_server
+[4/7] Linking CXX executable bin/fbthrift_transport_lab_client
+[5/7] Building CXX object thrift/transport/urmalab/CMakeFiles/urmalab_transport_test.dir/tests/AsyncTransportTest.cpp.o
+[6/7] Linking CXX executable bin/urmalab_transport_test

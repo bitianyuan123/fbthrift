@@ -6,9 +6,9 @@
 [48章](48-20261026-baseline-v1-and-bottlenecks.md)中的“RPC v1冻结”仅指L48次历史结果归档，
 不能替代性能验收。原始JSON与校验器保留用于复算，不删除或改写原测量；
 `baseline_v1.py --check`成功仅表示归档一致，不表示本章任何性能门槛通过。
-当前判定保存在[验收状态](performance-baseline-acceptance.json)。最新S目标结果见[53章](53-20261026-s-spin-window-and-write-handoff.md)：
-SG8加8µs窗口在multi的client CPU/RPC仍约TCP的1.59倍；C1使用同样窗口会降低吞吐39.40%，不能全局推广。
-回复准备与IO交接已有同请求拆分，写段及剩余CPU归因仍待新仪表和定点热点。基线继续未验收。
+当前判定保存在[验收状态](performance-baseline-acceptance.json)。最新T结果见[54章](54-20261026-t-turn-budget-and-write-stages.md)：
+multi turn1的client CPU/RPC仍约TCP的1.56倍，并以约1.65%吞吐换取CPU与P99改善；C1仍近一核。
+同请求写段已拆出提交前/后，当前app是turn8，不能拿来证明turn1阶段改善。四端record有效，剩余成本与容量范围继续收敛，基线未验收。
 
 ## 1. 什么情况下才能称为首版性能基线
 
@@ -49,7 +49,7 @@ performance_baseline_accepted = all([
 
 下表保留L–N问题来源；不能将L的44.9%写成最新SG8成绩，也不能继续把已完成的P至R打印列为待补。
 P的SG8收益见[50章](50-20261026-p-results-and-convergence.md)，S已完成65对：multi相对TCP吞吐+7.97%、平均RTT−11.02%，
-client CPU/RPC仍+59.46%；新判定与余项见[53章](53-20261026-s-spin-window-and-write-handoff.md)。下表历史机制用于说明调查来源，不覆盖最新逐项状态。
+client CPU/RPC仍+59.46%。T继续以turn1降至+56.26%，但有吞吐代价，见[54章](54-20261026-t-turn-budget-and-write-stages.md)。下表历史机制用于说明调查来源，不覆盖最新逐项状态。
 
 | 项目 | 证据 | 当前判定 / 下一项因果证据 |
 |---|---|---|

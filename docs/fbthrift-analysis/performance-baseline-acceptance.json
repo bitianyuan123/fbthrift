@@ -11,28 +11,28 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261026/1915-012",
-  "new_target_executions_this_revision": 65,
+  "latest_target_source": "../../tmp_log/20261026/2020-013",
+  "new_target_executions_this_revision": 59,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "S0a13aad31standard_plus8candidate_passed_new_native_writeSubmitted_target_pending",
-    "same_artifact_tcp_urma_comparison_complete": "S24interleaved_control_and2app_complete_final_scope_pending",
+    "functional_and_resource_lifetime_passed": "Tbb29b00_31standard_plus6candidate_passed_latest_timer_targetpending",
+    "same_artifact_tcp_urma_comparison_complete": "T18interleavedcontrol_plus2app2record_complete_finalscope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "S_same_request_replyReady_measured_write_begin_to_end_still_contains_batcher_new_writeSubmitted_pending",
-    "cpu_memory_scheduling_network_costs_accounted": "S24control_dual_endpoint_lifetime_CPU_complete_no_new_record_PMU_BPF_aligned_server_CPU_capacity_device_pending",
+    "request_and_local_stage_latency_accounted": "Tturn8_same_request_replyReady_andwriteSubmitted_partitions_measured_turn1stages_andremainingpath_pending",
+    "cpu_memory_scheduling_network_costs_accounted": "T18control_dual_endpoint_lifetime_CPU_andturn8record_available_completefunctionaggregation_alignedserverCPU_capacitydevice_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "S multi SG8-spin8us clientCPU/RPC3.308616us remains59.46percent above same-artifactTCP2.074843us;15.01percent improvement vsSG8 does not close URMA CPU cost",
-    "S small active50to8us decreasesQPS39.40percent and increasesmeanRTT69.35percent;global8us default rejected,small50us still highCPU",
-    "S SG12 lowers WR/Part but multiCPU/RPC improves only0.70percent;tailCQE/post and predominantly empty polling remain;no unproved selective-completion removal",
-    "S same-request replyReady proves preparationTCP/SG8 1.126/1.390us and handoff106.562/95.649us;write43.424/70.784us still includesbatcher;newwriteSubmitted and io-turn candidate target pending",
-    "New Native SGE and private txSafe optimization locally validated only;no targetgain for these patches",
-    "SDK SEND64 historical10.71x variance and device capacity remain unexplained",
-    "Dual-endpoint aligned resource costs,network/device scope and saturation curves incomplete;finalcandidate full-workload retest pending"
+    "Tmulti turn1clientCPU/RPC3.196214us remains56.26percent above same-artifactTCP2.045511us;3.69percent reduction vsturn8 doesnotcloseURMAcost",
+    "Tsmall turn1CPU/RPC-6.47percent comeswithQPS+6.88percent andapproximately0.997business-window cores;noCPUcore saving established",
+    "Tturn1 cutsproviderpolls approximately53.7percent multi butclienttimer_settimeonly0.24percent;systemCPU/RPCincreases andeventloop/SDK costsremain",
+    "Tturn8 same-request writebeforeSubmittedTCP/URMA40.315/59.142us andafterSubmitted4.706/24.907us;turn1appmissing;handoffandcompletionwaitnotpuredevicecost",
+    "New SharedPollTimer ownership optimization locallyvalidatedonly;targetgainpending",
+    "SDK SEND64 historical10.71xvariance anddevicecapacityremainunexplained",
+    "Dual-endpoint aligned resourcecosts,network/device scopeandsaturationcurvesincomplete;finalcandidate fullworkloadretestpending"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -45,17 +45,17 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "runtime": "0a13aad013f9c9b7197cc279ca1433004e345071",
-    "runtime_scope": "server source clean;bothbinarySHAs recorded;client checkout notprinted",
-    "server_sha256": "d9b9ec4e1949a3211636402523d381d1f1c480955e5cd1dcf86ef3d674deae19",
-    "client_sha256": "6083f32aee07eb9c72abcc6e2acdd30318a09bcad0de2c8f79e4202b8081d180",
-    "arm": "SEND64 multi shared fixed10us gather8 active8us min8us yield0 pollsPerTurn8",
+    "runtime": "bb29b00d4d4012701a2ebb61d14460d2338a9964",
+    "runtime_scope": "server sourceclean;bothbinarySHAs recorded;clientcheckoutnotprinted",
+    "server_sha256": "7b990e0e74493f36760c7ee8b4325ad352c3e67fe122b6d765eaf6920e87175f",
+    "client_sha256": "83a41594e7481f7f637da0096752211f30a18c150569fa0988f0553a9ee8a937",
+    "arm": "SEND64 multi sharedfixed10us gather8active8usmin8usyield0pollsPerTurn1;smallactive50us",
     "role": "measured_convergence_candidate_not_final",
-    "qps": 179805.6,
-    "client_cpu_ns_per_rpc": 3308.615756380151,
-    "scope": "3same-artifact interleaved repeats;small keepsactive50us;S app is50us,not8us;newmetadata/writeSubmitted changes targetpending"
+    "qps": 178580.4,
+    "client_cpu_ns_per_rpc": 3196.213768886918,
+    "scope": "3sameartifact interleavedcontrol repeats; Tapp/record areturn8,notturn1;newtimerchange targetpending"
   },
-  "latest_analysis": "53-20261026-s-spin-window-and-write-handoff.md",
+  "latest_analysis": "54-20261026-t-turn-budget-and-write-stages.md",
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
     "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
@@ -65,13 +65,10 @@
     "Dual-endpoint current-candidate CPU/system accounting and saturation curves incomplete; local empty-progress optimization and instrumentation require target revalidation"
   ],
   "supplemental_record_comparison": {
-    "tcp_client_cpu_us_per_rpc": 2.111433642,
-    "gather8_client_cpu_us_per_rpc": 4.09156824,
-    "qps_change_percent": 7.32976,
-    "mean_rtt_change_percent": -10.66996,
-    "cpu_per_rpc_change_percent": 93.78152,
-    "scope": "one profiled run per arm; not repeatability or tail acceptance",
-    "source": "evidence/20261026-q-results.json"
+    "source": "evidence/20261026-t-results.json",
+    "tcp_client_cpu_us_per_rpc": 2.062969901614754,
+    "gather8_spin8us_client_cpu_us_per_rpc": 3.422575988264523,
+    "scope": "Tbb29b00oneprofiledrunperarm;URMAturn8,notturn1;no repeatability or tailacceptance"
   },
   "historical_blocking_findings_before_R_results": [
     "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
@@ -114,16 +111,75 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261026-s-integration.json",
+  "validation": "validation/20261026-t-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#s-io-turn",
+    "guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
+    "read_only_first": "Saved Tturn8record filterandcomplete self-tableaggregation; no newcaptureforprinting",
     "standard_functional_pairs": 31,
-    "candidate_functional_pairs": 6,
-    "control_pairs": 18,
-    "total_before_diagnostics": 55,
+    "candidate_functional_pairs": 4,
+    "control_pairs": 12,
+    "total_before_diagnostics": 47,
     "app_pairs": 2,
-    "record_pairs": 2,
-    "total_with_diagnostics": 59,
-    "comparison": "smallactive50us/multiactive8us;gather8progresscallsperturn8vs1;Core64CQEboundunchanged"
+    "record_pairs": 0,
+    "total_with_diagnostics": 49,
+    "automatic_record_or_BPF": false,
+    "comparison": "sameartifactTCPvsselectedturn1smallactive50us/multiactive8us;2appmultiTCPvsturn1"
+  },
+  "historical_before_T": {
+    "latest_target_source": "../../tmp_log/20261026/1915-012",
+    "new_target_executions_this_revision": 65,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "S0a13aad31standard_plus8candidate_passed_new_native_writeSubmitted_target_pending",
+      "same_artifact_tcp_urma_comparison_complete": "S24interleaved_control_and2app_complete_final_scope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "S_same_request_replyReady_measured_write_begin_to_end_still_contains_batcher_new_writeSubmitted_pending",
+      "cpu_memory_scheduling_network_costs_accounted": "S24control_dual_endpoint_lifetime_CPU_complete_no_new_record_PMU_BPF_aligned_server_CPU_capacity_device_pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "S multi SG8-spin8us clientCPU/RPC3.308616us remains59.46percent above same-artifactTCP2.074843us;15.01percent improvement vsSG8 does not close URMA CPU cost",
+      "S small active50to8us decreasesQPS39.40percent and increasesmeanRTT69.35percent;global8us default rejected,small50us still highCPU",
+      "S SG12 lowers WR/Part but multiCPU/RPC improves only0.70percent;tailCQE/post and predominantly empty polling remain;no unproved selective-completion removal",
+      "S same-request replyReady proves preparationTCP/SG8 1.126/1.390us and handoff106.562/95.649us;write43.424/70.784us still includesbatcher;newwriteSubmitted and io-turn candidate target pending",
+      "New Native SGE and private txSafe optimization locally validated only;no targetgain for these patches",
+      "SDK SEND64 historical10.71x variance and device capacity remain unexplained",
+      "Dual-endpoint aligned resource costs,network/device scope and saturation curves incomplete;finalcandidate full-workload retest pending"
+    ],
+    "current_candidate": {
+      "runtime": "0a13aad013f9c9b7197cc279ca1433004e345071",
+      "runtime_scope": "server source clean;bothbinarySHAs recorded;client checkout notprinted",
+      "server_sha256": "d9b9ec4e1949a3211636402523d381d1f1c480955e5cd1dcf86ef3d674deae19",
+      "client_sha256": "6083f32aee07eb9c72abcc6e2acdd30318a09bcad0de2c8f79e4202b8081d180",
+      "arm": "SEND64 multi shared fixed10us gather8 active8us min8us yield0 pollsPerTurn8",
+      "role": "measured_convergence_candidate_not_final",
+      "qps": 179805.6,
+      "client_cpu_ns_per_rpc": 3308.615756380151,
+      "scope": "3same-artifact interleaved repeats;small keepsactive50us;S app is50us,not8us;newmetadata/writeSubmitted changes targetpending"
+    },
+    "latest_analysis": "53-20261026-s-spin-window-and-write-handoff.md",
+    "validation": "validation/20261026-s-integration.json",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#s-io-turn",
+      "standard_functional_pairs": 31,
+      "candidate_functional_pairs": 6,
+      "control_pairs": 18,
+      "total_before_diagnostics": 55,
+      "app_pairs": 2,
+      "record_pairs": 2,
+      "total_with_diagnostics": 59,
+      "comparison": "smallactive50us/multiactive8us;gather8progresscallsperturn8vs1;Core64CQEboundunchanged"
+    },
+    "supplemental_record_comparison": {
+      "tcp_client_cpu_us_per_rpc": 2.111433642,
+      "gather8_client_cpu_us_per_rpc": 4.09156824,
+      "qps_change_percent": 7.32976,
+      "mean_rtt_change_percent": -10.66996,
+      "cpu_per_rpc_change_percent": 93.78152,
+      "scope": "one profiled run per arm; not repeatability or tail acceptance",
+      "source": "evidence/20261026-q-results.json"
+    }
   }
 }

@@ -4,6 +4,7 @@
 #include <iostream>
 #include <thread>
 #include <filesystem>
+#include <fcntl.h>
 #include <sys/eventfd.h>
 #include <folly/init/Init.h>
 #include "FakeProvider.h"
@@ -1158,6 +1159,128 @@ uint64_t dueContinuations(const Pair& pair) {
   return pair.left->pollTimerCounters().dueContinuations +
       pair.right->pollTimerCounters().dueContinuations;
 }
+void sharedTimerRepeatedScheduleCancelKeepsProgress() {
+  const auto initialFds = liveTimerFds();
+  Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(1000000000));
+  pair.tick();
+  const auto leftWaits = pair.left->pollingCounters().timerWaits;
+  const auto rightWaits = pair.right->pollingCounters().timerWaits;
+  for (unsigned i = 0; i < 128; ++i) {
+    // Local work cancels each logical deadline, then the empty drive must
+    // queue it again. The earlier physical deadline remains valid.
+    pair.left->setReadCB(nullptr);
+    pair.right->setReadCB(nullptr);
+    pair.tick();
+  }
+  REQUIRE(pair.left->pollingCounters().timerWaits >= leftWaits + 128);
+  REQUIRE(pair.right->pollingCounters().timerWaits >= rightWaits + 128);
+  REQUIRE(liveTimerFds() == initialFds + 1);
+  Reader reader;
+  Writer writer;
+  pair.right->setReadCB(&reader);
+  pair.left->write(&writer, "after-cancel", 12);
+  pair.tick();
+  REQUIRE(writer.success == 1 && !writer.errors);
+  REQUIRE(reader.bytes == "after-cancel");
+  pair.left->closeNow(); pair.right->closeNow();
+  pair.left.reset(); pair.right.reset();
+  REQUIRE(liveTimerFds() == initialFds);
+}
+void sharedTimerArmFailureCanDestroyOwners() {
+  for (bool destroyAll : {false, true}) {
+    folly::EventBase evb;
+    const auto initialFds = liveTimerFds();
+    std::vector<int> previousTimers;
+    for (const auto& file : std::filesystem::directory_iterator("/proc/self/fd")) {
+      std::error_code error;
+      if (std::filesystem::read_symlink(file, error) == "anon_inode:[timerfd]" &&
+          !error)
+        previousTimers.push_back(std::stoi(file.path().filename().string()));
+    }
+    std::vector<std::unique_ptr<Pair>> pairs;
+    for (unsigned i = 0; i < 3; ++i)
+      pairs.push_back(std::make_unique<Pair>(
+          Config{8, 8, 1024, 8}, sharedTimerConfig(5000000000), &evb));
+    pairs.front()->tick(); // Six existing pending nodes share one kernel arm.
+    pairs.push_back(std::make_unique<Pair>(
+        Config{8, 8, 1024, 8}, sharedTimerConfig(10000000), &evb));
+    std::vector<std::shared_ptr<RetirementService>> retirements;
+    for (const auto& pair : pairs) retirements.push_back(pair->retirement);
+    unsigned errors = 0;
+    struct DestroyReader : Reader {
+      UrmaAsyncTransport::UniquePtr* owner{nullptr};
+      std::vector<std::unique_ptr<Pair>>* pairs{nullptr};
+      unsigned* total{nullptr};
+      bool all{false};
+      void readErr(const folly::AsyncSocketException& error) noexcept override {
+        Reader::readErr(error);
+        ++*total;
+        if (all) {
+          for (auto& pair : *pairs) {
+            pair->left->closeNow(); pair->right->closeNow();
+          }
+          pairs->clear();
+        } else {
+          // Drop the timer's strong owner inside the error callback, even
+          // though a transport DestructorGuard still protects the object.
+          (*owner)->closeNow();
+          owner->reset();
+        }
+      }
+    } readers[8];
+    unsigned next = 0;
+    for (auto& pair : pairs) {
+      for (auto* owner : {&pair->left, &pair->right}) {
+        auto& reader = readers[next++];
+        reader.owner = owner;
+        reader.pairs = &pairs;
+        reader.total = &errors;
+        reader.all = destroyAll;
+        (*owner)->setReadCB(&reader);
+      }
+    }
+    // Keep the numeric fd valid but replace its timer object. The next earlier
+    // arm deterministically fails with EINVAL, without a production test hook
+    // or relying on an invalid fd being reused by another thread.
+    int timer = -1;
+    for (const auto& file : std::filesystem::directory_iterator("/proc/self/fd")) {
+      std::error_code error;
+      if (std::filesystem::read_symlink(file, error) != "anon_inode:[timerfd]" ||
+          error) continue;
+      const int fd = std::stoi(file.path().filename().string());
+      if (std::find(previousTimers.begin(), previousTimers.end(), fd) ==
+          previousTimers.end()) {
+        REQUIRE(timer == -1);
+        timer = fd;
+      }
+    }
+    REQUIRE(timer >= 0);
+    const int replacement = eventfd(0, EFD_NONBLOCK | EFD_CLOEXEC);
+    REQUIRE(replacement >= 0 && dup2(replacement, timer) == timer);
+    REQUIRE(close(replacement) == 0);
+    for (unsigned i = 0; i < 8; ++i) evb.loopOnce(EVLOOP_NONBLOCK);
+    REQUIRE(errors == (destroyAll ? 1 : 8));
+    if (!destroyAll) {
+      for (const auto& pair : pairs) REQUIRE(!pair->left && !pair->right);
+      pairs.clear();
+    }
+    REQUIRE(pairs.empty() && liveTimerFds() == initialFds);
+    REQUIRE(fcntl(timer, F_GETFD) == -1 && errno == EBADF);
+    evb.loopOnce(EVLOOP_NONBLOCK); // No queued timer/transport callback survives.
+    const auto deadline =
+        std::chrono::steady_clock::now() + std::chrono::seconds(1);
+    for (const auto& retirement : retirements) {
+      while (retirement->quarantined() &&
+             std::chrono::steady_clock::now() < deadline)
+        std::this_thread::yield();
+      REQUIRE(retirement->quarantined() == 0);
+      const auto first = retirement->reserve();
+      const auto second = retirement->reserve();
+      retirement->releaseReservation(first);
+      retirement->releaseReservation(second);
+    }
+  }
+}
 void sharedTimersBatchAndReleaseLastFd() {
   for (bool shared : {false, true}) {
     const auto initialFds = liveTimerFds();
@@ -1421,6 +1544,8 @@ int main(int argc, char** argv) {
   reentrantWorkSurvivesLastEmptyPoll();
   readWriteAndBufferCallbacksCanSubmitWork();
   sharedTimersBatchAndReleaseLastFd();
+  sharedTimerRepeatedScheduleCancelKeepsProgress();
+  sharedTimerArmFailureCanDestroyOwners();
   sharedTimerCancellationDoesNotDispatchEarly();
   sharedTimerBatchBudgetAndEarlierInsertion();
   sharedTimerContinuationCancellationAndMigration();
@@ -1428,5 +1553,5 @@ int main(int argc, char** argv) {
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "36 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "38 AsyncTransport scenarios passed (fake provider)\n";
 }
