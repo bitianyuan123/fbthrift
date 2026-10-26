@@ -40,6 +40,35 @@ class SdkWorkflowTests(unittest.TestCase):
     def bind_plan(self):
         return sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out', bind_check=True)
 
+    def default_order_plan(self):
+        return sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out',
+                             order_policy='tool-default')
+
+    def test_tool_default_changes_only_order_option_in_all_18_conditions(self):
+        original, changed = self.plan(), self.default_order_plan()
+        self.assertEqual(original['order_policy'], 'explicit-ol')
+        self.assertEqual(changed['order_policy'], 'tool-default')
+        self.assertEqual(changed['order_contract']['effective_default_order'], 'unknown')
+        self.assertEqual(len(changed['cases']), 18)
+        for left, right in zip(original['cases'], changed['cases']):
+            self.assertEqual(right['order_policy'], 'tool-default')
+            for role in ('server', 'client'):
+                argv = list(left['argv'][role])
+                at = argv.index('--order_type')
+                self.assertEqual(argv[at + 1], '3')
+                del argv[at:at + 2]
+                self.assertEqual(argv, right['argv'][role])
+                self.assertEqual(argv[argv.index('-I') + 1], '0')
+            self.assertEqual({key: value for key, value in left.items() if key not in ('argv', 'order_policy')},
+                             {key: value for key, value in right.items() if key not in ('argv', 'order_policy')})
+
+    def test_fixed_bind_variants_reject_tool_default_override(self):
+        with self.assertRaisesRegex(ValueError, 'fixed diagnostic variants'):
+            sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out',
+                          bind_check=True, order_policy='tool-default')
+        with self.assertRaisesRegex(ValueError, 'order policy must'):
+            sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out', order_policy='guess')
+
     def test_bind_variants_are_exactly_three_gated_configurations(self):
         plan = self.bind_plan()
         self.assertEqual(plan['kind'], 'urma_sdk_bind_check')
@@ -265,6 +294,48 @@ class SdkWorkflowTests(unittest.TestCase):
         result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
         self.assertTrue(all('failure_journal' not in endpoint for endpoint in result['endpoints'].values()))
 
+    def test_default_order_failure_collects_journal_only_after_both_stops(self):
+        factory, created = self.fake_host({'exit': True, 'stderr': b'Failed to bind jetty: 0!\n'})
+        original = factory.rpc
+        observed = []
+        def checked(host, op, **kwargs):
+            if op == 'child_journal':
+                self.assertTrue(all(item.stopped for item in created))
+                self.assertFalse(host.closed)
+                self.assertEqual(kwargs['rpc_timeout'], 10)
+                observed.append(host.role)
+            return original(host, op, **kwargs)
+        factory.rpc = checked
+        plan = self.default_order_plan()
+        result = sdk.execute_pair(plan, plan['cases'][0], self.root, factory)
+        self.assertEqual(observed, ['server', 'client'])
+        self.assertEqual(result['failure_stage'], 'bind_jetty')
+        self.assertIn('perftest endpoint returned nonzero', result['error'])
+        self.assertTrue(all(endpoint['failure_journal']['status'] == 'empty'
+                            for endpoint in result['endpoints'].values()))
+
+    def test_default_order_success_does_not_request_journal(self):
+        factory, _ = self.fake_host()
+        original = factory.rpc
+        def no_journal(host, op, **kwargs):
+            self.assertNotEqual(op, 'child_journal')
+            return original(host, op, **kwargs)
+        factory.rpc = no_journal
+        plan = self.default_order_plan()
+        result = sdk.execute_pair(plan, plan['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'completed')
+        self.assertTrue(all('failure_journal' not in endpoint for endpoint in result['endpoints'].values()))
+
+    def test_default_order_journal_error_preserves_workload_error(self):
+        factory, created = self.fake_host({'exit': True, 'journal': True})
+        plan = self.default_order_plan()
+        result = sdk.execute_pair(plan, plan['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('perftest endpoint returned nonzero', result['error'])
+        self.assertTrue(all(endpoint['failure_journal']['status'] == 'unavailable'
+                            for endpoint in result['endpoints'].values()))
+        self.assertTrue(all(host.stopped and host.closed for host in created))
+
     def test_bind_output_retains_each_argv_table_and_complete_short_configuration(self):
         factory, _ = self.fake_host()
         original = factory.read
@@ -445,6 +516,18 @@ class SdkWorkflowTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[0]['event'], 'sdk_bind_plan')
         self.assertEqual(emit.call_args.args[0]['process_pairs'], 3)
 
+    def test_main_tool_default_option_is_explicit_and_plan_only(self):
+        output = self.root / 'default-order-plan-only'
+        args = ['--server-probe', str(self.paths[0]), '--client-probe', str(self.paths[1]),
+                '--peer', 'root@host', '--output', str(output), '--order-policy', 'tool-default']
+        with patch.object(sdk, 'execute_plan', side_effect=AssertionError('execution attempted')), \
+             patch.object(sdk, 'emit') as emit:
+            self.assertEqual(sdk.main(args), 0)
+        plan = json.loads((output / 'plan.json').read_text())
+        self.assertEqual(plan['order_policy'], 'tool-default')
+        self.assertEqual(len(plan['cases']), 18)
+        self.assertEqual(emit.call_args.args[0]['order_policy'], 'tool-default')
+
     def finished_record(self, case, unit='MB'):
         header = ('bytes iterations BW peak[' + unit + '/sec] BW average[' + unit +
                   '/sec] MsgRate[Mpps]' if case['case'].endswith('_bw') else
@@ -467,6 +550,34 @@ class SdkWorkflowTests(unittest.TestCase):
         self.assertEqual(saved['end']['status'], 'incomplete')
         self.assertEqual(saved['end']['started'], 1)
         self.assertEqual(saved['end']['completed'], 0)
+
+    def test_default_order_first_pair_remains_gate_for_other_17(self):
+        plan = self.default_order_plan()
+        record = {'event': 'sdk_run', **plan['cases'][0], 'status': 'failed',
+                  'error': 'I0 original queues failed', 'endpoints': {}}
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', return_value=record) as execute, patch.object(sdk, 'emit') as emit:
+            self.assertEqual(sdk.execute_plan(plan, self.root), 2)
+        execute.assert_called_once()
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertEqual(saved['end']['order_policy'], 'tool-default')
+        self.assertEqual(saved['end']['expected'], 18)
+        self.assertEqual(saved['end']['started'], 1)
+        self.assertTrue(all(row['order_policy'] == 'tool-default' and row['observed_order_policies'] == []
+                            for row in saved['conditions']))
+        begin = next(call.args[0] for call in emit.call_args_list if call.args[0]['event'] == 'sdk_begin')
+        self.assertEqual(begin['order_policy'], 'tool-default')
+
+    def test_record_policy_must_match_its_planned_policy(self):
+        plan = self.default_order_plan()
+        wrong = self.finished_record(plan['cases'][0])
+        wrong['order_policy'] = 'explicit-ol'
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', return_value=wrong) as execute, patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 2)
+        execute.assert_called_once()
+        self.assertEqual(wrong['status'], 'failed')
+        self.assertEqual(wrong['failure_stage'], 'contract_validation')
 
     def test_bind_plan_stops_on_each_possible_first_failure_and_never_runs_baseline(self):
         for failed_index in range(3):
@@ -545,6 +656,31 @@ class SdkWorkflowTests(unittest.TestCase):
         self.assertEqual(summary['status'], 'valid')
         self.assertEqual(len(summary['observed_headers']), 2)
         self.assertEqual(summary['columns_median_min_max'][0], [64, 64, 64])
+
+    def test_summary_never_averages_different_or_unknown_order_policies(self):
+        case = self.plan()['cases'][0]
+        records = [self.finished_record(case) for _ in range(3)]
+        records[1]['order_policy'] = 'tool-default'
+        row = sdk.summaries(records)[0]
+        self.assertEqual(row['status'], 'inconsistent_order_policies')
+        self.assertIsNone(row['columns_median_min_max'])
+        self.assertIsNone(row['order_policy'])
+        for record in records: record.pop('order_policy')
+        row = sdk.summaries(records)[0]
+        self.assertEqual(row['status'], 'unknown_order_policy')
+        self.assertIsNone(row['columns_median_min_max'])
+
+    def test_completed_default_order_baseline_retains_contract_on_every_summary(self):
+        plan = self.default_order_plan()
+        records = [self.finished_record(case) for case in plan['cases']]
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', side_effect=records) as execute, patch.object(sdk, 'emit') as emit:
+            self.assertEqual(sdk.execute_plan(plan, self.root), 0)
+        self.assertEqual(execute.call_count, 18)
+        for call in emit.call_args_list:
+            self.assertEqual(call.args[0]['order_policy'], 'tool-default')
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertTrue(all(row['order_policy'] == 'tool-default' for row in saved['conditions']))
 
     def test_actual_owned_listener_check_does_not_connect_or_accept_other_socket(self):
         agent = Agent()

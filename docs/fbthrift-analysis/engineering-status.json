@@ -2,7 +2,7 @@
   "schema_version": 17,
   "updated_date": "2026-10-26",
   "timezone": "Asia/Shanghai",
-  "status": "M_SDK_first_pair_bind_failed_diagnostic3_delivered_RPC_validation_independent_pending",
+  "status": "M31functional_12control_completed_callback_nohit_TCPfaults_removed_no_CPU_QPS_gain_SDK_default_pass_explicit3_bind_failed",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
@@ -131,45 +131,36 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "manifest": "validation/20261026-m-bind-integration.json",
-    "status": "passed_local_tooling_evidence_and_documentation",
+    "manifest": "validation/20261026-m-results-integration.json",
+    "status": "passed_local_changes_target_followup_pending",
+    "scope": "M evidence; callback default false; SDK explicit order contracts; two-run TCP profiling; guides",
     "target_access": false,
-    "scope": "SDK bind diagnostics, bounded child journal, terminal evidence and guides; no C++ runtime change",
-    "runtime_validation_retained": "validation/20261026-m-integration.json",
-    "python": "526 lab tests including35 SDK workflow and8 child-journal tests;8 evidence reconstruction tests",
-    "documents": "51 bash blocks plus Python heredoc compile;1245 local links;42 diagrams;browser passed",
-    "cpp": "No C++ changes this turn; prior M runtime validation retained"
+    "prior_runtime_validation": "validation/20261026-m-integration.json",
+    "default_policy_validation": "validation/20261026-m-default-off.json",
+    "python": "540 lab tests including45 SDK and19 tuning;10 RPC evidence +6 order evidence tests",
+    "cpp": "Release Core5/5 targets,53 named scenarios including18callback policy/mode/request combinations; benchmark default source checked but full binary not rebuilt; sanitizers not rerun",
+    "documents": "54bash blocks,17Python heredocs;1261local links,42diagrams,browser passed"
   },
   "hardware_execution": {
     "performed": true,
     "executor": "operator; terminal only",
     "evidence": [
-      "../../tmp_log/20261026/1030-002",
-      "../../tmp_log/20261026/1040-003"
+      "../../tmp_log/20261026/1200-005",
+      "../../tmp_log/20261026/1250-006"
     ],
-    "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
-    "acceptance": "L48runner completed;1040supplement closesc15;16conditions48 metric records available;no newload1040",
+    "tested_runtime_commit": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "acceptance": "31functional overviewpassed plus12samebinarycontrols fullyreturned; no callbackhit,no stableTCPpoolCPU/QPSgain; SDKdefaultI128 pass,explicit3bindfail",
     "new_changes_hardware_tested": false,
-    "new_changes_scope": "M runtime/benchmark changes not target-tested; latest measured runtime remains6dec and L/K evidence is retained",
-    "direct_target_action_this_turn": false,
-    "sdk_attempt": {
-      "source": "evidence/20261026-m-sdk-bind-terminal.txt",
-      "evidence": "evidence/20261026-m-sdk-bind.json",
-      "target_checkout": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
-      "started": 1,
-      "completed": 0,
-      "unstarted": 17,
-      "failure_stage": "bind_jetty",
-      "scope": "Operator ran SDK tool only; no RPC runtime validation or performance table"
-    }
+    "new_changes_scope": "This turn default false and workflow tools locallytested; target84c used explicit0/1 butdefault false edit notdeployed",
+    "direct_target_action_this_turn": false
   },
   "next_steps": [
-    "19.M0R: after resource/runner idle update Python tools; saved1106 probes; --bind-check --execute; minimal default order I128, same+order3, original order3/queues/I0; at most3 pairs, stopfirstfailure; no automatic18 or parameter rewrite",
-    "On bind-check failure retain both exits, argv, stdout/stderr, initialized ldd evidence, bounded per-PID journal candidates within observed child lifetime; missing journal does not establish absence of provider failure",
-    "19.M1 may proceed independently of SDK18, using resources sequentially; rebuild/deploy M runtime then require31functional before optimization controls",
-    "Same-new-binary SEND64B/C64/K4 fixed10us/shared1 callback0/1 x3=6; verify hit/WRpost/CQE/CPU/latency; same-binary TCP64KiB/C4/K1 TXpool0 vs16x128KiB x3=6; verifyfaults/CPU/tails/poolreturn",
-    "Return finite terminal evidence, no help repeat, SDK upgrade, L48 rerun or panorama; decide formalSDK parameters after bounded bind evidence",
-    "Core standardized dualhost benchmark, true multi-sourceSG and Redis bridge remain undelivered; no hardware gains inferred from local tests"
+    "19.N0: explicit --order-policy tool-default SDK18; remove onlyorder3, retain I0/queues; firstcase validates untestedcombination, stopfirstfailure and boundedjournal; no SDK/driver orRPCorder modification",
+    "19.N1 independently afterresourcesidle: use hash-pinned84cRPCbinaries, no build/deploy; TCPpooloff/on oneperf-recordeach, bothendpoints10s99Hz DWARF; 60sdecode/endpoint, summary noinline",
+    "Return finite baseline/profile pages; next_offset ornext_condition meansreadonlycontinuation; no workloadrepeatforprinting",
+    "If CPUstack evidence still needs syscalldistinction, optional same2arms bpf-syscalls; do notautomatically runit orfullpanorama",
+    "Callback defaultfalse in source, preserveoptin; nohit in currentRocket path means do notwiden scopeacrossEventBase withoutseparatelatency/lifetime design",
+    "Do not repeat M31+12,L48,help; TCPpooldefaultoff, noblindRXpool/globalallocator/busy changes; Corebench/multisourceSGremainseparateengineering"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -219,29 +210,28 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "report": "45-20261026-m-analysis-and-optimizations.md",
-    "source": "evidence/20261026-m-sdk-bind-terminal.txt",
+    "report": "46-20261026-m-results-and-order.md",
+    "source": "../../tmp_log/20261026/1250-006",
     "evidence": [
-      "evidence/20261026-m-sdk-bind.json"
+      "evidence/20261026-m-order-diagnostic.json"
     ],
-    "status": "SDK_first_pair_failed_at_bind_no_performance_result",
+    "status": "two_bind_diagnostics_default_pass_explicit3_failed",
     "counts": {
-      "new_executions": 1,
-      "completed": 0,
-      "unstarted": 17,
-      "new_RPC_runs": 0,
-      "new_profiles": 0
+      "new_executions": 2,
+      "completed": 1,
+      "failed": 1,
+      "unstarted": 1,
+      "formal_baseline_completed": 0
     },
-    "target_checkout": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "target_checkout": "71a76b0269",
     "perftest_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
     "outputs": [
-      "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/sdk"
+      "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/bind-check-7oa8M6MQ/run"
     ],
     "findings": [
-      "Server owned listener observed; both endpoints naturally returned255; noTERM/KILL",
-      "Both stderr say Failed to bind jetty: 0!; no result table",
-      "Reference print0 is loopindex, not errno; root cause not established",
-      "Redis sameperftesthash localhost simpleparameters succeeded despite samewarnings; neither currenttwohost proof nor isolatedorder attribution"
+      "Default order RC/CTP SEND64 I128 completed10000 both endpoints",
+      "Only explicitorder3 plus uniqueport causes bothbind255; ioctlret-1 errno1 cmd49 journal",
+      "I0 with original queues/default order not yettested; target effective default order unknown"
     ]
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
@@ -392,8 +382,16 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "45-20261026-m-analysis-and-optimizations.md",
-  "latest_hardware_validation": "evidence/20261026-l-complete.json",
+  "latest_results_report": "46-20261026-m-results-and-order.md",
+  "latest_hardware_validation": {
+    "status": "operator_reported_M_functional_and_controls_complete",
+    "evidence": "evidence/20261026-m-runtime-results.json",
+    "tested_runtime_commit": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "functional": 31,
+    "control": 12,
+    "default_change_this_turn_deployed": false,
+    "scope": "Functional overview; twelve fullcontrolreadouts; no hardwaregain certification"
+  },
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -435,52 +433,40 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "report": "44-20261026-l-baseline-results.md",
-    "source": "../../tmp_log/20261026/1030-002",
+    "report": "46-20261026-m-results-and-order.md",
+    "source": "../../tmp_log/20261026/1200-005",
     "evidence": [
-      "evidence/20261026-l-results.json",
-      "evidence/20261026-l-complete.json"
+      "evidence/20261026-m-runtime-results.json"
     ],
-    "status": "capture_and_terminal_metrics_completed",
+    "status": "31functional_reported_passed_12controls_complete_printed",
+    "tested_runtime_commit": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
     "counts": {
-      "new_executions": 48,
-      "functional": 0,
-      "control": 48,
+      "functional": 31,
+      "control": 12,
       "new_profiles": 0,
-      "retirement": 0,
-      "complete_metric_conditions": 16,
-      "complete_metric_runs": 48,
+      "printed_control_runs": 12,
       "missing_metric_runs": 0,
-      "supplemental_new_executions": 0
+      "old_SDK_records_new_executions": 0
     },
-    "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
-    "target_checkout": "26f85d7eeee3a2a40648ed526c7dccf0aebcb617",
     "binary_sha256": {
-      "server": "354ef35236910143432c350b33374f7ee7cd27d195f465d410818d846ef4368d",
-      "client": "a1ad5cdb5cf864e3b3dda55d9cbdd02ce6b04f908bb666efde9055febea3b04e"
+      "server": "99d196e7c26d57d1d1520e985224a0083fba2b8947d06ba98c6e1a3dc65dba95",
+      "client": "2e8fe1b2bac1f262939ba39a6b060920ea963e0cc5e2c0c77381666cb841b7e2"
     },
     "outputs": [
-      "/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc"
+      "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/functional",
+      "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/callback",
+      "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/tcp-pool"
     ],
     "findings": [
-      "64B/C1 SEND QPS2.71xTCP butclientCPU/RPC2.94xTCP",
-      "64B/C64/K4 defaultSEND QPS44.9%ofTCP; WRITE_IMM QPS121484.7 andmeanRTT460.319us;QPS72.4%ofTCP,clientCPU/RPC3.41xTCP",
-      "64KiB READ QPS4.24xTCP; TCPclientminor faults3.66..4.05/RPC",
-      "2MiB WRITE/READ QPS7.36/7.25xTCP and clientCPU/RPC roughly-75%/-73%",
-      "PrintedURMA adaptercopy,poolmiss,creditstall,uncertain/protocol/writeerrors0; not wholeRPC zeroallocation proof"
+      "Callback0/1 bothendpoint hitcounts0; QPS-0.4964%,CPU/RPC+0.1004%, overlapping ranges; no demonstrated mechanism benefit",
+      "TCPpool hit andallreturned,peak5/16; minorfault/RPC-99.9092%,QPS+0.01766%,CPU/RPC+5.522%,overlapping ranges; no stableCPU/QPSgain",
+      "Samekernel asK/L, samebootasL, differentbinary; do not confuse perf tool version withrunningkernel"
     ],
-    "comparison_limits": [
-      "48captured and48metricsreturned after1040supplement;original45run and15summary unchanged;1040adds0newruns",
-      "L same binary asK but adaptive1ms default versusKfixed10us/shared0or1; not same-batch isolated tuning comparison",
-      "12URMA condition groups report actualhugetlb,all36URMA runs nowprinted;comparison includes allocator/page/transport combination,not isolatedhugepage effect",
-      "Client process resource reads approximate business window; server same-window CPU/RPC and additive RTT decomposition unavailable",
-      "Transport counters include warmup/drain; same-counter-window WR/post valid, dividing by business-window RPC/time not exact",
-      "No new app,PMU,record,BPF or UB-port/IRQ/PSI attribution; do not combine old sample weights with L CPU",
-      "TCP64KiB client minorfaults766636..823272 and highsystemCPU indicate allocation/touch candidates, not proven allocator root cause",
-      "Program hashes do not certify unhashed SDK/shared library identity; sysfs capabilities are not communication measurements",
-      "Feature/workload saved statuses were analyzed from terminal; raw target files unavailable locally; no agent target action"
-    ],
-    "supplemental_source": "../../tmp_log/20261026/1040-003"
+    "limits": [
+      "31functional areoverviewonly; no individualfunctional identity/count reconstruction",
+      "QPS completionwindow versus RTTrequestcohort,CPUapproximateclientresourcewindow; no additivesplit",
+      "Transport/pool include warmup/drain; no newapp/PMU/record/BPF/serverCPU/devicecounters"
+    ]
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
@@ -599,16 +585,16 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "45-20261026-m-analysis-and-optimizations.md",
+    "current_report": "46-20261026-m-results-and-order.md",
     "module_redis_review": "33-generic-sdk-redis-review.md",
-    "source": "evidence/20261026-m-sdk-bind-terminal.txt",
+    "source": "../../tmp_log/20261026/1250-006",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
-    "source_new_executions": 1,
+    "source_new_executions": 2,
     "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
     "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
     "baseline_report": "43-urma-performance-baseline.md",
-    "supplemental_source": "../../tmp_log/20261026/1106-004",
-    "latest_performance_source": "../../tmp_log/20261026/1030-002"
+    "supplemental_source": "../../tmp_log/20261026/1200-005",
+    "latest_performance_source": "../../tmp_log/20261026/1200-005"
   },
   "knowledge_review": {
     "updated": "2026-10-26 L1030 plus1040 print recovery review",
@@ -1054,10 +1040,10 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "status": "M_SDK_first_pair_bind_failed_new_runtime_not_yet_validated",
+    "status": "M_RPC_completed_SDK_order_diagnostic_completed_formal18_pending",
     "results_returned": true,
-    "latest_terminal_log": "evidence/20261026-m-sdk-bind-terminal.txt",
-    "new_candidate_results_returned": false,
+    "latest_terminal_log": "../../tmp_log/20261026/1250-006",
+    "new_candidate_results_returned": true,
     "target_updates_allowed_now": "only after active runner check and resource availability"
   },
   "documentation_synthesis_20261022": {
@@ -1757,15 +1743,18 @@
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "latest_supplemental_evidence": {
-    "source": "evidence/20261026-m-sdk-bind-terminal.txt",
-    "evidence": "evidence/20261026-m-sdk-bind.json",
-    "new_executions": 1,
-    "scope": "SDK first pair attempted; both return255 at bind; completed0/unstarted17; no performance table or new RPC workload"
+    "source": "../../tmp_log/20261026/1250-006",
+    "evidence": "evidence/20261026-m-order-diagnostic.json",
+    "new_executions": 2,
+    "scope": "Independent SDK parameter diagnostic; no new RPC workload"
   },
   "latest_analysis_validation": {
-    "manifest": "validation/20261026-m-bind-integration.json",
-    "evidence": "evidence/20261026-m-sdk-bind.json",
-    "scope": "Archived attachment, same-hash Redis localhost counterexamples, reference bind-stage source; no target action or root cause proven"
+    "manifest": "validation/20261026-m-results-integration.json",
+    "evidence": [
+      "evidence/20261026-m-runtime-results.json",
+      "evidence/20261026-m-order-diagnostic.json"
+    ],
+    "scope": "Reproducible terminal-only same-binary comparisons and order isolation; no new direct target action"
   },
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
@@ -3486,7 +3475,7 @@
   },
   "urma_baseline_20261026": {
     "report": "43-urma-performance-baseline.md",
-    "status": "L_RPC48frozen_M_SDK_first_pair_bind_failed_formal18_paused",
+    "status": "L48reference_retained_M12targeted_completed_SDK_order_sensitivity_verified_tool_default18_pending",
     "target_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
     "rpc_conditions": 16,
     "rpc_repeats": 3,
@@ -3530,8 +3519,20 @@
     "sdk_runs_unstarted": 17,
     "sdk_bind_diagnostic_implemented": true,
     "sdk_bind_diagnostic_max_pairs": 3,
-    "sdk_bind_diagnostic_target_executed": false,
-    "sdk_failure_evidence": "evidence/20261026-m-sdk-bind.json"
+    "sdk_bind_diagnostic_target_executed": true,
+    "sdk_failure_evidence": "evidence/20261026-m-sdk-bind.json",
+    "sdk_bind_diagnostic_actual_pairs": 2,
+    "sdk_bind_diagnostic_passed": 1,
+    "sdk_bind_diagnostic_failed": 1,
+    "sdk_bind_diagnostic_unstarted": 1,
+    "sdk_bind_diagnostic_evidence": "evidence/20261026-m-order-diagnostic.json",
+    "next_sdk_order_policy": "tool-default",
+    "next_sdk_formal_runs": 18,
+    "next_sdk_inline": 0,
+    "next_sdk_first_pair_required": true,
+    "rpc_OL_unchanged": true,
+    "rpc_reference_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
+    "latest_targeted_rpc_runtime": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e"
   },
   "historical_status_before_L_20261026": "K_31functional_6control_hardware_validated_runtime_frozen_L_layered_baseline_pending",
   "historical_validation_before_L_20261026": "validation/20261026-k-integration.json",
@@ -3896,17 +3897,24 @@
     "rpc_supplement_new_executions": 0
   },
   "m_runtime_20261026": {
-    "callback_batch_default": true,
+    "callback_batch_default": false,
     "callback_validation": "validation/20261026-callback-write-batching.json",
     "tcp_tx_pool_default": "disabled",
     "tcp_tx_pool_scope": "benchmark client request-encoding output perIOworker; bounded prefault ordinary memory and metadata; last-reference recycling; no heap fallback on exhaustion",
     "tcp_validation": "validation/20261026-tcp-tx-pool.json",
     "sdk_consumers_must_rebuild": true,
-    "target_functional_passed": false,
-    "target_performance_measured": false,
+    "target_functional_passed": true,
+    "target_performance_measured": true,
     "planned_new_runtime_functional_runs": 31,
     "planned_new_runtime_control_runs": 12,
-    "new_profile_runs": 0
+    "new_profile_runs": 0,
+    "target_runtime": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "target_evidence": "evidence/20261026-m-runtime-results.json",
+    "callback_hit_in_RPC": false,
+    "tcp_pool_fault_reduction_percent": 99.909,
+    "tcp_pool_CPU_QPS_gain_established": false,
+    "default_off_edit_hardware_tested": false,
+    "default_off_validation": "validation/20261026-m-default-off.json"
   },
   "historical_status_before_M_bind_20261026": "M_probe_complete_runtime_optimizations_locally_validated_SDK18_and_target_AB_pending",
   "historical_latest_validation_before_M_bind_20261026": {
@@ -3995,5 +4003,141 @@
       "Feature/workload saved statuses were analyzed from terminal; raw target files unavailable locally; no agent target action"
     ],
     "supplemental_source": "../../tmp_log/20261026/1040-003"
+  },
+  "historical_status_before_M_results_20261026": "M_SDK_first_pair_bind_failed_diagnostic3_delivered_RPC_validation_independent_pending",
+  "historical_latest_validation_before_M_results_20261026": {
+    "manifest": "validation/20261026-m-bind-integration.json",
+    "status": "passed_local_tooling_evidence_and_documentation",
+    "target_access": false,
+    "scope": "SDK bind diagnostics, bounded child journal, terminal evidence and guides; no C++ runtime change",
+    "runtime_validation_retained": "validation/20261026-m-integration.json",
+    "python": "526 lab tests including35 SDK workflow and8 child-journal tests;8 evidence reconstruction tests",
+    "documents": "51 bash blocks plus Python heredoc compile;1245 local links;42 diagrams;browser passed",
+    "cpp": "No C++ changes this turn; prior M runtime validation retained"
+  },
+  "historical_latest_operator_run_before_M_results_20261026": {
+    "report": "45-20261026-m-analysis-and-optimizations.md",
+    "source": "evidence/20261026-m-sdk-bind-terminal.txt",
+    "evidence": [
+      "evidence/20261026-m-sdk-bind.json"
+    ],
+    "status": "SDK_first_pair_failed_at_bind_no_performance_result",
+    "counts": {
+      "new_executions": 1,
+      "completed": 0,
+      "unstarted": 17,
+      "new_RPC_runs": 0,
+      "new_profiles": 0
+    },
+    "target_checkout": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "perftest_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+    "outputs": [
+      "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/sdk"
+    ],
+    "findings": [
+      "Server owned listener observed; both endpoints naturally returned255; noTERM/KILL",
+      "Both stderr say Failed to bind jetty: 0!; no result table",
+      "Reference print0 is loopindex, not errno; root cause not established",
+      "Redis sameperftesthash localhost simpleparameters succeeded despite samewarnings; neither currenttwohost proof nor isolatedorder attribution"
+    ]
+  },
+  "historical_latest_performance_run_before_M_results_20261026": {
+    "report": "44-20261026-l-baseline-results.md",
+    "source": "../../tmp_log/20261026/1030-002",
+    "evidence": [
+      "evidence/20261026-l-results.json",
+      "evidence/20261026-l-complete.json"
+    ],
+    "status": "capture_and_terminal_metrics_completed",
+    "counts": {
+      "new_executions": 48,
+      "functional": 0,
+      "control": 48,
+      "new_profiles": 0,
+      "retirement": 0,
+      "complete_metric_conditions": 16,
+      "complete_metric_runs": 48,
+      "missing_metric_runs": 0,
+      "supplemental_new_executions": 0
+    },
+    "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
+    "target_checkout": "26f85d7eeee3a2a40648ed526c7dccf0aebcb617",
+    "binary_sha256": {
+      "server": "354ef35236910143432c350b33374f7ee7cd27d195f465d410818d846ef4368d",
+      "client": "a1ad5cdb5cf864e3b3dda55d9cbdd02ce6b04f908bb666efde9055febea3b04e"
+    },
+    "outputs": [
+      "/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc"
+    ],
+    "findings": [
+      "64B/C1 SEND QPS2.71xTCP butclientCPU/RPC2.94xTCP",
+      "64B/C64/K4 defaultSEND QPS44.9%ofTCP; WRITE_IMM QPS121484.7 andmeanRTT460.319us;QPS72.4%ofTCP,clientCPU/RPC3.41xTCP",
+      "64KiB READ QPS4.24xTCP; TCPclientminor faults3.66..4.05/RPC",
+      "2MiB WRITE/READ QPS7.36/7.25xTCP and clientCPU/RPC roughly-75%/-73%",
+      "PrintedURMA adaptercopy,poolmiss,creditstall,uncertain/protocol/writeerrors0; not wholeRPC zeroallocation proof"
+    ],
+    "comparison_limits": [
+      "48captured and48metricsreturned after1040supplement;original45run and15summary unchanged;1040adds0newruns",
+      "L same binary asK but adaptive1ms default versusKfixed10us/shared0or1; not same-batch isolated tuning comparison",
+      "12URMA condition groups report actualhugetlb,all36URMA runs nowprinted;comparison includes allocator/page/transport combination,not isolatedhugepage effect",
+      "Client process resource reads approximate business window; server same-window CPU/RPC and additive RTT decomposition unavailable",
+      "Transport counters include warmup/drain; same-counter-window WR/post valid, dividing by business-window RPC/time not exact",
+      "No new app,PMU,record,BPF or UB-port/IRQ/PSI attribution; do not combine old sample weights with L CPU",
+      "TCP64KiB client minorfaults766636..823272 and highsystemCPU indicate allocation/touch candidates, not proven allocator root cause",
+      "Program hashes do not certify unhashed SDK/shared library identity; sysfs capabilities are not communication measurements",
+      "Feature/workload saved statuses were analyzed from terminal; raw target files unavailable locally; no agent target action"
+    ],
+    "supplemental_source": "../../tmp_log/20261026/1040-003"
+  },
+  "historical_hardware_execution_before_M_results_20261026": {
+    "performed": true,
+    "executor": "operator; terminal only",
+    "evidence": [
+      "../../tmp_log/20261026/1030-002",
+      "../../tmp_log/20261026/1040-003"
+    ],
+    "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
+    "acceptance": "L48runner completed;1040supplement closesc15;16conditions48 metric records available;no newload1040",
+    "new_changes_hardware_tested": false,
+    "new_changes_scope": "M runtime/benchmark changes not target-tested; latest measured runtime remains6dec and L/K evidence is retained",
+    "direct_target_action_this_turn": false,
+    "sdk_attempt": {
+      "source": "evidence/20261026-m-sdk-bind-terminal.txt",
+      "evidence": "evidence/20261026-m-sdk-bind.json",
+      "target_checkout": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+      "started": 1,
+      "completed": 0,
+      "unstarted": 17,
+      "failure_stage": "bind_jetty",
+      "scope": "Operator ran SDK tool only; no RPC runtime validation or performance table"
+    }
+  },
+  "historical_latest_hardware_validation_before_M_results_20261026": "evidence/20261026-l-complete.json",
+  "historical_next_steps_before_M_results_20261026": [
+    "19.M0R: after resource/runner idle update Python tools; saved1106 probes; --bind-check --execute; minimal default order I128, same+order3, original order3/queues/I0; at most3 pairs, stopfirstfailure; no automatic18 or parameter rewrite",
+    "On bind-check failure retain both exits, argv, stdout/stderr, initialized ldd evidence, bounded per-PID journal candidates within observed child lifetime; missing journal does not establish absence of provider failure",
+    "19.M1 may proceed independently of SDK18, using resources sequentially; rebuild/deploy M runtime then require31functional before optimization controls",
+    "Same-new-binary SEND64B/C64/K4 fixed10us/shared1 callback0/1 x3=6; verify hit/WRpost/CQE/CPU/latency; same-binary TCP64KiB/C4/K1 TXpool0 vs16x128KiB x3=6; verifyfaults/CPU/tails/poolreturn",
+    "Return finite terminal evidence, no help repeat, SDK upgrade, L48 rerun or panorama; decide formalSDK parameters after bounded bind evidence",
+    "Core standardized dualhost benchmark, true multi-sourceSG and Redis bridge remain undelivered; no hardware gains inferred from local tests"
+  ],
+  "historical_latest_results_report_before_M_results_20261026": "45-20261026-m-analysis-and-optimizations.md",
+  "historical_latest_supplemental_evidence_before_M_results_20261026": {
+    "source": "evidence/20261026-m-sdk-bind-terminal.txt",
+    "evidence": "evidence/20261026-m-sdk-bind.json",
+    "new_executions": 1,
+    "scope": "SDK first pair attempted; both return255 at bind; completed0/unstarted17; no performance table or new RPC workload"
+  },
+  "historical_operator_reported_current_capture_before_M_results_20261026": {
+    "status": "M_SDK_first_pair_bind_failed_new_runtime_not_yet_validated",
+    "results_returned": true,
+    "latest_terminal_log": "evidence/20261026-m-sdk-bind-terminal.txt",
+    "new_candidate_results_returned": false,
+    "target_updates_allowed_now": "only after active runner check and resource availability"
+  },
+  "historical_latest_analysis_validation_before_M_results_20261026": {
+    "manifest": "validation/20261026-m-bind-integration.json",
+    "evidence": "evidence/20261026-m-sdk-bind.json",
+    "scope": "Archived attachment, same-hash Redis localhost counterexamples, reference bind-stage source; no target action or root cause proven"
   }
 }

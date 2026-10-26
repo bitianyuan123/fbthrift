@@ -42,6 +42,72 @@ class TuningPlansTests(unittest.TestCase):
             self.assertFalse(any('tcp_tx_pool' in arg for arg in argv_for(plan, 'server', case)))
         self.assertEqual(self.base, self.original)
 
+    def test_tcp_targeted_profile_preserves_two_arms_and_changes_only_capture(self):
+        control = derive(self.base, 'tcp-tx-pool', 1)
+        for mode in ('perf-record', 'bpf-syscalls'):
+            plan = derive(self.base, 'tcp-tx-pool', 1, mode)
+            self.assertEqual(len(run.matrix(plan)), 2)
+            self.assertEqual(plan['cases'], control['cases'])
+            for key in ('client', 'server', 'duration_ms', 'warmup_ms', 'collector'):
+                self.assertEqual(plan.get(key), control.get(key))
+            self.assertEqual(plan['profile']['roles'], ['server', 'client'])
+            self.assertEqual(plan['profile']['duration_seconds'], 10)
+            self.assertEqual(plan['targeted_profile'], 'tcp-tx-pool')
+            if mode == 'perf-record':
+                self.assertFalse(plan['profile']['inline'])
+                self.assertEqual(plan['profile']['detail'], 'summary')
+                self.assertEqual(plan['profile']['decode_timeout_seconds'], 60)
+        self.assertEqual(self.base, self.original)
+
+    def test_targeted_profile_refuses_broad_or_short_or_instrumented_source(self):
+        for kind, repeats, mode in (('callback-batch', 1, 'perf-record'),
+                                    ('tcp-tx-pool', 3, 'perf-record'),
+                                    ('tcp-tx-pool', 1, 'invalid')):
+            with self.assertRaises(ValueError): derive(self.base, kind, repeats, mode)
+        short = copy.deepcopy(self.base); short['duration_ms'] = 1000
+        with self.assertRaisesRegex(ValueError, '11 seconds'):
+            derive(short, 'tcp-tx-pool', 1, 'perf-record')
+        sampled = copy.deepcopy(self.base)
+        v2_plans.set_flag(sampled, 'server', 'profile_every', 1000)
+        with self.assertRaisesRegex(ValueError, 'layer app'):
+            derive(sampled, 'tcp-tx-pool', 1, 'perf-record')
+
+    def test_targeted_profile_cli_generates_only_and_uses_distinct_layer_identity(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root=Path(temporary); source=root/'source.json'; source.write_text(json.dumps(self.base))
+            argv=[str(source),'--kind','tcp-tx-pool','--repeats','1',
+                  '--profile-mode','perf-record','--output',str(root/'result')]
+            with patch.object(tuning_plans,'execute_workflow') as execute, contextlib.redirect_stdout(io.StringIO()):
+                self.assertEqual(tuning_plans.main(argv),0)
+                execute.assert_not_called()
+            entry=json.loads((root/'result/workflow-index.json').read_text())['plans'][0]
+            self.assertEqual(entry['suite'],'perf-record')
+            self.assertEqual(entry['id'],'tuning-tcp-tx-pool-perf-record')
+            self.assertEqual(entry['process_pair_runs'],2)
+
+    def test_targeted_profile_prints_one_bounded_page_even_when_capture_failed(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            output=Path(temporary); plan=derive(self.base,'tcp-tx-pool',1,'perf-record')
+            (output/'plan.json').write_text(json.dumps(plan))
+            entry={'id':'tuning-tcp-tx-pool-perf-record','selected':True,'suite':'perf-record',
+                   'result_relative':'results/tuning-tcp-tx-pool-perf-record'}
+            def fake_command(argv):
+                target=Path(argv[argv.index('--output')+1])
+                if argv[1].endswith('/run.py'):
+                    target.mkdir(parents=True); (target/'plan.json').write_text(json.dumps(plan)); return 1
+                target.write_text(json.dumps({'schema_version':1,'runs':[]})); return 0
+            with patch('next_step.active_runners',return_value=[]), \
+                 patch('baseline_terminal.print_report',return_value=0) as baseline, \
+                 patch('profile_terminal.print_report',return_value=2) as profile, \
+                 patch('next_step.pages') as pages, contextlib.redirect_stdout(io.StringIO()):
+                code=tuning_plans.execute_workflow(output,plan,entry,command_runner=fake_command,max_bytes=65536)
+            self.assertEqual(code,2)
+            baseline.assert_called_once_with(output,65536)
+            profile.assert_called_once_with(output/entry['result_relative'],'perf-record',
+                                             limit=2,max_bytes=65536,top=12,thread_limit=4)
+            pages.assert_not_called()
+            self.assertEqual(entry['terminal_sections'],{'baseline':0,'profile':2})
+
     def test_targeted_ablations_reject_duplicate_or_sampled_source(self):
         for kind in ('callback-batch', 'tcp-tx-pool'):
             duplicate = copy.deepcopy(self.base)

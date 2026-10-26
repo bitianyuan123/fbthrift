@@ -1518,14 +1518,23 @@ Config callbackBatchConfig(TransferMode mode = TransferMode::Send) {
   Config config{16, 16, 64, 16};
   config.transferMode = mode;
   config.batchSize = config.signalEvery = 16;
+  config.callbackBatchWrites = true;
   return config;
 }
 void callbackWritesFlushBeforeProgressReturns() {
-  for (bool enabled : {false, true})
+  REQUIRE(!Config{}.callbackBatchWrites);
+  // -1 leaves the production default untouched. Both explicit settings retain
+  // their coverage, including same-callback post counts and immediate flush.
+  for (int policy : {-1, 0, 1})
   for (size_t requestCount : {size_t(1), size_t(8)})
   for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
-    auto config = callbackBatchConfig(mode);
-    config.callbackBatchWrites = enabled;
+    Config config{16, 16, 64, 16};
+    config.transferMode = mode;
+    config.batchSize = config.signalEvery = 16;
+    if (policy >= 0) {
+      config.callbackBatchWrites = bool(policy);
+    }
+    const bool enabled = config.callbackBatchWrites;
     Pair pair(config);
     const auto registrations = pair.right.counters().registrationCalls;
     CallbackBatchEcho echo{&pair.right};
@@ -1550,7 +1559,7 @@ void callbackWritesFlushBeforeProgressReturns() {
       REQUIRE(pair.right.counters().sendWrs == requestCount);
       REQUIRE(pair.right.counters().signaledWrs == (enabled ? 1 : requestCount));
       REQUIRE(pair.right.counters().sendCqes == (enabled ? 1 : requestCount));
-      if (requestCount == 8) {
+      if (requestCount == 8 && policy >= 0) {
         const auto& counters = pair.right.counters();
         std::cout << "{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":"
                   << (enabled ? "true" : "false") << ",\"ready_read_callbacks\":" << requestCount

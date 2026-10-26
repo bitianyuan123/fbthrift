@@ -62,7 +62,7 @@ struct Config {
   uint32_t sendChunkBytes{4072}; // SEND wire payload; independent of slot allocation
   MemoryMode memoryMode{MemoryMode::System};
   uint64_t hugePageBytes{0}; // zero selects /proc/meminfo Hugepagesize
-  bool callbackBatchWrites{true}; // flush at the end of this synchronous CQ callback batch
+  bool callbackBatchWrites{false}; // opt in to flush at the end of this synchronous CQ callback batch
 };
 struct Span {
   const std::byte* data;

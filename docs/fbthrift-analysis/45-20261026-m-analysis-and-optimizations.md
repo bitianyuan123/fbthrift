@@ -1,8 +1,8 @@
 # M 轮能力核对、历史性能结论与两项源码优化
 
-后续更新：M.0首对SEND64B已执行但双端bind失败，0项完成、17项未启动；没有原语性能结果。
-当前执行[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)有限诊断，RPC验证M.1独立推进。
-本章前7节保留1106分析及代码交付背景，最新故障解释和流程修正见第8节。
+后续结果已见[46章](46-20261026-m-results-and-order.md)：M.1的31功能+12control完成，callback未命中，
+TCP池缺页下降但CPU/QPS未改善；SDK默认order成功、显式order3失败。当前执行[19.N](19-performance-diagnostics-workflow.md#n-next)。
+本章保留1106分析、初次实现及随后首项bind失败背景；其中默认true是84c历史，当前源码已恢复false。
 
 2026-10-26。新证据是[1106-004](../../tmp_log/20261026/1106-004)的两端帮助与设备能力打印，
 没有新增RPC或SDK性能结果。L的48次RPC数据已经完整，K已有共享timer的同制品对照，

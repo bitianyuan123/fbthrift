@@ -1,14 +1,135 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26 M首个SDK条件在双端bind失败：0/18完成，其余17项未启动。**
-[故障证据](evidence/20261026-m-sdk-bind.json)与[分析45第8节](45-20261026-m-analysis-and-optimizations.md#8-m0首项bind失败后的修正)
-已记录。当前执行下面M.0R最多三对诊断，不重跑18项、帮助或全量profile。
-RPC新运行时验证M.1独立保留，先过31项功能，不再以perftest18项成功为前置门禁。
+**2026-10-26：1200已完成M.1的31功能+12control；1250默认order通信成功、显式order3绑定失败。**
+[结果46](46-20261026-m-results-and-order.md)记录callback未命中、TCP池缺页下降但CPU/QPS未改善。
+当前执行下面N：显式tool-default原语合同，以及TCP池两臂各一次定点record；两条任务独立、串行使用资源。
+不重复M.0R/M.1、帮助、L48次或全景采集。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
+<a id="n-next"></a>
+## N. 默认order原语基线与TCP剩余系统态成本
+
+### N.0 继续SDK：新合同tool-default，原队列和inline0不变
+
+1250已证明默认order、inline128可以双机通信；只加order3即bind ioctl失败。
+本次只移除原18项的order3，保留inline0及所有队列/批量参数。首项验证这个尚未测过的组合，
+成功才继续；失败即停，无重试，不自动改成inline128。结果明确标`order_policy=tool-default`，
+实际默认order仍unknown，不和explicit-ol或RPC OL当作相同合同。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_N_SDK_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('RPC采集仍在执行，等待结束')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK测试仍在执行，等待结束')
+PY_N_SDK_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_N_SDK=$(mktemp -d /home/bty/fbthrift_diag/urma-n-sdk-XXXXXXXX)
+  printf '%s\n' "$LAB_N_SDK" > .fbthrift-lab-results/latest-urma-n-sdk.txt
+  printf 'URMA_N_SDK=%s\n' "$LAB_N_SDK"
+  LAB_N_PROBE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/readout-Y3d4WCcr
+  python3 -B tools/fbthrift-lab/urma_perftest_workflow.py \
+    --server-probe "$LAB_N_PROBE/server-probe.json" \
+    --client-probe "$LAB_N_PROBE/client-probe.json" \
+    --peer "$LAB_PEER" --server-address 76.53.151.39 \
+    --order-policy tool-default --output "$LAB_N_SDK/run" --execute
+)
+```
+
+**寿命与输出：** 最多18对、首失败停止，逐次保存双方状态、工具哈希和原始单位。
+每对执行90秒预算，其中监听最多15秒；初始化、停止、取日志另计，不能称总计27分钟硬上限。
+只回传此终端。不会升级SDK、改驱动、修改RPC order、构建或部署RPC二进制。
+失败时停止双端后自动附PID/时间窗筛出的最近40条journal，5秒查询/10秒RPC预算，最多8KiB正文与1KiB诊断/端。
+保留`URMA_N_SDK`目录；不要重新执行旧explicit-ol矩阵。
+
+### N.1 TCP定点record：池关/开各一次，沿用已验收的84c制品
+
+N.0成功与否都不阻挡本段；必须等其结束、资源空闲后执行。
+本段不重建RPC。server/client二进制哈希与1200一致才开始；源码更新后checkout身份会变化，
+不能将新checkout误当运行时代码版本。原control计划继续固定C4/K1/64KiB、线程和绑核。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_N_PROFILE_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('RPC采集仍在执行，等待结束')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK测试仍在执行，等待结束')
+PY_N_PROFILE_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  test "$(sha256sum install/bin/fbthrift_transport_lab_server | awk '{print $1}')" = \
+    99d196e7c26d57d1d1520e985224a0083fba2b8947d06ba98c6e1a3dc65dba95 || {
+      echo 'server二进制与1200不同，停止；先核对制品来源'
+      exit 2
+    }
+  test "$(ssh -o BatchMode=yes -o ConnectTimeout=15 "$LAB_PEER" sha256sum /home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client | awk '{print $1}')" = \
+    2e8fe1b2bac1f262939ba39a6b060920ea963e0cc5e2c0c77381666cb841b7e2 || {
+      echo 'client二进制读取失败或与1200不同，停止；先核对制品来源'
+      exit 2
+    }
+  LAB_N_PROFILE=$(mktemp -d /home/bty/fbthrift_diag/urma-n-profile-XXXXXXXX)
+  printf '%s\n' "$LAB_N_PROFILE" > .fbthrift-lab-results/latest-urma-n-profile.txt
+  printf 'URMA_N_PROFILE=%s\n' "$LAB_N_PROFILE"
+  LAB_N_CONTROL=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc/plans/focus-diagnostic-control.json
+  python3 -B tools/fbthrift-lab/tuning_plans.py "$LAB_N_CONTROL" \
+    --kind tcp-tx-pool --repeats 1 --profile-mode perf-record \
+    --max-bytes 65536 --output "$LAB_N_PROFILE/record" --execute
+)
+```
+
+**寿命与输出：** 仅2对RPC。各预热2秒、业务15秒，名义负载下界34秒；启动/排空/采集/解码另计。
+每端record10秒、99Hz、DWARF8192；summary解码关闭inline，每端每次60秒上限，共4个解码预算。
+保留每次QPS/CPU观察采样扰动，不把record样本权重乘旧control CPU。
+每个两对workflow打印baseline与profile各一页、各最多64KiB正文预算，另有进度和结束记录；并非总输出64KiB。
+热点先看前12项、前4线程，省略量明确报告；不自动扩容或全量打印。
+
+`tuning_end=completed`不是所有热点均已打印的证明。检查`baseline_end`与`profile_end`：
+profile只有`remaining_runs=0`且无读取错误才表示已覆盖所有运行，否则按`profile_end.next_offset`只读续页。
+baseline使用独立的`baseline_end.next_condition`，不要将两个游标混用。profile续页示例：
+
+```bash
+cd /home/bty/dev_fbthrift
+LAB_N_PROFILE=$(cat .fbthrift-lab-results/latest-urma-n-profile.txt)
+# 把1替换为终端profile_end给出的next_offset；不要重跑负载。
+python3 -B tools/fbthrift-lab/profile_terminal.py \
+  "$LAB_N_PROFILE/record/results/tuning-tcp-tx-pool-perf-record" \
+  --mode perf-record --offset 1 --limit 2 --top 12 --thread-limit 4 --max-bytes 65536
+```
+
+若首个完整run放不下而`next_offset=0`，同一只读命令改`--offset 0 --max-bytes 131072`。
+若baseline有省略，按其`next_condition`调用`baseline_terminal.py`续页；不重复执行采样。
+目前先回传N.0与N.1。若record仍无法区分TCP、调度和映射系统调用，再用相同工具
+`--profile-mode bpf-syscalls --repeats 1`另开新目录，追加2对；本脚本不会自动执行BPF。
+
 <a id="m-next"></a>
-## M. 原语绑定诊断与RPC优化分别验证
+## M. 历史步骤：绑定诊断与RPC优化对照已完成
+
+以下保存旧执行步骤与失败现场，当前执行N。M.1的31功能+12control已在1200回传，
+M.0R已在1250定位到order路径差异；不要重新执行本节恢复或构建脚本。
 
 [1106-004](../../tmp_log/20261026/1106-004)的两端子命令帮助完整，六个命令、19个必需选项已声明；
 `send_lat --version`明确不支持，版本保持unknown。旧probe的退出2来自版本分类，不是通信失败。
@@ -16,7 +137,7 @@ RPC新运行时验证M.1独立保留，先过31项功能，不再以perftest18�
 与本地UMDK源码同版。当前43章命令没有使用未声明的bond选项，不需要因为缺少这些选项改SDK。
 
 <a id="m-bind-recovery"></a>
-### 当前执行 M.0R：最多三对建链诊断，不重跑18项
+### 历史 M.0R：最多三对建链诊断，不重跑18项
 
 [本次终端](evidence/20261026-m-sdk-bind-terminal.txt)已到两端`Failed to bind jetty: 0!`，
 首对255退出，0/18完成、17项未启动；runner记录的执行区间约0.265秒，没有性能表。runner正确停止，

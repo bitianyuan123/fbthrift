@@ -1,9 +1,9 @@
 # 当前处理流程、线程交接与负载模型
 
-2026-10-26 M更新：[45章](45-20261026-m-analysis-and-optimizations.md)给出新Core回调合批流程、IPO与首响应等待边界，
-以及TCP请求编码池。Core默认`callbackBatchWrites=true`，只覆盖当前已poll的同步回调批，结束立即pump；
-没有等满批或跨EventBase轮次等待。两项已本地验证、硬件收益待测；实际最新RPC成绩仍为L，1106只是能力探针。
-当前操作为[19.M](19-performance-diagnostics-workflow.md#m-next)，下述各日期旧状态保留为历史。
+2026-10-26 M结果：[46章](46-20261026-m-results-and-order.md)记录31功能+12control与SDK order诊断。
+Core回调合批在当前Rocket负载未命中：实际写入经过next-turn/FlushManager，已离开同步回调范围。
+当前默认callbackBatchWrites=false，保留显式true。TCP编码池使minor/RPC降99.909%，未证实CPU/QPS收益。
+下一步[19.N](19-performance-diagnostics-workflow.md#n-next)原语default-order基线与TCP定点record；不重复全景。
 
 2026-10-26 L更新：[44章](44-20261026-l-baseline-results.md)给出同一6dec运行时的默认adaptive/1ms参考表，48次已采完，1040已补齐全部数值。2MiB WRITE/READ吞吐约TCP7.3倍；小包K4默认SEND仍有差距，不能混入K的fixed10µs/shared1调优组。TCP64KiB触页与system CPU需定向核对；L没有新app span或record，以下旧阶段数据不能填入L的RTT。1106已完成两端帮助核对，不再打印或重跑48次。
 

@@ -155,9 +155,17 @@ def execute_workflow(output, plan, entry, *, capture_tools=HERE,
     entry['analysis_status'] = 'completed' if entry['analyzer_returncode'] == 0 else 'failed'
     save(index_path, index)
     results = {}
-    if not entry['analyzer_returncode'] and entry['id'] in ('tuning-callback-batch', 'tuning-tcp-tx-pool'):
+    if not entry['analyzer_returncode'] and (entry['id'] in ('tuning-callback-batch', 'tuning-tcp-tx-pool')
+            or plan.get('targeted_profile') == 'tcp-tx-pool'):
         from baseline_terminal import print_report
         results['baseline'] = print_report(output, max_bytes)
+        if plan.get('targeted_profile') == 'tcp-tx-pool':
+            from profile_terminal import print_report as print_profile
+            # One finite page, with the standard next_offset cursor. Do not
+            # automatically expand output or repeat the measured workload.
+            results['profile'] = print_profile(
+                result_dir, plan['profile']['mode'], limit=2,
+                max_bytes=max_bytes, top=12, thread_limit=4)
     elif not entry['analyzer_returncode']:
         for section in ('cpu', 'app', 'transport', 'threads'):
             results[section] = pages([sys.executable,
@@ -175,7 +183,7 @@ def execute_workflow(output, plan, entry, *, capture_tools=HERE,
         value == 0 for value in results.values()) else 2
 
 
-def derive(base, kind, repeats=3):
+def derive(base, kind, repeats=3, profile_mode='none'):
     run.validate_plan(base)
     if base.get('profile', {}).get('mode', 'none') != 'none':
         raise ValueError('use the saved uninstrumented diagnostic-control plan')
@@ -183,6 +191,11 @@ def derive(base, kind, repeats=3):
         raise ValueError('repeats must be 1..20')
     if kind not in ('io-threads', 'allocator', 'callback-batch', 'tcp-tx-pool'):
         raise ValueError('unknown experiment')
+    if profile_mode not in ('none', 'perf-record', 'bpf-syscalls'):
+        raise ValueError('unknown targeted profile mode')
+    if profile_mode != 'none' and (kind != 'tcp-tx-pool' or repeats != 1):
+        raise ValueError('targeted profiling requires tcp-tx-pool and repeats=1 (two process pairs)')
+
     original = [c for c in base.get('cases', [])
                 if c.get('method') == 'serialize_cpu'
                 and c.get('poll_mode') == 'adaptive' and c.get('idle_fallback') == 'timer'
@@ -259,6 +272,19 @@ def derive(base, kind, repeats=3):
         set_flag(plan, 'client', 'tcp_tx_pool_slots', '{tcp_tx_pool_slots}')
         set_flag(plan, 'client', 'tcp_tx_pool_bytes', '{tcp_tx_pool_bytes}')
         plan['purpose'] += '; TCP64KiB/C4/K1 only; client TX preallocated pool0 versus16x128KiB; no RX/globalallocator change'
+    if profile_mode != 'none':
+        if plan['duration_ms'] < 11000:
+            raise ValueError('targeted profile requires at least 11 seconds of workload')
+        plan['targeted_profile'] = 'tcp-tx-pool'
+        plan['profile'] = {'mode': profile_mode, 'roles': ['server', 'client'],
+                           'duration_seconds': 10}
+        if profile_mode == 'perf-record':
+            plan['profile'].update(frequency=99, call_graph='dwarf,8192',
+                                   decode=True, per_thread=True, detail='summary',
+                                   inline=False, decode_timeout_seconds=60)
+        plan['purpose'] += ('; two instrumented diagnostic runs, not control replacements; '
+                            'profiler lifetime is not the exact RPC window; '
+                            'sample weights are not added to prior control CPU/RPC')
     for host in plan['hosts'].values():
         host['artifact_root'] = str(Path(host['artifact_root']) / ('tuning-'+uuid.uuid4().hex))
     run.validate_plan(plan)
@@ -277,33 +303,36 @@ def main(argv=None):
     parser.add_argument('--kind', required=True, choices=('io-threads','allocator','callback-batch','tcp-tx-pool'))
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--repeats', type=int, default=3)
+    parser.add_argument('--profile-mode', choices=('none', 'perf-record', 'bpf-syscalls'),
+                        default='none', help='TCP pool only, requires --repeats 1; two diagnostic runs')
     parser.add_argument('--execute', action='store_true',
                         help='explicitly run, analyze and print all saved conditions; default generates only')
     parser.add_argument('--capture-tools', type=Path, default=HERE,
                         help='runner directory matching the installed remote agents')
     parser.add_argument('--max-bytes', type=int, default=32768,
-                        help='initial terminal page budget, 4096..1048576 (auto grows for complete records)')
+                        help='per-section terminal page budget, 4096..1048576; targeted profiles use one bounded page')
     args = parser.parse_args(argv)
     try:
         if not 4096 <= args.max_bytes <= 1048576:
             raise ValueError('max-bytes must be 4096..1048576')
         raw = args.control_plan.read_bytes()
-        plan = derive(json.loads(raw), args.kind, args.repeats)
+        plan = derive(json.loads(raw), args.kind, args.repeats, args.profile_mode)
         args.output = args.output.resolve()
         if args.execute and not (args.capture_tools / 'run.py').is_file():
             raise ValueError('capture-tools/run.py missing')
         args.output.mkdir(parents=True, exist_ok=False)
         (args.output/'plan.json').write_text(json.dumps(plan,ensure_ascii=False,indent=2)+'\n')
-        summary = {'kind':args.kind,'source':str(args.control_plan.resolve()),
+        summary = {'kind':args.kind,'profile_mode':args.profile_mode,'source':str(args.control_plan.resolve()),
                    'source_sha256':hashlib.sha256(raw).hexdigest(),
                    'plan':str((args.output/'plan.json').resolve()),
                    'conditions':len(plan['cases']),'runs':len(run.matrix(plan)),
                    'workload_seconds_lower_bound':len(run.matrix(plan))*(plan['warmup_ms']+plan['duration_ms'])/1000,
                    'execution_requested':args.execute,
                    'scope':'New experiment, not recovery or evidence of improvement'}
-        entry = {'id':'tuning-'+args.kind, 'suite':'diagnostic-control', 'selected':True,
+        plan_id = 'tuning-' + args.kind + ('' if args.profile_mode == 'none' else '-' + args.profile_mode)
+        entry = {'id':plan_id, 'suite':'diagnostic-control' if args.profile_mode == 'none' else args.profile_mode, 'selected':True,
                  'status':'not_executed', 'plan_relative':'plan.json',
-                 'result_relative':'results/tuning-'+args.kind,
+                 'result_relative':'results/'+plan_id,
                  'process_pair_runs':len(run.matrix(plan)),
                  'conditions':len(plan['cases']), 'repeat_count':args.repeats}
         save(args.output/'workflow-index.json', {'schema_version':1, 'plans':[entry],

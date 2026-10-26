@@ -1,21 +1,20 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-26 M：** 原语首项双端bind失败，18对启动1、完成0、未启动17；没有新增原语性能数据。
-[分析45第8节](45-20261026-m-analysis-and-optimizations.md)记录故障与同SHA Redis历史反例，根因尚未证明。
-当前按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)做最多3对绑定诊断，首失败停止并打印有限journal；
-RPC的M.1可独立完成31功能及callback/TCP TX池各6次control，两类负载串行使用资源。
-Core同步回调内合批默认开、可选TCP请求编码池默认关，目标收益待测。L48次RPC已齐，不重复帮助、L或全景profile。
+**2026-10-26 M结果已齐：** [1200/1250分析46](46-20261026-m-results-and-order.md)确认31功能+12control完成。
+callback开组命中全0，默认恢复关闭；TCP池使minor/RPC下降99.909%，但CPU/QPS未有稳定收益，继续保留可选。
+SDK默认order通信成功，仅增加order3即bind ioctl失败。当前[19.N](19-performance-diagnostics-workflow.md#n-next)
+显式使用tool-default原语合同，另对TCP池两臂各一次定点record；不重复M.1、L或全景采集。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 
-**2026-10-26 K已验收：** [0939结果42](42-20261026-k-results-and-baseline.md)覆盖31功能+6同制品control，QPS+7.33%、client CPU/RPC−10.11%；同时保留用户态CPU+5.10%、实际WR/post下降和一次9.887ms最大RTT。续跑已经在设备命中；[19.L](19-performance-diagnostics-workflow.md#l-baseline)转向有限基线，不重复K或全景采样。[URMA分层基线43](43-urma-performance-baseline.md)区分原语/Core/RPC口径，提供只读能力探针及原语命令；Core规范性能bench尚未交付。该段保存K/L实测状态；M新实现尚待硬件验证，默认shared仍false。
+**2026-10-26 K已验收：** [0939结果42](42-20261026-k-results-and-baseline.md)覆盖31功能+6同制品control，QPS+7.33%、client CPU/RPC−10.11%；同时保留用户态CPU+5.10%、实际WR/post下降和一次9.887ms最大RTT。续跑已经在设备命中；[19.L](19-performance-diagnostics-workflow.md#l-baseline)转向有限基线，不重复K或全景采样。[URMA分层基线43](43-urma-performance-baseline.md)区分原语/Core/RPC口径，提供只读能力探针及原语命令；Core规范性能bench尚未交付。该段保存K/L实测状态；M后续已完成31功能+12control，结论见46章；默认shared仍false。
 
 [39章](39-20261026-j-review-and-timer-continuation.md)保存旧J日志去重及续跑修改设计；[40章](40-cornflakes-scatter-gather-probes.md)提供Cornflakes与离线SG probe分析；[41章](41-rpc-evolution-on-fbthrift.md)保存RPC方向审阅。K是timer新实现验收，不是SG硬件收益证明。
 
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
 1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
-2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；K也已完成，当前下一项为19.M；旧J/K/L命令只供复现。
+2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；K也已完成，当前下一项为19.N；旧J/K/L/M命令只供复现。
 3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
 5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。

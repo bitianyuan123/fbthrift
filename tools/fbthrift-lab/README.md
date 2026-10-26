@@ -2,10 +2,11 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-L轮48次control与1106两端原语帮助已齐；SDK首项双端bind失败，18对完成0、未启动17。
-按[性能指南M.0R](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#m-bind-recovery)
-复用probe做最多3对绑定诊断，首失败停止并附有限journal。M.1的31功能及callback/TCP TX池各6次control
-可独立推进，资源串行使用；不自动追加18对或全景profile。原语和新优化收益尚未测定。
+1200已完成M.1的31功能+12control；1250证明默认order通信成功、显式order3绑定失败。
+当前按[指南19.N](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#n-next)
+显式`--order-policy tool-default`运行原语，保留inline0/队列、首失败停止；不改变RPC OL。
+TCP池两臂各一次record定位剩余system CPU；不重建、不重复M.1/L或全景，BPF按需另行追加。
+
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
@@ -13,8 +14,8 @@ L轮48次control与1106两端原语帮助已齐；SDK首项双端bind失败，18
 | `focused_workflow.py WORKFLOW --print-existing --layers perf-record` | 选定hotpath/large/iobuf条件，展开已存Top符号、标明省略 | 否 |
 | `focused_workflow.py WORKFLOW --output NEW_DIR` | 精确复用已保存计划，校验业务argv/env/绑核/时间窗；生成新计划与预算 | 默认否；加`--execute`才串行执行/分析/打印 |
 | `urma_baseline_probe.py --device bonding_dev_0` | 已安装原语工具的版本、hash、帮助声明和有限sysfs；命令列表不等于选项帮助 | 否；顶层被明确拒绝后可查询固定send_lat help/version，最多4个子命令各5秒 |
-| `urma_perftest_workflow.py --server-probe JSON --client-probe JSON --peer HOST --output NEW_DIR` | 六原语条件×3；旧probe复核、工具哈希、owned PID、期限与原始表格；首失败停止 | 默认仅计划；`--execute`运行18对，当前暂停 |
-| 同一工具加`--bind-check` | 最小配置→仅order3→原配置，各1对；首失败停止，保留argv/输出及本次退出PID journal | 默认仅计划；加`--execute`最多3对，不自动转18对 |
+| `urma_perftest_workflow.py --server-probe JSON --client-probe JSON --peer HOST --output NEW_DIR` | 六原语条件×3；旧probe复核、工具哈希、owned PID、期限与原始表格；首失败停止 | 默认仅计划；`--order-policy tool-default --execute`运行新合同18对；旧explicit-ol暂停 |
+| 同一工具加`--bind-check` | 最小配置→仅order3→原配置，各1对；首失败停止，保留argv/输出及本次退出PID journal | 默认仅计划；1250已完成定位，此入口留作复现 |
 | `tuning_plans.py CONTROL_PLAN --kind callback-batch` / `--kind tcp-tx-pool` | 各一负载、两策略×3；保存新workflow并打印有限baseline | 默认仅计划，须`--output NEW_DIR`；`--execute`运行各6对 |
 | `baseline_terminal.py WORKFLOW --condition 15 --max-bytes 32768` | 稳定条件编号、依赖身份/合同、三轮性能、CPU、传输效率与缺项 | 否；完整条件块预算，按next_condition续打，不重跑负载 |
 | `campaign_terminal_analysis.py EXEC_LOG PRINT_LOG --output NEW_JSON` | 从回传终端文本重建覆盖/性能/热点证据，原输入只读 | 否 |
@@ -566,3 +567,15 @@ D轮询8/32/64、F.2及G/H/I均已完成。当前按19章J验共享timer功能�
 ### 2026-10-23 H已完成，当前I
 
 I的六项双端资源验收通过，收尾等待降到30.5–46.3ms；两项timer record有效。当前只执行[19.J](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)的31项共享timer功能验收及6次同制品control。`urma_notification_probe.py`只读打印当前kernel和已加载模块的`jfc_arm_mode`及身份，missing不解释为关闭；不修改驱动配置。完整H证据见[36章](../../docs/fbthrift-analysis/36-20261023-h-retirement-and-idle-cap.md)。
+
+## TCP池定点profile（M之后）
+
+`tuning_plans.py CONTROL --kind tcp-tx-pool --repeats 1 --profile-mode perf-record --output NEW_DIR`
+生成2对计划；显式`--execute`才运行，不构建/部署。仅TCP64KiB/C4/K1，两臂继承原CPU/NUMA/线程/时间窗，
+每端10秒、99Hz、DWARF8192，summary/no-inline解码60秒/端。另支持显式`bpf-syscalls`，不自动追加。
+默认无profile仍是原3重复control。采样只允许repeats1，拒绝其他负载/已采样源，不能用profile代替control。
+
+执行后baseline和profile各打印一页、各受`--max-bytes`限制，profile前12热点/4线程。
+`profile_end.next_offset`非null时仅用`profile_terminal.py`续页，首run超预算可扩大只读页预算；
+不因打印不全重跑。`tuning_end.completed`与`page_complete`不保证所有运行热点已打印，需看remaining_runs。
+命令及同84c制品哈希校验见[19.N.1](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#n-next)。

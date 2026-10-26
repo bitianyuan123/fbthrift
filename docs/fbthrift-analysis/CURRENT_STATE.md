@@ -2,41 +2,42 @@
 
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-最新回传是[M.0首项SDK执行](evidence/20261026-m-sdk-bind-terminal.txt)：18对计划启动1对，
-双方`Failed to bind jetty: 0!`后自然退出255，完成0、未启动17；无性能表、无超时/强杀。
-[复算证据](evidence/20261026-m-sdk-bind.json)不把runner的0.2645秒当操作时延。
-Redis同SHA的旧localhost记录有“显式参数失败、简化参数成功”，成功时也有同样warning；
-当前根因仍未知，不能把循环下标0当errno，也不能据两个2051认定远端Jetty冲突。
-当前按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)执行最多3对、首失败即停的绑定诊断；
-原18对暂停。RPC的M.1功能/优化对照可独立推进，两类负载串行使用测试资源。
+最新回传[1200-005](../../tmp_log/20261026/1200-005)完成M.1的31功能与12次定点control，
+[1250-006](../../tmp_log/20261026/1250-006)完成两步SDK order诊断；[分析46](46-20261026-m-results-and-order.md)、
+[RPC逐次证据](evidence/20261026-m-runtime-results.json)、[SDK证据](evidence/20261026-m-order-diagnostic.json)。
+1200头部是此前SDK首项失败原记录，新增执行0，不重复计数。31功能由三套overview报告passed，
+未打印31项逐次身份；12control的窗口、制品、CPU与机制计数完整返回，无省略，业务错误/超时/取消均0。
 
-[1106-004](../../tmp_log/20261026/1106-004)两端原语CLI核对仍有效：六命令/19必需选项声明齐全；
-版本不支持查询，保留unknown；不重复帮助或升级SDK。[分析45](45-20261026-m-analysis-and-optimizations.md)
-第8节记录本次失败、Redis反例、诊断与RPC验证的边界。
+M运行时为84c0d0c80e；server/client二进制SHA分别99d196e7c26d…/2e8fe1b2bac1…。
+两端内核与K/L相同，L/M boot相同；二进制已变，不能跨轮计算独立补丁收益。
+闭环async serialize_cpu；client1 IO，server1 IO+3 CPU。两组3重复各自同制品：
 
-最新独立RPC实测仍为L：1030执行16条件×3共48次，1040完整打印48次、没有新增负载；
-[44章](44-20261026-l-baseline-results.md)、[证据](evidence/20261026-l-complete.json)。L checkout为26f85d7，
-运行二进制与K一致、运行时代码6dec；adaptive/timer、idle_max1ms，不能混入K fixed10µs/shared1。
-12个URMA条件均为实际hugetlb。2MiB WRITE/READ QPS为TCP7.36/7.25倍、client CPU/RPC约降75%/73%；
-64B/C1 SEND QPS2.71倍但CPU/RPC2.94倍；64B/C64/K4 SEND仅TCP44.9%，WRITE72.4%、CPU/RPC3.41倍。
-TCP64KiB/C4 client minor fault76.7万—82.3万与高system CPU是分配/触页候选，不是已证实malloc根因。
-没有新增app/PMU/record/BPF、同窗server CPU或设备利用率，不能合成可加RTT拆解。
+- SEND64B/C64/K4 fixed10µs/shared1：callback0→1，QPS121436.27→120833.40，
+  RTT462.411→466.381µs、client CPU/RPC5.829925→5.835780µs；各端实际flag正确，
+  但callback_batched_writes全部0，机制未命中。实际client WR/post约8.8，server约13.9。
+  开组最大RTT有9.523/10.281ms，但不能归因没有命中的合批逻辑。
+- TCP64KiB/C4/K1：请求编码池命中，每轮约23.5–24.1万次租借全部归还，peak5/16、miss/live等均0。
+  minor fault/RPC3.826914→0.003474，降99.909%；QPS13968.20→13970.67近乎不变，
+  CPU/RPC44.230552→46.672948µs、system36.688758→38.789316µs，范围重叠，没有稳定CPU/吞吐收益。
+  池开首轮非自愿切换1421，其他TCP轮5–21；不挑单次低CPU当收益。
+- SDK默认order、64B/inline128完成10000次，client工具t_avg1.89µs；加order3后双方bind255，
+  journal定位到bind_jetty_ex ioctl的ret−1/errno1/cmd49，第三步未执行。
+  不能将EPERM等同权限不足；实际默认order、目标源码和具体内核拒绝分支仍未知。
+  RPC Native OL不改变，其功能已独立通过。
 
-本轮新实现与旧成绩分开：
+当前实现调整：Core及benchmark的callbackBatchWrites默认恢复false，保留显式true及完整机制测试。
+Rocket的next-turn/FlushManager写入在Core同步finish/deliver范围以外，不扩大同步范围跨异步调度。
+[本地默认修改验证](validation/20261026-m-default-off.json)5个Core测试目标通过；
+目标84c尚保留原默认true，可显式callback0；本次不要求为TCP采样重建。
+TCP TX池仍默认关闭、每IO worker有界预分配/预触页、最后引用归还；不扩容或修改RX/global allocator。
 
-- Core默认开启`callbackBatchWrites`：仅在已poll CQ触发的同步finish/deliver回调内暂存写，范围结束立即pump；
-  独立write/递归progress仍即时，FIN前flush。新增实际配置/命中计数，同制品0/1对照可关闭。
-  首响应可等待同批后续回调，时延代价需验收。[Release/ASAN本地验证](validation/20261026-callback-write-batching.json)。
-- benchmark可选TCP TX IOBuf池，默认关闭；每IO worker预分配/预触页、复用元数据，有界容量，耗尽无隐式堆回退。
-  最后引用归还，持有者保活池；修复序列化异常时callback detach与catch重复记账。只覆盖请求编码输出，不覆盖TCP RX或对象物化。
-  [本地验证](validation/20261026-tcp-tx-pool.json)。
-- 已交付18对SDK原语runner，直接读取1106机上probe并核对每次哈希、期限、两端退出及原始单位；首次失败停止。
-  首项已在目标bind失败，18对尚无成绩。新增显式`--bind-check`：最小配置、仅加order3、原配置，
-  各1对、首失败停止；附本次已退出PID的有限journal，不自动转18对，不将配置差异平均。
-  新增callback/TCP池两个2条件×3定点计划及有限终端打印。计划与软件测试不等同硬件收益。
+新增显式SDK`--order-policy tool-default`，原18项只省略order3，保留inline0/队列，首项失败即停；
+与旧explicit-ol分开记录。新增TCP池定点profile入口，每层仅2对，record先行、BPF按需追加。
+本轮无直接目标访问/部署；新默认策略和新工具只有本地验证。当前操作见[19.N](19-performance-diagnostics-workflow.md#n-next)。
 
-Core Config/Counters布局改变，C++消费者须重编译。新运行时尚未目标功能/性能验收；本轮未访问、更新或部署测试环境。
-默认shared仍false，轮询预算/退避参数未改；原语SG候选仍1/2/4，Core规范双机bench尚未交付。
+当前全负载参考仍是L的48次，见[44章](44-20261026-l-baseline-results.md)。
+本轮无新app/PMU/record/BPF、server同窗CPU或设备计数，仍不能合成可加RTT拆解。
+默认shared仍false，轮询预算/退避参数未变；Core规范双机bench、多源SG与通用Redis桥仍未交付。
 
 以下K保留为独立调优验收：
 [0939-001](../../tmp_log/20261026/0939-001)是新增K实测，**31功能+6同制品control完成**，
@@ -164,18 +165,11 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-K/L与1106帮助核对已完成；M.0首项bind失败。按19.M.0R复用原probe做最多3对诊断，
-失败后打印本次PID的40条以内journal，正文8KiB/错误1KiB；不再盲跑18对。
-19.M.1不依赖SDK18成功：空闲资源下增量构建/部署新制品，31功能通过后，
-做SEND64B/C64/K4 callback0/1（fixed10µs/shared1）共6次，
-以及TCP64KiB/C4/K1 TX池0对16×128KiB共6次。回传有限baseline终端：身份、窗口、CPU/RPC、缺页、
-时延、真实合批与池计数。新旧制品不拼成补丁独立收益，命中为0时不能归因。
+按19.N.0显式运行tool-default SDK18；首项验证此前未测的inline0/原队列组合，失败停止并附有限journal。
+按19.N.1沿用84c制品，对TCP池关/开各一次record，两端每次10秒，有限打印CPU/热点；
+若仍不明确syscall，再各一次BPF。两条任务不互设成功门禁，但设备资源串行使用。
+不重复M.1的31+12、L48、帮助或全景profile；打印有next_offset时只读续页，不能重跑补输出。
 
-源端请求预建/响应reserve已实现；新增TX编码池是另一处明确分配点。若仍有大量fault，再补该条件
-minor-fault栈与映射汇总，检查RX路径；不直接全局改glibc阈值，也不把TCP2MiB与64KiB当同一根因。
-
-若仍需等待归因，仅对该条件追加owner epoll/阻塞采样并保留control判断扰动。高自愿切换不自动等于低效率，不能靠人为忙等压低计数。未知锁不凭符号名删除；无JFCE保留独立能力与退役验证前提。
-
-SG离线probe可在开发机运行，不占双机环境；随后按40章实现同owner多源SEND，再做合法共享注册字段与同schema RPC。现有EVB/CPU方法可用于短handler交接初筛；view/混合负载限流/owner端过滤按41章分别开发，不与timer同时改。源代码事实、本地测试和未来计划分别记录。
-
-SDK仍无任意注册对象公开发送API、通用C ABI或Redis桥。共享timer属于Folly适配器；通用ConnectionDriver仍待提取，离线probe不改变这些交付边界。本轮未连接、更新或部署目标环境。
+TCP剩余system CPU先用同层证据定位，不能因minor下降而预设RX池、全局allocator或busy必有收益。
+Core同步合批在本RPC未命中，不继续盲调batch或等满批；生产多源SG和规范Core基线须独立定义所有权、
+完成及测量合同，不能以SDK或离线fake的成功冒充RPC收益。

@@ -10,9 +10,11 @@
 
 ## 2026-10-26 定点优化开关
 
-`--urma_callback_batch_writes=1`默认启用：Core同步CQ回调产生的写请求在本回调批结束时一起pump，
+`--urma_callback_batch_writes=1`显式启用，当前默认关闭：Core同步CQ回调产生的写请求在本回调批结束时一起pump，
 没有等满批或跨轮次等待。0恢复逐write即时pump，两臂均需同一新制品。实际配置输出
 `callback_batch_writes`，命中数`callback_batched_writes`不是WR/post；首响应会有等待同批其余回调的可能。
+
+1200对照显示本RPC两端合批命中为0，见[结果46](../../../docs/fbthrift-analysis/46-20261026-m-results-and-order.md)。
 
 TCP client可用`--tcp_tx_pool_slots=16 --tcp_tx_pool_bytes=131072`预备请求编码输出池。
 参数均为0时关闭，必须同时为正且transport=tcp；每IO worker有独立16槽×128KiB，

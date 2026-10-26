@@ -2,13 +2,13 @@
 
 核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002及1040-003终端；1040只是读取原件后完整打印，没有另行启动负载。
 
-**M.0首项已在bind阶段失败；正式18对暂停。** 18对启动1、完成0、未启动17，无性能表。
-[新证据](evidence/20261026-m-sdk-bind.json)与[45章第8节](45-20261026-m-analysis-and-optimizations.md)
-区分已知失败和待定位原因。1106两端CLI核对仍有效，版本查询不支持仍为unknown；不重复帮助。
-当前按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)做最多3对显式绑定诊断，
-逐项成功才继续、失败即停；不自动修改正式基线配置或续跑18对。
-RPC的M.1功能及两组control独立推进，不以perftest通过为前置条件；同一测试资源仍须串行。
-L48次RPC数值已齐；Core规范双机benchmark尚未交付。
+**1250已完成order诊断；当前转向显式tool-default基线合同。** 默认order/inline128完成10000次，
+仅加order3即双方bind ioctl失败，第三步未执行。[结果46](46-20261026-m-results-and-order.md)与
+[诊断证据](evidence/20261026-m-order-diagnostic.json)保存边界。
+按[19.N.0](19-performance-diagnostics-workflow.md#n-next)运行`--order-policy tool-default`：
+原18项仅省略order3，仍由首项验证尚未测过的inline0/原队列组合，失败即停。
+旧explicit-ol保留复现，不混算，不改变RPC Native OL；实际默认order仍unknown。
+M.1的31功能+12control及L48次已齐，当前只追加TCP两臂定点record，Core规范双机benchmark仍未交付。
 
 ## 1. 能直接复用什么
 
@@ -71,7 +71,7 @@ L轮两端`/sys/class/ubcore/bonding_dev_0`均报告：JFS SGE13、remote SGE31�
 
 ## 4. 最小 SDK 基线：六个条件，各三次
 
-以下是原18次计划及复现命令。首个SEND_LAT/64B在bind阶段失败，无成绩；当前暂停，先按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)做有限诊断，再决定正式参数。1106帮助已齐，1040已补齐RPC数值，不重复查询或负载。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
+以下是原18次计划及复现命令。首个SEND_LAT/64B在bind阶段失败，无成绩；旧explicit-ol暂停，1250已定位order参数路径差异；按[19.N](19-performance-diagnostics-workflow.md#n-next)显式使用tool-default新合同。1106帮助已齐，1040已补齐RPC数值，不重复查询或负载。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
 
 | 条件 | 消息字节 | 关键参数 | 用途 |
 |---|---:|---|---|
@@ -149,9 +149,9 @@ Redis的现成L1可复用**测试合同与runner设计**。其真实源接口`--
 
 当前只读探针、RPC runner/紧凑打印器以及SDK18对自动编排器均已交付；1106选项核对已完成，
 [本轮30项探针与8项证据回归](validation/20261026-m-probe/README.md)保留版本不支持的准确解释。
-SDK首项已尝试但双端bind失败，Core规范双机benchmark尚未交付。L48次及终端已齐；
-当前按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)做3步诊断，实际执行不超过3对。
-M.1重建、功能与两项优化对照可独立执行；不重跑L或全景profile。
+SDK order诊断已在1250完成，Core规范双机benchmark尚未交付。L48次、M.1的31功能+12control及终端已齐；
+当前按[19.N](19-performance-diagnostics-workflow.md#n-next)显式执行tool-default原语合同，另做TCP定点record。
+不重跑已完成的M.1/L或全景profile。
 
 后续完整入口的设计仍为：`inventory → 原语功能与六条件control → 已实现的Core对照 → RPC固定control → summary`。这不是要求将已经完成的L轮从头重跑；各层独立保留身份与执行状态。未实现的层输出`not_implemented`；能力不匹配输出`unsupported/unknown`；失败保存原件并停止真正依赖该结果的步骤，不补零；SDK建链失败不应阻断独立RPC功能验证。对每个实验重复记录身份与有效窗口即可，不每轮重印完整help/系统清单。
 

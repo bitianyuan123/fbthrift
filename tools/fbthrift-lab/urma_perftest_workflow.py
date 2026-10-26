@@ -87,7 +87,12 @@ def load_probe(path):
             'source': str(Path(path).resolve())}
 
 
-def make_plan(server_probe, client_probe, peer, server_address, output, port=22115, bind_check=False):
+def make_plan(server_probe, client_probe, peer, server_address, output, port=22115, bind_check=False,
+              order_policy='explicit-ol'):
+    if order_policy not in ('explicit-ol', 'tool-default'):
+        raise ValueError('order policy must be explicit-ol or tool-default')
+    if bind_check and order_policy != 'explicit-ol':
+        raise ValueError('bind check has fixed diagnostic variants; do not combine it with tool-default')
     if not peer or peer.startswith('-') or any(c.isspace() for c in peer):
         raise ValueError('peer must be one SSH destination')
     ipaddress.IPv4Address(server_address)
@@ -105,20 +110,28 @@ def make_plan(server_probe, client_probe, peer, server_address, output, port=221
             random.Random(20261026 + repeat).shuffle(order)
         for index in order:
             name, size, flags = CASES[index]
-            current = {'index': len(cases), 'repeat': repeat, 'case': name, 'bytes': size, 'argv': {}}
+            current = {'index': len(cases), 'repeat': repeat, 'case': name, 'bytes': size, 'argv': {},
+                       'order_policy': order_policy}
             for role, probe in probes.items():
                 cpu, numa = ('48-51', '1') if role == 'server' else ('0-3', '0')
                 args = ['numactl', '--physcpubind=' + cpu, '--membind=' + numa,
                         probe['binary']['path'], name, '-s', str(size), *flags,
                         '-d', probe['device'], '--eid_idx', str(probe['eid_index']),
-                        '-p', '1', '--ctp', '-J', '1', '-I', '0', '--order_type', '3',
-                        '-P', str(port + len(cases))]
+                        '-p', '1', '--ctp', '-J', '1', '-I', '0']
+                if order_policy == 'explicit-ol':
+                    args += ['--order_type', '3']
+                args += ['-P', str(port + len(cases))]
                 if role == 'client':
                     args += ['-S', server_address]
                 current['argv'][role] = args
             current['port'] = port + len(cases)
             cases.append(current)
     plan = {'schema_version': 1, 'kind': 'urma_sdk_baseline', 'output': str(Path(output).resolve()),
+            'order_policy': order_policy,
+            'order_contract': {'requested': 'explicit --order_type 3' if order_policy == 'explicit-ol'
+                               else 'tool default, --order_type omitted',
+                               'effective_default_order': 'unknown',
+                               'comparison_scope': 'Do not combine different order policies or assume equivalence to RPC OL.'},
             'probes': probes, 'hosts': {'server': {}, 'client': {'ssh': peer,
                 'agent_dir': '/home/bty/dev_fbthrift/tools/fbthrift-lab'}},
             'cases': cases, 'pair_timeout_seconds': 90, 'ready_timeout_seconds': 15,
@@ -139,6 +152,7 @@ def make_plan(server_probe, client_probe, peer, server_address, output, port=221
         diagnostic = []
         for index, variant in enumerate(('minimal_default_order', 'minimal_order_3', 'configured_order_3')):
             current = {'index': index, 'variant': variant, 'case': 'send_lat', 'bytes': 64,
+                       'order_policy': 'tool-default' if index == 0 else 'explicit-ol',
                        'port': port + index, 'argv': {}, 'comparison': (
                            'Historical localhost success shape with one fixed size and current two-host affinity; '
                            'does not prove current two-host connectivity or actual default order.' if index == 0 else
@@ -162,12 +176,16 @@ def make_plan(server_probe, client_probe, peer, server_address, output, port=221
                     args[args.index('-P') + 1] = str(port + index)
                 current['argv'][role] = args
             diagnostic.append(current)
-        plan.update(kind='urma_sdk_bind_check', cases=diagnostic,
+        plan.update(kind='urma_sdk_bind_check', cases=diagnostic, order_policy='diagnostic-variants',
+                    order_contract={'requested': 'fixed per-variant default then explicit3 then configured explicit3',
+                                    'effective_default_order': 'unknown',
+                                    'comparison_scope': 'Each variant is independent; no performance aggregation.'},
                     scope='At most 3 sequential send_lat64 process pairs, 10000 iterations each. '
                           'Stop at the first failure. No automatic baseline run or configuration rewrite. '
                           'Variants are connectivity diagnostics, not performance repetitions. '
                           'Historical minimal success was localhost; default-order equivalence to RPC OL is unproven.')
-        plan['lifetime_scope'] += (' Failed diagnostic endpoints also request one owned-child journal read '
+    if bind_check or order_policy == 'tool-default':
+        plan['lifetime_scope'] += (' Failed endpoints also request one owned-child journal read '
                                   '(5s command budget, 10s control RPC budget) after both children stop.')
     return plan
 
@@ -238,6 +256,8 @@ def execute_pair(plan, case, output, host_factory=Host):
     hosts = {}
     token = uuid.uuid4().hex
     started = None
+    collect_failure_journal = (plan['kind'] == 'urma_sdk_bind_check' or
+                               plan.get('order_policy') == 'tool-default')
     try:
         for role in ('server', 'client'):
             host = hosts[role] = host_factory(plan['hosts'][role])
@@ -337,7 +357,7 @@ def execute_pair(plan, case, output, host_factory=Host):
                 record.update(status='failed')
                 endpoint['collection_error'] = (type(error).__name__ + ': ' + str(error))[:1024]
             finally:
-                if (plan['kind'] == 'urma_sdk_bind_check' and endpoint.get('exit') is not None
+                if (collect_failure_journal and endpoint.get('exit') is not None
                         and (record['status'] != 'completed' or
                              (role == 'client' and endpoint.get('table', {}).get('status') != 'valid'))):
                     try:
@@ -382,27 +402,37 @@ def compact_run(record):
     return result
 
 
-def summaries(records):
+def summaries(records, planned_order_policy=None):
     result = []
     for name, size, _ in CASES:
         runs = [r for r in records if r['case'] == name and r['status'] == 'completed' and not r.get('variant')]
         tables = [r['endpoints']['client']['table']['tables'][0] for r in runs]
         headers = {tuple(r['header'].split()) for r in tables}
+        policies = {r.get('order_policy', 'unknown') for r in runs}
+        policy_valid = len(policies) == 1 and policies <= {'explicit-ol', 'tool-default'}
+        comparable = len(headers) == 1 and policy_valid
         result.append({'event': 'sdk_summary', 'case': name, 'bytes': size, 'completed': len(runs),
                        'expected': 3,
-                       'status': ('inconsistent_headers' if len(headers) > 1 else
+                       'planned_order_policy': planned_order_policy,
+                       'order_policy': (next(iter(policies)) if len(policies) == 1 else
+                                        planned_order_policy if not policies else None),
+                       'observed_order_policies': sorted(policies),
+                       'status': ('inconsistent_order_policies' if len(policies) > 1 else
+                                  'unknown_order_policy' if policies and not policy_valid else
+                                  'inconsistent_headers' if len(headers) > 1 else
                                   'valid' if len(runs) == 3 and len(headers) == 1 else 'incomplete'),
                        'observed_headers': list(dict.fromkeys(r['header'] for r in tables)),
                        'header': tables[0]['header'] if len(headers) == 1 else None,
                        'columns_median_min_max': [[statistics.median(col), min(col), max(col)]
-                           for col in zip(*(r['values'] for r in tables))] if len(headers) == 1 else None,
-                       'scope': 'Each original column independently summarized; no cross-layer subtraction'})
+                           for col in zip(*(r['values'] for r in tables))] if comparable else None,
+                       'scope': 'One order policy only; each original column independently summarized; no cross-layer subtraction'})
     return result
 
 
 def bind_summaries(plan, records):
     by_index = {record['index']: record for record in records}
     return [{'event': 'sdk_bind_summary', 'index': case['index'], 'variant': case['variant'],
+             'order_policy': case['order_policy'],
              'status': by_index.get(case['index'], {}).get('status', 'not_started'),
              'failure_stage': by_index.get(case['index'], {}).get('failure_stage'),
              'scope': 'One configuration, no averaging across diagnostic variants.'}
@@ -437,18 +467,24 @@ def execute_plan(plan, output):
     try:
         for case in plan['cases']:
             emit({'event': 'sdk_bind_begin' if bind_check else 'sdk_begin',
-                  **{key: case[key] for key in ('index', 'case', 'repeat', 'variant', 'port') if key in case}})
+                  **{key: case[key] for key in ('index', 'case', 'repeat', 'variant', 'port', 'order_policy')
+                     if key in case}})
             record = execute_pair(plan, case, output)
+            if record.get('order_policy') != case['order_policy']:
+                record.update(status='failed', failure_stage='contract_validation',
+                              error='result order policy differs from planned condition',
+                              expected_order_policy=case['order_policy'])
             records.append(record)
             emit(compact_run(record))
             if record['status'] != 'completed':
                 break
     finally:
-        summary = bind_summaries(plan, records) if bind_check else summaries(records)
+        summary = bind_summaries(plan, records) if bind_check else summaries(records, plan['order_policy'])
         for row in summary:
             emit(row)
         valid_summary_status = 'completed' if bind_check else 'valid'
         result = {'event': 'sdk_bind_end' if bind_check else 'sdk_end',
+                  'order_policy': plan['order_policy'], 'order_contract': plan['order_contract'],
                   'completed': sum(r['status'] == 'completed' for r in records),
                   'started': len(records), 'expected': expected, 'output': str(output),
                   'status': 'completed' if len(records) == expected and
@@ -476,9 +512,11 @@ def main(argv=None):
     parser.add_argument('--execute', action='store_true')
     parser.add_argument('--bind-check', action='store_true',
                         help='Plan at most three gated bind diagnostics; never continue to the 18-pair baseline')
+    parser.add_argument('--order-policy', choices=('explicit-ol', 'tool-default'), default='explicit-ol',
+                        help='Explicit OL preserves the original baseline; tool-default omits only --order_type 3')
     args = parser.parse_args(argv)
     plan = make_plan(args.server_probe, args.client_probe, args.peer, args.server_address,
-                     args.output, args.base_port, bind_check=args.bind_check)
+                     args.output, args.base_port, bind_check=args.bind_check, order_policy=args.order_policy)
     output = args.output.resolve()
     if output.exists():
         raise ValueError('output must be new; never overwrite or resume unknown partial runs')
@@ -486,6 +524,7 @@ def main(argv=None):
     dump_json(output / 'plan.json', plan)
     emit({'event': 'sdk_bind_plan' if args.bind_check else 'sdk_plan', 'output': str(output),
           'cases': 3 if args.bind_check else 6, 'process_pairs': len(plan['cases']),
+          'order_policy': plan['order_policy'], 'order_contract': plan['order_contract'],
           'execute': args.execute, 'probes': plan['probes'], 'scope': plan['scope'],
           'lifetime_scope': plan['lifetime_scope']})
     if not args.execute:

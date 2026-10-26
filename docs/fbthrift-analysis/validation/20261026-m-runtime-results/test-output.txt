@@ -1,0 +1,15 @@
+test_actual_medians_recomputed (test_analysis.EvidenceTests.test_actual_medians_recomputed) ... ok
+test_callback_path_did_not_hit_with_full_coverage (test_analysis.EvidenceTests.test_callback_path_did_not_hit_with_full_coverage) ... ok
+test_changed_qps_is_not_trusted (test_analysis.EvidenceTests.test_changed_qps_is_not_trusted) ... ok
+test_complete_population_and_failed_sdk_separation (test_analysis.EvidenceTests.test_complete_population_and_failed_sdk_separation) ... ok
+test_duplicate_workflow_is_not_added_as_extra_runs (test_analysis.EvidenceTests.test_duplicate_workflow_is_not_added_as_extra_runs) ... ok
+test_identity_matches_current_kernel_but_not_old_binaries (test_analysis.EvidenceTests.test_identity_matches_current_kernel_but_not_old_binaries) ... ok
+test_missing_callback_counter_is_unknown_not_zero (test_analysis.EvidenceTests.test_missing_callback_counter_is_unknown_not_zero) ... ok
+test_pool_hit_and_full_last_reference_return (test_analysis.EvidenceTests.test_pool_hit_and_full_last_reference_return) ... ok
+test_truncated_block_is_not_accepted_as_complete (test_analysis.EvidenceTests.test_truncated_block_is_not_accepted_as_complete) ... ok
+test_window_population_and_outlier_preserved (test_analysis.EvidenceTests.test_window_population_and_outlier_preserved) ... ok
+
+----------------------------------------------------------------------
+Ran 10 tests in 0.016s
+
+OK

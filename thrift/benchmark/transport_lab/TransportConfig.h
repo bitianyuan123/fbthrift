@@ -53,7 +53,7 @@ DEFINE_uint32(
 DEFINE_uint32(
     urma_signal_every, 16, "Signal every Nth WR and every batch tail");
 DEFINE_bool(
-    urma_callback_batch_writes, true,
+    urma_callback_batch_writes, false,
     "Combine writes from a ready CQ callback batch before returning; no timer or size wait");
 DEFINE_uint32(
     urma_max_parts, 0, "Preallocated parts per write; 0 selects tx_slots");
