@@ -528,3 +528,50 @@ repostReleasedSlots();
 释放与快照竞争由原末轮arm/drain及eventfd协议处理，不能去掉最后一次队列检查。
 本轮加强`progress(0)`数据/接收/FIN重试，保留跨线程释放竞态验证；不改变CQ预算、退避或完成语义。
 验证记录见[集成检查](validation/20261026-p-results-integration.json)。
+
+## 14.14 Q热点后的空lease回收与接收后让出候选
+
+[1700结果51](51-20261026-q-profile-and-candidate.md)的目标仍是33bb；client record中
+`Lease::reset` self为2.80%，`bondp_poll_jfc`为5.38%，`pthread_spin_lock`为3.40%。
+这些热点支持检查实际调用路径；不能把整个函数百分比都计为可消除成本，也不能把新源码视为已经产生目标收益。
+
+[UrmaAsyncTransport::writeChain/MetadataPool](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)
+保留原注册槽所有权，只省去空lease上的重复调用：
+
+```cpp
+// writeChain伪代码；分配失败、writeStarting关闭仍由PendingWrite清理。
+if (!good()) { writeDone(pending, Closed); return; }
+pending->leaseCount = 0; // 紧挨Core::write之前；之后可能同步回调并重用pending
+core->write(leases, count, writeDone, pending);
+// Core成功接管或拒绝清理全部输入后，才调用writeDone。
+
+// IOBuf payload free回调：take()已移走TX lease时不再调用空reset。
+if (slot.lease) slot.lease.reset();
+```
+
+真实TX完成回收、RX最后引用释放、元数据PMR归还和不确定DMA隔离均保留。该修改不减少注册槽数量，
+不改变同步回调的时序，也不等于免除每个Part/IOBuf的所有管理成本。
+
+另有默认关闭的`--urma_yield_after_rx`，只改变Folly适配器让出事件循环的位置，
+不修改独立SDK的`PollingConfig`、Core公共类型或0.2.0/ABI2：
+
+```cpp
+rxBefore = core.counters().appRxBytes;
+done = core.progress(64); // 保留64 CQE上限；未触顶时仍处理到首个空poll
+decision = polling.afterPoll(monotonicNs(), done); // 仍读取新时钟，预算优先
+if (decision == Continue && yieldAfterRx && appRxBytes != rxBefore) {
+  ++rxProgressYields;
+  yield = true;
+  break; // 退出ProgressBatch仍执行最后release arm/drain
+}
+// 原有收尾：合并progressRequested，再runInLoop(this, false)。
+```
+
+`ArmEvent`后的强制CQ重查、次数/时间预算、adaptive活跃截止时间以及关闭/FIN判断保持。
+该开关省去接收交付后适配器继续发起的progress调用，让Rocket或应用已排队的工作先运行；
+不新增计时器、控制消息、拷贝或等待满批。它可能增加EventBase轮次，所以必须用吞吐、RTT、
+client CPU/RPC、双端生命周期CPU和poll/timer调用一起评价，不能仅凭空poll下降接受。
+
+`transport_summary.yield_after_rx`记录实际配置；`rx_progress_yields`只统计该候选额外让出，
+不包含原策略预算让出，零值表示未观测到命中。测试覆盖和当前执行状态见
+[Q传输验证](validation/20261026-q-transport.json)；新修改尚无目标性能收益证据。

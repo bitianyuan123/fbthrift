@@ -25,15 +25,17 @@ from focused_workflow import select, workload_contract, SAMPLING_FLAGS
 from next_step import active_runners, cleanup_owned_runner, persist
 from overview_report import canonical, local_path
 from profile_terminal import print_report as print_profile
+from system_terminal import print_report as print_system
 from v2_plans import set_flag
 
 HERE = Path(__file__).resolve().parent
 ARMS = ('tcp', 'timer', 'fixed', 'shared', 'busy')
-PROFILE_ARMS = (*ARMS, 'gather1', 'gather8')
+PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield')
 POINTS = {'small': (1, 1), 'multi': (64, 4)}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-PHASES = ('control', 'gather', 'app', 'perf-record')
+CONTROL_PHASES = ('control', 'gather', 'candidate')
+PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
 
 def emit(event, **values):
@@ -230,13 +232,55 @@ def control_plan(base):
 
 def validated_reference(reference):
     index = load(reference / 'workflow-index.json')
-    if index.get('convergence_phase') not in ('control', 'gather') or index.get('capture_status') != 'completed':
-        raise ValueError('reference must be completed convergence control/gather')
+    if index.get('convergence_phase') not in CONTROL_PHASES or index.get('capture_status') != 'completed':
+        raise ValueError('reference must be completed convergence control/gather/candidate')
     entries = [e for e in index['plans'] if e['suite'] == 'diagnostic-control']
     if len(entries) != 1:
         raise ValueError('reference requires exactly one control plan')
     verify_saved_entry(reference, entries[0], index['functional_gate']['binary_requirements'])
-    return load(local_path(reference, entries[0]['result_relative']) / 'plan.json'), index
+    plan = load(local_path(reference, entries[0]['result_relative']) / 'plan.json')
+    if index['convergence_phase'] in ('gather', 'candidate'):
+        functional = [e for e in index['plans'] if e.get('selected') and e['suite'] == 'functional']
+        if len(functional) != 1 or functional[0].get('status') != 'completed':
+            raise ValueError('reference candidate-specific functional evidence missing')
+        verify_saved_entry(reference, functional[0], index['functional_gate']['binary_requirements'])
+        gate_plan = load(local_path(reference, functional[0]['result_relative']) / 'plan.json')
+        if (gate_plan.get('repeats') != 1 or
+                Counter(canonical(case) for _, case in run.matrix(gate_plan)) != Counter(canonical(case) for case in plan['cases'])):
+            raise ValueError('candidate-specific functional coverage differs from control')
+        for case in gate_plan['cases']:
+            contract = workload_contract(gate_plan, case)
+            for role, flag in (('server', 'verify_request'), ('client', 'verify_payload')):
+                if flag_values(contract[role]['start']['argv'], flag) not in (['true'], ['1']):
+                    raise ValueError('candidate-specific byte verification missing')
+    return plan, index
+
+
+def byte_verification_plan(plan):
+    functional = copy.deepcopy(plan)
+    functional.update(repeats=1, warmup_ms=200, duration_ms=500, profile={'mode': 'none'})
+    set_flag(functional, 'client', 'verify_payload', 'true')
+    set_flag(functional, 'server', 'verify_request', 'true')
+    return functional
+
+
+def candidate_plan(base):
+    """Retest the selected small-RPC candidate on a newly validated executable."""
+    plan = control_plan(base)
+    cases = []
+    for case in plan['cases']:
+        if case['convergence_arm'] == 'tcp':
+            cases.append(dict(case, yield_after_rx=0))
+        elif case['convergence_arm'] == 'shared':
+            cases.extend(dict(case, convergence_arm=arm, send_gather_parts=8, yield_after_rx=enabled)
+                         for arm, enabled in (('gather8', 0), ('gather8-rx-yield', 1)))
+    plan['cases'] = cases
+    for role in ('server', 'client'):
+        set_flag(plan, role, 'urma_yield_after_rx', '{yield_after_rx}')
+    plan['urma_requirements']['yield_after_rx'] = '{yield_after_rx}'
+    plan['purpose'] = ('TCP versus SEND gather8/shared10us with RX-yield off/on; two loads and '
+                       'three interleaved repeats, not final performance acceptance')
+    return plan, byte_verification_plan(plan)
 
 
 def gather_plan(reference, arms):
@@ -254,11 +298,7 @@ def gather_plan(reference, arms):
     for role in ('server', 'client'):
         set_flag(plan, role, 'urma_send_gather_parts', '{send_gather_parts}')
     plan['urma_requirements']['send_gather_parts'] = '{send_gather_parts}'
-    functional = copy.deepcopy(plan)
-    functional.update(repeats=1, warmup_ms=200, duration_ms=500, profile={'mode': 'none'})
-    set_flag(functional, 'client', 'verify_payload', 'true')
-    set_flag(functional, 'server', 'verify_request', 'true')
-    return plan, functional, index['functional_gate']
+    return plan, byte_verification_plan(plan), index['functional_gate']
 
 
 def gather_parent_contract(plan, case):
@@ -329,11 +369,14 @@ def profile_plan(reference, phase, point, arms):
 
 def prepare(source, output, phase, gate_root=None, reference=None, point=None, arms=None):
     functional = None
-    if phase == 'control':
+    if phase in ('control', 'candidate'):
         if gate_root is None or source is None or reference is not None or point is not None or arms:
-            raise ValueError('control requires source plan and functional gate, no profile selection')
+            raise ValueError('control/candidate requires source plan and functional gate, no profile selection')
         gate = functional_gate(gate_root)
-        plan = control_plan(load(source))
+        if phase == 'candidate':
+            plan, functional = candidate_plan(load(source))
+        else:
+            plan = control_plan(load(source))
     elif phase == 'gather':
         if reference is None or source is not None or gate_root is not None or point is not None:
             raise ValueError('gather requires reference-control and one policy arm, always both points')
@@ -353,21 +396,23 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
     output = Path(output).resolve()
     output.mkdir(parents=True, exist_ok=False)
     persist(output / 'plan.json', plan)
-    suite = 'diagnostic-control' if phase in ('control', 'gather') else phase
+    suite = 'diagnostic-control' if phase in CONTROL_PHASES else phase
     entry = dict(id='convergence-' + suite, suite=suite, selected=True, status='not_executed',
         plan_relative='plan.json', result_relative='results/convergence-' + suite,
         process_pair_runs=len(run.matrix(plan)), analysis_status='not_executed')
     entries = [entry]
     if functional is not None:
+        functional_name = phase + '-functional'
         functional['binary_requirements'] = gate['binary_requirements']
         for host in functional['hosts'].values():
-            host['artifact_root'] = str(Path(host['artifact_root']) / ('gather-gate-' + uuid.uuid4().hex))
+            host['artifact_root'] = str(Path(host['artifact_root']) / (phase + '-gate-' + uuid.uuid4().hex))
         run.validate_plan(functional)
-        persist(output / 'gather-functional.json', functional)
-        entries.insert(0, dict(id='convergence-gather-functional', suite='functional', selected=True,
-            status='not_executed', plan_relative='gather-functional.json',
-            result_relative='results/convergence-gather-functional', process_pair_runs=4,
-            analysis_status='not_executed', scope='explicit gather1/8 byte verification on both small and multi points'))
+        persist(output / (functional_name + '.json'), functional)
+        entries.insert(0, dict(id='convergence-' + functional_name, suite='functional', selected=True,
+            status='not_executed', plan_relative=functional_name + '.json',
+            result_relative='results/convergence-' + functional_name, process_pair_runs=len(run.matrix(functional)),
+            analysis_status='not_executed', scope=('explicit TCP/gather8/gather8-rx-yield' if phase == 'candidate' else 'explicit gather1/8') +
+                ' byte verification on both small and multi points'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',
         functional_gate=gate, source_plan=str(Path(source).resolve()) if source else None,
@@ -410,13 +455,14 @@ def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profi
     output = Path(output).resolve()
     index = load(output / 'workflow-index.json')
     phase = index['convergence_phase']
-    suite = 'diagnostic-control' if phase in ('control', 'gather') else phase
+    suite = 'diagnostic-control' if phase in CONTROL_PHASES else phase
     cursor, metrics_complete, profile_complete = start_condition, False, phase != 'perf-record'
+    cpu_complete = phase != 'candidate'
     ends = []
     def capture(line):
         print(line)
         value = json.loads(line)
-        if value.get('event') in ('baseline_end', 'profile_end'):
+        if value.get('event') in ('baseline_end', 'profile_end', 'end'):
             ends.append(value)
     for _ in range(max_pages):
         print_metrics(output, max_bytes, suite=suite, start_condition=cursor, output=capture)
@@ -442,12 +488,29 @@ def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profi
             if next_cursor == cursor or end.get('read_errors'):
                 break
             cursor = next_cursor
-    complete = metrics_complete and profile_complete
+    if phase == 'candidate':
+        cursor = 0
+        emit('convergence_cpu_section', workflow=str(output), max_bytes_per_page=min(max_bytes, 32768),
+             max_pages=max_pages, scope='saved client/server process evidence; no new collection')
+        for _ in range(max_pages):
+            print_system(output, section='cpu', offset=cursor, limit=100,
+                         max_bytes=min(max_bytes, 32768), output=capture)
+            end = ends[-1]
+            next_cursor = end.get('next_offset')
+            if next_cursor is None:
+                cpu_complete = not end.get('error_count') and not end.get('stop_reason')
+                break
+            if next_cursor <= cursor or end.get('error_count'):
+                break
+            cursor = next_cursor
+    complete = metrics_complete and profile_complete and cpu_complete
     emit('convergence_print_end', status='complete' if complete else 'incomplete',
         phase=phase, metric_pages=sum(e['event'] == 'baseline_end' for e in ends),
         profile_pages=sum(e['event'] == 'profile_end' for e in ends),
+        cpu_pages=sum(e['event'] == 'end' for e in ends),
         next_condition=next((e.get('next_condition') for e in reversed(ends) if e['event'] == 'baseline_end'), None),
         next_offset=next((e.get('next_offset') for e in reversed(ends) if e['event'] == 'profile_end'), None),
+        next_cpu_offset=next((e.get('next_offset') for e in reversed(ends) if e['event'] == 'end'), None),
         performance_acceptance=index['performance_acceptance'], scope='read-only printing; final page is not performance acceptance')
     return 0 if complete else 2
 
@@ -487,6 +550,9 @@ def execute(output, plan, index, wall_budget=7200, max_bytes=65536, command_runn
                 raise ValueError('runner or analysis failed; later phases not started')
             verify_saved_entry(output, entry, plan['binary_requirements'])
             persist(output / 'workflow-index.json', index)
+            emit('convergence_plan_end', plan=entry['id'], suite=entry['suite'],
+                 status='validated', process_pair_runs=entry['process_pair_runs'],
+                 scope='saved completed runs, contracts, observed features and executable hashes; not performance acceptance')
         index['capture_status'] = 'completed'
     except BaseException as error:
         cleanup = getattr(error, 'owned_runner_cleanup', None)

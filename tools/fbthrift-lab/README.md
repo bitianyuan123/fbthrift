@@ -2,13 +2,15 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-当前按[19.P](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#p-convergence)
-构建新制品，通过31项双机功能检查，再做30次小包TCP/URMA控制对照。
+P的控制/SG实验及旧制品TCP/SG8 record已完成。下一轮按[当前指南](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)
+构建新制品，通过或复用同一SHA的31项双机功能检查，再运行`candidate`的6项定点功能和18次控制对照，
+随后独立执行所选两臂app；不默认重跑五策略或gather1/8矩阵。
 L48次是历史制品及负载合同的参考归档，不能代替首版性能验收。SDK SEND64三次资源诊断是独立调查，
 不阻塞RPC控制实验。P保留实际CPU、时延、错误和URMA机制计数，不自动宣布性能问题已收敛。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
+| `convergence_workflow.py CONTROL_PLAN --phase candidate --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新制品31项门禁；small/multi×TCP/SG8/SG8+RX-yield六项字节校验，随后六条件×3次交错控制；SG8固定adaptive/timer/shared、10µs | 默认仅准备；`--execute`运行24对，功能先于性能；默认另打印双端紧凑CPU |
 | `convergence_workflow.py CONTROL_PLAN --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 验证31项标准功能覆盖/原件/analysis/制品；64B两工作点×TCP/timer/fixed/shared/busy五策略×3次交错重复 | 默认仅准备；`--execute`运行30对，新进程启动前核验两端可执行文件SHA |
 | 同一工具`--phase gather --reference-control CONTROL --arm shared --output NEW_DIR` | 独立gather=1/8候选；先4次字节校验，再两工作点×两策略×3次control | `--execute`运行16对；功能失败不启动后续control，无复制回退 |
 | 同一工具`--phase app`或`--phase perf-record --reference-control CONTROL --point multi --arm tcp --arm shared --output NEW_DIR` | 明确一个工作点、两个已有策略；app本机同请求阶段及覆盖，record热点/线程及省略量 | `--execute`只运行2对；不自动追加其他采集层 |
@@ -28,8 +30,16 @@ L48次是历史制品及负载合同的参考归档，不能代替首版性能�
 | `campaign_terminal_analysis.py EXEC_LOG PRINT_LOG --output NEW_JSON` | 从回传终端文本重建覆盖/性能/热点证据，原输入只读 | 否 |
 | [`syscall_focus.py PID`](syscall_focus.md) | 指定诊断进程身份、SDK日志变量白名单、fd/socket；加`--capture`采10秒sendto栈 | 不启动/停止目标；仅显式capture启动BPF |
 
+新candidate完成后，app使用`--phase app --reference-control CANDIDATE_DIR --point multi --arm tcp --arm gather8`，
+并指定新的`--output`；默认准备，`--execute`才运行2对。两臂来自经过核验的实际执行计划和原件，
+不从可被另行编辑的顶层计划取负载。旧制品功能记录不能作为新二进制的通过证据；启动前仍核验两端SHA。
+candidate的6项功能与18次控制不重复旧P全矩阵，比较结果仍需人工审阅，不能自动变成首版性能验收通过。
+三臂按每轮small、multi依次交错，每个工作点顺序为`tcp`、`gather8`、`gather8-rx-yield`。
+RX-yield仅改变双端`--urma_yield_after_rx=0/1`，其他URMA条件一致；控制结果确认后，
+可显式用`--arm gather8 --arm gather8-rx-yield`生成两臂app或record，不自动扩大采集。
+
 P控制对照要求源计划2秒预热、15秒测量、5秒排空上限，沿用线程、绑核、NUMA和环境。
-control30、gather16、app/record2的名义预热+测量时间分别为510、206.8、34秒，
+control30、gather16、candidate24、app/record2的名义预热+测量时间分别为510、206.8、310.2、34秒，
 不含构建、31项功能检查、建链、排空、元数据、解码、分析和打印。
 每phase的runner+analysis默认墙钟预算7200秒（可设30–14400秒），
 超时对本次拥有的runner发中断并给30秒清理；清理不确定时报告`possibly_active`。
@@ -38,8 +48,15 @@ control30、gather16、app/record2的名义预热+测量时间分别为510、206
 `capture_status`表示采集，`reporting_status`表示当前打印是否完整，两者独立；
 `performance_acceptance`始终待审阅。超出页数返回2并保留`next_condition`/`next_offset`，
 按游标只读续页，不能因打印未全重跑负载。每次打印保留实际二进制SHA、工作负载、每轮指标与失败信息。
+candidate默认在业务/机制页之后打印双端CPU，最多两页、每页32KiB；`next_cpu_offset`未空时用
+`system_terminal.py CANDIDATE_DIR --section cpu --offset N`只读续页。服务端CPU仍是proc采样窗口，
+不能除以客户端业务窗RPC数充当同窗CPU/RPC。可选热点补打印使用
+`profile_terminal.py ... --symbol-contains Core --symbol-contains clock`，按字面量OR筛选已有符号；
+保持原百分比分母和未过滤的线程排序，不重新解码，未命中不能解释为零开销。
 URMA成功批量使用`accepted_batch_wrs/accepted_batch_posts`，Part与post直方图按端、按连接生命周期求和；
 旧制品缺字段不能当零。gather配置与实际`gathered_send_wrs/parts/bytes`分别输出，没有命中不能声称收益。
+RX-yield配置与`rx_progress_yields`逐端输出，缺字段阻止新候选验证；有效零值允许通过功能检查，
+但不能当作该机制带来收益的证据。计数含预热/排空，不等于RPC数或内核唤醒数。
 app仅汇总本机同样本阶段，另给保留/缺失/无序/丢弃计数；不把独立observer或跨主机时间戳拼成网络时延。
 
 `focused`默认hotpath12条件：64B/C1/K1、64B/C64/K4、64KiB/C4/K1 × 四传输。

@@ -42,7 +42,7 @@ FLAGS = ('io_threads', 'cpu_threads', 'load_model', 'connections', 'inflight',
          'urma_polls_per_turn', 'urma_poll_turn_ns', 'urma_idle_poll_min_ns',
          'urma_idle_poll_max_ns', 'urma_shared_poll_timer', 'urma_batch_size',
          'urma_signal_every', 'urma_cq_moderation_count', 'urma_cq_moderation_period_us',
-         'urma_callback_batch_writes', 'urma_send_gather_parts',
+         'urma_callback_batch_writes', 'urma_send_gather_parts', 'urma_yield_after_rx',
          'tcp_tx_pool_slots', 'tcp_tx_pool_bytes', 'observer_records')
 TCP_POOL_NUMBERS = ('slots_per_worker', 'bytes_per_slot', 'initialized_workers',
                     'acquire_calls', 'successful_buffers', 'returned_slots', 'misses',
@@ -222,6 +222,19 @@ def transport_values(role, is_urma):
             **({'callback_batch_writes': dict(actual)} if any('callback_batch_writes' in r for r in records) else {}),
             'ratios': [ratio('send_wrs', 'post_calls'), ratio('send_wrs', 'send_cqes'), ratio('empty_polls', 'poll_calls')],
             'missing_or_partial': missing, 'nonzero_counters': anomalies}
+    if any('yield_after_rx' in r or 'rx_progress_yields' in r for r in records):
+        configurations = Counter(str(bool(r['yield_after_rx'])).lower()
+                                 if type(r.get('yield_after_rx')) in (bool, int) and r['yield_after_rx'] in (0, 1)
+                                 else 'missing_or_invalid' for r in records)
+        yields = [r['rx_progress_yields'] for r in records
+                  if type(r.get('rx_progress_yields')) is int and r['rx_progress_yields'] >= 0]
+        complete = bool(records) and len(yields) == len(records) and not configurations['missing_or_invalid']
+        result['rx_yield'] = {
+            'status': 'complete' if complete else 'missing_or_partial',
+            'yield_after_rx': dict(configurations),
+            'rx_progress_yields': {'sum': sum(yields) if yields else None, 'records': len(yields)},
+            'mechanism_observed': any(count > 0 for count in yields) if complete else None,
+            'scope': 'connection lifetime including warmup/drain; zero does not prove benefit or failure; not RPCs or kernel wakeups'}
     if any(key in r for r in records for key in BATCH_COUNTERS):
         result['batching'] = {
                 'counters': {key: counters.get(key, {'sum': None, 'records': 0}) for key in BATCH_COUNTERS},

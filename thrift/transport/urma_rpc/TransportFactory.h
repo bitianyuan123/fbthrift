@@ -34,6 +34,8 @@ struct Options {
   urmalab::PollingConfig polling;
   std::chrono::milliseconds handshakeTimeout{5000};
   bool strictZeroCopy{false};
+  // Opt-in owner-loop yield after RX delivery; does not change CQ policy.
+  bool yieldAfterRx{false};
   // Created before listening. Registration/import/bind/destruction run here.
   // The application retains these until all EventBases/connections have
   // stopped, then destroys them off the EventBase (their destructors join).

@@ -473,7 +473,7 @@ def validate_urma_features(client_records, server_records, expected, requirement
                     missing.append(label + ": " + field)
                 elif record[field] != requirements[requirement]:
                     errors.append(label + ": " + field + " differs from requested mode")
-            for field in ('shared_poll_timer', 'callback_batch_writes'):
+            for field in ('shared_poll_timer', 'callback_batch_writes', 'yield_after_rx'):
                 if field not in requirements:
                     continue
                 expected_boolean = requirements[field]
@@ -485,6 +485,16 @@ def validate_urma_features(client_records, server_records, expected, requirement
                     errors.append(label + ": invalid observed " + field)
                 elif bool(record[field]) != (str(expected_boolean).lower() in ("1", "true")):
                     errors.append(label + ": " + field + " differs from requested mode")
+            if 'yield_after_rx' in requirements:
+                # A zero count is valid: RX can finish at an existing budget yield.
+                # Missing counters are unknown, not proof that the mechanism ran.
+                if 'rx_progress_yields' not in record:
+                    missing.append(label + ': rx_progress_yields')
+                elif type(record['rx_progress_yields']) is not int or record['rx_progress_yields'] < 0:
+                    errors.append(label + ': invalid observed rx_progress_yields')
+                elif (type(record.get('yield_after_rx')) in (bool, int)
+                      and record['yield_after_rx'] == 0 and record['rx_progress_yields']):
+                    errors.append(label + ': rx_progress_yields must be zero when yield_after_rx is disabled')
             zero_fields = ["uncertain_posts", "protocol_errors", "write_errors"]
             if requirements.get("strict_zero_copy"):
                 zero_fields += ["copied_tx_bytes", "copied_rx_bytes"]

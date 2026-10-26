@@ -150,6 +150,35 @@ class BaselineTerminalTests(unittest.TestCase):
         old = {'application_profiles': {'transport': [{'raw_summary': {'available': True, 'send_wrs': 99, 'post_calls': 20}}]}}
         self.assertNotIn('batching', baseline.transport_values(old, True))
 
+    def test_rx_yield_prints_actual_coverage_without_inventing_legacy_zeros(self):
+        records = [{'yield_after_rx': True, 'rx_progress_yields': 3},
+                   {'yield_after_rx': True, 'rx_progress_yields': 0}]
+        role = {'application_profiles': {'transport': [{'raw_summary': r} for r in records]}}
+        actual = baseline.transport_values(role, True)['rx_yield']
+        self.assertEqual(actual['yield_after_rx'], {'true': 2})
+        self.assertEqual(actual['rx_progress_yields'], {'sum': 3, 'records': 2})
+        self.assertEqual(actual['status'], 'complete')
+        self.assertTrue(actual['mechanism_observed'])
+        records[0]['rx_progress_yields'] = 0
+        self.assertFalse(baseline.transport_values(role, True)['rx_yield']['mechanism_observed'])
+        records[0]['yield_after_rx'], records[1]['yield_after_rx'] = 0, 1
+        integers = baseline.transport_values(role, True)['rx_yield']
+        self.assertEqual(integers['status'], 'complete')
+        self.assertEqual(integers['yield_after_rx'], {'false': 1, 'true': 1})
+        for invalid in (0.0, '1', 2, None):
+            records[0]['yield_after_rx'] = invalid
+            self.assertEqual(baseline.transport_values(role, True)['rx_yield']['status'], 'missing_or_partial')
+        records[0]['yield_after_rx'] = False
+        del records[0]['rx_progress_yields']
+        partial = baseline.transport_values(role, True)['rx_yield']
+        self.assertEqual(partial['status'], 'missing_or_partial')
+        self.assertIsNone(partial['mechanism_observed'])
+        records[0]['rx_progress_yields'] = True
+        self.assertEqual(baseline.transport_values(role, True)['rx_yield']['rx_progress_yields']['records'], 1)
+        for record in records:
+            record.clear()
+        self.assertNotIn('rx_yield', baseline.transport_values(role, True))
+
     def test_different_profile_settings_never_become_repeats(self):
         values = [self.sample(name=str(hz), transport='tcp') for hz in (99, 199)]
         for hz, value in zip((99, 199), values):

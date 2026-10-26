@@ -310,7 +310,8 @@ class Handshake final : public wangle::ManagedConnection,
               peer_,
               options_.strictZeroCopy,
               slot,
-              options_.polling));
+              options_.polling,
+              options_.yieldAfterRx));
       storage.release();
       prepared_.reset();
       finished_ = true;

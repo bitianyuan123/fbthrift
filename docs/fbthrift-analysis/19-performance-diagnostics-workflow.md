@@ -1,14 +1,160 @@
 # TCP / URMA 性能画像：操作指南
 
-**首版性能基线未验收；当前按P继续收敛。** 用户要求性能/时延/系统/瓶颈分析完成，
+**首版性能基线未验收；当前执行Q候选对照。** 用户要求性能/时延/系统/瓶颈分析完成，
 主要问题收敛，相对TCP没有显著URMA引入瓶颈。验收见[49章](49-performance-baseline-acceptance.md)。
-L48是历史参考归档；1621已返回P的79对执行，SG8有效但CPU差距仍未关闭。O的SDK诊断是独立调查线，
+L48是历史参考归档；1700已补齐P并完成两对record，SG8有效但CPU/RPC仍高于TCP约94%。O的SDK诊断是独立调查线，
 不能代替下面的RPC控制对照、局部时延、实际提交聚集和候选优化验收。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
+<a id="q-candidate"></a>
+## Q. 当前下一步：构建新候选，比较TCP、SG8和接收后让出
+
+[1700结果51](51-20261026-q-profile-and-candidate.md)确认P.4两步都已完成，四端解码正常。
+旧P二进制仍为33bb，仓库417ed不代表新代码已部署。无需再执行P.4，也不补全量record/BPF。
+本轮需要新二进制验证Core空推进、空Lease回收和显式RX让出；收益尚未实测。
+RX让出默认关闭，在实际交付接收数据且策略仍允许继续poll时，改为现有EventBase下一轮推进。
+它不跳过Core当前批次、硬时间预算、arm后重查、FIN或DMA退役条件。
+
+### Q.1 一次构建、功能门禁与三臂对照
+
+在server1、当前任务结束且测试资源空闲时执行。沿用已有构建树、已安装依赖和SDK做增量构建；
+只有`git pull`及向已配置peer部署需要网络，不重新下载Folly等依赖。
+完整依赖/离线准备见[构建说明](../../tools/fbthrift-build/README.md)。
+下面先完成31项标准功能，再执行6次按字节验证和18次交错control，共55个客户端/服务端进程对。
+任一步失败停止；不会自动开始app、record、BPF或SDK测试。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_Q_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目采集仍在执行；结束且资源空闲后更新')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_Q_IDLE
+  git pull --ff-only
+  LAB_Q_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-q-candidate-XXXXXXXX)
+  printf '%s\n' "$LAB_Q_ROOT" > .fbthrift-lab-results/latest-urma-q-root.txt
+  printf 'URMA_Q_ROOT=%s\n' "$LAB_Q_ROOT"
+  LAB_Q_SOURCE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc/plans/focus-diagnostic-control.json
+  test -f "$LAB_Q_SOURCE"
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_Q_ROOT/functional" >"$LAB_Q_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_Q_ROOT/functional"
+  else
+    tail -n 80 "$LAB_Q_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/convergence_workflow.py "$LAB_Q_SOURCE" \
+    --phase candidate --gate-workflow "$LAB_Q_ROOT/functional" \
+    --output "$LAB_Q_ROOT/candidate" --execute
+)
+```
+
+旧计划仅提供既有主机/CPU/工作点等配置，新功能门禁和每次启动都核验当前双端SHA。
+不要手动修改原计划或换用旧功能门禁绕过身份校验。若只想检查计划，应复用已完成且SHA匹配的功能门禁，单独执行最后一条candidate命令，
+去掉`--execute`并使用另一个不存在的output目录。从头执行整段仍会构建、部署并跑31功能。
+准备计划也会创建目录，不能随后在同目录直接追加正式执行。
+
+| arm | 参数 | 作用 |
+|---|---|---|
+| tcp | 原TCP，TX池关闭 | 同版、同资源框架参照 |
+| gather8 | SEND，adaptive固定10µs、shared1、gather8、yield0 | 验证前后版本的空推进/回收成本；旧P作历史参考 |
+| gather8-rx-yield | 上一行仅改`--urma_yield_after_rx=1` | 同版单变量验证RX让出；双端都开 |
+
+每臂均测试64B `serialize_cpu` 的C1/K1和C64/K4，client1IO/server1IO+3CPU。
+先6次字节校验（每次0.2秒预热+0.5秒测量），后每条件3重复、交错执行18次control
+（每次2秒预热+15秒业务窗），
+6次功能加18次control名义负载时间310.2秒，另有启动/排空/系统采集与分析。
+新二进制基础功能31次与构建时间另计，不能承诺整条命令5分钟完成。
+
+candidate默认phase墙钟预算7200秒，15秒打印进度；超时停止其拥有的runner，另给30秒清理。
+`possibly_active`需先确认清理结束，不紧接再启动。编译本身没有这项7200秒预算。
+结果默认业务/机制最多2页×64KiB，双端CPU最多2页×32KiB；保留游标和省略原因。
+若`capture_status=completed`但因打印未完退出2，只按Q.3补游标，不重跑Q.1；
+只读续页不改原`reporting_status`，完整有效的已采集candidate仍可作为Q.2参照。
+`rx_progress_yields>0`才证明候选命中；启用但为0是未命中，关闭却大于0是配置/证据错误。
+同时查看QPS、RTT分位与max、client CPU/RPC、两端CPU、空poll、settime、切换次数、WR/Part，
+不能以单项吞吐提高掩盖更高CPU或尾延迟。
+
+### Q.2 再采两对app，核对当前SG8的阶段
+
+Q.1成功且资源空闲后可执行，不需要等待全量日志分析。它使用Q.1相同制品，
+只增加TCP/SG8的multi各一次app，补本轮channel计时和server局部阶段；不作为第四次control。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_Q_ROOT=$(cat .fbthrift-lab-results/latest-urma-q-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase app --reference-control "$LAB_Q_ROOT/candidate" \
+    --point multi --arm tcp --arm gather8 \
+    --output "$LAB_Q_ROOT/app-multi-tcp-gather8" --execute
+)
+```
+
+名义业务时间34秒，另有进程和分析；同样7200秒phase上限和15秒进度。
+Q.1+Q.2总计57对：31标准功能+6候选功能+18控制+2app。
+原始channel写完成也可能由响应抢先合成，须连同语义标记解释，不能改称纯网络时延。
+若需专门判断yield，后续仅选`--arm gather8 --arm gather8-rx-yield`，另用新app目录；
+不因此重复Q.1。当前无需追加record，待control和app指向具体未解释路径再定点采样。
+
+### Q.3 有限打印与必要时只读符号筛选
+
+业务打印有`next_condition`时，仅续打印：
+
+```bash
+LAB_Q_ROOT=$(cat /home/bty/dev_fbthrift/.fbthrift-lab-results/latest-urma-q-root.txt)
+# 把N替换为返回的next_condition；不启动负载。
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_Q_ROOT/candidate" --start-condition N
+# 只补CPU时，把N换成next_cpu_offset。
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/system_terminal.py \
+  "$LAB_Q_ROOT/candidate" --section cpu --offset N --max-bytes 32768
+```
+
+以上N是游标占位，不能照抄为参数。若已完整则不执行。原始输出只回传终端，不需要文件出测试区。
+若后续需要旧record中具体Core/clock/poll成本，以下只读打印一次；它是可选补证，不阻止Q.1：
+
+```bash
+cd /home/bty/dev_fbthrift
+python3 -B tools/fbthrift-lab/profile_terminal.py \
+  /home/bty/fbthrift_diag/urma-p-convergence-WICiMNIZ/record-multi-tcp-gather8 \
+  --mode perf-record --offset 0 --limit 2 --top 20 --thread-limit 1 \
+  --symbol-chars 240 --compact --max-bytes 131072 \
+  --symbol-contains 'Core::' --symbol-contains 'poll' --symbol-contains 'clock' \
+  --symbol-contains 'Lease::' --symbol-contains 'timerfd' \
+  --symbol-contains 'UrmaAsyncTransport::' --symbol-contains 'spin' \
+  --symbol-contains 'MetadataPool'
+```
+
+匹配大小写敏感的字面量，多个条件取并集；从保存的完整函数名匹配后再截断显示。
+线程仍按未筛选的self份额排序，百分比仍用原分母；未命中不代表零开销。
+默认只展开最忙线程，两份独立self/children表不相加，也不冒充调用栈。
+最多128KiB正文，有游标再续读；不重解码、不调用perf、不新增测试。
+
 <a id="p-results-continuation"></a>
-## P.4 当前下一步：补打印，再定位SG8剩余CPU差距
+## P.4 已完成步骤：补打印与SG8剩余CPU采样
+
+本节已由1700完成，仅供复现。当前执行上方Q，不重做下面两步。
 
 [1621结果50](50-20261026-p-results-and-convergence.md)已确认31功能、P0的30次、P1的4功能+12性能、
 P2的2次app完成。SG8多连接吞吐+49.18%、client CPU/RPC−30.41%，但相对同制品TCP仍约1.94倍CPU/RPC。

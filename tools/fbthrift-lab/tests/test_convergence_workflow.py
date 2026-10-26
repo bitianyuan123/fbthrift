@@ -414,6 +414,83 @@ class ConvergenceTests(unittest.TestCase):
         self.assertEqual(rows[-1]['status'], 'incomplete')
         self.assertEqual(rows[-1]['sections'][0]['pages'], 1)
 
+    def test_candidate_is_six_functional_then_eighteen_control_without_old_sweep(self):
+        output = self.root/'candidate'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'candidate', self.gate)
+        self.assertEqual([e['process_pair_runs'] for e in index['plans']], [6, 18])
+        self.assertEqual(index['workload_seconds_lower_bound'], 310.2)
+        self.assertEqual(plan['binary_requirements'], self.hashes)
+        self.assertEqual([(c['convergence_point'], c['convergence_arm']) for c in plan['cases']],
+                         [(point, arm) for point in ('small', 'multi') for arm in ('tcp', 'gather8', 'gather8-rx-yield')])
+        for repeat in range(3):
+            self.assertEqual([c['convergence_arm'] for r, c in run.matrix(plan) if r == repeat],
+                             ['tcp', 'gather8', 'gather8-rx-yield'] * 2)
+        for case in plan['cases']:
+            self.assertEqual(case['send_gather_parts'], 8 if case['transport'] == 'urma' else 1)
+            self.assertEqual(case['yield_after_rx'], int(case['convergence_arm'] == 'gather8-rx-yield'))
+            for role in ('server', 'client'):
+                self.assertIn('--urma_yield_after_rx=' + str(case['yield_after_rx']), argv_for(plan, role, case))
+            self.assertEqual(case['callback_batch_writes'], 0)
+            self.assertEqual(case['tcp_tx_pool_slots'], 0)
+            if case['transport'] == 'urma':
+                self.assertEqual((case['poll_mode'], case['idle_fallback'], case['idle_poll_min_ns'],
+                                  case['idle_poll_max_ns'], case['shared_poll_timer']),
+                                 ('adaptive', 'timer', 10000, 10000, 1))
+            self.assertEqual(workflow.measurement_signature({'effective_plan': plan, 'parameters': case})['layer'], 'baseline')
+        self.assertEqual(plan['urma_requirements']['yield_after_rx'], '{yield_after_rx}')
+        for point in workflow.POINTS:
+            off, on = [c for c in plan['cases'] if c['convergence_point'] == point and c['transport'] == 'urma']
+            self.assertEqual({k: v for k, v in off.items() if k not in ('convergence_arm', 'yield_after_rx')},
+                             {k: v for k, v in on.items() if k not in ('convergence_arm', 'yield_after_rx')})
+        functional = workflow.load(output/'candidate-functional.json')
+        for case in functional['cases']:
+            self.assertIn('--verify_request=true', argv_for(functional, 'server', case))
+            self.assertIn('--verify_payload=true', argv_for(functional, 'client', case))
+        calls = []
+        def command(argv, timeout, log):
+            calls.append(argv)
+            if any(arg.endswith('/run.py') for arg in argv):
+                entry = next(e for e in index['plans'] if str(output/e['plan_relative']) in argv)
+                self.save_runs(output, entry, workflow.load(output/entry['plan_relative']))
+            return 0
+        with mock.patch.object(workflow, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()) as stdout:
+            code = workflow.execute(output, plan, index, command_runner=command)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 4)
+        rows = [json.loads(line) for line in stdout.getvalue().splitlines()]
+        self.assertEqual([r['process_pair_runs'] for r in rows if r['event'] == 'convergence_plan_end'], [6, 18])
+        final_print = next(r for r in rows if r['event'] == 'convergence_print_end')
+        self.assertGreater(final_print['cpu_pages'], 0)
+        self.assertIsNone(final_print['next_cpu_offset'])
+        self.assertTrue(index['performance_acceptance'].startswith('pending'))
+        for phase in ('app', 'perf-record'):
+            diagnosis, _ = workflow.profile_plan(output, phase, 'multi', ['tcp', 'gather8'])
+            self.assertEqual(len(run.matrix(diagnosis)), 2)
+            diagnosis, _ = workflow.profile_plan(output, phase, 'multi', ['gather8', 'gather8-rx-yield'])
+            self.assertEqual([c['yield_after_rx'] for c in diagnosis['cases']], [0, 1])
+            self.assertEqual(len(run.matrix(diagnosis)), 2)
+        raw = next((output/'results/convergence-candidate-functional').glob('*/run.json'))
+        raw.unlink()
+        with self.assertRaisesRegex(ValueError, 'population mismatch'):
+            workflow.profile_plan(output, 'app', 'multi', ['tcp', 'gather8'])
+
+    def test_candidate_functional_failure_blocks_control_and_default_cli_is_plan_only(self):
+        output = self.root/'candidate'
+        with mock.patch.object(workflow, 'execute') as execute, contextlib.redirect_stdout(io.StringIO()):
+            code = workflow.main([str(self.source), '--phase', 'candidate', '--gate-workflow', str(self.gate),
+                                  '--output', str(output)])
+        self.assertEqual(code, 0)
+        execute.assert_not_called()
+        index = workflow.load(output/'workflow-index.json')
+        plan = workflow.load(output/'plan.json')
+        with mock.patch.object(workflow, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+            command = mock.Mock(return_value=2)
+            code = workflow.execute(output, plan, index, command_runner=command)
+        self.assertEqual(code, 2)
+        self.assertEqual(command.call_count, 1)
+        self.assertEqual(index['plans'][1]['status'], 'blocked')
+
 
 if __name__ == '__main__':
     unittest.main()

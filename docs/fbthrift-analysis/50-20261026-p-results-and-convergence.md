@@ -154,7 +154,7 @@ P2单次相对control的变化较小，只能说明本次扰动量级，不能�
 | 内核/唤醒 | fixed→shared系统态CPU/RPC降约33.57%；SG1→8降约52.42% | 未新增IRQ/PMU/BPF，不能把全部下降归于timer或中断 |
 | 调度/线程 | client1IO、server1IO+3CPU，存在异步交接；busy花更多CPU却不增吞吐 | server同业务窗CPU/RPC尚缺；先读已有线程CPU/等待，不能拼旧轮次比例 |
 | 内存/复制 | 实际HugeTLB；已计数adapter copy、pool miss、credit stall等均0 | 不代表普通string解码/框架分配为0，也不证明内存带宽无瓶颈 |
-| 连接/注册 | 本轮私有arena，每连接2MiB映射，K4为每端8MiB数据映射 | 不包含metadata/队列/代码；本轮不评价进程池或短连接规模 |
+| 连接/注册 | 本轮私有arena，small每连接2MiB；multi每连接4MiB，K4为每端16MiB数据映射（1700复核修正：2MiB是页大小） | 不包含metadata/队列/代码；本轮不评价进程池或短连接规模 |
 | 网络/设备 | SG减少WR及远端RX帧，有业务收益；无已打印传输错误 | SEND SDK旧10.71倍波动未解释；没有新设备容量或链路带宽证据 |
 
 client低于1核不自动等于没有CPU约束：闭环等待、EventBase调度、单连接聚集和跨线程返回都会

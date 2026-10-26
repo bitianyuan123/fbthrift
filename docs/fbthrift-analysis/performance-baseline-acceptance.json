@@ -11,27 +11,27 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261026/1621-009",
-  "new_target_executions_this_revision": 79,
+  "latest_target_source": "../../tmp_log/20261026/1700-010",
+  "new_target_executions_this_revision": 2,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
     "functional_and_resource_lifetime_passed": "P_target_31_standard_plus4_gather_passed_latest_local_changes_target_pending",
-    "same_artifact_tcp_urma_comparison_complete": "P_small_multi_partial_missing3_printed_metrics_final_scope_pending",
+    "same_artifact_tcp_urma_comparison_complete": "P_small_multi_all42_control_metrics_complete_Q2record_complete_final_scope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "server_P_gather1_valid_legacy_client_semantics_corrected_new_channel_instrument_target_pending",
-    "cpu_memory_scheduling_network_costs_accounted": "partial",
+    "request_and_local_stage_latency_accounted": "P_gather1_processor_executor_local_CallTimestamps_available_current_SG8_channel_and_IO_wait_pending",
+    "cpu_memory_scheduling_network_costs_accounted": "42_control_endpoint_lifetime_CPU_and_Q4_endpoint_hotspots_available_aligned_server_CPU_capacity_device_cost_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
+    "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
     "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
-    "P0 multi/timer three metric records need saved terminal continuation only; all30 executions completed",
-    "P2 is gather1: server local stages valid but not current gather8 timing; legacy requestSent synthesized on response; new channel stats not target tested",
+    "P2 is gather1 and independent processor/executor sampling: long process interval spans CPU-to-IO reply; exact same-request queue delay and current SG8 stages pending",
+    "Q target binaries are33bb despite417ed checkout; empty-progress, clock and lease savings plus opt-in RX yield have no target performance result",
     "SDK SEND64 historical10.71x variance and device capacity remain unexplained; O diagnosis pending",
-    "Dual-endpoint current-candidate CPU/system accounting and saturation curves incomplete; local empty-progress optimization and instrumentation require target revalidation"
+    "Dual-endpoint aligned resource costs, network/device scope and saturation curves incomplete; final candidate and workload retest pending"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -51,5 +51,22 @@
     "client_cpu_ns_per_rpc": 4071.4062187,
     "scope": "3 repeats; TCP is same-binary P0, not interleaved P1; latest source changes still local only"
   },
-  "latest_analysis": "50-20261026-p-results-and-convergence.md"
+  "latest_analysis": "51-20261026-q-profile-and-candidate.md",
+  "historical_blocking_findings_before_Q_results": [
+    "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
+    "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
+    "P0 multi/timer three metric records need saved terminal continuation only; all30 executions completed",
+    "P2 is gather1: server local stages valid but not current gather8 timing; legacy requestSent synthesized on response; new channel stats not target tested",
+    "SDK SEND64 historical10.71x variance and device capacity remain unexplained; O diagnosis pending",
+    "Dual-endpoint current-candidate CPU/system accounting and saturation curves incomplete; local empty-progress optimization and instrumentation require target revalidation"
+  ],
+  "supplemental_record_comparison": {
+    "tcp_client_cpu_us_per_rpc": 2.111433642,
+    "gather8_client_cpu_us_per_rpc": 4.09156824,
+    "qps_change_percent": 7.32976,
+    "mean_rtt_change_percent": -10.66996,
+    "cpu_per_rpc_change_percent": 93.78152,
+    "scope": "one profiled run per arm; not repeatability or tail acceptance",
+    "source": "evidence/20261026-q-results.json"
+  }
 }

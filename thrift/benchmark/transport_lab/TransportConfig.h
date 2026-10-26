@@ -81,6 +81,10 @@ DEFINE_bool(
     urma_shared_poll_timer,
     false,
     "Share one polling timerfd across URMA connections on the same EventBase");
+DEFINE_bool(
+    urma_yield_after_rx,
+    false,
+    "Yield to the next EventBase turn after RX delivery when CQ policy would continue");
 DEFINE_int32(
     urma_cq_moderation_count,
     -1,
@@ -195,6 +199,7 @@ inline std::shared_ptr<apache::thrift::urma_rpc::Options> makeUrmaOptions() {
   options->polling.idlePollMinNs = FLAGS_urma_idle_poll_min_ns;
   options->polling.idlePollMaxNs = FLAGS_urma_idle_poll_max_ns;
   options->polling.sharedPollTimer = FLAGS_urma_shared_poll_timer;
+  options->yieldAfterRx = FLAGS_urma_yield_after_rx;
   require(
       options->polling.validationError() == nullptr,
       options->polling.validationError() ? options->polling.validationError()

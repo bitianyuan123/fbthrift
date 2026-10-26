@@ -89,6 +89,50 @@ class ProfileTerminalTests(unittest.TestCase):
         text = '\n'.join(lines) + '\n'
         return code, [json.loads(line) for line in lines], text
 
+    def test_symbol_filter_preserves_original_percent_and_unfiltered_tid_rank(self):
+        self.add_run()
+        code, rows, _ = self.report(symbol_contains=['serialize_request'], thread_limit=1)
+        self.assertEqual(code, 0)
+        selections = [r for r in rows if r['event'] == 'profile_thread_selection']
+        self.assertTrue(all(r['tids'] == [101] for r in selections))
+        self.assertFalse(any(r['event'] == 'perf_symbol' for r in rows))
+        filtered = [r for r in rows if r['event'] == 'perf_thread']
+        self.assertTrue(all(r['symbol_filter']['matched_rows'] == 0 for r in filtered))
+        self.assertIn('does not establish zero cost', filtered[0]['symbol_filter']['scope'])
+        code, rows, _ = self.report(symbol_contains=['serialize_request'], thread_limit=2)
+        symbols = [r for r in rows if r['event'] == 'perf_symbol']
+        self.assertEqual(len(symbols), 4)
+        self.assertTrue(all(r['tid'] == 102 for r in symbols))
+        self.assertTrue(all(r['percent_by_original_column'] ==
+            ({'Overhead': 15.0} if r['report'] == 'self' else {'Children': 40.0, 'Self': 15.0}) for r in symbols))
+
+    def test_symbol_filter_matches_full_name_before_truncation_and_is_literal(self):
+        self.add_run()
+        _, rows, _ = self.report(symbol_contains=['loopMain(int)', 'serialize_request'],
+                                  symbol_chars=8, compact=True)
+        symbols = [r for r in rows if r['event'] == 'perf_symbols']
+        self.assertEqual(len(symbols), 8)
+        self.assertTrue(all(row[7] for r in symbols for row in r['rows']))
+        _, rows, _ = self.report(symbol_contains=['.*'])
+        self.assertFalse(any(r['event'] == 'perf_symbol' for r in rows))
+
+    def test_symbol_filter_counts_all_omissions_and_keeps_input_unchanged(self):
+        self.add_run()
+        before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        _, rows, _ = self.report(symbol_contains=['[.]'], top=1)
+        io = next(r for r in rows if r['event'] == 'perf_thread' and r['tid'] == 101 and r['report'] == 'self')
+        self.assertEqual(io['symbol_rows_read'], 2)
+        self.assertEqual(io['omitted_symbols'], 1)
+        self.assertEqual(io['symbol_filter']['matched_rows_not_printed'], 1)
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
+
+    def test_symbol_filter_rejects_invalid_configuration(self):
+        for value in ('not-a-list', [''], ['a' * 161], ['a'] * 17, [None]):
+            with self.assertRaises(ValueError):
+                self.report(symbol_contains=value)
+        with self.assertRaises(ValueError):
+            self.report(mode='bpf-syscalls', symbol_contains=['poll'])
+
     def test_capture_failure_keeps_validation_reason_and_bounded_start_error(self):
         directory = self.add_run(mode='bpf-syscalls')
         path = directory / 'run.json'

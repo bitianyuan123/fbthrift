@@ -81,6 +81,7 @@ DOCS = [
     "48-20261026-baseline-v1-and-bottlenecks.md",
     "49-performance-baseline-acceptance.md",
     "50-20261026-p-results-and-convergence.md",
+    "51-20261026-q-profile-and-candidate.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
@@ -300,7 +301,7 @@ with sync_playwright() as p:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>fbthrift 架构与组件性能分析</title><style>' + css + '</style>'
         '<aside><strong>fbthrift</strong><p>架构 · 流程 · 性能 · URMA<br>'
-        '2026 年 10 月 26 日<br>性能基线未验收 · P轮收敛设计与SEND gather候选</p>' +
+        '2026 年 10 月 26 日<br>性能基线未验收 · Q轮热点与定点候选验证</p>' +
         "".join(navigation) + '</aside><main>' + "".join(sections) +
         '</main></html>'
     )

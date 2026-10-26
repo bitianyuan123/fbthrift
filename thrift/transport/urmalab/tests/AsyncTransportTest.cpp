@@ -65,7 +65,8 @@ struct Pair {
   explicit Pair(
       Config config = Config{8, 8, 1024, 8},
       PollingConfig polling = PollingConfig{.mode = PollingMode::Event},
-      folly::EventBase* external = nullptr) {
+      folly::EventBase* external = nullptr,
+      bool yieldAfterRx = false) {
     if (external) owner = external;
     auto a = std::make_unique<FakeProvider>(),
          b = std::make_unique<FakeProvider>();
@@ -78,9 +79,9 @@ struct Pair {
     REQUIRE(l->connect(r->endpoint()));
     REQUIRE(r->connect(l->endpoint()));
     left.reset(new UrmaAsyncTransport(
-        owner, std::move(l), retirement, {}, {}, false, {}, polling));
+        owner, std::move(l), retirement, {}, {}, false, {}, polling, yieldAfterRx));
     right.reset(new UrmaAsyncTransport(
-        owner, std::move(r), retirement, {}, {}, false, {}, polling));
+        owner, std::move(r), retirement, {}, {}, false, {}, polling, yieldAfterRx));
   }
   void tick() {
     for (unsigned i = 0; i < 8; ++i)
@@ -351,6 +352,110 @@ void pendingSlotsRecoverFromPartialAllocationAndExhaustion() {
   pair.left->closeNow();
   pair.right->closeNow();
 }
+void transferredWriteLeasesSurvivePendingReuseAndRejection() {
+  for (bool registered : {false, true}) {
+    Pair pair(Config{32, 32, 1024, 1});
+    Reader reader;
+    pair.right->setReadCB(&reader);
+    struct Reuse : Writer {
+      Pair* pair{nullptr};
+      bool registered{false};
+      unsigned remaining{16};
+      Writer rejected;
+      std::unique_ptr<folly::IOBuf> buffer() {
+        auto b = registered ? pair->left->allocateRegisteredIOBuf()
+                            : folly::IOBuf::create(1);
+        REQUIRE(b != nullptr);
+        b->writableData()[0] = 'x';
+        b->append(1);
+        return b;
+      }
+      void submit() { pair->left->writeChain(this, buffer()); }
+      void writeStarting() noexcept override {
+        // There is only one pending entry. A synchronous rejection during
+        // writeStarting must release its input without disturbing this write.
+        pair->left->writeChain(&rejected, buffer());
+      }
+      void writeSuccess() noexcept override {
+        Writer::writeSuccess();
+        if (--remaining) submit(); // Reuse the just-completed pending entry.
+      }
+    } writer;
+    writer.pair = &pair;
+    writer.registered = registered;
+    writer.submit();
+    for (unsigned i = 0; i < 16 && writer.remaining; ++i) pair.tick();
+    REQUIRE(writer.success == 16 && !writer.errors);
+    REQUIRE(writer.rejected.errors == 16 && !writer.rejected.success);
+    REQUIRE(reader.bytes == std::string(16, 'x'));
+    REQUIRE(pair.left->counters().txHeldSlots == 0);
+    REQUIRE(pair.left->counters().copiedTxBytes == (registered ? 0 : 16));
+    pair.left->closeNow(); pair.right->closeNow();
+  }
+}
+
+void untransferredWriteLeasesReleasedOnStartingClose() {
+  for (bool registered : {false, true}) {
+    Pair pair;
+    struct Close : Writer {
+      UrmaAsyncTransport* transport{nullptr};
+      void writeStarting() noexcept override { transport->closeNow(); }
+    } writer;
+    writer.transport = pair.left.get();
+    std::unique_ptr<folly::IOBuf> chain;
+    for (unsigned i = 0; i < 3; ++i) {
+      auto b = registered ? pair.left->allocateRegisteredIOBuf()
+                          : folly::IOBuf::create(1024);
+      std::memset(b->writableData(), 'x', 1024);
+      b->append(1024);
+      if (chain) chain->appendToChain(std::move(b));
+      else chain = std::move(b);
+    }
+    pair.left->writeChain(&writer, std::move(chain));
+    REQUIRE(writer.errors == 1 && !writer.success);
+    REQUIRE(pair.left->counters().txHeldSlots == 0);
+    REQUIRE(pair.left->counters().acceptedWriteOperations == 0);
+    pair.right->closeNow();
+  }
+}
+
+void uncertainWriteCallbackRetainsDmaAndReleasesRejectedInput() {
+  Config config{8, 8, 1024, 1};
+  config.sendGatherParts = 8;
+  Pair pair(config);
+  struct Error : Writer {
+    Pair* pair{nullptr};
+    Writer rejected;
+    std::unique_ptr<folly::IOBuf> retry;
+    void writeErr(size_t n, const folly::AsyncSocketException& error) noexcept override {
+      Writer::writeErr(n, error);
+      // Core::write fails inline after ownership transfer. Reentry rejects
+      // this different, never-posted lease; the uncertain sources stay held.
+      pair->left->writeChain(&rejected, std::move(retry));
+      pair->left->closeNow();
+    }
+  } writer;
+  writer.pair = &pair;
+  writer.retry = pair.left->allocateRegisteredIOBuf();
+  writer.retry->append(1);
+  std::unique_ptr<folly::IOBuf> chain;
+  for (unsigned i = 0; i < 3; ++i) {
+    auto b = pair.left->allocateRegisteredIOBuf();
+    b->append(1);
+    if (chain) chain->appendToChain(std::move(b));
+    else chain = std::move(b);
+  }
+  pair.leftProvider->uncertainSend = true;
+  pair.left->writeChain(&writer, std::move(chain));
+  REQUIRE(writer.errors == 1 && !writer.success);
+  REQUIRE(writer.rejected.errors == 1 && !writer.rejected.success);
+  REQUIRE(pair.left->counters().txHeldSlots == 3);
+  REQUIRE(pair.left->counters().uncertainPosts == 1);
+  pair.tick();
+  REQUIRE(writer.errors == 1 && pair.left->counters().txHeldSlots == 3);
+  pair.right->closeNow();
+}
+
 void borrowedAndSharedHaveExplicitCopies() {
   Pair pair;
   Writer writer;
@@ -580,9 +685,10 @@ void movableBatchesPreserveOrderAndOwnership() {
   }
 }
 
-void movableBatchCallbacksCanPauseReplaceAndDestroy() {
+void movableBatchCallbacksCanPauseReplaceAndDestroy(bool yieldAfterRx = false) {
   for (unsigned action = 0; action < 3; ++action) {
-    Pair pair(Config{64, 64, 128, 8});
+    Pair pair(Config{64, 64, 128, 8},
+              PollingConfig{.mode = PollingMode::Event}, nullptr, yieldAfterRx);
     Reader second;
     struct SwitchingReader : Reader {
       Pair* pair;
@@ -669,6 +775,126 @@ void pollingModesYieldAndDoNotArmWhenPolling() {
   }
 }
 
+void rxDeliveryYieldsBeforeAnotherProgressCall() {
+  for (bool enabled : {false, true}) {
+    for (auto mode : {PollingMode::Busy, PollingMode::Adaptive, PollingMode::Event}) {
+      for (bool shared : {false, true}) {
+        PollingConfig polling;
+        polling.mode = mode;
+        polling.sharedPollTimer = shared;
+        // Large time bounds keep this mechanism test independent of host
+        // scheduling. Production time bounds are not changed by the candidate.
+        polling.maxTurnNs = polling.activeSpinNs = polling.minSpinNs = 1000000000;
+        Pair pair(Config{8, 8, 1024, 8}, polling, nullptr, enabled);
+        struct QueuedWork : Reader {
+          Pair* pair{nullptr};
+          uint64_t pollsAtDelivery{0}, pollsBeforeQueuedWork{0};
+          bool ran{false};
+          void readBufferAvailable(std::unique_ptr<folly::IOBuf> b) noexcept override {
+            Reader::readBufferAvailable(std::move(b));
+            pollsAtDelivery = pair->right->counters().pollCalls;
+            pair->evb.runInLoop([this] {
+              pollsBeforeQueuedWork = pair->right->counters().pollCalls - pollsAtDelivery;
+              ran = true;
+            }, true);
+          }
+        } reader;
+        reader.pair = &pair;
+        Writer writer;
+        pair.right->setReadCB(&reader);
+        pair.left->write(&writer, "x", 1);
+        pair.tick();
+        REQUIRE(reader.ran && reader.bytes == "x" && writer.success == 1);
+        // Core::progress itself drains to its first empty poll. The adapter
+        // must not add a second progress call before the queued callback.
+        REQUIRE(enabled ? reader.pollsBeforeQueuedWork == 1
+                        : reader.pollsBeforeQueuedWork > 1);
+        REQUIRE(pair.right->yieldAfterRx() == enabled);
+        REQUIRE(pair.right->rxProgressYields() == (enabled ? 1 : 0));
+        REQUIRE(pair.left->rxProgressYields() == 0); // TX CQEs alone do not yield.
+        if (mode == PollingMode::Event) {
+          // The next owner turn must still arm and perform its final recheck.
+          REQUIRE(pair.right->counters().cqArmCalls > 0);
+          REQUIRE(pair.right->pollingCounters().eventWaits > 0);
+        } else {
+          REQUIRE(pair.right->counters().cqArmCalls == 0);
+        }
+        pair.left->closeNow(); pair.right->closeNow();
+      }
+    }
+  }
+  // A budget decision keeps precedence over the opt-in adapter shortcut.
+  for (bool timeBound : {false, true}) {
+    PollingConfig polling;
+    polling.mode = PollingMode::Busy;
+    polling.maxPollsPerTurn = timeBound ? 8 : 1;
+    polling.maxTurnNs = timeBound ? 1 : 1000000000;
+    Pair pair(Config{8, 8, 1024, 8}, polling, nullptr, true);
+    Reader reader;
+    Writer writer;
+    pair.right->setReadCB(&reader);
+    pair.left->write(&writer, "x", 1);
+    pair.tick();
+    REQUIRE(reader.bytes == "x" && writer.success == 1);
+    REQUIRE(pair.right->rxProgressYields() == 0);
+    REQUIRE(timeBound ? pair.right->pollingCounters().timeBudgetYields > 0
+                      : pair.right->pollingCounters().countBudgetYields > 0);
+    pair.left->closeNow(); pair.right->closeNow();
+  }
+}
+
+void rxYieldKeepsNextTurnRequestsAndGracefulCloseProgressing() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config config{8, 8, 1024, 8};
+    config.transferMode = mode;
+    PollingConfig polling;
+    polling.sharedPollTimer = true;
+    polling.maxTurnNs = polling.activeSpinNs = polling.minSpinNs = 1000000000;
+    Pair pair(config, polling, nullptr, true);
+    struct Echo : Reader {
+      Pair* pair{nullptr};
+      Writer writer;
+      void readBufferAvailable(std::unique_ptr<folly::IOBuf> b) noexcept override {
+        Reader::readBufferAvailable(std::move(b));
+        pair->evb.runInLoop([this] {
+          // Provider-unposted work cannot wake via CQ. The existing
+          // scheduleProgress continuation must survive the early RX yield.
+          pair->rightProvider->blockSend = true;
+          pair->right->write(&writer, "y", 1);
+          pair->rightProvider->blockSend = false;
+        });
+      }
+    } server;
+    struct Requester : Reader {
+      Pair* pair{nullptr};
+      Writer writer;
+      unsigned remaining{16};
+      void readBufferAvailable(std::unique_ptr<folly::IOBuf> b) noexcept override {
+        Reader::readBufferAvailable(std::move(b));
+        pair->evb.runInLoop([this] {
+          if (--remaining) pair->left->write(&writer, "x", 1);
+          else pair->left->closeGracefully();
+        });
+      }
+    } client;
+    server.pair = client.pair = &pair;
+    pair.right->setReadCB(&server);
+    pair.left->setReadCB(&client);
+    pair.left->write(&client.writer, "x", 1);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while ((!pair.left->shutdownComplete() || !pair.right->shutdownComplete()) &&
+           std::chrono::steady_clock::now() < deadline) pair.tick();
+    REQUIRE(!client.remaining && client.bytes == std::string(16, 'y'));
+    REQUIRE(server.bytes == std::string(16, 'x'));
+    REQUIRE(client.writer.success == 16 && !client.writer.errors);
+    REQUIRE(server.writer.success == 16 && !server.writer.errors);
+    REQUIRE(pair.left->shutdownComplete() && pair.right->shutdownComplete());
+    REQUIRE(pair.left->rxProgressYields() > 0 && pair.right->rxProgressYields() > 0);
+    REQUIRE(pair.left->counters().copiedRxBytes == 0);
+    REQUIRE(pair.right->counters().copiedRxBytes == 0);
+  }
+}
+
 void cqFdSubscriptionSurvivesReattach() {
   for (auto mode : {PollingMode::Event, PollingMode::Busy, PollingMode::Adaptive}) {
     for (auto fallback : {PollingIdleFallback::Timer, PollingIdleFallback::Event}) {
@@ -734,11 +960,11 @@ void cqFdSubscriptionSurvivesReattach() {
   }
 }
 
-void gracefulBulkShutdownCanDestroyFromCallback() {
+void gracefulBulkShutdownCanDestroyFromCallback(bool yieldAfterRx = false) {
   for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
     Config config{8, 8, 1024, 8};
     config.transferMode = mode;
-    Pair pair(config);
+    Pair pair(config, PollingConfig{.mode = PollingMode::Event}, nullptr, yieldAfterRx);
     Reader reader;
     Writer writer;
     pair.right->setReadCB(&reader);
@@ -1172,6 +1398,9 @@ int main(int argc, char** argv) {
   metadataWaitsForNodeAfterPayloadRelease();
   metadataWaitsForSharedPayloadAfterNodeRelease();
   pendingSlotsRecoverFromPartialAllocationAndExhaustion();
+  transferredWriteLeasesSurvivePendingReuseAndRejection();
+  untransferredWriteLeasesReleasedOnStartingClose();
+  uncertainWriteCallbackRetainsDmaAndReleasesRejectedInput();
   borrowedAndSharedHaveExplicitCopies();
   nonmovablePauseResume();
   closeCallbacksBuffersAndIdle();
@@ -1180,10 +1409,14 @@ int main(int argc, char** argv) {
   registeredBatchBeyondSixteenNodes();
   movableBatchesPreserveOrderAndOwnership();
   movableBatchCallbacksCanPauseReplaceAndDestroy();
+  movableBatchCallbacksCanPauseReplaceAndDestroy(true);
   movablePartialBatchFlushesBeforeFin();
   pollingModesYieldAndDoNotArmWhenPolling();
+  rxDeliveryYieldsBeforeAnotherProgressCall();
+  rxYieldKeepsNextTurnRequestsAndGracefulCloseProgressing();
   cqFdSubscriptionSurvivesReattach();
   gracefulBulkShutdownCanDestroyFromCallback();
+  gracefulBulkShutdownCanDestroyFromCallback(true);
   abortedConnectionIsNotSuccessfulGracefulShutdown();
   reentrantWorkSurvivesLastEmptyPoll();
   readWriteAndBufferCallbacksCanSubmitWork();
@@ -1195,5 +1428,5 @@ int main(int argc, char** argv) {
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "29 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "36 AsyncTransport scenarios passed (fake provider)\n";
 }

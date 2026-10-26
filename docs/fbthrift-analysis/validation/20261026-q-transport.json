@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "updated_date": "2026-10-26",
+  "status": "passed_local_fulltree_and_asan_ubsan_target_pending",
+  "target_runtime_status": "Not deployed; 1700-010 record uses 33bb72fd60, before both 417ed empty-progress and this revision.",
+  "source_sha256": {
+    "thrift/transport/urmalab/UrmaAsyncTransport.h": "63be572be08b4d2ac974c3636ea3343e2500b47b8d719ab46ddadbeea3c4af98",
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "f717db278ad20fd30be9ba148e7b8eb50f6328db243e4697115fcf0622c9d395",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "6fb0017d39b987f55b42d4a7ebd67ab44da18e4c9465f73eca790d04abf2d531",
+    "thrift/transport/urma_rpc/TransportFactory.h": "d7fe29cea83a54d95daad90b504808f0dfe806f386cf680e27f7ec68f016f527",
+    "thrift/transport/urma_rpc/TransportFactory.cpp": "ad61d5e925ef93f1363e11233c2ee8b024be00c7f02e8489b6638f68b5473692",
+    "thrift/benchmark/transport_lab/TransportConfig.h": "d7a7d1bb48da920336fa62825e6699d8343cd6529b5f0c847b598991e14fc081",
+    "thrift/benchmark/transport_lab/UrmaMetrics.h": "90b61784c3354d3d4cc73d433757582b18579a5e6eb7b9d7164d959c79576834"
+  },
+  "changes": [
+    {
+      "name": "pending_write_transferred_lease_count",
+      "default": "always enabled; ownership-equivalent",
+      "implementation": "Clear PendingWrite.leaseCount after writeStarting/good checks, immediately before Core::write consumes every lease. Core rejection also consumes all input leases before callback. No pending access is added after the call.",
+      "effect_scope": "Avoid one empty Lease::reset call per transferred Part in releasePending; preserve partial-allocation and pre-transfer close cleanup."
+    },
+    {
+      "name": "metadata_payload_empty_lease_guard",
+      "default": "always enabled; ownership-equivalent",
+      "implementation": "MetadataPool::release checks whether the lease still exists before calling reset, matching returnSlot.",
+      "effect_scope": "Avoid an empty reset after registered TX ownership moved into Core; retain real RX/unsent-TX payload lifetime release."
+    },
+    {
+      "name": "rx_delivery_next_turn_yield",
+      "default": false,
+      "cli": "--urma_yield_after_rx",
+      "summary_configuration": "yield_after_rx",
+      "summary_hit_counter": "rx_progress_yields",
+      "implementation": "Snapshot Core appRxBytes before progress(64); after the existing fresh timestamp and PollingPolicy decision, yield only when decision is Continue and appRxBytes increased. Use existing runInLoop(this,false) continuation.",
+      "preserved": [
+        "Core CQ prefix and internal drain to first empty poll",
+        "Current policy count/time budgets and adaptive active deadline",
+        "ArmEvent then mandatory CQ recheck",
+        "ProgressBatch final release arm/drain",
+        "Existing reentrant pending work and graceful shutdown handling"
+      ],
+      "counter_scope": "Extra adapter yields only; policy budget yields remain separate. Zero is valid and means no observed hit, not a successful optimization.",
+      "performance_status": "No new target result. Increased EventBase turns may offset fewer poll/clock/spin calls; measure both CPU and RTT/QPS."
+    }
+  ],
+  "review": {
+    "status": "source_reviewed_no_blocking_findings",
+    "reviewers": [
+      "p_batching",
+      "p_measurement"
+    ],
+    "scope": [
+      "Core::write input ownership on success/rejection and synchronous callback lifetime",
+      "Metadata slot payload vs allocator lifetime",
+      "Continue-only RX yield and existing final scheduling/close branches",
+      "Folly adapter and RPC wiring excluded from standalone SDK public ABI"
+    ]
+  },
+  "tests": {
+    "status": "passed_local_fulltree_and_asan_ubsan",
+    "async_transport_scenario_calls": 36,
+    "existing_scenario_calls": 29,
+    "additional_scenario_calls": 7,
+    "new_or_extended_coverage": [
+      "Registered and staging chains: 16 synchronous pending-entry reuses with writeStarting reentrant rejection; all TX slots recovered.",
+      "writeStarting close before Core transfer returns all registered/staging leases.",
+      "Inline uncertain-post failure retains three DMA sources while reentrant rejected input is released; callback is not duplicated.",
+      "RX-yield off/on across busy/adaptive/event and private/shared timers: queued application callback observes only Core internal empty poll when enabled, TX-only does not hit.",
+      "Count and wall-time budget decisions take precedence over RX candidate.",
+      "Single-outstanding-request repeated 16 times for SEND/WRITE_IMM/READ with next-turn submissions, unposted retry, and graceful FIN.",
+      "Existing movable read pause/replace/destroy and bulk shutdown callback-destruction tests repeated with RX yield enabled.",
+      "Existing metadata shared-payload/node separation, cross-thread release, partial staging allocation exhaustion, and Core/native suites retained."
+    ],
+    "results": {
+      "fulltree": {
+        "status": "passed",
+        "executed_by": "root",
+        "scenario_calls": 36,
+        "output": "36 AsyncTransport scenarios passed (fake provider)\n",
+        "log": "20261026-q-transport-sanitizer/fulltree-test.log"
+      },
+      "asan_ubsan": {
+        "status": "passed",
+        "scenario_calls": 36,
+        "returncode": 0,
+        "seconds": 7.130670287995599,
+        "output": "36 AsyncTransport scenarios passed (fake provider)\n",
+        "manifest": "20261026-q-transport-sanitizer/manifest.json",
+        "environment": {
+          "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+          "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+        },
+        "scope": "Core, ArenaMemory, ProcessMemoryPool, UrmaAsyncTransport, FakeProvider and AsyncTransportTest compiled with address/undefined sanitizers; linked Folly/system dependencies use existing builds.",
+        "limits": [
+          "LeakSanitizer disabled, matching prior adapter tests which deliberately retain uncertain DMA resources in quarantine. Explicit TX/RX/pool lifetime and shutdown assertions remain enabled by REQUIRE.",
+          "No real URMA device, performance claim, or ThreadSanitizer coverage."
+        ]
+      }
+    }
+  },
+  "standalone_sdk": {
+    "version": "0.2.0",
+    "abi_generation": 2,
+    "changed": false,
+    "reason": "Core/Native/PollingConfig public headers and standalone install/export sources unchanged; only Folly adapter/RPC/benchmark modified."
+  },
+  "next_target_validation": {
+    "scope": "New-binary functional gate, then small C1/K1 and multi C64/K4 SEND64: TCP vs gather8/yield0 vs gather8/yield1, interleaved repeats.",
+    "required_checks": [
+      "Actual CLI/configuration matches both endpoint summaries",
+      "Yield0 counter is zero; yield1 hit counter reported separately without treating zero as pass or failure",
+      "No adapter copies/pool misses/protocol/uncertain/write errors; successful transport drain",
+      "Compare client CPU/RPC, both endpoint lifecycle CPU, RTT distribution, QPS, provider polls/empty polls, timer operations and dispatches; keep counter-window population explicit. Aligned server CPU/RPC remains unmeasured.",
+      "Selected candidate app/record only after control evidence; no claim of target benefit from local mechanism tests"
+    ]
+  }
+}

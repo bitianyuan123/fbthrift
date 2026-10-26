@@ -28,7 +28,7 @@ PARAMETERS = (
     'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables',
     'idle_poll_min_ns', 'idle_poll_max_ns', 'shared_poll_timer',
     'callback_batch_writes', 'tcp_tx_pool_slots', 'tcp_tx_pool_bytes',
-    'convergence_point', 'convergence_arm', 'send_gather_parts')
+    'convergence_point', 'convergence_arm', 'send_gather_parts', 'yield_after_rx')
 
 
 def scalar_fields(value, keys):
@@ -241,7 +241,7 @@ def run_paths(root):
     return sorted(root.glob('*/run.json'))
 
 
-def run_rows(root, path, run, mode, top, thread_limit, symbol_chars=320):
+def run_rows(root, path, run, mode, top, thread_limit, symbol_chars=320, symbol_contains=()):
     ident = run.get('run_id', path.parent.name)
     common = {'run_id': str(ident)[:100]}
     params = run.get('parameters') or {}
@@ -327,11 +327,21 @@ def run_rows(root, path, run, mode, top, thread_limit, symbol_chars=320):
             for tid in tids[:thread_limit]:
                 for kind, data in parsed.items():
                     rows = [row for row in data['rows'] if row['tid'] == tid]
+                    unfiltered_count = len(rows)
+                    if symbol_contains:
+                        rows = [row for row in rows if any(term in row['symbol'] for term in symbol_contains)]
                     column = 'Overhead' if kind == 'self' else 'Children'
                     rows.sort(key=lambda row: -row['percent_by_original_column'][column])
                     yield {'event': 'perf_thread', **role_common, 'tid': tid, 'report': kind,
                            'event_name': data['metadata'].get('event'),
-                           'symbol_rows_read': len(rows), 'omitted_symbols': max(0, len(rows) - top)}
+                           'symbol_rows_read': unfiltered_count,
+                           'omitted_symbols': unfiltered_count - min(top, len(rows)),
+                           **({'symbol_filter': {'contains_any': list(symbol_contains),
+                                  'matched_rows': len(rows), 'excluded_rows': unfiltered_count - len(rows),
+                                  'matched_rows_not_printed': max(0, len(rows) - top),
+                                  'scope': 'literal case-sensitive match on full symbol before truncation; '
+                                      'original event percentages and unfiltered TID ranking retained; '
+                                      'no matching row does not establish zero cost'}} if symbol_contains else {})}
                     for rank, row in enumerate(rows[:top], 1):
                         yield {'event': 'perf_symbol', **role_common, 'report': kind, 'rank': rank, **row,
                                'event_name': data['metadata'].get('event'),
@@ -419,7 +429,11 @@ def compact_perf_rows(rows):
 
 
 def print_report(directory, mode, offset=0, limit=2, max_bytes=32768, top=5, thread_limit=4,
-                 output=print, symbol_chars=320, compact=False):
+                 output=print, symbol_chars=320, compact=False, symbol_contains=()):
+    if (not isinstance(symbol_contains, (tuple, list)) or len(symbol_contains) > 16 or
+            any(not isinstance(term, str) or not 1 <= len(term) <= 160 for term in symbol_contains) or
+            symbol_contains and mode != 'perf-record'):
+        raise ValueError('symbol_contains requires up to16 nonempty literals of1..160 chars and perf-record mode')
     root = Path(directory).resolve()
     used, complete, blocked, budget_blocked, read_errors = 0, 0, None, None, []
     selected = []
@@ -451,6 +465,7 @@ def print_report(directory, mode, offset=0, limit=2, max_bytes=32768, top=5, thr
     emit({'event': 'profile_scope', 'directory': str(root)[:320], 'mode': mode,
           'offset': offset, 'limit': limit, 'matching_runs': len(selected), 'top': top,
           'thread_limit': thread_limit, 'symbol_chars': symbol_chars, 'max_bytes': max_bytes,
+          **({'symbol_contains_any': list(symbol_contains)} if symbol_contains else {}),
           'symbol_format': 'per-thread compact arrays' if compact else 'individual records',
           'scope': 'saved evidence only; no profiler, SSH, workload or source writes; not benchmark acceptance',
           'perf_semantics': 'Overhead/Self: self event-cost percentage as reported; Children: cumulative. Preserve the report denominator; do not sum columns or interpret as CPU utilization. No callchains are printed.',
@@ -458,7 +473,7 @@ def print_report(directory, mode, offset=0, limit=2, max_bytes=32768, top=5, thr
     for index, (path, run) in enumerate(selected[offset:offset + limit], offset):
         try:
             pending, pending_bytes = [], 0
-            rows = run_rows(root, path, run, mode, top, thread_limit, symbol_chars)
+            rows = run_rows(root, path, run, mode, top, thread_limit, symbol_chars, symbol_contains)
             if compact:
                 rows = compact_perf_rows(rows)
             for row in rows:
@@ -511,12 +526,18 @@ def main(argv=None):
                         help='maximum displayed characters per symbol, 1..4096; truncation is marked')
     parser.add_argument('--compact', action='store_true',
                         help='pack perf symbols into per-thread arrays; preserve original columns and omissions')
+    parser.add_argument('--symbol-contains', action='append', default=[],
+                        help='perf-record only: repeat up to16 literal symbol substrings; filter before top/truncation, preserve original percentages')
     args = parser.parse_args(argv)
     if not (args.offset >= 0 and 1 <= args.limit <= 100 and 4096 <= args.max_bytes <= 1048576
             and 1 <= args.top <= 50 and 1 <= args.thread_limit <= 128 and 1 <= args.symbol_chars <= 4096):
         parser.error('offset >= 0; limit 1..100; max-bytes 4096..1048576; top 1..50; thread-limit 1..128; symbol-chars 1..4096')
+    if (len(args.symbol_contains) > 16 or any(not 1 <= len(s) <= 160 for s in args.symbol_contains)
+            or args.symbol_contains and args.mode != 'perf-record'):
+        parser.error('--symbol-contains requires perf-record mode and up to16 nonempty literals of1..160 chars')
     return print_report(args.directory, args.mode, args.offset, args.limit, args.max_bytes,
-                        args.top, args.thread_limit, symbol_chars=args.symbol_chars, compact=args.compact)
+                        args.top, args.thread_limit, symbol_chars=args.symbol_chars, compact=args.compact,
+                        symbol_contains=args.symbol_contains)
 
 
 if __name__ == '__main__':

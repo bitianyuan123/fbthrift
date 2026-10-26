@@ -33,8 +33,8 @@ struct UrmaMetrics {
   urmalab::PollingCounters policy;
   urmalab::UrmaAsyncTransport::PollTimerCounters timer;
   urmalab::MemoryAllocationInfo memory;
-  uint64_t arenaBytes{0}, timerWakes{0}, timerLateNs{0};
-  bool strict{false};
+  uint64_t arenaBytes{0}, timerWakes{0}, timerLateNs{0}, rxProgressYields{0};
+  bool strict{false}, yieldAfterRx{false};
   void capture(const urmalab::UrmaAsyncTransport& transport) noexcept {
     config = transport.coreConfig();
     polling = transport.pollingConfig();
@@ -46,6 +46,8 @@ struct UrmaMetrics {
     timerWakes = transport.timerWakeCount();
     timerLateNs = transport.timerWakeLateNs();
     strict = transport.getZeroCopy();
+    yieldAfterRx = transport.yieldAfterRx();
+    rxProgressYields = transport.rxProgressYields();
   }
   void write(std::ostream& out) const {
     // Shared connections report the same process allocation. These sizes
@@ -76,6 +78,8 @@ struct UrmaMetrics {
         << ",\"poll_timer_wake_count\":" << timerWakes
         << ",\"poll_timer_wake_late_ns\":" << timerLateNs
         << ",\"shared_poll_timer\":" << (polling.sharedPollTimer ? "true" : "false")
+        << ",\"yield_after_rx\":" << (yieldAfterRx ? "true" : "false")
+        << ",\"rx_progress_yields\":" << rxProgressYields
         << ",\"poll_timer_settime_calls\":" << timer.settimeCalls
         << ",\"poll_timer_disarm_calls\":" << timer.disarmCalls
         << ",\"poll_timer_read_calls\":" << timer.readCalls

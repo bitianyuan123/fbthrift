@@ -179,6 +179,32 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(validate_urma_features([old], [record, coverage], 'urma', required)['status'], 'unverified')
 
 
+    def test_rx_yield_requires_configuration_and_counter_but_not_a_nonzero_hit(self):
+        record = {'record_type': 'transport_summary', 'transport': 'urma',
+                  'yield_after_rx': True, 'rx_progress_yields': 0,
+                  'uncertain_posts': 0, 'protocol_errors': 0, 'write_errors': 0}
+        coverage = {'record_type': 'transport_coverage', 'complete': True}
+        required = {'yield_after_rx': '1'}
+        check = lambda value: validate_urma_features([record], [value, coverage], 'urma', required)
+        self.assertEqual(check(record)['status'], 'valid')
+        self.assertEqual(check(dict(record, rx_progress_yields=123))['status'], 'valid')
+        self.assertEqual(check(dict(record, yield_after_rx=False))['status'], 'invalid')
+        for field in ('yield_after_rx', 'rx_progress_yields'):
+            old = dict(record)
+            del old[field]
+            self.assertEqual(check(old)['status'], 'unverified')
+        for count in (-1, True, 1.5, '0'):
+            self.assertEqual(check(dict(record, rx_progress_yields=count))['status'], 'invalid')
+        for boolean in (False, 0):
+            disabled = dict(record, yield_after_rx=boolean)
+            self.assertEqual(validate_urma_features([disabled], [disabled, coverage], 'urma',
+                                                  {'yield_after_rx': 0})['status'], 'valid')
+            self.assertEqual(validate_urma_features([disabled], [dict(disabled, rx_progress_yields=1), coverage],
+                                                  'urma', {'yield_after_rx': 0})['status'], 'invalid')
+        self.assertEqual(check(dict(record, yield_after_rx=1))['status'], 'valid')
+        self.assertEqual(validate_urma_features([record], [record, coverage], 'tcp', required)['status'], 'not_requested')
+
+
 class ProcessTests(unittest.TestCase):
     def test_ssh_agent_disables_tty_and_separates_protocol_from_diagnostics(self):
         with mock.patch("run.subprocess.Popen") as popen:

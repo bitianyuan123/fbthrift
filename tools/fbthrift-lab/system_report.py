@@ -34,7 +34,7 @@ COUNTERS = ('app_tx_bytes', 'app_rx_bytes', 'post_calls', 'send_wrs', 'receive_p
             'poll_timer_due_continuations', 'callback_batched_writes',
             'accepted_write_operations', 'accepted_write_parts', 'attempted_batch_wrs',
             'accepted_batch_posts', 'accepted_batch_wrs', 'unposted_batch_posts', 'uncertain_batch_posts',
-            'gathered_send_wrs', 'gathered_send_parts', 'gathered_send_bytes')
+            'gathered_send_wrs', 'gathered_send_parts', 'gathered_send_bytes', 'rx_progress_yields')
 POLICY = ('turns', 'poll_calls', 'empty_polls', 'completions', 'active_poll_calls',
           'idle_poll_calls', 'yields', 'time_budget_yields', 'count_budget_yields',
           'timer_waits', 'requested_timer_ns', 'arms', 'event_waits', 'wakeups',

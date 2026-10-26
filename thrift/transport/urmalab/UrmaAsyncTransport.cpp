@@ -325,7 +325,11 @@ class UrmaAsyncTransport::MetadataPool final
 
  private:
   static void release(void*, void* context) {
-    static_cast<Slot*>(context)->lease.reset();
+    auto& lease = static_cast<Slot*>(context)->lease;
+    // writeChain may already have moved this TX lease into Core. Retained RX
+    // payloads and unsent TX buffers still perform their real final release.
+    if (lease)
+      lease.reset();
   }
   void returnSlot(Slot& slot) noexcept {
     assert(!slot.allocated);
@@ -367,7 +371,8 @@ UrmaAsyncTransport::UrmaAsyncTransport(
     folly::SocketAddress peer,
     bool strict,
     std::optional<size_t> reservedRetirementSlot,
-    PollingConfig polling)
+    PollingConfig polling,
+    bool yieldAfterRx)
     : folly::AsyncTimeout(evb),
       retirementGuard_(
           std::move(retirement), core->resources(), reservedRetirementSlot),
@@ -384,7 +389,8 @@ UrmaAsyncTransport::UrmaAsyncTransport(
       pollTimerFd_(!polling.sharedPollTimer),
       timerWatcher_(this, evb, pollTimerFd_.fd, 3),
       polling_(polling),
-      strictZeroCopy_(strict) {
+      strictZeroCopy_(strict),
+      yieldAfterRx_(yieldAfterRx) {
   if (!evb || core_->state() != State::Ready)
     throw std::invalid_argument(
         "UrmaAsyncTransport requires connected Core and owner EventBase");
@@ -677,6 +683,10 @@ void UrmaAsyncTransport::writeChain(
     writeDone(pending, {Status::Closed, 0});
     return;
   }
+  // Core consumes every lease before invoking the callback, including on
+  // rejection. The pending entry no longer owns them. Clear before write():
+  // a synchronous callback may release and reuse this entry.
+  pending->leaseCount = 0;
   core_->write(leases.data(), used, writeDone, pending);
   updateBufferState();
   scheduleProgress();
@@ -984,6 +994,7 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
     Core::ProgressBatch progressBatch(*core_);
     while (core_->state() == State::Ready || core_->state() == State::Draining) {
       progressRequested_ = false;
+      const auto receivedBefore = core_->counters().appRxBytes;
       const auto done = core_->progress(64);
       // A SEND peer FIN can arrive before our response TX CQE. The Core stops
       // new sends and retains DMA leases while waiting for that completion.
@@ -997,6 +1008,15 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
       const auto decisionNow = monotonicNs();
       const auto decision = polling_.afterPoll(decisionNow, done);
       if (decision.action == PollingAction::Continue) {
+        if (yieldAfterRx_ && core_->counters().appRxBytes != receivedBefore) {
+          // The Core already drained its bounded CQ prefix and pumped writes.
+          // Let Rocket/application work queued by RX callbacks run before
+          // spending the rest of this turn on CQ polls. Retain the policy's
+          // fresh clock observation, active deadline and mandatory arm/recheck.
+          ++rxProgressYields_;
+          yield = true;
+          break;
+        }
         continue;
       }
       if (decision.action == PollingAction::ArmEvent) {

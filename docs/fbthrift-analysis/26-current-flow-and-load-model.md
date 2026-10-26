@@ -1,9 +1,11 @@
 # 当前处理流程、线程交接与负载模型
 
-最新实测为[50章P](50-20261026-p-results-and-convergence.md)：同链SG8在SEND64/C64/K4有真实收益，
-但client CPU/RPC仍约TCP1.94倍。Core空progress新增轻入口，只有待提交/待重投时进入批次重体；
-轮询/线程交接不变。client旧requestSent由响应兼容层补调，不能标成真实发送边界；
-新Rocket channel统计也可能合成写完成，详细时延定义以50章和benchmark测量参考为准。
+最新热点与时延审计见[51章Q](51-20261026-q-profile-and-candidate.md)；
+[50章P](50-20261026-p-results-and-convergence.md)已验证同链SG8在SEND64/C64/K4的收益，
+但约1.94倍TCP的client CPU/RPC差距仍未关闭。33bb目标尚不含Core空progress轻入口，
+本轮另省去空lease回收并增加默认关闭的接收后让出候选，见下文4.1、5及[14.14](14-v2-transport-and-validation.md#1414-q热点后的空lease回收与接收后让出候选)。
+client旧requestSent由响应兼容层补调，不能标成真实发送边界；
+新Rocket channel统计也可能合成写完成，详细时延定义以51章和benchmark测量参考为准。
 
 
 2026-10-26目标纠正：历史参考归档不表示首版性能基线完成。
@@ -154,6 +156,21 @@ switch (provider.postBatch(wrs)) {
 
 busy/adaptive-timer 不订阅 CQ fd，保留 error/release/timer。重入 `scheduleProgress()` 只记请求，由后续 progress 消费；末尾 callback 新写保留下一 turn，防止 Unposted 无 CQE 可唤醒。[策略](../../thrift/transport/urmalab/PollingPolicy.h#L38)、[afterPoll](../../thrift/transport/urmalab/PollingPolicy.h#L148)、[scheduleProgress](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L634)
 
+本轮`--urma_yield_after_rx=1`候选在同一位置增加下面的提前让出；默认0保持原路径：
+
+```text
+Core::progress(64)
+  → 处理已取CQE、finish/deliver、repost/pump；未到64 CQE上限时继续到首个空poll
+  → afterPoll(新时钟, done)：先执行原次数/时间预算和arm/recheck决策
+  → 若仍为Continue且appRxBytes增加：记录rx_progress_yields，结束当前drive
+  → ProgressBatch最后release arm/drain → 既有next-turn continuation
+  → Rocket/应用已排队工作有机会先于下一次Core::progress运行
+```
+
+只完成TX CQE、不交付RX数据时不触发；不会跳过Core内部排空或最后事件重查。
+`rx_progress_yields`与策略`poll_policy.yields`分别计数，配置开启且命中为0不能解释成收益。
+Q中SDK poll/锁热点是提出候选的依据；新增EventBase轮次的代价需同制品开关对照验证，当前没有目标收益证据。
+
 ## 5. 内存寿命、零拷贝与关闭
 
 ![内存归属和复用条件](diagrams/26-04-memory-lifetime.svg)
@@ -175,6 +192,13 @@ on_last_reference:
   if (releaseArmed.exchange(false)) eventfd_write();
 owner.collectReleased();           // owner 执行重投/credit/目的槽回收
 ```
+
+`writeChain`在所有预提交失败检查后、紧邻`Core::write`之前将`PendingWrite::leaseCount`清零：
+Core在成功和拒绝路径都先消费全部lease，再调用可能同步重入的完成回调。
+这样`releasePending`不会重复遍历已转移的空lease；分配到一半失败或`writeStarting`关闭时仍按原计数归还。
+`MetadataPool::release`也仅在lease仍存在时调用`reset`，避免注册TX经`take()`移走后再作空回收。
+两项都保留真实DMA完成、RX最后引用和IOBuf元数据的寿命；不以Q的`Lease::reset`全函数self百分比推算收益。
+[源码与验证](validation/20261026-q-transport.json)
 
 “零拷贝”消除的是上述 staging；string 解码物化、响应 `assign`、编码写入和元数据成本仍在。复制计数为零不证明整个 RPC 零复制/分配。严格模式拒绝需 staging 的外部/shared IOBuf；非严格模式及 ReleaseIOBuf callback 路径允许 staging。[factory](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L219)、[Lease::reset](../../thrift/transport/urmalab/Core.cpp#L203)、[string 构造](../../thrift/benchmark/transport_lab/server.cpp#L186)
 
