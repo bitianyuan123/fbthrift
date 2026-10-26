@@ -508,3 +508,23 @@ WRITE/READ要求gather=1，保持原语义。只初始化实际使用的Span/SDK
 Config/WorkRequest/Counters布局改变，SDK升至0.2.0/ABI2并采用带`_v2`的库名；独立消费者必须一起重编。
 CMake目标名保持`UrmaLab::core/native`，wire兼容不等于C++ ABI兼容。
 目标功能、吞吐/CPU/尾延迟收益与最终基线验收分别记录，见[49章](49-performance-baseline-acceptance.md)。
+
+## 14.13 P目标验证与空推进轻入口
+
+[1621结果50](50-20261026-p-results-and-convergence.md)证明gather8在small/multi功能通过、multi业务收益成立。
+仍保留显式配置和SGE能力检查；CPU差距未关闭，不升级为所有模式默认。下列优化仅本地验证：
+
+```cpp
+// Core::pump；WRITE/READ原分支不变。
+if (state == Ready && unsubmittedOperations == 0) return;
+pumpSend(); // noinline重体，确保编译器不把批次栈帧提到轻入口
+
+// Core::repostReleased
+if (pendingReposts.empty() && releaseHead.load(relaxed) == empty) return;
+repostReleasedSlots();
+```
+
+已有未提交数据或接收重投仍进入重体；Draining仍推进FIN。
+释放与快照竞争由原末轮arm/drain及eventfd协议处理，不能去掉最后一次队列检查。
+本轮加强`progress(0)`数据/接收/FIN重试，保留跨线程释放竞态验证；不改变CQ预算、退避或完成语义。
+验证记录见[集成检查](validation/20261026-p-results-integration.json)。

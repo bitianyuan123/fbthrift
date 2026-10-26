@@ -1,5 +1,11 @@
 # Cornflakes scatter-gather 与当前 fbthrift 工程的穿刺方案
 
+2026-10-26硬件验证更新：[P结果50](50-20261026-p-results-and-convergence.md)完成已有Part直接gather的功能与业务对照。
+SEND64/C64/K4，SG1→8 QPS+49.18%、平均RTT−32.23%、client CPU/RPC−30.41%；C1业务基本不命中。
+它验证了已注册输出链的WR合并，不等于字段级动态copy/gather选择或共享slice已经交付。
+后续以SG8剩余CPU差距为主线，不将离线模型、设备命中和通用北向API混为同一结果。
+
+
 2026-10-26 P更新：已推进同一注册输出链的SEND多源gather候选，默认1、显式最多12个payload SGE，
 不等待新write、不复制、不改wire；设计见[14.12](14-v2-transport-and-validation.md#1412-2026-10-26同一已就绪链的send-scatter-gather)。
 目标设备收益尚未验收。下文“固定2SGE/单Part Flight”描述P之前源码；字段级共享注册slice、

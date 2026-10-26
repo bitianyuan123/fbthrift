@@ -200,6 +200,19 @@ def validate(path, open_loop=False):
     # synthetic timestamp tests. Other transports may have different TX lifetimes.
     assert expected["missing_request_sent"] == expected["missing_reply_received"] == expected["invalid_order"] == 0
     assert sum(sum(durations[key]) for key in list(durations)[:3]) == sum(durations["start_to_complete"])
+    channel = summary["client_channel_timing"]
+    assert channel["retained_samples"] == len(sampled)
+    assert channel["excluded_unsuccessful"] == sum(row["status"] != "success" for row in sampled)
+    successes = [row["channel_timing"] for row in sampled if row["status"] == "success"]
+    # Exercise actual Rocket stats wiring, not only the aggregation helper.
+    assert all(row["observed"] for row in successes)
+    assert channel["valid_samples"] == len(successes)
+    assert channel["missing"] == channel["invalid"] == 0
+    assert channel["zero_first_frame"] == sum(row["first_response_payload_frame_ns"] == 0 for row in successes)
+    for key in ("request_write", "response_round_trip", "first_response_payload_frame"):
+        values = [row[key + "_ns"] for row in successes]
+        hist = channel["stages_ns"][key]
+        assert hist["count"] == len(values) and hist["sum"] == sum(values)
     return summary
 
 

@@ -304,7 +304,10 @@ URMA 注册内存可在两端设置 `--urma_memory_mode=prefer_hugetlb`：显式
 服务端可显式加 `--observer_records=4096`，预分配保留同一请求的五个粗阶段时间。
 默认 0 不保留原始阶段；超出容量计数，不扩容。`server_summary.stage_samples` 保存覆盖情况，
 不能把独立采样的 processor、executor 和 client 记录按序号拼成同一次 RPC。
-同样本连续区间可以相加，P99 不可相加；发送回调不是 NIC 发出时间，回调间隔不能直接命名为网络时延。
+同样本连续区间可以相加，P99不可相加。本驱动的旧`requestSent`由兼容层在响应时补调，
+因此中间区间只是回调分发，不能分析网络或服务端耗时。新增`client_channel_timing`复制Rocket既有
+写入/响应/首帧时间，仍注明响应抢先时可合成写完成；不是纯网络时延或完整RTT分割。
+control关闭采样后不再读取旧requestSent时钟；这改变benchmark制品，需按新版本复验。
 两项仪表的缺失/无序/超限处理由无依赖 `client_stage_profile_test.cpp` 验证，
 `smoke_test.py` 另在真实 TCP RPC、失败及超时路径重算原始样本与汇总。
 [测量参考](measurement-reference.md) 给出调用点、覆盖缺失和字段解释；

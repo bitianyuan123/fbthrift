@@ -8,17 +8,49 @@ CLIENT_COUNTS = ('retained_samples', 'successful_samples', 'valid_samples',
 SERVER_TIMES = ('read_end_ns', 'process_begin_ns', 'process_end_ns', 'write_begin_ns', 'write_end_ns')
 SERVER_STAGES = ('read_end_to_process_begin', 'process_begin_to_process_end',
                  'process_end_to_write_begin', 'write_begin_to_write_end', 'read_end_to_write_end')
+CHANNEL_STAGES = ('request_write', 'response_round_trip', 'first_response_payload_frame')
+CHANNEL_COUNTS = ('retained_samples', 'valid_samples', 'excluded_unsuccessful',
+                  'missing', 'invalid', 'zero_first_frame')
 
 
 def integer(value):
     return type(value) is int and value >= 0
 
 
+def channel_summary(summary):
+    from analyze import histogram_summary
+    raw = summary.get('client_channel_timing')
+    if not isinstance(raw, dict):
+        return {'status': 'not_available'}
+    counts = {key: raw.get(key) for key in CHANNEL_COUNTS}
+    raw_stages = raw.get('stages_ns')
+    raw_stages = raw_stages if isinstance(raw_stages, dict) else {}
+    stages = {key: histogram_summary(raw_stages.get(key)) for key in CHANNEL_STAGES}
+    sums = [(raw_stages[key].get('sum') if isinstance(raw_stages.get(key), dict) else None)
+            for key in CHANNEL_STAGES]
+    valid = (all(integer(v) for v in counts.values())
+        and counts['retained_samples'] == sum(counts[k] for k in
+            ('valid_samples', 'excluded_unsuccessful', 'missing', 'invalid'))
+        and counts['zero_first_frame'] <= counts['valid_samples']
+        and all(s.get('status') in ('valid', 'empty') and s.get('count') == counts['valid_samples'] for s in stages.values())
+        and all(type(v) in (int, float) and math.isfinite(v) and v >= 0 for v in sums)
+        and (sums[2] <= sums[1] or math.isclose(sums[2], sums[1], rel_tol=1e-12, abs_tol=1)))
+    compact = {key: {name: value[name] for name in ('status', 'count', 'sum_ns', 'mean_ns', 'p99_ns', 'max_ns') if name in value}
+               for key, value in stages.items()}
+    return {'status': 'valid' if valid and counts['valid_samples'] else 'no_valid_samples' if valid else 'incomplete',
+            'counts': counts, 'stages': compact,
+            'population': raw.get('population'),
+            'scope': 'Same retained successful observed Rocket channel-timing samples. '
+                'Response-before-write-callback can synthesize onWriteSuccess; origin is not exposed. '
+                'These channel intervals are not pure network/device latency and do not partition RPC RTT. '
+                'Zero first-frame observations are counted explicitly; p99 is a histogram bucket upper bound.'}
+
+
 def client_summary(summary):
     from analyze import histogram_summary
     raw = summary.get('client_stages')
     if not isinstance(raw, dict):
-        return {'status': 'not_collected'}
+        return {'status': 'not_collected', 'channel_timing': channel_summary(summary)}
     counts = {key: raw.get(key) for key in CLIENT_COUNTS}
     raw_stages = raw.get('stages_ns')
     raw_stages = raw_stages if isinstance(raw_stages, dict) else {}
@@ -38,7 +70,9 @@ def client_summary(summary):
         'partition_sum_check': {'status': 'valid' if partition is True else 'mismatch' if partition is False else 'unavailable',
                                 'tolerance': '1ns absolute or1e-12 relative for emitted long-double sums'},
         'population': raw.get('population'),
-        'scope': 'same retained successful ordered client samples; first three intervals partition start_to_complete. Wall time, not CPU. request_sent_to_reply_received includes peer processing and scheduling, not network latency. Do not add percentile columns.'}
+        'channel_timing': channel_summary(summary),
+        'semantic_warning': 'Rocket RequestCallback::onResponse may synthesize requestSent immediately before replyReceived. start_to_request_sent is not send-queue latency; request_sent_to_reply_received can be only the response-adapter callback gap, not peer or network latency.',
+        'scope': 'same retained successful ordered client callback samples; first three intervals partition start_to_complete. Wall time, not CPU. These legacy callback intervals do not isolate transport send, peer processing or network time. Do not add percentile columns.'}
 
 
 def server_summary(records):

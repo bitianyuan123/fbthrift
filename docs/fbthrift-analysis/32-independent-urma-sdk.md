@@ -1,5 +1,10 @@
 # URMA 传输组件的独立交付：现有代码、接口与应用接入
 
+2026-10-26 P结果更新：已有注册Part的多源SEND已在fbthrift双机命中，详见[50章](50-20261026-p-results-and-convergence.md)。
+本轮Core空推进轻入口新增两个私有非virtual函数，不改对象布局/公共接口，SDK仍0.2.0/ABI2；
+独立安装与消费者已本地验证。RPC硬件收益不能直接算作通用Redis桥或Core独立设备bench的收益。
+
+
 2026-10-26 P更新：Core/Native增加显式SEND gather候选及实际批量计数，Config/WorkRequest/Counters布局改变，
 SDK升级0.2.0/ABI2，C++消费者需同源重建；wire不变，默认gather=1。该候选不新增Folly依赖，也不使Redis可以直接替换库。
 机制与目标验收边界见[14.12](14-v2-transport-and-validation.md#1412-2026-10-26同一已就绪链的send-scatter-gather)

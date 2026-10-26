@@ -27,11 +27,40 @@ def server():
 
 
 class StageEvidenceTests(unittest.TestCase):
+    def test_channel_timing_preserves_population_and_does_not_claim_network_partition(self):
+        summary = client()
+        summary['client_channel_timing'] = {'population': 'retained sampled requests',
+            **dict(zip(stages.CHANNEL_COUNTS, (7, 4, 1, 1, 1, 2))),
+            'stages_ns': {k: histogram(4, n) for k, n in zip(stages.CHANNEL_STAGES, (80, 120, 60))}}
+        value = stages.client_summary(summary)['channel_timing']
+        self.assertEqual(value['status'], 'valid')
+        self.assertEqual(value['counts']['zero_first_frame'], 2)
+        self.assertEqual(value['stages']['request_write']['mean_ns'], 20)
+        self.assertIn('do not partition RPC RTT', value['scope'])
+        self.assertIn('synthesize onWriteSuccess', value['scope'])
+        for key, value in (('retained_samples', 8), ('zero_first_frame', 5), ('invalid', True)):
+            bad = copy.deepcopy(summary)
+            bad['client_channel_timing'][key] = value
+            self.assertEqual(stages.channel_summary(bad)['status'], 'incomplete')
+        bad = copy.deepcopy(summary)
+        bad['client_channel_timing']['stages_ns']['first_response_payload_frame']['sum'] = 140
+        self.assertEqual(stages.channel_summary(bad)['status'], 'incomplete')
+        self.assertEqual(stages.client_summary(client())['channel_timing']['status'], 'not_available')
+
+    def test_channel_timing_missing_and_zero_are_not_valid_observations(self):
+        summary = {'client_channel_timing': {**dict.fromkeys(stages.CHANNEL_COUNTS, 0),
+            'stages_ns': {k: histogram(0, 0) for k in stages.CHANNEL_STAGES}}}
+        self.assertEqual(stages.channel_summary(summary)['status'], 'no_valid_samples')
+        summary['client_channel_timing']['stages_ns'] = None
+        self.assertEqual(stages.channel_summary(summary)['status'], 'incomplete')
+
     def test_client_partition_requires_same_population_counts_and_sums(self):
         good = client()
         value = stages.client_summary(good)
         self.assertEqual(value['status'], 'valid')
         self.assertEqual(value['partition_sum_check']['status'], 'valid')
+        self.assertIn('synthesize requestSent', value['semantic_warning'])
+        self.assertIn('not send-queue latency', value['semantic_warning'])
         for key in stages.CLIENT_COUNTS:
             bad = copy.deepcopy(good)
             bad['client_stages'][key] += 1

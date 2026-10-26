@@ -72,6 +72,34 @@ int main() {
   ClientStageProfile empty;
   assert(empty.total.count() == 0); // Disabled sampling is unknown, not zero RTT.
 
+  ClientChannelTimingProfile channel;
+  channel.add(true, {true, 10, 40, 30});
+  channel.add(true, {true, 20, 5, 0}); // Zero first frame may be clamped.
+  channel.add(true, {true, 0, 0, 0}); // A populated zero is still an observation.
+  channel.add(false, {true, 10, 40, 30});
+  channel.add(true, {});
+  channel.add(true, {true, -1, 40, 30});
+  channel.add(true, {true, 10, -1, 0});
+  channel.add(true, {true, 10, 40, -1});
+  channel.add(true, {true, 10, 40, 41});
+  assert(channel.retainedSamples == 9 && channel.validSamples == 3);
+  assert(channel.excludedUnsuccessful == 1 && channel.missing == 1);
+  assert(channel.invalid == 4 && channel.zeroFirstFrame == 2);
+  assert(channel.retainedSamples == channel.validSamples +
+      channel.excludedUnsuccessful + channel.missing + channel.invalid);
+  assert(channel.requestWrite.count() == 3 && sum(channel.requestWrite) == 30);
+  assert(channel.responseRoundTrip.count() == 3 &&
+      sum(channel.responseRoundTrip) == 45);
+  assert(sum(channel.firstResponsePayloadFrame) == 30);
+  std::ostringstream channelOut;
+  channel.writeJson(channelOut);
+  assert(channelOut.str().find("\"zero_first_frame\":2") != std::string::npos);
+  assert(channelOut.str().find("may be synthesized") != std::string::npos);
+  std::ostringstream rawChannel;
+  ClientChannelTimingSample{true, 10, 40, 30}.writeJson(rawChannel);
+  assert(rawChannel.str() == "{\"observed\":true,\"request_write_ns\":10,"
+      "\"response_round_trip_ns\":40,\"first_response_payload_frame_ns\":30}");
+
   ServerStageProfile server(3);
   assert(server.needsRecord());
   server.add({100, 110, 120, 130, 150}, 42);

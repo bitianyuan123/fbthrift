@@ -152,6 +152,10 @@ void sourceCopySurvivesCallerMutation() {
   std::memset(value, 'x', 8);
   p.leftProvider->blockSend = false;
   p.right.setReadCallback(readString, noError, &output);
+  const auto attempts = p.leftProvider->batchCalls;
+  REQUIRE(p.left.progress(0) == 0); // No CQE is needed to retry unposted data.
+  REQUIRE(p.leftProvider->batchCalls == attempts + 1);
+  REQUIRE(p.left.counters().sendWrs == 1 && result.called == 0);
   p.left.progress();
   p.right.progress();
   p.left.progress();
@@ -285,6 +289,13 @@ void sendCrossingFinWaitsForOwnFinCqe() {
     // Exercise an adapter restoring callbacks after local drain began.
     p.left.setReadCallback(noData, eof, &leftEof);
     p.right.setReadCallback(noData, eof, &rightEof);
+    p.leftProvider->blockSend = true;
+    p.rightProvider->blockSend = true;
+    p.left.progress(0); // A FIN with no pending data must survive unposted retry.
+    p.right.progress(0);
+    REQUIRE(p.left.counters().sendWrs == 0 && p.right.counters().sendWrs == 0);
+    p.leftProvider->blockSend = false;
+    p.rightProvider->blockSend = false;
     p.left.progress(0); // Posts FIN but does not consume its CQE.
     p.right.progress(0);
     p.leftProvider->reverseCq = peerFirst;
@@ -303,7 +314,7 @@ void sendCrossingFinWaitsForOwnFinCqe() {
     // supplies its deferred local EOF; Core must not emit a second peer EOF.
     REQUIRE(p.left.state() == State::Closed && p.right.state() == State::Closed);
     REQUIRE(p.left.retainedWriteBytes() == 0 && p.right.retainedWriteBytes() == 0);
-    REQUIRE(p.leftProvider->sendCalls == 1 && p.rightProvider->sendCalls == 1);
+    REQUIRE(p.leftProvider->sendCalls == 2 && p.rightProvider->sendCalls == 2);
     REQUIRE(!p.left.acquireTx() && !p.right.acquireTx());
     REQUIRE(p.left.counters().writeErrors == 0 && p.right.counters().writeErrors == 0);
   }
@@ -1114,6 +1125,12 @@ void unpostedReceiveBatchRetainsReleasedSlots() {
     REQUIRE(p.right.counters().receivePosts == 8);
     REQUIRE(p.right.state() == State::Ready);
     p.rightProvider->blockReceive = false;
+    // The release queue has already been drained. The pending repost alone
+    // must trigger retry, including progress with no CQ budget.
+    const auto receiveAttempts = p.rightProvider->receiveBatchCalls;
+    REQUIRE(p.right.progress(0) == 0);
+    REQUIRE(p.rightProvider->receiveBatchCalls > receiveAttempts);
+    REQUIRE(p.right.counters().receivePosts > 8);
     for (unsigned turn = 0; turn < 8; ++turn) {
       p.left.progress(); p.right.progress();
     }

@@ -626,6 +626,15 @@ void Core::pump() noexcept {
     finishPeerFin();
     return;
   }
+  // Empty CQ polling usually has no new SEND to submit. Return before
+  // preparing a WR batch; outstanding posted operations only need their CQEs.
+  // Draining still enters below to post/retry FIN even without pending data.
+  if (state_ == State::Ready && !unsubmittedOperations_) return;
+  pumpSend();
+}
+// Keep batch scratch/prologue out of empty polling. A source-level early
+// return alone allows the compiler to hoist this frame and batch preparation.
+[[gnu::noinline]] void Core::pumpSend() noexcept {
   // A provider may reject an entire list when peer receive capacity is
   // insufficient. Never repeatedly submit a list larger than that capacity.
   const auto batchLimit = std::min(config_.batchSize, peerRxSlots_);
@@ -1292,6 +1301,18 @@ void Core::removeRx(uint32_t slot) noexcept {
   assert(false && "resident RX slot missing");
 }
 void Core::repostReleased() noexcept {
+  // Avoid the receive-batch stack frame on the common empty polling path.
+  // Keep retries when a previous receiveBatch was entirely unposted. A release
+  // racing this snapshot is consumed by the next progress call or the final
+  // arm-and-drain in endProgressBatch(), with the existing eventfd handshake.
+  if (pendingReposts_.empty() &&
+      resources_->releaseHead.load(std::memory_order_relaxed) == UINT32_MAX)
+    return;
+  repostReleasedSlots();
+}
+// See pumpSend(): cold storage here is not initialized, but its large stack
+// frame still must not be entered on every empty CQ poll.
+[[gnu::noinline]] void Core::repostReleasedSlots() noexcept {
   collectReleased();
   ReceiveRequest requests[kPostBatch];
   while (!pendingReposts_.empty()) {

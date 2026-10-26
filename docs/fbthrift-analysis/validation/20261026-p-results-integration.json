@@ -1,0 +1,132 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "scope": "local implementation and analysis validation; no target deployment or new hardware run in this turn",
+  "source_parent_commit": "b4a3a4b7757d30f4ee5d5ee28b731d3ba651cbbe",
+  "target_evidence": {
+    "source": "../../tmp_log/20261026/1621-009",
+    "executed_runtime": "33bb72fd60e4f21e503e1d05ff75081d7a6c3db8",
+    "new_pairs_reported": 79,
+    "new_local_changes_target_validated": false
+  },
+  "checks": {
+    "python": {
+      "tests": 616,
+      "status": "passed",
+      "manifest": "20261026-p-engineering/python-manifest.json"
+    },
+    "evidence_reproduction": {
+      "tests": 12,
+      "check": "byte_identical",
+      "status": "passed",
+      "manifest": "20261026-p-results/manifest.json"
+    },
+    "core": {
+      "scenarios": 62,
+      "release_targets": 5,
+      "native_targets": 7,
+      "asan_ubsan_targets": 7,
+      "status": "passed",
+      "manifest": "20261026-p-engineering/empty-progress-manifest.json"
+    },
+    "full_build": {
+      "targets": [
+        "fbthrift_transport_lab_client",
+        "fbthrift_transport_lab_server",
+        "fbthrift_transport_lab_client_stage_test",
+        "urmalab_transport_test"
+      ],
+      "status": "passed",
+      "build_testing_enabled": false,
+      "note": "test executables invoked directly; no ctest registration claimed"
+    },
+    "client_stage_helper": {
+      "status": "passed",
+      "checks": [
+        "callback arithmetic/coverage",
+        "channel success/error/missing/negative/zero/clamped coverage and sums",
+        "server ordered sample coverage"
+      ]
+    },
+    "async_transport": {
+      "scenarios": 29,
+      "status": "passed",
+      "log": "20261026-p-engineering/transport-test.txt"
+    },
+    "tcp_smoke": {
+      "cases": 15,
+      "status": "passed",
+      "result": "20261026-p-engineering/tcp-smoke.json",
+      "checks": [
+        "actual Rocket channel fields populated",
+        "raw channel duration sums match summary",
+        "disabled samples retain0",
+        "error/timeout excluded"
+      ]
+    },
+    "sdk": {
+      "version": "0.2.0",
+      "abi_generation": 2,
+      "status": "local_shared_install_relocation_consumers_passed",
+      "manifest": "20261026-p-engineering/sdk-manifest.json"
+    },
+    "reviews": {
+      "measurement": "independent source review passed",
+      "cross_reference_and_readonly": "independent review passed",
+      "evidence_and_next_steps": "Independent review verified79/41/missing3, all main numerical claims, denominators and timing semantics; corrected plan-only output directory instructions."
+    },
+    "documentation": {
+      "status": "passed",
+      "local_links_checked": 1326,
+      "bad_links": [],
+      "external_workspace_references": 248,
+      "diagrams": 42,
+      "bad_diagrams": [],
+      "browser": {
+        "title": "fbthrift 架构与组件性能分析",
+        "headings": 704,
+        "diagrams": 42,
+        "documentWidth": 1600,
+        "viewportWidth": 1600,
+        "brokenAnchors": [],
+        "missingImages": 0,
+        "errors": []
+      },
+      "render_log_sha256": "5d89b8c309af28800e9942c3b4423474a1aae915f542dec62fb17bb9750d7d2e"
+    },
+    "diff_check": "passed"
+  },
+  "source_sha256": {
+    "docs/fbthrift-analysis/build_report.py": "d95401ec99f28e97d922d83739506b832ca4d79e3886b19c9ab80da2b53889ed",
+    "thrift/benchmark/transport_lab/ClientStageProfile.h": "c8beab1b5811f0fdedac87139c9fb58ec4fa5349c0fd00930d004c330d7829e1",
+    "thrift/benchmark/transport_lab/client.cpp": "557f70cc318e8b71ca8904e58813f4566005c720858348da101d39689dd24370",
+    "thrift/benchmark/transport_lab/client_stage_profile_test.cpp": "0836b808e01bd002f4ca1b7e8ccf089885b13cf1cca2dfaed87e66e347d6492c",
+    "thrift/benchmark/transport_lab/smoke_test.py": "ad4083226966c059d848b193628aa8f27dc69669a9012946fb85caf96e1331f0",
+    "thrift/transport/urmalab/Core.cpp": "fd36b282657ef0e621d1acae33f6b30387423bc16f631e28fc993f85527d38ef",
+    "thrift/transport/urmalab/Core.h": "5e06ef5b62906757bb2baf54413be99e21d3fd727b482ca39dc2943ed633f3a1",
+    "thrift/transport/urmalab/tests/CoreTest.cpp": "dc4c477dcbeae285fd30b3efb2dda54dfc7bae532414656c862c5a4dc9c1d9a9",
+    "tools/fbthrift-lab/convergence_supplement.py": "2900758c516b59329e8ed275a7110ce1020ade26cad08f86697ffac8a373f7a1",
+    "tools/fbthrift-lab/convergence_workflow.py": "e01040d2d4428a2394c032b828c952bda2ad37a79fabf27ff92ab30f7dff777a",
+    "tools/fbthrift-lab/stage_evidence.py": "237155434788439bbd04e2d52b1f858c0c4d72fb7b30d7fc10b5c760154b307c",
+    "tools/fbthrift-lab/tests/test_convergence_workflow.py": "fec60b4b4dea4130ffa0a85aa1aa2071037205056fa0a802f92dabc66d6b6edc",
+    "tools/fbthrift-lab/tests/test_stage_evidence.py": "eda59bc6b3f70ffb0d2fc43e5b01370dafbfe710cd02d745435a10b3dcd13114"
+  },
+  "saved_evidence_sha256": {
+    "20261026-p-engineering/empty-progress-manifest.json": "d457bd9dfafb2862ef0b7d3d4552f025a69e48c7284a916036cece7ebf666dab",
+    "20261026-p-engineering/empty-progress-microbenchmark.json": "4256672241f6d97c6f8d89e0d52af844e655747e9e69c8c863818d50a2eba0f1",
+    "20261026-p-engineering/empty-progress.cpp": "07955f320992eb8d3ce937521c4a402b829d1dae90efb9bdb8934a28e551130b",
+    "20261026-p-engineering/native-ctest.txt": "d12ec751b93a1b8dd787a0a6219ba64fbaf9243f80121b75a9442e0cc47f44cf",
+    "20261026-p-engineering/python-manifest.json": "7f1449a75398c61ab40f8a36ff9a41574171ad2c88274686e892e357a3eb3818",
+    "20261026-p-engineering/release-ctest.txt": "4dc64b7fa54312962305fa94ff016a10916b31939d2f12ad96360839429b2fb4",
+    "20261026-p-engineering/sanitize-ctest.txt": "3259a2421e1146e5eccc2e3a0a6d3603c3c3ad7b28031cc5389b91022746d5fb",
+    "20261026-p-engineering/sdk-manifest.json": "c2c0ff3ba4899b3fb1e522dbcc2fe76e4582b2915db974e74e8c17850af65104",
+    "20261026-p-engineering/tcp-smoke.json": "86772c7160317a7e4a873ce7aebc1343c078c3f4e7e1acf9af2d275f9b62a1dc",
+    "20261026-p-engineering/transport-test.txt": "c0cab280d7573175c4743db4a31bdab77773d0753d9691b3c26ed16f74ea610d"
+  },
+  "raw_local_logs_sha256": {
+    "/tmp/fbthrift-p-results-final-build.txt": "2683552bc336319740acd0707414a22268839244daee15ca719bf86047b16135",
+    "/tmp/fbthrift-p-results-final-smoke.txt": "f90c0c5927cb260f91e330819e75ba2c5fd1f0e88961132e82d7f2f0cbd3c4ad",
+    "/tmp/convergence-q-full-tests.txt": "bd7fc1523c47ec611e57e3550ba154127607a387920eb0d892866893d49aafe0"
+  },
+  "performance_claim": "P target SG8 gain only; local FakeProvider empty-progress improvement is not target RPC performance; baseline remains not_accepted"
+}

@@ -2,11 +2,11 @@
   "schema_version": 20,
   "updated_date": "2026-10-26",
   "timezone": "Asia/Shanghai",
-  "status": "performance_baseline_not_accepted_material_URMA_gaps_open_convergence_in_progress",
+  "status": "performance_baseline_not_accepted_P_SG8_hardware_gain_remaining_CPU_gap",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261026-p-integration.json",
+  "validation": "validation/20261026-p-results-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "No direct target access this turn; operator terminal evidence only; latest1421readonly. New engineering changes require later target execution."
+    "current_availability": "Operator terminal evidence only; latest1621 reports P79 process pairs complete; no direct target access or deployment this turn."
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -78,7 +78,7 @@
     "pre_optimization_hardware_execution_observed": true,
     "post_optimization_hardware_validated": true,
     "complete_capability_matrix_hardware_validated": false,
-    "hardware_validation_scope": "K6dec0c5aa9:31functional shared1 and6samebinary shared0/1 controls, due continuations observed; Iretirement and older profiles retained separately",
+    "hardware_validation_scope": "P33bb31standard+4gather functional; latest empty-progress and channel changes local only",
     "cq_watcher_policy_gated": true,
     "bounded_batch_jfce_wait_ack": true,
     "cold_cq_and_submission_scratch": true,
@@ -107,9 +107,12 @@
     "send_ready_part_scatter_gather": true,
     "send_gather_parts_default": 1,
     "send_gather_parts_maximum": 12,
-    "send_gather_hardware_validated": false,
+    "send_gather_hardware_validated": true,
     "send_gather_scope": "Consecutive registered Parts already available in one SEND Core write; no waiting, payload staging or new protocol messages; WRITE/READ require1",
-    "accepted_post_and_input_part_accounting": true
+    "accepted_post_and_input_part_accounting": true,
+    "send_gather_hardware_scope": "P33bb explicit1/8 small/multi:4 functional and12 controls; multi gain, small business gather not hit",
+    "empty_progress_lightweight_wrappers": true,
+    "empty_progress_lightweight_target_validated": false
   },
   "workflow": {
     "default_stages": [
@@ -138,37 +141,20 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "status": "passed_local_target_function_and_performance_pending",
-    "manifest": "validation/20261026-p-integration.json",
-    "target_access": false,
-    "new_target_runs": 0,
-    "scope": "Acceptance correction, request-local latency instrumentation, actual batch accounting, focused convergence workflow and optional SEND gather candidate",
-    "cpp": "Core62 scenarios; Release5/5, NativeDebug7/7 and ASan+UBSan7/7; AsyncTransport29; full client/server build; TCP smoke15; SDK0.2.0 ABI2 installed shared-library consumer62 and relocated/source consumers passed",
-    "python": "610 lab tests passed, including execution identity, saved-plan contract, bounded printing and same-sample stage coverage",
-    "documents": "61 bash blocks and20 Python heredocs syntax;1321 local links,42diagrams and browser passed"
+    "path": "validation/20261026-p-results-integration.json",
+    "scope": "local software only; target79 runs use33bb binaries before new Core and channel changes"
   },
   "hardware_execution": {
-    "performed": true,
-    "executor": "operator; terminal only",
-    "evidence": [
-      "../../tmp_log/20261026/1403-007",
-      "../../tmp_log/20261026/1421-008"
-    ],
-    "acceptance": "N18SDK and2TCP record complete;1421 returns actual SDK configurations, TCP metrics/identity and bounded self/children hotspots",
-    "runtime_identity": "Per-run server/client binary SHAs match M84c; server checkout2363d10 differs from compiled runtime",
-    "new_changes_hardware_tested": false,
-    "new_changes_scope": "P changes Core/Native ABI, SEND gather candidate, precise batch counters, request-local stage sampling and convergence workflow; local validation only, no target deployment or execution",
-    "direct_target_action_this_turn": false,
-    "new_executions_in_latest_source": 0
+    "latest": "../../tmp_log/20261026/1621-009",
+    "new_pairs": 79,
+    "direct_target_access_this_turn": false,
+    "local_changes_target_validated": false
   },
   "next_steps": [
-    "Build/deploy candidate after current target work finishes; validate new binary identities and functional/lifetime behavior",
-    "P small-message same-artifact TCP versus URMA strategy controls, then at most two selected app/record arms; no automatic fullpanorama",
-    "Observe same-sample client and server-local stages with coverage and instrumentation impact; do not claim cross-host additive RTT",
-    "Separate accepted chain/Part, WR/post, unposted retries, control traffic and completion work before identifying batching causes",
-    "Validate same-ready-chain SEND gather candidate with explicit off/on, hardware functional gate, actual hit and zero staging; no waiting for batch or extra round trips",
-    "O SDK SEND3 resources remains necessary independent stability investigation; does not block unrelated RPC optimization",
-    "Close material gaps, add capacity and dual-endpoint system evidence, then retest final artifact; no performance accepted status without evidence"
+    "Print P control condition9 and saved CPU/app/threads with convergence_supplement.py; no new load",
+    "Record only multi TCP/gather8 on existing33bb binaries using verified gather parent control",
+    "Review residual hotspots; rebuild new Core empty-progress and sampled channel instrumentation; function gate then focused control/app retest",
+    "Resolve capacity/dual-endpoint system evidence and SDK stability separately before final full-candidate acceptance"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -218,35 +204,13 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "report": "48-20261026-baseline-v1-and-bottlenecks.md",
-    "source": "../../tmp_log/20261026/1421-008",
-    "evidence": [
-      "evidence/20261026-n-sdk-results.json",
-      "evidence/20261026-n-profile-status.json",
-      "evidence/20261026-o-readout-results.json"
-    ],
-    "status": "N_readout_complete_no_new_executions",
-    "counts": {
-      "sdk_completed": 18,
-      "sdk_failed": 0,
-      "sdk_unstarted": 0,
-      "rpc_record_completed": 2,
-      "decode_valid_endpoints": 4,
-      "rpc_metric_runs_printed": 2,
-      "rpc_hotspot_runs_printed": 2,
-      "new_executions_in_latest_source": 0
-    },
-    "perftest_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
-    "outputs": [
-      "/home/bty/fbthrift_diag/urma-n-sdk-pPc5Zcdj/run",
-      "/home/bty/fbthrift_diag/urma-n-profile-4eUf7ZnQ/record"
-    ],
-    "findings": [
-      "SEND64 actual argv/configuration agree across three runs; throughput still10.71x max/min",
-      "TCP record metrics and metadata returned; same M84c binaries",
-      "Dominant printed self costs are kernel copies and receive/send processing; no same-request additive RTT decomposition",
-      "RPC v1 freezes L48 rather than asserting latest source or complete three-layer certification"
-    ]
+    "source": "../../tmp_log/20261026/1621-009",
+    "root": "/home/bty/fbthrift_diag/urma-p-convergence-WICiMNIZ",
+    "runtime": "33bb72fd60e4f21e503e1d05ff75081d7a6c3db8",
+    "completed_pairs": 79,
+    "detailed_metrics": 41,
+    "missing_printed_metrics": 3,
+    "missing_scope": "P0 condition9 multi/timer; saved completed results; no rerun"
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -396,15 +360,12 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "49-performance-baseline-acceptance.md",
+  "latest_results_report": "50-20261026-p-results-and-convergence.md",
   "latest_hardware_validation": {
-    "status": "operator_reported_M_functional_and_controls_complete",
-    "evidence": "evidence/20261026-m-runtime-results.json",
-    "tested_runtime_commit": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
-    "functional": 31,
-    "control": 12,
-    "default_change_this_turn_deployed": false,
-    "scope": "Functional overview; twelve fullcontrolreadouts; no hardwaregain certification"
+    "functional_pairs": 35,
+    "control_pairs": 42,
+    "app_pairs": 2,
+    "scope": "operator reported completed P33bb target; latest local changes not deployed"
   },
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
@@ -447,52 +408,26 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "report": "48-20261026-baseline-v1-and-bottlenecks.md",
-    "source": "../../tmp_log/20261026/1403-007",
-    "evidence": [
-      "evidence/20261026-n-profile-status.json",
-      "evidence/20261026-o-readout-results.json"
-    ],
-    "status": "N_two_profile_runs_complete_and_readout_complete",
-    "counts": {
-      "control": 0,
-      "new_profiles": 2,
-      "decode_valid_endpoints": 4,
-      "printed_metric_runs": 2,
-      "printed_hotspot_runs": 2,
-      "new_profiles_in_latest_source": 0
+    "source": "../../tmp_log/20261026/1621-009",
+    "evidence": "evidence/20261026-p-results.json",
+    "report": "50-20261026-p-results-and-convergence.md",
+    "SG8_multi_change_percent": {
+      "qps": 49.17524,
+      "mean_rtt": -32.23191,
+      "client_cpu_per_rpc": -30.40865
     },
-    "identity_scope": "N per-run metadata confirms same M84c server/client SHA; server checkout2363d10 is not compiled binary identity",
-    "samples": {
-      "pool_off": {
-        "server": 905,
-        "client": 604
-      },
-      "pool_on": {
-        "server": 890,
-        "client": 636
-      }
-    },
-    "decode_seconds_range": [
-      0.9991979140322655,
-      1.0526399539667182
-    ],
-    "reference_uninstrumented": "evidence/20261026-m-runtime-results.json",
-    "limits": [
-      "N one instrumented run per pool arm; not a fourth M control repeat",
-      "Top8 symbols/Top4 TID expansion bounded; all38 sampled TID shares printed; some libc raw addresses unresolved",
-      "No same-request app spans, new BPF or aligned server CPU; no additive RTT decomposition",
-      "Copy attribution to TCP inferred using source paths, not exclusive callchain proof"
-    ],
-    "supplemental_source": "../../tmp_log/20261026/1421-008"
+    "remaining_cpu_ratio_to_P0_tcp": 1.94136,
+    "accepted": false
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
     "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "N_readout_complete_RPC_v1_frozen_optional_focused_SDK3",
-    "recommended_first_point": "SDK SEND64 same original3 optional stability diagnosis",
-    "recommended_first_suites": [],
+    "status": "P_results_SG8_gain_remaining_CPU_gap_not_accepted",
+    "recommended_first_point": "readonly P missing condition9 and saved CPU/app/threads then multi TCP/gather8 record2",
+    "recommended_first_suites": [
+      "perf-record"
+    ],
     "automatic_uninstrumented_control": true,
     "hardware_profile_evidence_observed": true,
     "unimplemented": [
@@ -510,12 +445,12 @@
     "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
     "continue_after_incomplete_capture": true,
     "hardware_profile_evidence_scope": "N same84c TCP64KiB pool0/1 one record each; process event-weight self and children, finite symbols, all sampled TID shares",
-    "target_evidence": "evidence/20261026-o-readout-results.json",
+    "target_evidence": "evidence/20261026-p-results.json",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
-    "latest_local_validation": "validation/20261026-o-integration.json",
-    "recovery": "N readout recovery complete in1421; no repeat printing needed",
-    "latest_report": "48-20261026-baseline-v1-and-bottlenecks.md",
-    "full_matrix_scope": "No new RPC/fullpanorama; RPC L48 frozen separately"
+    "latest_local_validation": "validation/20261026-p-results-integration.json",
+    "recovery": "P0 completed30; only3 terminal metric rows missing; supplement is readonly",
+    "latest_report": "50-20261026-p-results-and-convergence.md",
+    "full_matrix_scope": "No full-matrix rerun next; preserve33bb target for2 profile pairs before deployment"
   },
   "historical_operator_run_1600": {
     "evidence": "validation/20261021-functional-baseline-1600.json",
@@ -602,18 +537,11 @@
     "hardware_free_handshake": 6
   },
   "current_context": {
-    "entry": "CURRENT_STATE.md",
-    "current_report": "49-performance-baseline-acceptance.md",
-    "module_redis_review": "33-generic-sdk-redis-review.md",
-    "source": "../../tmp_log/20261026/1421-008",
-    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
-    "source_new_executions": 0,
-    "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
-    "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
-    "baseline_report": "49-performance-baseline-acceptance.md",
-    "supplemental_source": "../../tmp_log/20261026/1421-008",
-    "latest_performance_source": "../../tmp_log/20261026/1403-007",
-    "objective_correction": "User explicitly requires major performance issues converged and no significant URMA-induced bottleneck versus TCP; historical archive alone is not completion"
+    "objective": "performance baseline with major regressions resolved, not archive completion",
+    "latest_source": "1621-009",
+    "finding": "SG8 real gain but client CPU/RPC still1.94x TCP; C1 active polling expensive",
+    "timing_correction": "legacy requestSent invoked on response; server same-call stages valid only for gather1",
+    "next": "read-only supplement then2 same-binary TCP/gather8 record pairs before rebuilding"
   },
   "knowledge_review": {
     "updated": "2026-10-26 L1030 plus1040 print recovery review",
@@ -784,21 +712,13 @@
     }
   },
   "terminal_evidence_workflow": {
-    "guide": "19-performance-diagnostics-workflow.md#l-print-recovery",
-    "current_step": "only_two_read_only_help_probes_RPC_table_complete",
-    "default_full_rerun": false,
-    "new_functional_runs": 0,
-    "new_control_runs": 0,
-    "new_record_runs": 0,
-    "new_retirement_runs": 0,
-    "saved_run_prints_pending": 0,
-    "condition_id": null,
-    "probe_endpoints": 2,
-    "sdk_primitive_runs_pending": 18,
-    "sdk_runs_automatic": false,
-    "sdk_prerequisite": "verify target command help/capabilities before manual six-condition baseline",
-    "planned_rpc_runs_not_completed": false,
-    "resource_acceptance": "I12endpoints and Kfunctional retained; no runtime change this turn"
+    "guide": "19-performance-diagnostics-workflow.md#p-results-continuation",
+    "reader": "../../tools/fbthrift-lab/convergence_supplement.py",
+    "sections": 5,
+    "pages_per_section": 2,
+    "bytes_per_page": 32768,
+    "read_only": true,
+    "record_new_pairs": 2
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1059,11 +979,10 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "status": "N_readout_complete",
-    "results_returned": "SDK configuration3 and TCP metrics2/hotspots4 endpoints",
-    "latest_terminal_log": "../../tmp_log/20261026/1421-008",
-    "new_candidate_results_returned": false,
-    "target_updates_allowed_now": "After current captures finish and resources idle; O only updates Python tools, no RPC build"
+    "P0": "completed30_metrics27",
+    "P1": "completed4functional12control",
+    "P2": "completed2app_TCP_gather1",
+    "record_TCP_gather8": "not_yet_reported"
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1761,20 +1680,8 @@
     "source": "five operator logs, local source reviews/tests/package checks",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
-  "latest_supplemental_evidence": {
-    "source": "../../tmp_log/20261026/1421-008",
-    "evidence": "evidence/20261026-o-readout-results.json",
-    "new_executions": 0,
-    "scope": "Readonly SDK3 actual configurations, TCP2 metrics/metadata and bounded four-endpoint hotspot tables"
-  },
-  "latest_analysis_validation": {
-    "manifest": "validation/20261026-o-integration.json",
-    "evidence": [
-      "evidence/20261026-o-readout-results.json",
-      "baselines/fbthrift-urma-rpc-v1.json"
-    ],
-    "scope": "L48 frozen reference and N readonly evidence reproduced locally; no new target performance claim"
-  },
+  "latest_supplemental_evidence": "evidence/20261026-p-results.json",
+  "latest_analysis_validation": "validation/20261026-p-results/manifest.json",
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
     "python_tooling": 384,
@@ -2758,40 +2665,17 @@
     "standalone_core_native_sdk": true
   },
   "latest_profile_run": {
-    "report": "37-20261023-i-retirement-and-timer-profile.md",
-    "source": "../../tmp_log/20261023/1619-017",
-    "evidence": [
-      "evidence/20261023-i-retirement.json",
-      "evidence/20261023-i-record.json"
+    "source": "../../tmp_log/20261026/1621-009",
+    "report": "50-20261026-p-results-and-convergence.md",
+    "phase": "app",
+    "pairs": 2,
+    "runtime": "33bb72fd60e4f21e503e1d05ff75081d7a6c3db8",
+    "arms": [
+      "tcp",
+      "shared/gather1"
     ],
-    "status": "completed",
-    "counts": {
-      "new_executions": 39,
-      "functional": 31,
-      "retirement": 6,
-      "control": 0,
-      "new_profiles": 2,
-      "profile_endpoints": 4
-    },
-    "tested_runtime_commit": "219f6fa14bc7c643be26e084eda740ed17e7df4c",
-    "binary_sha256": {
-      "server": "2ac900141ec87134d93efb4b9232a016fdaf450cf435a51540eff7198b94cd48",
-      "client": "d9855c7ff84f85e68598950f03c906ce4c92878312d2e09adcb9d6aa401e6b11"
-    },
-    "outputs": [
-      "/home/bty/fbthrift_diag/retire-progress-profile-SXWBwrgA"
-    ],
-    "findings": [
-      "all12 retirement endpoints passed; client remaining retirement wait30.5..46.3ms,94.61..95.58% below H",
-      "notification counts approximately unchanged; one wait event per SDK call; no retirement CPU result",
-      "both hosts cdma/udma jfc_arm_mode0; runtime note hashes match each other, not proof of local source match",
-      "client timerfd_settime self2.78->4.01%,el0_svc3.43->7.45%; does not assign all systemCPU to timer"
-    ],
-    "comparison_limits": [
-      "H remains latest unprofiled control; do not multiply I weights by H CPU seconds",
-      "Top8/Top4 omitted3808 symbol rows and36 TID details; no printed stacks",
-      "no new app/PMU/BPF/OS results; NULL JFCE not target validated"
-    ]
+    "scope": "server local CallTimestamps complete; client legacy callbacks corrected in interpretation; gather8/new channel not yet sampled",
+    "latest_perf_record_source": "../../tmp_log/20261026/1421-008"
   },
   "i_followup_20261023": {
     "base_commit": "f970a1e87c",
@@ -4692,6 +4576,345 @@
   },
   "performance_baseline_acceptance": "performance-baseline-acceptance.json",
   "candidate_engineering_20261026_P": {
+    "status": "P_target_functional_and_SG8_multi_gain_measured_remaining_CPU_gap",
+    "base_commit": "b098c63c89",
+    "acceptance": "performance-baseline-acceptance.json",
+    "send_gather": {
+      "switch": "--urma_send_gather_parts=1|8",
+      "maximum": 12,
+      "default": 1,
+      "protocol": "unchanged byte stream framing",
+      "local_mechanism_example": "eight registered7B Parts in one write:8WR to1WR; not hardware speedup"
+    },
+    "client_stage": "Legacy requestSent is response-adapter callback, not real transport send; current sampled-only clock and Rocket channel stats fix remains target pending",
+    "server_stage": "bounded preallocated records of one CallTimestamps; default observer_records0; local sample id does not correlate to client id",
+    "workflow": {
+      "entry": "../../tools/fbthrift-lab/convergence_workflow.py",
+      "functional_gate_pairs": 31,
+      "control_pairs": 30,
+      "gather_pairs": 16,
+      "selected_app_or_record_pairs": 2,
+      "automatic_performance_acceptance": false
+    },
+    "remaining_evidence": [
+      "current SG8 versusTCP CPU attribution",
+      "P0 condition9 saved metric printing",
+      "gather8 app stages with corrected channel measurement",
+      "dual-endpoint resource and capacity accounting",
+      "final candidate retest"
+    ],
+    "target_executions": 79,
+    "sdk": {
+      "version": "0.2.0",
+      "abi": 2,
+      "library_basenames": [
+        "urmalab_core_v2",
+        "urmalab_native_v2"
+      ],
+      "consumer_rebuild_required": true,
+      "wire_changed": false,
+      "exported_targets_unchanged": [
+        "UrmaLab::core",
+        "UrmaLab::native"
+      ],
+      "local_validation": "export/build/install/relocate/source embedding passed; old0.1 EXACT rejected; SONAME and NEEDED/old alias absence verified; installed shared-library Core62 passed"
+    },
+    "related_manifests": [
+      "validation/20261026-p-measurement.json",
+      "validation/20261026-p-python.json",
+      "validation/20261026-p-send-gather/manifest.json"
+    ]
+  },
+  "historical_status_before_P_results_20261026": "performance_baseline_not_accepted_material_URMA_gaps_open_convergence_in_progress",
+  "historical_validation_before_P_results_20261026": "validation/20261026-p-integration.json",
+  "historical_latest_validation_before_P_results_20261026": {
+    "status": "passed_local_target_function_and_performance_pending",
+    "manifest": "validation/20261026-p-integration.json",
+    "target_access": false,
+    "new_target_runs": 0,
+    "scope": "Acceptance correction, request-local latency instrumentation, actual batch accounting, focused convergence workflow and optional SEND gather candidate",
+    "cpp": "Core62 scenarios; Release5/5, NativeDebug7/7 and ASan+UBSan7/7; AsyncTransport29; full client/server build; TCP smoke15; SDK0.2.0 ABI2 installed shared-library consumer62 and relocated/source consumers passed",
+    "python": "610 lab tests passed, including execution identity, saved-plan contract, bounded printing and same-sample stage coverage",
+    "documents": "61 bash blocks and20 Python heredocs syntax;1321 local links,42diagrams and browser passed"
+  },
+  "historical_latest_results_report_before_P_results_20261026": "49-performance-baseline-acceptance.md",
+  "historical_latest_operator_run_before_P_results_20261026": {
+    "report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "source": "../../tmp_log/20261026/1421-008",
+    "evidence": [
+      "evidence/20261026-n-sdk-results.json",
+      "evidence/20261026-n-profile-status.json",
+      "evidence/20261026-o-readout-results.json"
+    ],
+    "status": "N_readout_complete_no_new_executions",
+    "counts": {
+      "sdk_completed": 18,
+      "sdk_failed": 0,
+      "sdk_unstarted": 0,
+      "rpc_record_completed": 2,
+      "decode_valid_endpoints": 4,
+      "rpc_metric_runs_printed": 2,
+      "rpc_hotspot_runs_printed": 2,
+      "new_executions_in_latest_source": 0
+    },
+    "perftest_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+    "outputs": [
+      "/home/bty/fbthrift_diag/urma-n-sdk-pPc5Zcdj/run",
+      "/home/bty/fbthrift_diag/urma-n-profile-4eUf7ZnQ/record"
+    ],
+    "findings": [
+      "SEND64 actual argv/configuration agree across three runs; throughput still10.71x max/min",
+      "TCP record metrics and metadata returned; same M84c binaries",
+      "Dominant printed self costs are kernel copies and receive/send processing; no same-request additive RTT decomposition",
+      "RPC v1 freezes L48 rather than asserting latest source or complete three-layer certification"
+    ]
+  },
+  "historical_latest_performance_run_before_P_results_20261026": {
+    "report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "source": "../../tmp_log/20261026/1403-007",
+    "evidence": [
+      "evidence/20261026-n-profile-status.json",
+      "evidence/20261026-o-readout-results.json"
+    ],
+    "status": "N_two_profile_runs_complete_and_readout_complete",
+    "counts": {
+      "control": 0,
+      "new_profiles": 2,
+      "decode_valid_endpoints": 4,
+      "printed_metric_runs": 2,
+      "printed_hotspot_runs": 2,
+      "new_profiles_in_latest_source": 0
+    },
+    "identity_scope": "N per-run metadata confirms same M84c server/client SHA; server checkout2363d10 is not compiled binary identity",
+    "samples": {
+      "pool_off": {
+        "server": 905,
+        "client": 604
+      },
+      "pool_on": {
+        "server": 890,
+        "client": 636
+      }
+    },
+    "decode_seconds_range": [
+      0.9991979140322655,
+      1.0526399539667182
+    ],
+    "reference_uninstrumented": "evidence/20261026-m-runtime-results.json",
+    "limits": [
+      "N one instrumented run per pool arm; not a fourth M control repeat",
+      "Top8 symbols/Top4 TID expansion bounded; all38 sampled TID shares printed; some libc raw addresses unresolved",
+      "No same-request app spans, new BPF or aligned server CPU; no additive RTT decomposition",
+      "Copy attribution to TCP inferred using source paths, not exclusive callchain proof"
+    ],
+    "supplemental_source": "../../tmp_log/20261026/1421-008"
+  },
+  "historical_latest_hardware_validation_before_P_results_20261026": {
+    "status": "operator_reported_M_functional_and_controls_complete",
+    "evidence": "evidence/20261026-m-runtime-results.json",
+    "tested_runtime_commit": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "functional": 31,
+    "control": 12,
+    "default_change_this_turn_deployed": false,
+    "scope": "Functional overview; twelve fullcontrolreadouts; no hardwaregain certification"
+  },
+  "historical_hardware_execution_before_P_results_20261026": {
+    "performed": true,
+    "executor": "operator; terminal only",
+    "evidence": [
+      "../../tmp_log/20261026/1403-007",
+      "../../tmp_log/20261026/1421-008"
+    ],
+    "acceptance": "N18SDK and2TCP record complete;1421 returns actual SDK configurations, TCP metrics/identity and bounded self/children hotspots",
+    "runtime_identity": "Per-run server/client binary SHAs match M84c; server checkout2363d10 differs from compiled runtime",
+    "new_changes_hardware_tested": false,
+    "new_changes_scope": "P changes Core/Native ABI, SEND gather candidate, precise batch counters, request-local stage sampling and convergence workflow; local validation only, no target deployment or execution",
+    "direct_target_action_this_turn": false,
+    "new_executions_in_latest_source": 0
+  },
+  "historical_operator_reported_current_capture_before_P_results_20261026": {
+    "status": "N_readout_complete",
+    "results_returned": "SDK configuration3 and TCP metrics2/hotspots4 endpoints",
+    "latest_terminal_log": "../../tmp_log/20261026/1421-008",
+    "new_candidate_results_returned": false,
+    "target_updates_allowed_now": "After current captures finish and resources idle; O only updates Python tools, no RPC build"
+  },
+  "historical_current_context_before_P_results_20261026": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "49-performance-baseline-acceptance.md",
+    "module_redis_review": "33-generic-sdk-redis-review.md",
+    "source": "../../tmp_log/20261026/1421-008",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
+    "source_new_executions": 0,
+    "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
+    "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
+    "baseline_report": "49-performance-baseline-acceptance.md",
+    "supplemental_source": "../../tmp_log/20261026/1421-008",
+    "latest_performance_source": "../../tmp_log/20261026/1403-007",
+    "objective_correction": "User explicitly requires major performance issues converged and no significant URMA-induced bottleneck versus TCP; historical archive alone is not completion"
+  },
+  "historical_next_steps_before_P_results_20261026": [
+    "Build/deploy candidate after current target work finishes; validate new binary identities and functional/lifetime behavior",
+    "P small-message same-artifact TCP versus URMA strategy controls, then at most two selected app/record arms; no automatic fullpanorama",
+    "Observe same-sample client and server-local stages with coverage and instrumentation impact; do not claim cross-host additive RTT",
+    "Separate accepted chain/Part, WR/post, unposted retries, control traffic and completion work before identifying batching causes",
+    "Validate same-ready-chain SEND gather candidate with explicit off/on, hardware functional gate, actual hit and zero staging; no waiting for batch or extra round trips",
+    "O SDK SEND3 resources remains necessary independent stability investigation; does not block unrelated RPC optimization",
+    "Close material gaps, add capacity and dual-endpoint system evidence, then retest final artifact; no performance accepted status without evidence"
+  ],
+  "historical_terminal_evidence_workflow_before_P_results_20261026": {
+    "guide": "19-performance-diagnostics-workflow.md#l-print-recovery",
+    "current_step": "only_two_read_only_help_probes_RPC_table_complete",
+    "default_full_rerun": false,
+    "new_functional_runs": 0,
+    "new_control_runs": 0,
+    "new_record_runs": 0,
+    "new_retirement_runs": 0,
+    "saved_run_prints_pending": 0,
+    "condition_id": null,
+    "probe_endpoints": 2,
+    "sdk_primitive_runs_pending": 18,
+    "sdk_runs_automatic": false,
+    "sdk_prerequisite": "verify target command help/capabilities before manual six-condition baseline",
+    "planned_rpc_runs_not_completed": false,
+    "resource_acceptance": "I12endpoints and Kfunctional retained; no runtime change this turn"
+  },
+  "historical_latest_supplemental_evidence_before_P_results_20261026": {
+    "source": "../../tmp_log/20261026/1421-008",
+    "evidence": "evidence/20261026-o-readout-results.json",
+    "new_executions": 0,
+    "scope": "Readonly SDK3 actual configurations, TCP2 metrics/metadata and bounded four-endpoint hotspot tables"
+  },
+  "historical_latest_analysis_validation_before_P_results_20261026": {
+    "manifest": "validation/20261026-o-integration.json",
+    "evidence": [
+      "evidence/20261026-o-readout-results.json",
+      "baselines/fbthrift-urma-rpc-v1.json"
+    ],
+    "scope": "L48 frozen reference and N readonly evidence reproduced locally; no new target performance claim"
+  },
+  "p_results_20261026": {
+    "report": "50-20261026-p-results-and-convergence.md",
+    "evidence": "evidence/20261026-p-results.json",
+    "implementation": [
+      "Core lightweight empty SEND/repost wrappers with noinline batch bodies",
+      "sample requestSent clock only when requested",
+      "export existing Rocket channel stats with synthesis caveat",
+      "verified parent TCP and SG8 targeted profiles",
+      "bounded saved-data terminal supplement"
+    ],
+    "target_optimization_gain_for_new_changes": "not_measured",
+    "SDK": "0.2.0 ABI2 unchanged",
+    "baseline_accepted": false
+  },
+  "historical_native_capabilities_before_P_results_20261026": {
+    "batch_tx_rx_post": true,
+    "selective_cqe_with_signaled_batch_tail": true,
+    "notification_moderation": true,
+    "busy_adaptive_event_polling": true,
+    "send_registered_source_segmentation": true,
+    "write_imm": true,
+    "read": true,
+    "registered_serialization_binary_payload": true,
+    "strict_iobuf_serialize_copy": true,
+    "configurable_max_parts": true,
+    "two_phase_stop_quiesced_shutdown": true,
+    "automatic_size_based_mode_selection": false,
+    "zero_allocation_entire_rpc_proven": false,
+    "copy_scope": "adapter staging counters; ordinary encoding writes and application allocations remain",
+    "process_registered_pool": true,
+    "process_context": true,
+    "shared_cq": false,
+    "global_tx_slot_leases": true,
+    "per_connection_rx_control_window": true,
+    "bounded_remote_segment_import_cache": true,
+    "pool_epoch_and_window_handshake_v3": true,
+    "prepared_unbound_connections": true,
+    "async_event_dispatch_per_context": true,
+    "known_async_consumer_death_quarantines_resources": true,
+    "shared_mode_default": false,
+    "prepared_connections_default": 0,
+    "whole_rpc_zero_allocation": false,
+    "explicit_hugetlb_arena": true,
+    "recorded_hugetlb_fallback": true,
+    "memory_modes": [
+      "system",
+      "hugetlb",
+      "prefer_hugetlb"
+    ],
+    "memory_default": "system",
+    "workflow_recommended_memory_mode": "prefer_hugetlb",
+    "hugetlb_hardware_validated": true,
+    "quick_functional_matrix_hardware_validated": true,
+    "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit.",
+    "pre_optimization_hardware_execution_observed": true,
+    "post_optimization_hardware_validated": true,
+    "complete_capability_matrix_hardware_validated": false,
+    "hardware_validation_scope": "K6dec0c5aa9:31functional shared1 and6samebinary shared0/1 controls, due continuations observed; Iretirement and older profiles retained separately",
+    "cq_watcher_policy_gated": true,
+    "bounded_batch_jfce_wait_ack": true,
+    "cold_cq_and_submission_scratch": true,
+    "unsubmitted_operation_cursor": true,
+    "sdk_lock_free_enabled": false,
+    "core_completion_scratch_reentry_safe": true,
+    "paired_iobuf_metadata_slots": true,
+    "fixed_width_network_integers": true,
+    "retirement_stage_and_retry_counters": true,
+    "latest_wire_retirement_patch_hardware_validated": true,
+    "owner_turn_release_batch": true,
+    "ready_rx_iobuf_chain": true,
+    "bounded_retirement_notification_cq_flush_progress": true,
+    "latest_owner_rx_retirement_progress_hardware_validated": true,
+    "standalone_core_native_sdk": true,
+    "progress_aware_retirement_target_validated": true,
+    "optional_shared_eventbase_poll_timer": true,
+    "shared_poll_timer_default": false,
+    "shared_poll_timer_hardware_validated": true,
+    "null_jfce_enabled": false,
+    "shared_timer_due_continuation_hardware_validated": true,
+    "callback_scope_write_batching": true,
+    "callback_scope_write_batching_default": false,
+    "callback_scope_write_batching_target_validated": false,
+    "callback_scope_write_batching_default_scope": "Current Core and benchmark source false since2363d10; target84c prior default true; M explicit0/1 tested, hit0",
+    "send_ready_part_scatter_gather": true,
+    "send_gather_parts_default": 1,
+    "send_gather_parts_maximum": 12,
+    "send_gather_hardware_validated": false,
+    "send_gather_scope": "Consecutive registered Parts already available in one SEND Core write; no waiting, payload staging or new protocol messages; WRITE/READ require1",
+    "accepted_post_and_input_part_accounting": true
+  },
+  "historical_performance_diagnostics_before_P_results_20261026": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "reference": "20-performance-diagnostics-reference.md",
+    "validation": "validation/20261021-performance-panorama-tooling.json",
+    "status": "N_readout_complete_RPC_v1_frozen_optional_focused_SDK3",
+    "recommended_first_point": "SDK SEND64 same original3 optional stability diagnosis",
+    "recommended_first_suites": [],
+    "automatic_uninstrumented_control": true,
+    "hardware_profile_evidence_observed": true,
+    "unimplemented": [
+      "SDK cold-path operation latency breakdown",
+      "exact profiler and application-window synchronization",
+      "per-WR software post-to-CQE latency",
+      "same-window URMA transport-counter deltas",
+      "target UB NIC/TP/uncore counters and cold-path profiler campaign"
+    ],
+    "design": "21-performance-panorama.md",
+    "conditions_per_diagnostic_layer": 78,
+    "diagnostic_layers": 6,
+    "diagnostic_process_pairs_at_repeats_1": 468,
+    "total_process_pairs_for_guide": 553,
+    "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
+    "continue_after_incomplete_capture": true,
+    "hardware_profile_evidence_scope": "N same84c TCP64KiB pool0/1 one record each; process event-weight self and children, finite symbols, all sampled TID shares",
+    "target_evidence": "evidence/20261026-o-readout-results.json",
+    "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
+    "latest_local_validation": "validation/20261026-o-integration.json",
+    "recovery": "N readout recovery complete in1421; no repeat printing needed",
+    "latest_report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "full_matrix_scope": "No new RPC/fullpanorama; RPC L48 frozen separately"
+  },
+  "historical_candidate_engineering_20261026_P_before_P_results_20261026": {
     "status": "implemented_local_functional_validation_passed_target_pending",
     "base_commit": "b098c63c89",
     "acceptance": "performance-baseline-acceptance.json",
@@ -4739,6 +4962,42 @@
       "validation/20261026-p-measurement.json",
       "validation/20261026-p-python.json",
       "validation/20261026-p-send-gather/manifest.json"
+    ]
+  },
+  "historical_latest_profile_run_before_P_results_20261026": {
+    "report": "37-20261023-i-retirement-and-timer-profile.md",
+    "source": "../../tmp_log/20261023/1619-017",
+    "evidence": [
+      "evidence/20261023-i-retirement.json",
+      "evidence/20261023-i-record.json"
+    ],
+    "status": "completed",
+    "counts": {
+      "new_executions": 39,
+      "functional": 31,
+      "retirement": 6,
+      "control": 0,
+      "new_profiles": 2,
+      "profile_endpoints": 4
+    },
+    "tested_runtime_commit": "219f6fa14bc7c643be26e084eda740ed17e7df4c",
+    "binary_sha256": {
+      "server": "2ac900141ec87134d93efb4b9232a016fdaf450cf435a51540eff7198b94cd48",
+      "client": "d9855c7ff84f85e68598950f03c906ce4c92878312d2e09adcb9d6aa401e6b11"
+    },
+    "outputs": [
+      "/home/bty/fbthrift_diag/retire-progress-profile-SXWBwrgA"
+    ],
+    "findings": [
+      "all12 retirement endpoints passed; client remaining retirement wait30.5..46.3ms,94.61..95.58% below H",
+      "notification counts approximately unchanged; one wait event per SDK call; no retirement CPU result",
+      "both hosts cdma/udma jfc_arm_mode0; runtime note hashes match each other, not proof of local source match",
+      "client timerfd_settime self2.78->4.01%,el0_svc3.43->7.45%; does not assign all systemCPU to timer"
+    ],
+    "comparison_limits": [
+      "H remains latest unprofiled control; do not multiply I weights by H CPU seconds",
+      "Top8/Top4 omitted3808 symbol rows and36 TID details; no printed stacks",
+      "no new app/PMU/BPF/OS results; NULL JFCE not target validated"
     ]
   }
 }

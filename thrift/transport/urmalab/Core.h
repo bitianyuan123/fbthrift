@@ -335,6 +335,7 @@ class Core {
   size_t progressWithCompletions(size_t, Completion*) noexcept;
   size_t progressReentrant(size_t) noexcept;
   void pump() noexcept;
+  void pumpSend() noexcept;
   void pumpBulk() noexcept;
   void recordBatchResult(size_t, PostResult) noexcept;
   void advanceSubmission() noexcept;
@@ -348,6 +349,7 @@ class Core {
   void finish() noexcept;
   void fail(Status) noexcept;
   void repostReleased() noexcept;
+  void repostReleasedSlots() noexcept;
   void collectReleased() noexcept;
   void queueRepost(uint32_t) noexcept;
   void queueReadOffer(uint32_t) noexcept;

@@ -433,3 +433,20 @@ I使一个常见推断得到纠正：通知队列最终排空快了，不等于�
 第二个例子是K4小包timer。H短cap提高吞吐同时增加系统态CPU，I再用定向record发现timerfd_settime和syscall入口；据此做同owner共享timer的单变量实现与对照，比继续扫描budget/cap更直接。共享节点在冷路径准备，热路径不分配，取消/重入/迁移与公平派发是接入合同的一部分；仅替换系统调用而遗漏寿命处理不能称为优化完成。
 
 可复用方法是owner内按最早deadline聚合唤醒，应用桥决定如何接EventBase或Redis ae。它不要求共享CQ、统一协议或改北向序列化，也不使Folly实现成为Redis可直接链接的产物。NULL JFCE则属于provider能力层，必须单独验证创建/失败/退役及通知语义，不能与timer候选叠加后共同归因。[I分析与下一项](37-20261023-i-retirement-and-timer-profile.md)
+
+## 2026-10-26：用P结果复审测量与聚集方法
+
+[P结果50](50-20261026-p-results-and-convergence.md)新增两条必须落实的检查：
+
+```text
+指标函数名 -> 实际调用者和状态机 -> 时间点语义 -> 同请求覆盖 -> 因果实验
+输入Part数 -> 接受的WR数 -> 成功post数 -> CQE -> CPU/RPC和RTT
+```
+
+`requestSent`名字不能证明发送时间：当前RequestCallback兼容层在响应时补调它。
+同样本阶段算术相等也不能证明物理含义正确。新channel统计须继续核对响应早于写完成的合成路径。
+SG后WR/post变小与吞吐提升同时出现，不能只据“批量更小”调大post参数；
+先核对每个WR承担了多少Part，以及生命周期计数是否可与业务窗分母相除。
+
+语义等价的空路径优化也需要检查编译结果：只写early-return未必阻止大栈帧和批次初始化提前执行。
+本轮把重体分离并检查GCC/Clang汇编，再测本地空progress成本；设备收益仍须真实复测。

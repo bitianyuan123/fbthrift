@@ -4,8 +4,10 @@
 在约定负载/资源下不存在相对TCP显著的URMA引入瓶颈；见[验收标准49](49-performance-baseline-acceptance.md)
 与[逐项状态](performance-baseline-acceptance.json)。[48章](48-20261026-baseline-v1-and-bottlenecks.md)和
 [历史L48归档](baselines/fbthrift-urma-rpc-v1.json)保留测量参考，不能将归档校验当性能完成。
-当前继续同制品小包差距定位、时延仪表和真实SEND聚合候选；[指南P](19-performance-diagnostics-workflow.md#p-convergence)
-安排定点步骤，O的SDK稳定性诊断独立，不代替RPC收敛。最新目标输入仍为1421，没有新增硬件结果。
+最新[1621结果50](50-20261026-p-results-and-convergence.md)确认79对执行完成，SG8多连接QPS+49.18%、
+平均RTT−32.23%、client CPU/RPC−30.41%，但每RPC CPU仍约TCP的1.94倍。
+[指南P.4](19-performance-diagnostics-workflow.md#p-results-continuation)先只读补打印，再仅采TCP/gather8两对record；
+保留现有制品，不重跑已完成矩阵。客户端旧回调解释已修正，本轮轻入口和新channel仪表仍待目标复验。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 

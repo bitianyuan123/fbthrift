@@ -179,6 +179,7 @@ struct Sample {
   uint64_t replyReceived;
   uint64_t end;
   Status status;
+  ClientChannelTimingSample channelTiming;
 };
 
 struct ConnectionSample {
@@ -438,6 +439,7 @@ class Worker : public folly::EventBase::LoopCallback {
     uint64_t start{0};
     uint64_t sent{0};
     uint64_t replyReceived{0};
+    ClientChannelTimingSample channelTiming;
     bool sampled{false};
     bool active{false};
   };
@@ -464,7 +466,7 @@ class Worker : public folly::EventBase::LoopCallback {
     Callback(Worker& owner, size_t slot)
         : owner_(owner), slot_(slot), requestId_(owner.slots_[slot].requestId) {}
     void requestSent() override {
-      if (current()) {
+      if (current() && owner_.slots_[slot_].sampled) {
         owner_.slots_[slot_].sent = nowNs();
       }
     }
@@ -477,6 +479,12 @@ class Worker : public folly::EventBase::LoopCallback {
       auto& slot = owner_.slots_[slot_];
       if (slot.sampled) {
         slot.replyReceived = nowNs();
+        const auto& timing = state.getRpcTransportStats();
+        slot.channelTiming = {
+            timing.requestMetadataAndPayloadSizeBytes != 0,
+            timing.requestWriteLatency.count(),
+            timing.responseRoundTripLatency.count(),
+            timing.firstResponsePayloadFrameLatency.count()};
       }
       auto status = Status::Success;
       try {
@@ -771,6 +779,9 @@ class Worker : public folly::EventBase::LoopCallback {
     slot.sent = 0;
     slot.replyReceived = 0;
     slot.sampled = FLAGS_sample_every && sequence_ % FLAGS_sample_every == 0;
+    if (slot.sampled) {
+      slot.channelTiming = {};
+    }
     const auto populationTime = scheduled ? scheduled : slot.start;
     if (populationTime >= timeline_.measureBegin &&
         populationTime < timeline_.measureEnd) {
@@ -846,7 +857,8 @@ class Worker : public folly::EventBase::LoopCallback {
                slot.sent,
                slot.replyReceived,
                end,
-               status});
+               status,
+               slot.channelTiming});
         } else {
           ++stats.samplesDropped;
         }
@@ -957,6 +969,7 @@ void writeResults(
     const std::string& processInstance) {
   out << std::setprecision(20);
   ClientStageProfile clientStages;
+  ClientChannelTimingProfile clientChannelTiming;
   for (const auto& worker : workers) {
     for (const auto& record : worker->stats.transportRecords) {
       out << record << '\n';
@@ -965,6 +978,8 @@ void writeResults(
       clientStages.add(
           sample.status == Status::Success, sample.start, sample.sent,
           sample.replyReceived, sample.end);
+      clientChannelTiming.add(
+          sample.status == Status::Success, sample.channelTiming);
       out << "{\"schema_version\":1,\"record_type\":\"request\",\"run_id\":"
           << quote(FLAGS_run_id) << ",\"transport\":" << quote(FLAGS_transport)
           << ",\"round_index\":" << round
@@ -977,7 +992,10 @@ void writeResults(
         out << ",\"scheduled_ns\":" << sample.scheduled;
       }
       out << ",\"request_sent_ns\":" << sample.sent
-          << ",\"reply_received_ns\":" << sample.replyReceived << "}\n";
+          << ",\"reply_received_ns\":" << sample.replyReceived
+          << ",\"channel_timing\":";
+      sample.channelTiming.writeJson(out);
+      out << "}\n";
     }
   }
   const uint64_t elapsed = timeline.measureEnd - timeline.measureBegin;
@@ -1062,6 +1080,8 @@ void writeResults(
   stats.generatorLag.writeJson(out);
   out << ",\"client_stages\":";
   clientStages.writeJson(out);
+  out << ",\"client_channel_timing\":";
+  clientChannelTiming.writeJson(out);
   out << ",\"sample_every\":" << FLAGS_sample_every
       << ",\"samples_dropped\":" << stats.samplesDropped
       << ",\"first_error\":" << quote(stats.firstError);

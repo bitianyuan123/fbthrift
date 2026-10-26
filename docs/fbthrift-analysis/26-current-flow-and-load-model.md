@@ -1,5 +1,11 @@
 # 当前处理流程、线程交接与负载模型
 
+最新实测为[50章P](50-20261026-p-results-and-convergence.md)：同链SG8在SEND64/C64/K4有真实收益，
+但client CPU/RPC仍约TCP1.94倍。Core空progress新增轻入口，只有待提交/待重投时进入批次重体；
+轮询/线程交接不变。client旧requestSent由响应兼容层补调，不能标成真实发送边界；
+新Rocket channel统计也可能合成写完成，详细时延定义以50章和benchmark测量参考为准。
+
+
 2026-10-26目标纠正：历史参考归档不表示首版性能基线完成。
 [49章](49-performance-baseline-acceptance.md)明确继续关闭URMA小包吞吐/CPU差距和定量时延/系统缺口；
 局部测量必须同请求、同端时间域，不用TCP热点或跨轮旧span替代当前URMA归因。

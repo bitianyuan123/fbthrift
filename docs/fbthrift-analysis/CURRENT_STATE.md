@@ -2,106 +2,59 @@
 
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-**首版性能基线尚未验收。** 用户明确目标为性能表现、时延拆解、系统分析及瓶颈分析完成，
-主要性能问题收敛，在约定负载/资源内不存在相对TCP显著的URMA引入瓶颈。
-[验收标准49](49-performance-baseline-acceptance.md)与[逐项状态](performance-baseline-acceptance.json)
-是当前完成判定。L48次及其`fbthrift-urma-rpc-v1.json`仅是历史参考归档，`--check`通过不代表性能通过。
-小包K4吞吐/CPU差距、C1轮询代价、实际chain/WR/post、SDK波动及定量时延/系统缺口均未关闭。
-当前推进同制品定点收敛、客户端/服务端局部时延证据和已有Part的SEND gather候选；本地实现不代替目标收益。
+**首版性能基线尚未验收。** 目标是完整性能、时延、系统和瓶颈分析，主要性能问题收敛，
+在约定负载/资源内不存在相对TCP显著的URMA引入瓶颈。
+[验收标准49](49-performance-baseline-acceptance.md)、[逐项状态](performance-baseline-acceptance.json)
+控制完成判定；L48次归档校验成功不表示性能通过。
 
-P已实现SEND多源gather、成功post/Part分布、客户端与服务端同请求局部阶段，以及有界定点工作流。
-本地610项Python、62个Core场景、Native及ASan/UBSan、29项AsyncTransport、15项真实TCP smoke通过；
-SDK0.2.0/ABI2独立安装/消费者检查通过。见[本轮验证](validation/20261026-p-integration.json)。
-当前[19.P](19-performance-diagnostics-workflow.md#p-convergence)需要空闲后重建部署，目标新制品功能与性能仍未执行。
+最新目标回传为[1621-009](../../tmp_log/20261026/1621-009)，详见[分析50](50-20261026-p-results-and-convergence.md)、
+[逐次证据](evidence/20261026-p-results.json)与[复算检查](validation/20261026-p-results/README.md)。
+目标checkout33bb72fd60；两端SHA及窗口在证据内固定。新执行79对：31标准功能、30控制、4SG功能、12SG控制、2app。
+全部报告完成；P0只缺multi/timer三次指标的终端打印，不能称负载失败或要求重跑30次。
 
-最新回传[1421-008](../../tmp_log/20261026/1421-008)是N轮只读补打印，新增负载执行0次。
-[分析48](48-20261026-baseline-v1-and-bottlenecks.md)、[补打印复算](evidence/20261026-o-readout-results.json)
-给出性能、线程、时延定义、热点及优化决定；1403的18对SDK和2对TCP record无需重跑。
+- **SG8收益已在硬件命中。** 64B/C64/K4、shared固定10µs，gather1→8三次中位：
+  QPS122180.9→182263.6（+49.18%），平均RTT457.334→309.927µs（−32.23%），
+  client CPU/RPC5.850→4.071µs（−30.41%）。client/server约99.09%/99.73% Part聚集，
+  WR/Part约0.176/0.146。C1业务基本未聚集，不能宣称同样收益。
+- 同制品P0 TCP为166244.7QPS、352.929µs、2.097µs CPU/RPC；SG8吞吐已超过这一参考，
+  **但CPU/RPC仍约1.94倍**。P0/P1分阶段，时间漂移未排除；主要CPU问题没有关闭。
+- C1四种URMA策略接近1核，约98.56%空poll；timer CPU/RPC20.905µs、TCP6.705µs。
+  adaptive被持续工作/CQ续期，不能依靠idle策略名称声称省CPU；busy K4更耗CPU且吞吐低于shared。
+- P2是TCP与gather1，server同CallTimestamps四段有效；client旧`requestSent`由响应兼容层补调，
+  45–46ns中段仅是回调间隔，不是网络。新channel采样导出Rocket已有统计并注明写完成可能合成；
+  旧结果保留，不能改名充当发送阶段，也不能用gather1阶段解释gather8。
+- 本轮实施Core空progress轻入口，省去无工作时重批次函数的大栈帧/准备；保持重试、FIN、最后arm/drain。
+  benchmark在关闭采样后省去requestSent时钟读取。两项均仅本地验证，不能提前宣布目标收益。
+- [本轮本地验证](validation/20261026-p-results-integration.json)：616项Python、12项证据检查、
+  62个Core场景，Native/ASAN/UBSAN及SDK0.2.0/ABI2消费者验证；真实TCP和AsyncTransport另列。
+  SDK对象布局/公共API/ABI未变，新实现消费者仍须重新构建或更新同代库。
 
-- **历史参考已归档（不构成首版性能验收）**：[基线文件](baselines/fbthrift-urma-rpc-v1.json)固定L的16条件×3次、6dec运行时、
-  两端制品哈希、实际页型、窗口和同批TCP对照；[校验工具](../../tools/fbthrift-lab/baseline_v1.py)离线复算并核验。
-  它是已测RPC参考，不是最新源码或全部三层的性能验收。K固定10µs/shared调优、M/N的84c诊断另列。
-- SDK SEND64三次argv及实际队列/inline配置一致，原始输出哈希核验通过；0.698149/7.475691/3.244699 Mpps
-  仍相差10.71倍，不能称稳定容量。大块READ/WRITE参考保留；默认order及目标SDK源码对应仍未知。
-- TCP两次record业务、制品和双端热点已返回。池关→开：QPS13956.6→13817.9、平均RTT282.978→286.426µs、
-  client CPU/RPC45.623→47.030µs；两次各一采样运行，不能作为稳定回退证明或与M混成四重复。
-  client系统态占82.82%–83.97%；缺页/RPC降99.842%，仍没有稳定业务收益，TX池保持默认关闭。
-- client两个具名copy函数self合计39.13%/31.25%，server23.85%/22.65%；server IO线程约80%，
-  CPU worker约19%，client IO约100%。结合源码指向TCP内核复制和收发；无逐条栈，不能独占归因或换算RTT。
-  Top外行、未解析libc地址仍有限制，不能称全部符号/系统问题已解释。
-- O轮交付历史归档校验和有界SDK资源诊断；P轮已新增C++传输和测量修改。独立[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)
-  原参数SEND64三次仅处理SDK稳定性；独立RPC收敛工作流见指南P。
-  新诊断仅本地验证，目标未执行；此前只把O列为下一步不足以达到用户目标。
+**当前操作见[指南P.4](19-performance-diagnostics-workflow.md#p-results-continuation)。**
+先更新Python工具、保留33bb部署二进制，只读补最后一页和已存CPU/线程/阶段；
+再仅采TCP/gather8两对record。取得旧候选热点后再构建当前修复、功能验证和定点复测。
+不重跑P0/P1/P2、不立即采全量历史矩阵。当前只有用户终端证据，无直接目标访问。
 
-上轮[1200-005](../../tmp_log/20261026/1200-005)完成M.1的31功能与12次定点control，
-[1250-006](../../tmp_log/20261026/1250-006)完成两步SDK order诊断；[分析46](46-20261026-m-results-and-order.md)、
-[RPC逐次证据](evidence/20261026-m-runtime-results.json)、[SDK证据](evidence/20261026-m-order-diagnostic.json)。
-1200头部是此前SDK首项失败原记录，新增执行0，不重复计数。31功能由三套overview报告passed，
-未打印31项逐次身份；12control的窗口、制品、CPU与机制计数完整返回，无省略，业务错误/超时/取消均0。
+尚未关闭：SG8每RPC CPU差距、C1空轮询、默认multi/timer末页、双端系统和新候选时延归因、
+有限并发饱和曲线，以及SDK SEND64三次10.71倍波动。O的SDK原参数资源诊断独立，不阻止RPC推进。
+全负载READ/WRITE/大包参考仍为L；不能用P小包结果验收未复测的工作点。
 
-M运行时为84c0d0c80e；server/client二进制SHA分别99d196e7c26d…/2e8fe1b2bac1…。
-两端内核与K/L相同，L/M boot相同；二进制已变，不能跨轮计算独立补丁收益。
-闭环async serialize_cpu；client1 IO，server1 IO+3 CPU。两组3重复各自同制品：
+历史来源保留：[K续跑42](42-20261026-k-results-and-baseline.md)、[L全表44](44-20261026-l-baseline-results.md)、
+[M未命中合批/TCP池46](46-20261026-m-results-and-order.md)、[N热点与O补打印48](48-20261026-baseline-v1-and-bottlenecks.md)。
+M回调合批未命中，默认关闭；TCP TX池消除缺页但没有稳定吞吐/CPU收益，默认关闭；
+K共享timer收益独立成立，默认shared仍false。当前推荐候选仅针对已测SEND64/K4显式shared/gather8，
+不把所有轮次拼成单变量，也不把L44.9%当作最新SG8成绩。
 
-- SEND64B/C64/K4 fixed10µs/shared1：callback0→1，QPS121436.27→120833.40，
-  RTT462.411→466.381µs、client CPU/RPC5.829925→5.835780µs；各端实际flag正确，
-  但callback_batched_writes全部0，机制未命中。实际client WR/post约8.8，server约13.9。
-  开组最大RTT有9.523/10.281ms，但不能归因没有命中的合批逻辑。
-- TCP64KiB/C4/K1：请求编码池命中，每轮约23.5–24.1万次租借全部归还，peak5/16、miss/live等均0。
-  minor fault/RPC3.826914→0.003474，降99.909%；QPS13968.20→13970.67近乎不变，
-  CPU/RPC44.230552→46.672948µs、system36.688758→38.789316µs，范围重叠，没有稳定CPU/吞吐收益。
-  池开首轮非自愿切换1421，其他TCP轮5–21；不挑单次低CPU当收益。
-- SDK默认order、64B/inline128完成10000次，client工具t_avg1.89µs；加order3后双方bind255，
-  journal定位到bind_jetty_ex ioctl的ret−1/errno1/cmd49，第三步未执行。
-  不能将EPERM等同权限不足；实际默认order、目标源码和具体内核拒绝分支仍未知。
-  RPC Native OL不改变，其功能已独立通过。
-
-当前实现调整：Core及benchmark的callbackBatchWrites默认恢复false，保留显式true及完整机制测试。
-Rocket的next-turn/FlushManager写入在Core同步finish/deliver范围以外，不扩大同步范围跨异步调度。
-[本地默认修改验证](validation/20261026-m-default-off.json)5个Core测试目标通过；
-目标84c尚保留原默认true，可显式callback0；旧N轮TCP采样无需重建，当前P轮须重建部署。
-TCP TX池仍默认关闭、每IO worker有界预分配/预触页、最后引用归还；不扩容或修改RX/global allocator。
-
-显式SDK`--order-policy tool-default`已完成18项，与旧explicit-ol分开记录。
-TCP池定点record已完成2对，1421补打印已齐；当前不需要追加BPF。
-本轮无直接目标访问/部署；SDK资源采样及P候选仅本地验证，目标M制品尚未部署这些新修改。
-
-当前全负载参考已冻结为L的48次RPC v1，见[48章](48-20261026-baseline-v1-and-bottlenecks.md)。
-N热点已返回；本轮回传无新app/PMU/BPF、server同业务窗CPU或设备计数，仍不能合成可加RTT拆解。
-默认shared仍false，轮询预算/退避参数未变；P新增SEND多源SG候选待目标验收，Core规范双机bench与通用Redis桥仍未交付。
-
-以下K保留为独立调优验收：
-[0939-001](../../tmp_log/20261026/0939-001)是新增K实测，**31功能+6同制品control完成**，
-错误/超时/取消均0；下一EventBase轮次到期续跑已在设备路径命中。SEND64B/C64/K4、
-固定10µs，shared0→1三次中位：QPS+7.33%、平均RTT−10.16%、client CPU/RPC−10.11%，
-系统态−33.47%、用户态+5.10%。三次QPS/RTT/CPU范围不重叠，但shared1出现一次9.887ms最大RTT；
-不能称所有尾延迟改善。默认shared仍false。
-
-K目标checkout `6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5` clean，server SHA `354ef3523691…`、
-client `a1ad5cdb5cf8…`，12端点二进制身份齐全，client没有独立仓库身份。
-[分析42](42-20261026-k-results-and-baseline.md)、[逐次证据](evidence/20261026-k-results.json)、
-[复算验证](validation/20261026-k-results/README.md)记录范围、窗口和缺项。
-client实际WR/post从15.997降为8.887，post/CQE+92.18%，是下一项定向优化线索，尚未证明CPU因果比例。
-自愿切换仍+74.94%，runqueue等待毫秒级；不将其等同抢占或锁瓶颈。未新增app/PMU/record/BPF/OS专项，
-无法给可加的全RTT拆解或设备/内存带宽归因；`prefer_hugetlb`请求不代替实际页型。
-
-K之后的RPC参考表已由L完成采集；打印缺口和原语能力重查以上述L状态为准。
-SDK原语在M曾首项bind失败，N已通过tool-default合同完成18项；原显式OL故障保留，详见[43章](43-urma-performance-baseline.md)。
-
-历史1800-019与1719-018的393个JSON相同，新增执行0；J是旧 `3ec3ca2b0f` 制品，
-[38](38-20261023-shared-timer-results.md)/[39](39-20261026-j-review-and-timer-continuation.md)保留。
-K不是J新增重复，不能用两轮差额宣称续跑补丁独立收益。I/H/F.2分别保留自己的版本与窗口。
-
-RPC演进评估见[41章](41-rpc-evolution-on-fbthrift.md)，重点[Cornflakes SG专题40](40-cornflakes-scatter-gather-probes.md)。6dec另交付离线C++布局/CPU探针：能验证字节顺序、容量限制和描述符模型，不能证明NIC/RPC收益。P新增同一write的注册Part多源SEND候选，默认1、显式最多12个payload，目标待验。共享注册slice、descriptor sink、通用Redis桥仍未交付；此前固定2SGE/单Part Flight描述只适用于P之前实现。
-
-面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 更新为通用接入版，保持 12 页。第 7–10 页区分：已独立的 core/native/PollingPolicy、从 UrmaAsyncTransport 拟提取但尚未交付的 ConnectionDriver、按框架实现的连接/LoopPort/BufferBridge、应用协议。用 producer/consumer/token 替代固定 RPC/编码/线程池假设，并对照 RPC、Redis、文件分块及阻塞/协程包装；通用设计与当前 API 限制见[32.6 节](32-independent-urma-sdk.md#generic-application-integration)。正文性能仍只展示用户指定的三类收益场景，完整对照与无收益记录未改写。[前版 12 页接入说明](urma-adaptation-briefing-20261024-integration.html)、[10 页完整对照版](urma-adaptation-briefing-20261024-comparison.html)、[13 页原版](urma-adaptation-briefing-20261023.html)和[计算证据](evidence/20261024-briefing-performance-comparison.json)均保留。2026-10-24这次更新仅是文档/接口设计审阅，未新增驱动实现、框架桥、运行时修改或目标实测。[校验记录](validation/20261024-urma-briefing-generic.json)。
+[通用接入汇报](urma-adaptation-briefing.html)仍为2026-10-24版；core/native/PollingPolicy已独立，
+通用ConnectionDriver及Redis桥尚未交付，详见[32章](32-independent-urma-sdk.md)。
+[SG专题40](40-cornflakes-scatter-gather-probes.md)的已有Part候选现已由P验证；任意共享业务slice、
+descriptor sink与免反序列化仍是不同问题。历史汇报性能页不自动代表当前候选。
 
 ## 2. 已实现的传输与资源机制
 
 | 事项 | 当前实现 | 需要保留的边界 |
 |---|---|---|
 | 批量与 CQE | TX/RX 批量 post、选择性发送完成、批次尾 signaled、通知合并/调节；P增加成功post与Part分布 | 配置 batch/signal 不等于实际每批数量；策略计数不等于设备 IRQ 数 |
-| SEND gather候选 | 同一write的连续注册Part可共用一个WR；默认1，显式最多12个payload SGE | 不跨write/连接、不等批、不复制；Native能力校验；目标功能及性能待验，不等于任意业务字段零拷贝 |
+| SEND gather候选 | 同一write的连续注册Part可共用一个WR；默认1，显式最多12个payload SGE | 不跨write/连接、不等批、不复制；Native能力校验；P已测small/multi功能，multi性能收益明确；其他负载及最终制品待验，不等于任意业务字段零拷贝 |
 | 轮询 | `busy`、`adaptive`、`event`；RPC factory/benchmark 默认 adaptive/timer | 直接构造适配器不传策略时默认 event；busy 在连接 EventBase 上按次数/时间预算推进并让出，不是独占线程无限自旋；event arm 后重查 CQ 防漏唤醒 |
 | 共享timer | 可选同EventBase共用timerfd；新增到期next-turn续跑 | 默认false；不是共享CQ；K已验收新续跑，性能收益只覆盖SEND64B/C64/K4 fixed10µs |
 | 大块传输 | SEND、WRITE_IMM、READ | 当前模式在建链时选定，未按消息大小自动切换；READ 有 offer/ACK 和源内存寿命要求 |
@@ -141,7 +94,7 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
-最新全表以44章L为准，以下K/J/H是各自配置的专项对照。L的c15已由1040补齐；
+最新小包收敛以50章P为准，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
 完整参考表仍不等于已知全部RTT组成或SDK设备极限。原语、Core/adapter、RPC三层分别建账。
 
 K同制品三重复中位：QPS113416.5→121732.8，RTT511.303→459.360µs，P99桶688.127→655.359µs；

@@ -6,7 +6,8 @@
 [48章](48-20261026-baseline-v1-and-bottlenecks.md)中的“RPC v1冻结”仅指L48次历史结果归档，
 不能替代性能验收。原始JSON与校验器保留用于复算，不删除或改写原测量；
 `baseline_v1.py --check`成功仅表示归档一致，不表示本章任何性能门槛通过。
-当前判定保存在[验收状态](performance-baseline-acceptance.json)。没有新目标实测，不改变历史成绩。
+当前判定保存在[验收状态](performance-baseline-acceptance.json)。最新P目标结果见[50章](50-20261026-p-results-and-convergence.md)：
+SG8已显著改善K4性能，但client CPU/RPC仍约TCP的1.94倍；基线继续未验收。
 
 ## 1. 什么情况下才能称为首版性能基线
 
@@ -44,6 +45,10 @@ performance_baseline_accepted = all([
 `not_accepted`，不能自行把目标缩成“已知限制可接受”。用户要求的首版不是只做实验索引。
 
 ## 2. 已有证据与必须继续追查的项目
+
+下表保留L–N问题来源；当前不能再将L的44.9%写成最新SG8成绩。P0默认multi/timer仅缺末页打印，
+P1 SG8相对gather1 QPS+49.18%、平均RTT−32.23%、client CPU/RPC−30.41%；C1仍接近一核轮询，
+P2只测gather1且client旧回调不代表发送边界。新判定与余项见[50章](50-20261026-p-results-and-convergence.md)。
 
 | 项目 | 证据 | 当前判定 / 下一项因果证据 |
 |---|---|---|
@@ -108,16 +113,20 @@ RX一帧覆盖多个RPC后也要继续验证引用寿命和尾部行为。功能
 
 ## 4. 时延与系统测量合同
 
-客户端采用同一个被采样请求的时间点：
+客户端旧字段仍保留同样本算术分割，但不能解释为真实发送阶段：
 
-```text
-start -> requestSent callback -> replyReceived callback entry -> complete
-          本地发送完成语义         响应已进入客户端回调            解码/校验后
+```cpp
+// RequestCallback::onResponse：两次回调都在响应到达以后执行。
+requestSentHelper();
+replyReceived(std::move(state));
 ```
 
-阶段之和只在时间点齐全、有序、同一请求时才能等于该样本RTT。requestSent不是设备上网时间，
-中间区间包含服务端与双向传输，不命名为纯网络时延。服务端CallTimestamps的本地阶段可以独立还原；
-不能把本地sample ID假装成客户端request ID，也不能用回调时的当前RequestContext猜关联。
+P2的`request_sent_to_reply_received`约45–46ns是兼容层分发；前段已包含几乎整个RPC往返。
+当前新增`client_channel_timing`复制Rocket已有`RpcTransportStats`；`RequestContextQueue`
+在响应早于写回调时仍会合成写完成，因此不把channel区间称为纯网络或DMA时间。
+完整定义见[benchmark测量参考](../../thrift/benchmark/transport_lab/measurement-reference.md)。
+服务端CallTimestamps的本机阶段可独立还原；不能把本地sample ID当成客户端request ID，
+也不能用回调时的当前RequestContext猜关联。
 
 processor的root_id与executor记录可在本机按真实ID关联，先报告命中率、一对多和缺项。
 原始样本有上限；控制轮关闭额外采样时钟，app轮与control分开比较仪表影响。
@@ -137,5 +146,5 @@ post调用耗时、提交到被poll观察的完成时延、设备DMA时间是三
 5. 对收敛后的候选补并发平台、双端资源和持续尾部验证，再运行最终完整对照。
    Core/adapter独立bench或等价隔离实验必须能解释剩余传输成本；已有软件示例不算设备性能证据。
 
-实际命令由[下一步指南](19-performance-diagnostics-workflow.md)维护。当前仅有本地工程推进，
-目标设备仍通过用户在server1执行和回传终端验证；没有目标结果的项保持未验收。
+实际命令由[下一步指南](19-performance-diagnostics-workflow.md#p-results-continuation)维护。P目标已完成79对进程，
+目前先补打印并定位SG8剩余CPU差距。本轮空推进和仪表修改仅本地验证，须另行目标复验。

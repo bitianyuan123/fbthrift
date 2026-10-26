@@ -58,7 +58,8 @@ WRITE_IMM/READ 等待双方 STOP/QUIESCED 与相关完成事件后，才释放�
 不是独立随机抽样。最多保存 `max_samples` 条/线程；超过时增加
 `samples_dropped`。`request_sent_ns=0` 表示没有观测到发送回调；
 `reply_received_ns=0` 表示没有观测到响应回调，例如超时。新增响应回调时间仅在被采样请求读取，
-`sample_every=0` 的 control 不增加该时钟读取。
+`sample_every=0` 的control不读取这两个额外时钟；旧33bb制品仍无条件读取requestSent时钟，
+当前源码已经改为仅采样请求读取。新旧二进制应分别记录，不能当作同制品开关。
 
 ```cpp
 // ClientStageProfile.h：负载结束后聚合已保留样本，不在请求路径更新直方图。
@@ -74,11 +75,29 @@ if (success && t0 > 0 && t0 <= t1 && t1 <= t2 && t2 <= t3) {
 
 `summary.client_stages` 的四个直方图只使用上述同一组成功、有序样本。最后一段包含
 `recv_*` 响应解码、校验与响应 IOBuf 释放；不包含更早的 Rocket 收帧、帧解析及回调安排。
-`requestSent` 是传输写回调，不是 NIC 发出时间；传输的源内存寿命和完成语义会影响它。
-因此第一段不等同纯编码，第二段不等同网络时间。`valid_samples` 之外依次互斥计入
+`RequestCallback::onResponse()`在响应到达后先调`requestSentHelper()`，再调`replyReceived()`。
+因此本驱动的第一段已经包含RPC往返等待，第二段只是兼容层的响应回调分发间隔，
+不能表示发送排队、服务端执行或网络耗时。1621旧文档把它写成传输写回调的解释已更正。`valid_samples` 之外依次互斥计入
 `excluded_unsuccessful`、`missing_request_sent`、`missing_reply_received`、`invalid_order`。
 原始记录保留失败和无序时间，不通过排序或补零制造可加阶段。
 同样本的均值可相加，分位数不可相加；这些样本也不等于全请求 `latency_ns` 的总体。
+
+新增`request.channel_timing`与`summary.client_channel_timing`直接复制Rocket已有
+`RpcTransportStats`，不增加请求路径时钟或直方图操作。`request_write`为channel开始发送到
+其写完成回调，`response_round_trip`为该回调到响应交付，`first_response_payload_frame`
+为其中到首个响应payload frame的区间。它们不是完整client RTT的切片。
+
+```cpp
+// Rocket RequestContextQueue::markAsResponded
+if (response_arrives_before_write_callback) {
+  req.onWriteSuccess(); // 合成完成；公共stats不暴露这个来源
+}
+```
+
+因此channel区间也不能称为纯网络、内核发送或DMA耗时。首帧值0可以是未填充或被夹到0，
+`zero_first_frame`单列，不能用0证明无等待。Rocket非零请求metadata/payload大小标记观测到stats；
+未成功、未观测、负值或首帧大于响应区间分别排除，三个直方图只汇总相同有效样本。
+保留原始值可复算；旧文件没有该字段时输出not_available，不用旧callback时间补造。
 
 `resource_window` 保存两次 `getrusage(RUSAGE_SELF)` 的 CPU、context switch、
 minor/major fault 差，以及两次读操作前后的单调时钟。它包含客户端所有线程。

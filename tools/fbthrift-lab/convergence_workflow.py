@@ -261,13 +261,49 @@ def gather_plan(reference, arms):
     return plan, functional, index['functional_gate']
 
 
+def gather_parent_contract(plan, case):
+    contract = workload_contract(plan, case)
+    # gather_plan's set_flag moves this one option to the argv tail. Its position
+    # is immaterial, but duplicates, value changes and every other argv change
+    # still reject the cross-reference comparison.
+    for role in ('server', 'client'):
+        argv = contract[role]['start']['argv']
+        options = [arg for arg in argv if arg.startswith('--urma_send_gather_parts=')]
+        if len(options) != 1 or len(flag_values(argv, 'urma_send_gather_parts')) != 1:
+            raise ValueError('cross-reference requires one explicit gather option')
+        contract[role]['start']['argv'] = [arg for arg in argv if arg != options[0]] + options
+    return contract
+
+
 def profile_plan(reference, phase, point, arms):
     if point not in POINTS or not arms or len(arms) != 2 or len(set(arms)) != 2 or set(arms) - set(PROFILE_ARMS):
         raise ValueError('diagnostics require exactly one point and two distinct explicit arms')
     plan, index = validated_reference(reference)
-    plan['cases'] = [c for c in plan['cases'] if c.get('convergence_point') == point and c.get('convergence_arm') in arms]
+    selected = [c for c in plan['cases'] if c.get('convergence_point') == point and c.get('convergence_arm') in arms]
+    reference_paths = {c['convergence_arm']: str(reference) for c in selected}
+    if index['convergence_phase'] == 'gather' and 'tcp' in arms:
+        # Gather only contains URMA. Borrow TCP from its saved, verified parent
+        # control; never accept an arbitrary second plan or an edited top-level plan.
+        source = Path(index['reference_control']).resolve()
+        source_plan, source_index = validated_reference(source)
+        if (source_index['convergence_phase'] != 'control' or
+                source_index['functional_gate']['binary_requirements'] != index['functional_gate']['binary_requirements']):
+            raise ValueError('gather parent must be a same-binary convergence control')
+        assert_gate_unchanged(source_index['functional_gate'])
+        tcp = [c for c in source_plan['cases'] if c.get('convergence_point') == point and c.get('convergence_arm') == 'tcp']
+        if len(tcp) != 1:
+            raise ValueError('verified gather parent does not contain the requested TCP point')
+        case = tcp[0]
+        if (gather_parent_contract(plan, case) != gather_parent_contract(source_plan, case) or
+                measurement_signature({'effective_plan': plan, 'parameters': case}) !=
+                measurement_signature({'effective_plan': source_plan, 'parameters': case})):
+            raise ValueError('gather and parent TCP workload/measurement contracts differ')
+        selected.append(copy.deepcopy(case))
+        reference_paths['tcp'] = str(source)
+    plan['cases'] = sorted(selected, key=lambda c: arms.index(c['convergence_arm']))
     if len(plan['cases']) != 2:
         raise ValueError('reference does not contain exactly the requested two conditions')
+    plan['comparison_references'] = reference_paths
     original = copy.deepcopy(plan)
     plan.update(repeats=1, randomize=False)
     if phase == 'app':
@@ -360,7 +396,7 @@ def bounded_command(argv, timeout, log):
                 try:
                     return process.wait(timeout=min(15, remaining))
                 except subprocess.TimeoutExpired:
-                    emit('convergence_progress', command=Path(argv[1]).name,
+                    emit('convergence_progress', command=next((Path(a).name for a in argv[1:] if a.endswith('.py')), Path(argv[0]).name),
                          elapsed_seconds=round(time.monotonic() - started, 1), log=str(log))
         except BaseException as error:
             cleanup = cleanup_owned_runner(process)

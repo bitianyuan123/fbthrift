@@ -1,0 +1,25 @@
+{
+  "scope": "1621-009 saved readout and targeted same-binary TCP/gather8 profiles; no target rerun performed",
+  "test_command": "python3 -B -m unittest discover -s tools/fbthrift-lab/tests",
+  "tests": 616,
+  "status": "passed",
+  "elapsed_seconds": 18.892,
+  "test_log": "/tmp/convergence-q-full-tests.txt",
+  "test_log_sha256": "bd7fc1523c47ec611e57e3550ba154127607a387920eb0d892866893d49aafe0",
+  "independent_review": "p_measurement reviewed verified gather parent control, executable hashes, complete workload/measurement contracts, explicit gather flag relocation only, original-plan safeguards, no rerun/read-only pagination; no blocker found",
+  "checks": [
+    "cross-reference borrows only verified parent TCP, never arbitrary external plan",
+    "self-consistent changed thread budget rejected",
+    "edited top-level plan ignored; changed original effective contract rejected",
+    "default supplement prints saved condition9 only plus CPU/app/threads without subprocess or source writes",
+    "bounded pages preserve continuation; missing evidence remains incomplete",
+    "new channel timing checks same histogram population and coverage; old files not_available; callback synthesis warning; no pure network or additive RTT claim"
+  ],
+  "files": {
+    "tools/fbthrift-lab/convergence_supplement.py": "2900758c516b59329e8ed275a7110ce1020ade26cad08f86697ffac8a373f7a1",
+    "tools/fbthrift-lab/convergence_workflow.py": "e01040d2d4428a2394c032b828c952bda2ad37a79fabf27ff92ab30f7dff777a",
+    "tools/fbthrift-lab/stage_evidence.py": "237155434788439bbd04e2d52b1f858c0c4d72fb7b30d7fc10b5c760154b307c",
+    "tools/fbthrift-lab/tests/test_convergence_workflow.py": "fec60b4b4dea4130ffa0a85aa1aa2071037205056fa0a802f92dabc66d6b6edc",
+    "tools/fbthrift-lab/tests/test_stage_evidence.py": "eda59bc6b3f70ffb0d2fc43e5b01370dafbfe710cd02d745435a10b3dcd13114"
+  }
+}

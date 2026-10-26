@@ -1,0 +1,50 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "scope": "Terminal evidence analysis only; no new target execution, deployment, hardware revalidation or baseline acceptance",
+  "source": "tmp_log/20261026/1621-009",
+  "checks": [
+    {
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261026-p-results/test_analysis.py",
+      "status": "passed",
+      "tests": 12
+    },
+    {
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261026-p-results/analyze.py --check",
+      "status": "passed",
+      "comparison": "exact text"
+    }
+  ],
+  "evidence_population": {
+    "reported_process_pairs": 79,
+    "control_saved": 30,
+    "control_metrics_printed": 27,
+    "gather_functional": 4,
+    "gather_control_metrics": 12,
+    "app_metrics": 2,
+    "missing_control_metrics": "multi/timer repeats0,1,2; completion records exist; not fabricated"
+  },
+  "files": {
+    "tmp_log/20261026/1621-009": {
+      "bytes": 301121,
+      "sha256": "336693861ed3979e108d168ef6e309f1b146bb0ee733a49b216ab4dd815dd38e"
+    },
+    "docs/fbthrift-analysis/validation/20261026-p-results/analyze.py": {
+      "bytes": 27602,
+      "sha256": "93fd3fc89515139f41d7260f959f4211b50a51a52ac81ae2c1d4d5ad4e1fa4ff"
+    },
+    "docs/fbthrift-analysis/validation/20261026-p-results/test_analysis.py": {
+      "bytes": 6340,
+      "sha256": "76f0db0835c28bc497f9a19c13c47c83bebb424a1e5cfdb522fc1ab9c6010313"
+    },
+    "docs/fbthrift-analysis/validation/20261026-p-results/README.md": {
+      "bytes": 8542,
+      "sha256": "c2779df175069a13ac75ac6e44779e65f70c504a8b4342e04c9d492ea3be1825"
+    },
+    "docs/fbthrift-analysis/evidence/20261026-p-results.json": {
+      "bytes": 1783969,
+      "sha256": "1d8c1f2be1f04effb7da3c5f17b05a95428c0cc1d52c92691bdf8c541dc34ab4"
+    }
+  },
+  "performance_acceptance": "not_established"
+}

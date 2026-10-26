@@ -17,6 +17,7 @@ import baseline_terminal
 import run
 import v2_plans
 import connection_pool_lab
+import convergence_supplement as supplement
 from test_v2_plans import fixture, argv_for
 from test_overview_report import run as analyzed_run
 
@@ -85,6 +86,18 @@ class ConvergenceTests(unittest.TestCase):
         entry.update(status='completed', analysis_status='completed')
         index['capture_status'] = 'completed'
         (output / 'workflow-index.json').write_text(json.dumps(index))
+        return output, plan, index
+
+    def complete_gather(self):
+        reference, _, _ = self.complete_control()
+        output = self.root/'gather-shared'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, output, 'gather', reference=reference, arms=['shared'])
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output/entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output/'workflow-index.json').write_text(json.dumps(index))
         return output, plan, index
 
     def test_gate_requires_all_suites_originals_analysis_and_same_binary(self):
@@ -241,11 +254,14 @@ class ConvergenceTests(unittest.TestCase):
         with mock.patch.object(workflow.subprocess, 'Popen', return_value=process), \
              mock.patch.object(workflow.time, 'monotonic', side_effect=[0, 0, 0, 1, 2]), \
              mock.patch.object(workflow, 'cleanup_owned_runner', return_value={'status': 'possibly_active'}) as cleanup, \
-             contextlib.redirect_stdout(io.StringIO()):
+             contextlib.redirect_stdout(io.StringIO()) as output:
             with self.assertRaises(TimeoutError) as raised:
-                workflow.bounded_command([sys.executable, 'run.py'], 1, self.root/'timeout.log')
+                workflow.bounded_command([sys.executable, '-B', 'run.py'], 1, self.root/'timeout.log')
         cleanup.assert_called_once_with(process)
         self.assertEqual(raised.exception.owned_runner_cleanup, {'status': 'possibly_active'})
+        progress = next(json.loads(line) for line in output.getvalue().splitlines()
+                        if json.loads(line)['event'] == 'convergence_progress')
+        self.assertEqual(progress['command'], 'run.py')
 
     def test_mismatched_binary_is_rejected_before_either_endpoint_starts(self):
         endpoint = self.root / 'endpoint.py'
@@ -332,6 +348,71 @@ class ConvergenceTests(unittest.TestCase):
         self.assertGreater(pages, 1)
         self.assertEqual(len(identifiers), 30)
         self.assertEqual(len(set(identifiers)), 30)
+
+    def test_gather_diagnostics_borrow_only_verified_parent_tcp(self):
+        reference, _, _ = self.complete_gather()
+        for phase in ('app', 'perf-record'):
+            plan, _ = workflow.profile_plan(reference, phase, 'multi', ['tcp', 'gather8'])
+            self.assertEqual(len(run.matrix(plan)), 2)
+            self.assertEqual([c['convergence_arm'] for c in plan['cases']], ['tcp', 'gather8'])
+            self.assertEqual(plan['comparison_references'], {'tcp': str(self.root/'control'), 'gather8': str(reference)})
+        with self.assertRaises(ValueError):
+            workflow.profile_plan(reference, 'perf-record', 'multi', ['fixed', 'gather8'])
+        # A changed top-level source is ignored, while changed original execution
+        # contracts are rejected rather than becoming a supposedly matched profile.
+        parent = self.root/'control'
+        top = workflow.load(parent/'plan.json')
+        top['server']['cpu_set'] = '99'
+        (parent/'plan.json').write_text(json.dumps(top))
+        plan, _ = workflow.profile_plan(reference, 'perf-record', 'multi', ['tcp', 'gather8'])
+        self.assertNotEqual(plan['server']['cpu_set'], '99')
+        raw = next((parent/'results/convergence-diagnostic-control').glob('*/run.json'))
+        changed = workflow.load(raw)
+        changed['effective_plan']['server']['cpu_set'] = '99'
+        raw.write_text(json.dumps(changed))
+        with self.assertRaisesRegex(ValueError, 'effective workload differs'):
+            workflow.profile_plan(reference, 'perf-record', 'multi', ['tcp', 'gather8'])
+
+    def test_cross_reference_rejects_a_self_consistent_but_different_thread_budget(self):
+        reference, _, _ = self.complete_gather()
+        directory = reference/'results/convergence-diagnostic-control'
+        for path in [directory/'plan.json', *directory.glob('*/run.json')]:
+            data = workflow.load(path)
+            (data.get('effective_plan') or data)['server']['cpu_set'] = '99'
+            path.write_text(json.dumps(data))
+        with self.assertRaisesRegex(ValueError, 'contracts differ'):
+            workflow.profile_plan(reference, 'perf-record', 'multi', ['tcp', 'gather8'])
+
+    def test_supplement_reads_saved_tail_without_subprocess_or_source_changes(self):
+        self.complete_gather()
+        parent = self.root/'control'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, self.root/'app-multi-tcp-shared', 'app',
+                reference=parent, point='multi', arms=['tcp', 'shared'])
+        app = self.root/'app-multi-tcp-shared'
+        self.save_runs(app, index['plans'][0], plan)
+        index['plans'][0].update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (app/'workflow-index.json').write_text(json.dumps(index))
+        before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        with mock.patch.object(workflow.subprocess, 'Popen') as popen, contextlib.redirect_stdout(io.StringIO()) as output:
+            code = supplement.main([str(self.root)])
+        rows = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[-1]['event'], 'supplement_end')
+        self.assertEqual(rows[-1]['status'], 'complete')
+        self.assertEqual(next(r for r in rows if r['event'] == 'baseline_end')['printed_runs'], 3)
+        self.assertEqual([r['section'] for r in rows if r['event'] == 'supplement_section'], list(supplement.SECTIONS))
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
+        popen.assert_not_called()
+
+    def test_supplement_missing_conditions_remain_incomplete_and_never_advance(self):
+        with contextlib.redirect_stdout(io.StringIO()) as output:
+            code = supplement.main([str(self.root), '--section', 'app', '--offset', '0', '--max-pages', '2'])
+        rows = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(code, 2)
+        self.assertEqual(rows[-1]['status'], 'incomplete')
+        self.assertEqual(rows[-1]['sections'][0]['pages'], 1)
 
 
 if __name__ == '__main__':

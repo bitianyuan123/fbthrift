@@ -1,0 +1,252 @@
+{
+  "scope": "Local semantic-equivalent empty-progress optimization validation; no target URMA access or performance claim",
+  "source_commit": "b4a3a4b7757d30f4ee5d5ee28b731d3ba651cbbe",
+  "source_sha256": {
+    "thrift/transport/urmalab/Core.cpp": "fd36b282657ef0e621d1acae33f6b30387423bc16f631e28fc993f85527d38ef",
+    "thrift/transport/urmalab/Core.h": "5e06ef5b62906757bb2baf54413be99e21d3fd727b482ca39dc2943ed633f3a1",
+    "thrift/transport/urmalab/tests/CoreTest.cpp": "dc4c477dcbeae285fd30b3efb2dda54dfc7bae532414656c862c5a4dc9c1d9a9"
+  },
+  "tests": {
+    "release_ctest_passed": 5,
+    "native_debug_ctest_passed": 7,
+    "asan_ubsan_ctest_passed": 7,
+    "core_scenarios": 62,
+    "enhanced_existing_cases": [
+      "sourceCopySurvivesCallerMutation: progress(0) retries unposted data before any CQE",
+      "sendCrossingFinWaitsForOwnFinCqe: unposted FIN retry in Draining with no data",
+      "unpostedReceiveBatchRetainsReleasedSlots: SEND/WRITE/READ retry pending repost with empty release queue and zero CQ budget"
+    ],
+    "existing_release_race_tests": [
+      "receiveReleaseRacingFinalArmIsNeverLost:512 rounds",
+      "progressBatchDefersArmAndDrainsLastRelease",
+      "releasesAfterFinalPollDriveBulkProgress"
+    ]
+  },
+  "compiler_checks": {
+    "gcc14_release": "passed; pump/repost wrappers have no push/sub stack frames; tail jumps to heavy body",
+    "clang19_O3_compile": "passed; pump/repost wrappers have no stack frame",
+    "noinline_form": "[[gnu::noinline]], consistent with existing progressReentrant; Linux GCC/Clang supported"
+  },
+  "sdk": {
+    "manifest": "/root/redis_dev/.build-fbthrift-lab/q-empty-progress-sdk-20261026/manifest.json",
+    "status": "local_build_tests_and_relocated_consumer_passed",
+    "version": "0.2.0",
+    "abi_generation": 2,
+    "checks": {
+      "generation": 2,
+      "legacy_exact_0_1_0_rejected": true,
+      "old_unversioned_basenames_absent": true,
+      "shared_elf": {
+        "core": {
+          "soname": "liburmalab_core_v2.so.2"
+        },
+        "native": {
+          "soname": "liburmalab_native_v2.so.2"
+        },
+        "consumer": {
+          "core_needed": "liburmalab_core_v2.so.2"
+        },
+        "stream-consumer": {
+          "core_needed": "liburmalab_core_v2.so.2"
+        }
+      }
+    },
+    "curated_source_hashes_match": true
+  },
+  "microbenchmark": {
+    "scope": "Local x86_64 deterministic FakeProvider empty progress only; excludes URMA SDK/device/EventBase and real RPC; no target performance claim",
+    "cpu": 0,
+    "platform": "Linux-6.12.95+deb13-amd64-x86_64-with-glibc2.41",
+    "rows": [
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 17.5878,
+        "wall_ns_per_poll": 17.5948,
+        "repeat": 0,
+        "binary": "before"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 23.6094,
+        "wall_ns_per_poll": 23.6177,
+        "repeat": 0,
+        "binary": "before"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 8.98768,
+        "wall_ns_per_poll": 8.99445,
+        "repeat": 0,
+        "binary": "after"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 16.6947,
+        "wall_ns_per_poll": 16.6948,
+        "repeat": 0,
+        "binary": "after"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 9.01371,
+        "wall_ns_per_poll": 9.0223,
+        "repeat": 1,
+        "binary": "after"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 16.5442,
+        "wall_ns_per_poll": 16.5443,
+        "repeat": 1,
+        "binary": "after"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 16.8547,
+        "wall_ns_per_poll": 16.8645,
+        "repeat": 1,
+        "binary": "before"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 23.6546,
+        "wall_ns_per_poll": 23.6617,
+        "repeat": 1,
+        "binary": "before"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 17.0594,
+        "wall_ns_per_poll": 17.0686,
+        "repeat": 2,
+        "binary": "before"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 24.0309,
+        "wall_ns_per_poll": 24.0369,
+        "repeat": 2,
+        "binary": "before"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 9.04888,
+        "wall_ns_per_poll": 9.05197,
+        "repeat": 2,
+        "binary": "after"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 16.8567,
+        "wall_ns_per_poll": 16.8875,
+        "repeat": 2,
+        "binary": "after"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 8.98952,
+        "wall_ns_per_poll": 8.99192,
+        "repeat": 3,
+        "binary": "after"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 18.1949,
+        "wall_ns_per_poll": 18.2006,
+        "repeat": 3,
+        "binary": "after"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 16.7355,
+        "wall_ns_per_poll": 16.7439,
+        "repeat": 3,
+        "binary": "before"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 23.7492,
+        "wall_ns_per_poll": 23.7564,
+        "repeat": 3,
+        "binary": "before"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 16.783,
+        "wall_ns_per_poll": 16.7963,
+        "repeat": 4,
+        "binary": "before"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 24.1302,
+        "wall_ns_per_poll": 24.1398,
+        "repeat": 4,
+        "binary": "before"
+      },
+      {
+        "batch": 8,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 9.12185,
+        "wall_ns_per_poll": 9.12697,
+        "repeat": 4,
+        "binary": "after"
+      },
+      {
+        "batch": 1,
+        "polls": 8000000,
+        "cpu_ns_per_poll": 16.6763,
+        "wall_ns_per_poll": 16.6821,
+        "repeat": 4,
+        "binary": "after"
+      }
+    ],
+    "cpu_ns_per_poll_medians": {
+      "8": {
+        "before": 16.8547,
+        "after": 9.01371,
+        "change_percent": -46.52108907307755
+      },
+      "1": {
+        "before": 23.7492,
+        "after": 16.6947,
+        "change_percent": -29.704158455863773
+      }
+    },
+    "binaries": {
+      "before": "8f5a8fa96aaab2db92095b49bfc0548983c7d5a7b2bae4e247075f5ec95fdde8",
+      "after": "912c6ea6fae23e800fe797a376e3742198c06a90fe5dab57d82f78498321c9b9"
+    }
+  },
+  "logs": {
+    "after-clang-assembly.txt": "da94d0309a130e5a28ac827be5c6582ee8f2d6bbef5479a84786c924cd42c4fb",
+    "sdk-package.txt": "a1c9e9de07b4b6d5cadfc74bcfb73857020e818a049b3989c15368fbcc4bb4ac",
+    "after-assembly.txt": "6bf663ecd7b2f4c8c4fc5c22fede8bbae83d34d213a640b8885cd6398e6926b8",
+    "sanitize-ctest.txt": "3259a2421e1146e5eccc2e3a0a6d3603c3c3ad7b28031cc5389b91022746d5fb",
+    "release-ctest.txt": "4dc64b7fa54312962305fa94ff016a10916b31939d2f12ad96360839429b2fb4",
+    "native-ctest.txt": "d12ec751b93a1b8dd787a0a6219ba64fbaf9243f80121b75a9442e0cc47f44cf",
+    "native-build.txt": "f5edddccb4cb75152b630062d8a1a78b9b76b6c60ccbb68cd4c8092603324388",
+    "release-build.txt": "abdeea2989ffc9d7cb87f347101829b36c88d238911da8d152d0f0cfee020d74",
+    "sanitize-build.txt": "25cf70a751525464e77d9197d6a0fa3f471115fa8c8a8ed8b670fdc64b8b7c96",
+    "before-assembly.txt": "043e1fd5bc48b8b4044e15f95dae80554602dcadfd23cd81aa850415453ce50b"
+  },
+  "test_source_sha256": "07955f320992eb8d3ce937521c4a402b829d1dae90efb9bdb8934a28e551130b"
+}

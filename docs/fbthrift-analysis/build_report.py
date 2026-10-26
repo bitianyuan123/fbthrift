@@ -80,6 +80,7 @@ DOCS = [
     "47-20261026-n-baseline-and-readout.md",
     "48-20261026-baseline-v1-and-bottlenecks.md",
     "49-performance-baseline-acceptance.md",
+    "50-20261026-p-results-and-convergence.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

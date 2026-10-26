@@ -603,3 +603,13 @@ I的六项双端资源验收通过，收尾等待降到30.5–46.3ms；两项tim
 不因打印不全重跑。`tuning_end.status`只记录执行，另有`reporting_status`和`terminal_progress`记录打印结果，
 有剩余run即reporting_status=incomplete。`page_complete`不保证所有运行热点已打印，需看remaining_runs。
 N采样及1421只读补打印均完成；历史命令保留，当前操作见[19.O](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#o-baseline-v1)。
+
+## P结果补打印与TCP/SG8定点record
+
+`convergence_supplement.py P_ROOT`只读打印1621日志缺失的control condition9及已存CPU/app/线程。
+默认5节，每节最多2页×32KiB，输出不足保留`section`/`next_offset`；不重跑、不改原分析，
+旧文件缺少channel计时保持not_available。完整命令和执行寿命见[指南P.4](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#p-results-continuation)。
+
+`convergence_workflow.py --phase perf-record --reference-control P_ROOT/gather-shared --point multi --arm tcp --arm gather8 --output NEW_DIR --execute`
+只执行两对：TCP来自已验证的父control；核对父/子保存计划、实际合同、placement、线程、collector及二进制SHA。
+去掉`--execute`只生成计划。已有33bb制品可先采这两对热点，再重建空progress和channel仪表修改，避免覆盖尚需分析的制品。

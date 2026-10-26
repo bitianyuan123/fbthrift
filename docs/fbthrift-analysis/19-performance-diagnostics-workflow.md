@@ -2,13 +2,106 @@
 
 **首版性能基线未验收；当前按P继续收敛。** 用户要求性能/时延/系统/瓶颈分析完成，
 主要问题收敛，相对TCP没有显著URMA引入瓶颈。验收见[49章](49-performance-baseline-acceptance.md)。
-L48是历史参考归档；1421补打印完整不等于主要性能差距关闭。O的SDK诊断是独立调查线，
+L48是历史参考归档；1621已返回P的79对执行，SG8有效但CPU差距仍未关闭。O的SDK诊断是独立调查线，
 不能代替下面的RPC控制对照、局部时延、实际提交聚集和候选优化验收。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
+<a id="p-results-continuation"></a>
+## P.4 当前下一步：补打印，再定位SG8剩余CPU差距
+
+[1621结果50](50-20261026-p-results-and-convergence.md)已确认31功能、P0的30次、P1的4功能+12性能、
+P2的2次app完成。SG8多连接吞吐+49.18%、client CPU/RPC−30.41%，但相对同制品TCP仍约1.94倍CPU/RPC。
+现在不要重跑P.0–P.2，也不要先构建覆盖33bb部署制品。下面更新Python工具只影响后续执行；
+现有二进制不变。已有任务结束再更新工具；开发分支更新不会自动改变目标运行进程。
+
+### 第一步：只读打印已经采集的结果
+
+在server1执行。补打印工具不使用SSH、不启动新负载、不修改历史分析结果，
+也不补造旧文件没有的channel仪表；前面的git更新仍使用已配置的远端连接。
+先更新仓库工具，随后输出缺失的multi/timer三次指标、已保存的两端CPU、app独立阶段与线程。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  python3 -B - <<'PY_P_READ_IDLE'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('采集仍在执行；结束后再更新工具')
+PY_P_READ_IDLE
+  git pull --ff-only
+  LAB_P_ROOT=/home/bty/fbthrift_diag/urma-p-convergence-WICiMNIZ
+  python3 -B tools/fbthrift-lab/convergence_supplement.py "$LAB_P_ROOT"
+)
+```
+
+五节分别为`control-tail`、`control-cpu`、`gather-cpu`、`app`、`app-threads`。
+每节最多两页、每页32KiB，全部正文上限320KiB，另有少量控制行；通常远小于上限。
+保留覆盖/省略信息，不打印全量样本。退出0表示所选打印完整，退出2表示仍有游标或读取错误，
+不代表已完成的负载失败。原workflow的`reporting_status`不被此只读脚本改写。
+如`section_end`仍给出`next_offset`，按它续页，例如：
+
+```bash
+python3 -B tools/fbthrift-lab/convergence_supplement.py \
+  /home/bty/fbthrift_diag/urma-p-convergence-WICiMNIZ \
+  --section control-cpu --offset 12
+```
+
+`12`仅是示例，必须替换为实际返回游标。该步骤为本地读取，不设进程截止时间；可Ctrl-C后按节重打，
+不会中断测试或损坏原件。server CPU来自已采样的生命周期边界，不能除以client业务窗RPC当成精确CPU/RPC。
+
+### 第二步：仅新增TCP与SG8两对record
+
+测试资源空闲后执行，沿用目前已部署的两端33bb制品。先补打印不要求等待分析结论；这项record
+已经针对确定的CPU差距，不再采全量矩阵。默认99Hz、10秒、DWARF8192；summary解码关闭inline。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_P_ROOT=/home/bty/fbthrift_diag/urma-p-convergence-WICiMNIZ
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase perf-record --reference-control "$LAB_P_ROOT/gather-shared" \
+    --point multi --arm tcp --arm gather8 \
+    --output "$LAB_P_ROOT/record-multi-tcp-gather8" --execute
+)
+```
+
+gather目录没有TCP；工具只从其已核验父control借用TCP，检查两份原计划、实际执行合同、线程/放置、
+采集配置和双端二进制SHA。每次新进程启动前复核制品，若被重建替换就拒绝执行；不要改计划绕过。
+若希望只审计划，去掉`--execute`并把output改成独立的`record-multi-tcp-gather8-plan`目录；
+它仍会创建计划目录。正式执行必须使用另一个不存在的新目录；没有原目录接续执行入口。
+已有结果不要覆盖或混写，重复执行须先判断是否已经完成，不能因目录存在就重新启动相同采集。
+
+名义业务时间2×(2+15)=34秒；另有建链、排空、资源采集、最多每端60秒解码及分析。
+默认phase墙钟上限7200秒，每15秒进度；超时停止本次拥有的runner并给30秒清理。
+`possibly_active`意味着先确认本次清理，不能紧接启动新负载。指标和热点各最多2页×64KiB，
+Top8函数/Top4线程，保留游标；无自动BPF、无自动SDK、无其他工作点。
+
+判读同时看业务QPS/RTT、client CPU/RPC、两端self/children热点和覆盖：
+
+```text
+provider poll/锁占比 -> SDK与实际空轮询成本
+Core pump/repost/Part管理 -> 本轮轻入口及下一层聚集优化
+EventBase/timer/调度 -> 是否需要RX进展后让出或进一步通知合并
+编码/解码/处理器 -> 北向对象与传输成本分别处理
+```
+
+record下的业务性能用于判断采样扰动，不代替三重复control。
+取得这些结果后再构建本轮空推进/仪表修复，执行功能与定点对照；新channel仪表需要新二进制，
+用当前33bb读不到它是预期行为。下一阶段先针对热点，不重做全部历史日志。
+
+下面P.0–P.3保留已完成实验的复现步骤，**不是当前待执行清单**。
+
 <a id="p-convergence"></a>
-## P. 当前操作：新制品功能、URMA小包收敛与SEND gather候选
+## P. 已完成实验复现：新制品功能、小包收敛与SEND gather候选
 
 本轮改变Core/Native的C++接口布局并增加benchmark采样字段，需要重建并部署两端。
 默认gather=1、callback合批关闭；显式gather=8才合并同一已就绪链的注册Part，
@@ -103,8 +196,8 @@ C1也必须比较，防止聚集优化增加低并发时延。没有命中不能
 ### P.2 只对具体差距补app或record
 
 以下是C64/K4的TCP与shared单次app示例；只有决定分析该差距时才执行。
-新app输出客户端同一成功样本的三个区间、服务端同一CallTimestamps的四个区间，以及覆盖/丢弃。
-它们各自在本机可加，不能跨端拼接成纯网络时延。processor和executor独立采样，不能假设同采样率就能一一关联。
+旧app客户端三个区间保留算术可加性，但requestSent由响应兼容层补调，不是真实发送边界；
+服务端同一CallTimestamps四段可用于本机分析。两端均不能拼成纯网络时延。processor和executor独立采样，不能假设同采样率就能一一关联。
 
 ```bash
 (
