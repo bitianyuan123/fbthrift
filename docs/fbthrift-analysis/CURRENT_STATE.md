@@ -2,21 +2,24 @@
 
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-最新回传[1403-007](../../tmp_log/20261026/1403-007)完成N.0的18对SDK与N.1的2对TCP record；
-[分析47](47-20261026-n-baseline-and-readout.md)、[SDK复算](evidence/20261026-n-sdk-results.json)、
-[record状态复算](evidence/20261026-n-profile-status.json)保存执行与打印边界。
+最新回传[1421-008](../../tmp_log/20261026/1421-008)是N轮只读补打印，新增负载执行0次。
+[分析48](48-20261026-baseline-v1-and-bottlenecks.md)、[补打印复算](evidence/20261026-o-readout-results.json)
+给出性能、线程、时延定义、热点及优化决定；1403的18对SDK和2对TCP record无需重跑。
 
-- SDK六条件×3次、36端退出0。工具t_avg中位：SEND64B 1.80µs、READ64KiB 3.67µs、WRITE64KiB 2.87µs。
-  大块READ/WRITE原带宽列中位78737.68/76112.12 MB/sec，三次极差/中位0.499%/0.696%。
-  SEND64三次0.698149/7.475691/3.244699 Mpps，相差10.71倍，不能冻结为稳定小包容量。
-  同perftest SHA、tool-default合同，inline0/原队列已可通信；实际默认order、目标源码关系仍未知。
-  首轮配置已打印，后两轮配置/argv仍需从保存文件补打印；无同窗CPU/调度/设备证据解释波动。
-- TCP池两臂completed，四端decode valid，每端0.999–1.053秒；样本server905/890、client604/636，
-  server各13个、client各6个sampled TID覆盖完整。符号质量仍not_assessed，不把样本数当CPU利用率。
-  终端业务打印选中0次，热点因64KiB容不下完整run而0/2打印，因此无新QPS/CPU/热点正文。
-- 本轮修复显式profile suite选择、紧凑热点输出及独立reporting_status，新增只读SDK配置打印。
-  当前执行[19.N.2](19-performance-diagnostics-workflow.md#n-readout)，只读补已有结果，不重跑负载/解码，
-  不追加全景或BPF。M制品哈希门禁通过，但N逐次端点metadata尚未打印。
+- **RPC v1已冻结**：[基线文件](baselines/fbthrift-urma-rpc-v1.json)固定L的16条件×3次、6dec运行时、
+  两端制品哈希、实际页型、窗口和同批TCP对照；[校验工具](../../tools/fbthrift-lab/baseline_v1.py)离线复算并核验。
+  它是已测RPC参考，不是最新源码或全部三层的性能验收。K固定10µs/shared调优、M/N的84c诊断另列。
+- SDK SEND64三次argv及实际队列/inline配置一致，原始输出哈希核验通过；0.698149/7.475691/3.244699 Mpps
+  仍相差10.71倍，不能称稳定容量。大块READ/WRITE参考保留；默认order及目标SDK源码对应仍未知。
+- TCP两次record业务、制品和双端热点已返回。池关→开：QPS13956.6→13817.9、平均RTT282.978→286.426µs、
+  client CPU/RPC45.623→47.030µs；两次各一采样运行，不能作为稳定回退证明或与M混成四重复。
+  client系统态占82.82%–83.97%；缺页/RPC降99.842%，仍没有稳定业务收益，TX池保持默认关闭。
+- client两个具名copy函数self合计39.13%/31.25%，server23.85%/22.65%；server IO线程约80%，
+  CPU worker约19%，client IO约100%。结合源码指向TCP内核复制和收发；无逐条栈，不能独占归因或换算RTT。
+  Top外行、未解析libc地址仍有限制，不能称全部符号/系统问题已解释。
+- 本轮交付基线冻结/校验和有界SDK资源诊断，无C++运行时修改。当前[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)
+  仅选做原参数SEND64三次，采样本次拥有的进程CPU、主线程调度/CPU落点；不重采RPC/全景，不追加TCP BPF。
+  新诊断仅本地验证，目标未执行；SDK稳定性调查不阻挡使用RPC v1。
 
 上轮[1200-005](../../tmp_log/20261026/1200-005)完成M.1的31功能与12次定点control，
 [1250-006](../../tmp_log/20261026/1250-006)完成两步SDK order诊断；[分析46](46-20261026-m-results-and-order.md)、
@@ -48,11 +51,11 @@ Rocket的next-turn/FlushManager写入在Core同步finish/deliver范围以外，�
 TCP TX池仍默认关闭、每IO worker有界预分配/预触页、最后引用归还；不扩容或修改RX/global allocator。
 
 显式SDK`--order-policy tool-default`已完成18项，与旧explicit-ol分开记录。
-TCP池定点record已完成2对；先补打印，再决定是否需要BPF。
-本轮无直接目标访问/部署，打印修复为本地验证；callback默认false尚未部署到M制品。
+TCP池定点record已完成2对，1421补打印已齐；当前不需要追加BPF。
+本轮无直接目标访问/部署，新增SDK资源采样仅本地验证；callback默认false尚未部署到M制品。
 
-当前全负载参考仍是L的48次，见[44章](44-20261026-l-baseline-results.md)。
-N已有新record采集状态，但热点未打印；本轮回传无新app/PMU/BPF、server同窗CPU或设备计数，仍不能合成可加RTT拆解。
+当前全负载参考已冻结为L的48次RPC v1，见[48章](48-20261026-baseline-v1-and-bottlenecks.md)。
+N热点已返回；本轮回传无新app/PMU/BPF、server同业务窗CPU或设备计数，仍不能合成可加RTT拆解。
 默认shared仍false，轮询预算/退避参数未变；Core规范双机bench、多源SG与通用Redis桥仍未交付。
 
 以下K保留为独立调优验收：

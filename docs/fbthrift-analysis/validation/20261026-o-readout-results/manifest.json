@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "status": "passed_local_evidence_replay",
+  "validation": {
+    "unit_tests": 13,
+    "unit_tests_status": "passed",
+    "replay_check": "passed",
+    "target_access": false,
+    "new_hardware_workload": false
+  },
+  "files": {
+    "tmp_log/20261026/1421-008": {
+      "sha256": "3617270705c56c680c13fe6f2d89436174e088e2a8b9694fc5f5c516c0b31ba0",
+      "bytes": 97327
+    },
+    "tmp_log/20261026/1403-007": {
+      "sha256": "c2309898b920a41ed464cf931f45fc41a99794e20b55dc12ecef0e2ba63aff9e",
+      "bytes": 106948
+    },
+    "tmp_log/20261026/1200-005": {
+      "sha256": "3766bf24d7025b0dbe98fd489e2c61dcb02307449e85d1abb923d6362cfa5bb1",
+      "bytes": 79844
+    },
+    "docs/fbthrift-analysis/evidence/20261026-o-readout-results.json": {
+      "sha256": "2effdab8971fd85069e2ac1f9551fed9bebb46945ecae0ff215543321f40bd72",
+      "bytes": 241869
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/analyze.py": {
+      "sha256": "186de18b0b3cb800a224866ec85703642ecb59a4e39d158bb5f439588c1c3f6c",
+      "bytes": 18223
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/test_analysis.py": {
+      "sha256": "2634928755f50e9de0d73571e4095937231ceb59227487cee351ad9e504c4876",
+      "bytes": 6531
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/README.md": {
+      "sha256": "0b5d3fe3d684d7e8ea0cfbfc71699854ddcf947df26374d6cac8e3bd8bd8dd7c",
+      "bytes": 2480
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/test-output.txt": {
+      "sha256": "0c97ca60f0716ad1ed78a6bd944d1d5a4de35f865c8c125bc1f4916fc356ba30",
+      "bytes": 1750
+    }
+  }
+}

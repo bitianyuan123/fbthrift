@@ -1,5 +1,9 @@
 # N 实测：URMA 原语18项完成，TCP record完成但终端结果未返回
 
+2026-10-26 1421补充：N业务/热点及SDK三次配置已返回，L48次已冻结为RPC v1；
+当前结论见[48章](48-20261026-baseline-v1-and-bottlenecks.md)，操作见[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)。
+下文保留本轮当时状态，不再执行其中已完成的补打印或负载。
+
 2026-10-26，依据[1403-007](../../tmp_log/20261026/1403-007)。本轮新增18对SDK进程与2对TCP RPC进程。
 SDK结果表完整；RPC采集、解码完成，但业务摘要和热点没有打印出来。当前先按
 [19.N.2](19-performance-diagnostics-workflow.md#n-readout)读取已有文件，不重跑N.0/N.1，也不立即追加BPF。

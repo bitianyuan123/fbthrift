@@ -1,5 +1,9 @@
 # L 轮RPC完整基线、打印恢复与URMA能力边界
 
+2026-10-26 1421补充：N业务/热点及SDK三次配置已返回，L48次已冻结为RPC v1；
+当前结论见[48章](48-20261026-baseline-v1-and-bottlenecks.md)，操作见[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)。
+下文保留本轮当时状态，不再执行其中已完成的补打印或负载。
+
 2026-10-26。原件：[1030-002](../../tmp_log/20261026/1030-002)，506行、312193字节。
 [复算证据](evidence/20261026-l-results.json)、[复核程序](validation/20261026-l-results/README.md)。
 推送前远端新增[1040-003](../../tmp_log/20261026/1040-003)，已合入并核对：它使用204800预算

@@ -1,0 +1,49 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "passed_offline",
+  "scope": "Versioned L measured RPC reference; no target deployment or newly executed hardware run",
+  "files": [
+    {
+      "path": "tools/fbthrift-lab/baseline_v1.py",
+      "bytes": 20250,
+      "sha256": "c5b74014395f8b30f27693d085879667a46c558ecd80ad031f7951d47f32f19e"
+    },
+    {
+      "path": "tools/fbthrift-lab/tests/test_baseline_v1.py",
+      "bytes": 8648,
+      "sha256": "2c03e44cd2a05d1d5c86498d2eab8a936ff3f88354a9b7bb0aab17ad49320145"
+    },
+    {
+      "path": "docs/fbthrift-analysis/baselines/fbthrift-urma-rpc-v1.json",
+      "bytes": 649929,
+      "sha256": "c62c628f5d881cc1cc73fcf3b40cb585045a68c4730e4f5ea3fa058215670318"
+    },
+    {
+      "path": "docs/fbthrift-analysis/validation/20261026-o-baseline-v1/README.md",
+      "bytes": 2471,
+      "sha256": "691e3ace286fb48128726bdfadba655b1c167c3b93ac1fc5b34185a0d7bc5706"
+    }
+  ],
+  "tests": {
+    "command": "python3 -m unittest discover -s tools/fbthrift-lab/tests -p test_baseline_v1.py -v",
+    "passed": 19,
+    "log": {
+      "path": "/tmp/fbthrift-o-baseline-v1-tests.txt",
+      "bytes": 2421,
+      "sha256": "6cf7df986c43c750b43604d8a22bbf8ae37cca359a367aec7dd6b592b22187cd"
+    }
+  },
+  "reproducibility": {
+    "command": "python3 tools/fbthrift-lab/baseline_v1.py --check",
+    "status": "passed",
+    "runs": 48,
+    "conditions": 16,
+    "new_target_runs": 0
+  },
+  "limits": [
+    "K functional/tuning and N primitive results are separate attachments, not merged workload observations",
+    "SDK SEND64 throughput unstable; standalone Core benchmark not delivered",
+    "No C++ runtime changes or new build; latest84c is not certified by L48"
+  ]
+}

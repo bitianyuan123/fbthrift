@@ -44,6 +44,142 @@ class SdkWorkflowTests(unittest.TestCase):
         return sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out',
                              order_policy='tool-default')
 
+    def focused_plan(self, observe=False):
+        return sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out',
+                             order_policy='tool-default', selected_case='send_bw', sample_resources=observe)
+
+    def test_focused_send_bw_is_original_three_cases_without_argv_change(self):
+        full, focused = self.default_order_plan(), self.focused_plan()
+        self.assertEqual(focused['cases'], [case for case in full['cases'] if case['case'] == 'send_bw'])
+        self.assertEqual([case['index'] for case in focused['cases']], [1, 11, 12])
+        self.assertEqual([case['repeat'] for case in focused['cases']], [0, 1, 2])
+        self.assertNotIn('resource_sampling', full)
+        self.assertNotIn('resource_sampling', focused)
+        self.assertEqual(self.focused_plan(True)['resource_sampling']['maximum_samples_per_endpoint'], 12)
+        for kwargs in ({'selected_case': 'read_bw'}, {'sample_resources': True},
+                       {'bind_check': True, 'selected_case': 'send_bw'}):
+            with self.assertRaises(ValueError):
+                sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out', **kwargs)
+
+    def test_focused_main_is_plan_only_and_reports_three_not18(self):
+        output = self.root / 'focused'
+        argv = ['--server-probe', str(self.paths[0]), '--client-probe', str(self.paths[1]),
+                '--peer', 'root@host', '--output', str(output), '--case', 'send_bw',
+                '--sample-resources', '--order-policy', 'tool-default']
+        with patch.object(sdk, 'execute_plan', side_effect=AssertionError('load attempted')), \
+             patch.object(sdk, 'emit') as emit:
+            self.assertEqual(sdk.main(argv), 0)
+        self.assertEqual(emit.call_args.args[0]['cases'], 1)
+        self.assertEqual(emit.call_args.args[0]['process_pairs'], 3)
+        self.assertIn('resource_sampling', emit.call_args.args[0])
+
+    def test_focused_execution_summarizes_only_selected_condition(self):
+        plan = self.focused_plan()
+        records = [self.finished_record(case) for case in plan['cases']]
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', side_effect=records) as execute, patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 0)
+        self.assertEqual(execute.call_count, 3)
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertEqual(saved['end']['expected'], 3)
+        self.assertEqual([r['case'] for r in saved['conditions']], ['send_bw'])
+
+    def test_resource_failure_stops_remaining_focused_runs_without_relabeling_workload(self):
+        plan = self.focused_plan(True)
+        record = self.finished_record(plan['cases'][0])
+        record['endpoints']['client']['resources'] = {'status': 'insufficient_samples', 'delta': None}
+        record['endpoints']['server'] = {'resources': {'status': 'insufficient_samples', 'delta': None}}
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', return_value=record) as execute, patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 2)
+        self.assertEqual(execute.call_count, 1)
+        self.assertEqual(record['status'], 'completed')
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertEqual(saved['end']['resource_status'], 'incomplete')
+
+    def test_resource_sampling_is_bounded_and_unsupported_does_not_invent_counts(self):
+        from test_sdk_resources import sample
+        for unsupported in (False, True):
+            with self.subTest(unsupported=unsupported):
+                output = self.root / str(unsupported); output.mkdir()
+                plan = self.focused_plan(True)
+                factory, created = self.fake_host()
+                original = factory.rpc
+                clock, counts = [1.0], {'server': 0, 'client': 0}
+                def rpc(host, op, **kwargs):
+                    if op == 'sdk_snapshot':
+                        self.assertLessEqual(kwargs['rpc_timeout'], 5)
+                        counts[host.role] += 1
+                        if unsupported:
+                            raise ValueError('unsupported operation')
+                        return sample(clock[0], int(clock[0] * 100))
+                    if op == 'poll' and host.started and clock[0] < 16:
+                        return {host.role: {'returncode': None}}
+                    return original(host, op, **kwargs)
+                factory.rpc = rpc
+                factory.read = lambda host, path, limit: (b'' if path.endswith('stderr') else
+                    b'bytes iterations BW peak[MB/sec] BW average[MB/sec] MsgRate[Mpps]\n64 10000 0 100 1\n')
+                with patch.object(sdk.time, 'monotonic', side_effect=lambda: clock[0]), \
+                     patch.object(sdk.time, 'sleep', side_effect=lambda delay: clock.__setitem__(0, clock[0] + delay)):
+                    result = sdk.execute_pair(plan, plan['cases'][0], output, factory)
+                self.assertEqual(result['status'], 'completed')
+                self.assertTrue(all(host.closed and host.stopped for host in created))
+                self.assertEqual(sdk.compact_run(result)['argv'], plan['cases'][0]['argv'])
+                for role in ('server', 'client'):
+                    self.assertEqual(counts[role], 1 if unsupported else 12)
+                    summary = result['endpoints'][role]['resources']
+                    self.assertEqual(summary['status'], 'insufficient_samples' if unsupported else 'valid')
+                    if unsupported:
+                        self.assertIsNone(summary['delta'])
+                        self.assertIn('unsupported operation', summary['errors'][0])
+                    saved = json.loads((output / '01-send_bw' / (role + '.resources.json')).read_text())
+                    self.assertEqual(len(saved['observations']), 0 if unsupported else 12)
+
+    def test_resource_artifact_failure_cannot_skip_cleanup_or_replace_workload_error(self):
+        for failed_load in (False, True):
+            for failure in ('save', 'summary'):
+                with self.subTest(failed_load=failed_load, failure=failure):
+                    output = self.root / (failure + str(failed_load)); output.mkdir()
+                    plan = self.focused_plan(True)
+                    factory, created = self.fake_host({'exit': failed_load})
+                    original_rpc = factory.rpc
+                    def rpc(host, op, **kwargs):
+                        if op == 'sdk_snapshot':
+                            return {'status': 'unavailable'}
+                        return original_rpc(host, op, **kwargs)
+                    factory.rpc = rpc
+                    factory.read = lambda host, path, limit: (b'' if path.endswith('stderr') else
+                        b'bytes iterations BW peak[MB/sec] BW average[MB/sec] MsgRate[Mpps]\n64 10000 0 100 1\n')
+                    real_dump, real_summary = sdk.dump_json, sdk.resource_summary
+                    def dump(path, value):
+                        if path.name.endswith('.resources.json'):
+                            self.assertTrue(all(host.closed and host.stopped for host in created))
+                            if failure == 'save': raise OSError('resource write failed')
+                        return real_dump(path, value)
+                    def summarize(*args):
+                        self.assertTrue(all(host.closed and host.stopped for host in created))
+                        if failure == 'summary': raise ValueError('resource summary failed')
+                        return real_summary(*args)
+                    with patch.object(sdk, 'dump_json', side_effect=dump), \
+                         patch.object(sdk, 'resource_summary', side_effect=summarize):
+                        result = sdk.execute_pair(plan, plan['cases'][0], output, factory)
+                    self.assertEqual(result['status'], 'failed' if failed_load else 'completed')
+                    self.assertTrue(all(host.closed and host.stopped for host in created))
+                    if failed_load:
+                        self.assertIn('perftest endpoint returned nonzero', result['error'])
+                    for role in ('server', 'client'):
+                        self.assertEqual(result['endpoints'][role]['resources']['status'],
+                                         'save_error' if failure == 'save' else 'summary_error')
+
+    def test_missing_endpoint_resources_prevents_focused_continuation(self):
+        plan = self.focused_plan(True)
+        record = self.finished_record(plan['cases'][0])
+        record['endpoints']['client']['resources'] = {'status': 'valid'}
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', return_value=record) as execute, patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 2)
+        self.assertEqual(execute.call_count, 1)
+
     def test_tool_default_changes_only_order_option_in_all_18_conditions(self):
         original, changed = self.plan(), self.default_order_plan()
         self.assertEqual(original['order_policy'], 'explicit-ol')

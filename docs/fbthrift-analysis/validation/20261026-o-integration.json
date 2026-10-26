@@ -1,0 +1,197 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "base_commit": "b7b8b6eaa521e7da968be6c34bfbe03642037c7b",
+  "status": "passed_local",
+  "scope": "First measured RPC baseline frozen, N readonly results and hotspot analysis, focused SDK SEND resource observation and current documentation",
+  "target": {
+    "accessed": false,
+    "latest_source": "tmp_log/20261026/1421-008",
+    "new_executions": 0,
+    "new_SDK_sampler_executed": false,
+    "new_CPP_changes": false,
+    "runtime_built_or_deployed": false
+  },
+  "validation": {
+    "lab_tests": {
+      "passed": 589,
+      "command": "python3 -B -m unittest discover -s tools/fbthrift-lab/tests -v",
+      "log": {
+        "path": "/tmp/fbthrift-o-full-tests.txt",
+        "bytes": 113350,
+        "sha256": "ce43c459b93744a8069a1300d7eb410ac20cc78e53d2a7e2a7debfdaf562f641"
+      }
+    },
+    "evidence_tests": {
+      "passed": 13,
+      "check": "passed",
+      "log": {
+        "path": "/tmp/fbthrift-o-evidence-tests.txt",
+        "bytes": 1750,
+        "sha256": "f88b63fc947379d495617b159ba731edebed2c0382b7e2ea63744b70735de252"
+      }
+    },
+    "baseline_v1": {
+      "check": "passed",
+      "runs": 48,
+      "conditions": 16,
+      "file": "docs/fbthrift-analysis/baselines/fbthrift-urma-rpc-v1.json",
+      "bytes": 649929,
+      "sha256": "c62c628f5d881cc1cc73fcf3b40cb585045a68c4730e4f5ea3fa058215670318"
+    },
+    "source_evidence_manifest_hashes": "verified",
+    "guide_syntax": {
+      "bash_blocks": 56,
+      "python_heredocs": 19,
+      "files": [
+        {
+          "path": "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md",
+          "bash_blocks": 53
+        },
+        {
+          "path": "docs/fbthrift-analysis/43-urma-performance-baseline.md",
+          "bash_blocks": 3
+        }
+      ],
+      "status": "passed_syntax_only_not_executed"
+    },
+    "documents": {
+      "local_links_checked": 1298,
+      "bad_links": [],
+      "external_workspace_references": 248,
+      "diagrams": 42,
+      "bad_diagrams": [],
+      "browser": {
+        "title": "fbthrift 架构与组件性能分析",
+        "headings": 678,
+        "diagrams": 42,
+        "documentWidth": 1600,
+        "viewportWidth": 1600,
+        "brokenAnchors": [],
+        "missingImages": 0,
+        "errors": []
+      }
+    },
+    "independent_review": "SDK ownership, bounded sampling, cleanup and missing-field semantics reviewed; performance identities, copy attribution and latency limits reviewed"
+  },
+  "related_manifests": [
+    "docs/fbthrift-analysis/validation/20261026-o-baseline-v1/manifest.json",
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/manifest.json"
+  ],
+  "source_sha256": {
+    "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md": {
+      "bytes": 138320,
+      "sha256": "1706bfe75afd5dbab6318991734eee6587985fbc8c9ee9a43d52908c19354a52"
+    },
+    "docs/fbthrift-analysis/26-current-flow-and-load-model.md": {
+      "bytes": 27887,
+      "sha256": "e9ff4b1b014bbd9c2004b13b42a05ec1b66bdd02d9493508191f019fea654897"
+    },
+    "docs/fbthrift-analysis/43-urma-performance-baseline.md": {
+      "bytes": 20004,
+      "sha256": "360c513668b599e3f6900547e76653d930c71557c0b8e65fed4ad57a877f3af3"
+    },
+    "docs/fbthrift-analysis/44-20261026-l-baseline-results.md": {
+      "bytes": 15228,
+      "sha256": "759338439877de60bc4a72602b8364f5da50d788e55f20a97a3e6575caf761c5"
+    },
+    "docs/fbthrift-analysis/47-20261026-n-baseline-and-readout.md": {
+      "bytes": 8205,
+      "sha256": "a88d4e119fa627c84c6a39da00cb1186401ea19deb7ac595204bd07d650ae98b"
+    },
+    "docs/fbthrift-analysis/48-20261026-baseline-v1-and-bottlenecks.md": {
+      "bytes": 13076,
+      "sha256": "8297182274600e8839326141482de9165b65b1f641c11cf56854b96ba27bc74d"
+    },
+    "docs/fbthrift-analysis/CURRENT_STATE.md": {
+      "bytes": 21371,
+      "sha256": "cc852885b0df4d6c5dcb18d138ecc6092476ff515e1fe73044cdaa7cc2e99618"
+    },
+    "docs/fbthrift-analysis/README.md": {
+      "bytes": 27136,
+      "sha256": "d1f00ee431fb910f1dfaad9ed113422f27bb17ea7ff2bf3619aa04873e95601b"
+    },
+    "docs/fbthrift-analysis/baselines/fbthrift-urma-rpc-v1.json": {
+      "bytes": 649929,
+      "sha256": "c62c628f5d881cc1cc73fcf3b40cb585045a68c4730e4f5ea3fa058215670318"
+    },
+    "docs/fbthrift-analysis/build_report.py": {
+      "bytes": 17024,
+      "sha256": "1931ec271fe617091f6fad7cfc141e6e9a3b19a7550aa4623f7c7273f047cef9"
+    },
+    "docs/fbthrift-analysis/engineering-status.json": {
+      "bytes": 236894,
+      "sha256": "c58955e39f7f6eed5a11901becbb72d5a32698dea7cf03ccd0afe33fe9fa9e7b"
+    },
+    "docs/fbthrift-analysis/evidence/20261026-o-readout-results.json": {
+      "bytes": 241869,
+      "sha256": "2effdab8971fd85069e2ac1f9551fed9bebb46945ecae0ff215543321f40bd72"
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-baseline-v1/README.md": {
+      "bytes": 2471,
+      "sha256": "691e3ace286fb48128726bdfadba655b1c167c3b93ac1fc5b34185a0d7bc5706"
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-baseline-v1/manifest.json": {
+      "bytes": 1726,
+      "sha256": "44f48d7367be92d146360914520d2f6f4c03c587cd8cdc43c08efac68ebf983d"
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/README.md": {
+      "bytes": 2480,
+      "sha256": "0b5d3fe3d684d7e8ea0cfbfc71699854ddcf947df26374d6cac8e3bd8bd8dd7c"
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/analyze.py": {
+      "bytes": 18223,
+      "sha256": "186de18b0b3cb800a224866ec85703642ecb59a4e39d158bb5f439588c1c3f6c"
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/manifest.json": {
+      "bytes": 1667,
+      "sha256": "3103a25edef3bee14ae1eb8e41aaa6d89e3e61df1951c9ea8593882980fb94b7"
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/test-output.txt": {
+      "bytes": 1750,
+      "sha256": "0c97ca60f0716ad1ed78a6bd944d1d5a4de35f865c8c125bc1f4916fc356ba30"
+    },
+    "docs/fbthrift-analysis/validation/20261026-o-readout-results/test_analysis.py": {
+      "bytes": 6531,
+      "sha256": "2634928755f50e9de0d73571e4095937231ceb59227487cee351ad9e504c4876"
+    },
+    "tools/fbthrift-lab/README.md": {
+      "bytes": 43110,
+      "sha256": "30bf72da2efb3412fffea4d0922e0eb470f00e56c1b894c6a01aeafcd2fb0256"
+    },
+    "tools/fbthrift-lab/baseline_v1.py": {
+      "bytes": 20250,
+      "sha256": "c5b74014395f8b30f27693d085879667a46c558ecd80ad031f7951d47f32f19e"
+    },
+    "tools/fbthrift-lab/host_agent.py": {
+      "bytes": 39340,
+      "sha256": "812c1a31d678a70f2d2806169952569b258fd0a5bc9a2d951b8eeb8df8224dcf"
+    },
+    "tools/fbthrift-lab/sdk_resources.py": {
+      "bytes": 8724,
+      "sha256": "1e53326e41fe29998fc283d80c4b23a4e18b43cfe4aac1215eb7322bdd21da89"
+    },
+    "tools/fbthrift-lab/tests/test_baseline_v1.py": {
+      "bytes": 8648,
+      "sha256": "2c03e44cd2a05d1d5c86498d2eab8a936ff3f88354a9b7bb0aab17ad49320145"
+    },
+    "tools/fbthrift-lab/tests/test_sdk_resources.py": {
+      "bytes": 5588,
+      "sha256": "65718033fd803b49cb45f7e68dedeb84775da72149c5632f2a847a7d1ba32e03"
+    },
+    "tools/fbthrift-lab/tests/test_urma_perftest_workflow.py": {
+      "bytes": 49537,
+      "sha256": "8dbf8250000ef7862b7769fd10cacecd872733e9472ebf30a0deeea91427ab3c"
+    },
+    "tools/fbthrift-lab/urma_perftest_workflow.py": {
+      "bytes": 37448,
+      "sha256": "ad23983e49c982727ec111a9077856ad0b901eaca8840831f0dcebf420fa3b79"
+    }
+  },
+  "limits": [
+    "RPC v1 certifies the historical measured L6dec contract, not latest84c/current source",
+    "N record one run per pool arm; no exact additive request latency decomposition",
+    "SDK SEND64 variance unresolved; targeted3 tool locally tested but not run on hardware",
+    "Core standardized dual-host benchmark and true multi-source scatter-gather remain separate undelivered features"
+  ]
+}

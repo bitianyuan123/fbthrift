@@ -21,6 +21,7 @@ import uuid
 
 from collect import dump_json
 from run import Host
+from sdk_resources import summarize as resource_summary
 from urma_baseline_probe import baseline_cli_features, version_features
 
 HERE = Path(__file__).resolve().parent
@@ -88,11 +89,15 @@ def load_probe(path):
 
 
 def make_plan(server_probe, client_probe, peer, server_address, output, port=22115, bind_check=False,
-              order_policy='explicit-ol'):
+              order_policy='explicit-ol', selected_case=None, sample_resources=False):
     if order_policy not in ('explicit-ol', 'tool-default'):
         raise ValueError('order policy must be explicit-ol or tool-default')
     if bind_check and order_policy != 'explicit-ol':
         raise ValueError('bind check has fixed diagnostic variants; do not combine it with tool-default')
+    if selected_case not in (None, 'send_bw') or (bind_check and selected_case is not None):
+        raise ValueError('focused selection supports send_bw only and cannot combine with bind check')
+    if sample_resources and selected_case != 'send_bw':
+        raise ValueError('resource observations require explicit --case send_bw')
     if not peer or peer.startswith('-') or any(c.isspace() for c in peer):
         raise ValueError('peer must be one SSH destination')
     ipaddress.IPv4Address(server_address)
@@ -187,6 +192,20 @@ def make_plan(server_probe, client_probe, peer, server_address, output, port=221
     if bind_check or order_policy == 'tool-default':
         plan['lifetime_scope'] += (' Failed endpoints also request one owned-child journal read '
                                   '(5s command budget, 10s control RPC budget) after both children stop.')
+    if selected_case:
+        plan['cases'] = [case for case in plan['cases'] if case['case'] == selected_case]
+        plan['selected_case'] = selected_case
+        plan['scope'] = ('Exactly3 send_bw64 process pairs from the original18; original case indices, '
+                         'ports, argv, affinity, NUMA, queue and order policy preserved. '
+                         'No parameter scan, automatic retry, SDK/driver change or RPC rerun. '
+                         'Stop after the first execution failure; original tool units retained.')
+    if sample_resources:
+        plan['resource_sampling'] = {'mode': 'owned-proc', 'interval_seconds': 1.0,
+            'maximum_samples_per_endpoint': 12, 'rpc_timeout_seconds': 5.0,
+            'scope': 'Bounded read-only observations across the child lifetime, not exact tool measurement window; '
+                     'no perf/BPF, global host trace or CPU/operation normalization.'}
+        plan['lifetime_scope'] += (' Resource observations share the existing90s pair deadline, '
+                                  'at most12 RPCs per endpoint, at most5s each and no post-deadline sampling.')
     return plan
 
 
@@ -253,9 +272,14 @@ def execute_pair(plan, case, output, host_factory=Host):
     record = {'event': 'sdk_bind_run' if plan['kind'] == 'urma_sdk_bind_check' else 'sdk_run',
               **case, 'status': 'starting', 'endpoints': {},
               'scope': 'Process completion plus a client result table, not independent data-integrity certification'}
+    if plan.get('selected_case'):
+        record['selected_case'] = plan['selected_case']
     hosts = {}
     token = uuid.uuid4().hex
     started = None
+    resource_samples = {role: [] for role in ('server', 'client')}
+    resource_errors = {role: [] for role in ('server', 'client')}
+    sampling = plan.get('resource_sampling')
     collect_failure_journal = (plan['kind'] == 'urma_sdk_bind_check' or
                                plan.get('order_policy') == 'tool-default')
     try:
@@ -291,7 +315,21 @@ def execute_pair(plan, case, output, host_factory=Host):
             time.sleep(min(0.05, max(0, ready_deadline - time.monotonic())))
         rpc_before_deadline(hosts['client'], deadline, 'execution', 'start',
                             role='client', argv=case['argv']['client'])
+        next_sample = time.monotonic()
         while True:
+            if sampling and time.monotonic() >= next_sample:
+                for role, host in hosts.items():
+                    if (not resource_errors[role] and
+                            len(resource_samples[role]) < sampling['maximum_samples_per_endpoint']):
+                        try:
+                            observation = rpc_before_deadline(host, deadline, 'resource observation',
+                                                             'sdk_snapshot', role=role)
+                            resource_samples[role].append(observation)
+                            if observation.get('status') not in ('valid', 'process_exited', 'process_exited_during_snapshot'):
+                                resource_errors[role].append('snapshot_' + str(observation.get('status', 'unknown')))
+                        except Exception as error:
+                            resource_errors[role].append((type(error).__name__ + ': ' + str(error))[:256])
+                next_sample = time.monotonic() + sampling['interval_seconds']
             states = {r: rpc_before_deadline(h, deadline, 'execution', 'poll')[r]
                       for r, h in hosts.items()}
             if any(v['returncode'] not in (None, 0) for v in states.values()):
@@ -374,6 +412,24 @@ def execute_pair(plan, case, output, host_factory=Host):
             record['status'] = 'failed'
         elif record['endpoints'].get('client', {}).get('table', {}).get('status') != 'valid':
             record.update(status='failed', error='client result table missing or ambiguous; raw output retained')
+        # Artifact failures must never bypass owned-child stop/close above or
+        # replace a primary workload error. Sampling has its own status.
+        if sampling:
+            for role in ('server', 'client'):
+                endpoint = record['endpoints'].setdefault(role, {})
+                observations = {'contract': sampling, 'observations': resource_samples[role],
+                                'errors': resource_errors[role]}
+                try:
+                    endpoint['resources'] = resource_summary(resource_samples[role], resource_errors[role])
+                except Exception as error:
+                    endpoint['resources'] = {'status': 'summary_error', 'delta': None,
+                        'error': (type(error).__name__ + ': ' + str(error))[:256]}
+                try:
+                    dump_json(directory / (role + '.resources.json'), observations)
+                    endpoint['resources']['saved_file'] = role + '.resources.json'
+                except Exception as error:
+                    endpoint['resources'].update(status='save_error',
+                        save_error=(type(error).__name__ + ': ' + str(error))[:256])
         record['failure_stage'] = (None if record['status'] == 'completed' else
             'bind_jetty' if any(endpoint.get('failure_evidence', {}).get('stage') == 'bind_jetty'
                                 for endpoint in record['endpoints'].values()) else 'unknown')
@@ -384,7 +440,7 @@ def execute_pair(plan, case, output, host_factory=Host):
 def compact_run(record):
     result = {key: value for key, value in record.items() if key not in ('argv', 'endpoints')}
     result['endpoints'] = {}
-    if record.get('variant'):
+    if record.get('variant') or record.get('selected_case'):
         result['argv'] = record['argv']
     for role, source in record['endpoints'].items():
         entry = {k: v for k, v in source.items() if k not in ('stdout', 'stderr')}
@@ -402,9 +458,11 @@ def compact_run(record):
     return result
 
 
-def summaries(records, planned_order_policy=None):
+def summaries(records, planned_order_policy=None, selected_case=None):
     result = []
     for name, size, _ in CASES:
+        if selected_case is not None and name != selected_case:
+            continue
         runs = [r for r in records if r['case'] == name and r['status'] == 'completed' and not r.get('variant')]
         tables = [r['endpoints']['client']['table']['tables'][0] for r in runs]
         headers = {tuple(r['header'].split()) for r in tables}
@@ -463,7 +521,7 @@ def execute_plan(plan, output):
         raise ValueError('RPC runner active; wait before using shared test resources')
     records = []
     bind_check = plan['kind'] == 'urma_sdk_bind_check'
-    expected = 3 if bind_check else 18
+    expected = len(plan['cases'])
     try:
         for case in plan['cases']:
             emit({'event': 'sdk_bind_begin' if bind_check else 'sdk_begin',
@@ -478,8 +536,15 @@ def execute_plan(plan, output):
             emit(compact_run(record))
             if record['status'] != 'completed':
                 break
+            if plan.get('resource_sampling') and any(
+                    record.get('endpoints', {}).get(role, {}).get('resources', {}).get('status')
+                    not in ('valid', 'partial') for role in ('server', 'client')):
+                # A completed workload does not make a failed observation
+                # usable. Do not run another pair after unsupported sampling.
+                break
     finally:
-        summary = bind_summaries(plan, records) if bind_check else summaries(records, plan['order_policy'])
+        summary = bind_summaries(plan, records) if bind_check else summaries(
+            records, plan['order_policy'], plan.get('selected_case'))
         for row in summary:
             emit(row)
         valid_summary_status = 'completed' if bind_check else 'valid'
@@ -496,9 +561,16 @@ def execute_plan(plan, output):
                   'scope': ('No automatic 18-pair baseline or baseline configuration change; '
                             'remaining variants stay unexecuted after failure.' if bind_check else
                             'No automatic rerun or RPC profiling; remaining cases stay unexecuted after failure')}
+        if plan.get('selected_case'):
+            result['selected_case'] = plan['selected_case']
+        if plan.get('resource_sampling'):
+            result['resource_status'] = ('valid' if len(records) == expected and all(
+                record.get('endpoints', {}).get(role, {}).get('resources', {}).get('status') == 'valid'
+                for record in records for role in ('server', 'client')) else 'incomplete')
+            result['resource_scope'] = plan['resource_sampling']['scope']
         dump_json(output / 'summary.json', {'end': result, 'conditions': summary})
         emit(result)
-    return 0 if result['status'] == 'completed' else 2
+    return 0 if result['status'] == 'completed' and result.get('resource_status', 'valid') == 'valid' else 2
 
 
 def main(argv=None):
@@ -514,19 +586,26 @@ def main(argv=None):
                         help='Plan at most three gated bind diagnostics; never continue to the 18-pair baseline')
     parser.add_argument('--order-policy', choices=('explicit-ol', 'tool-default'), default='explicit-ol',
                         help='Explicit OL preserves the original baseline; tool-default omits only --order_type 3')
+    parser.add_argument('--case', choices=('send_bw',), dest='selected_case',
+                        help='Run only the three original SEND64 bandwidth cases; no new configuration')
+    parser.add_argument('--sample-resources', action='store_true',
+                        help='With --case send_bw, observe owned-process CPU/scheduling/placement at most12 times per endpoint')
     args = parser.parse_args(argv)
     plan = make_plan(args.server_probe, args.client_probe, args.peer, args.server_address,
-                     args.output, args.base_port, bind_check=args.bind_check, order_policy=args.order_policy)
+                     args.output, args.base_port, bind_check=args.bind_check, order_policy=args.order_policy,
+                     selected_case=args.selected_case, sample_resources=args.sample_resources)
     output = args.output.resolve()
     if output.exists():
         raise ValueError('output must be new; never overwrite or resume unknown partial runs')
     output.mkdir(parents=True)
     dump_json(output / 'plan.json', plan)
     emit({'event': 'sdk_bind_plan' if args.bind_check else 'sdk_plan', 'output': str(output),
-          'cases': 3 if args.bind_check else 6, 'process_pairs': len(plan['cases']),
+          'cases': 3 if args.bind_check else len({case['case'] for case in plan['cases']}),
+          'process_pairs': len(plan['cases']),
           'order_policy': plan['order_policy'], 'order_contract': plan['order_contract'],
           'execute': args.execute, 'probes': plan['probes'], 'scope': plan['scope'],
-          'lifetime_scope': plan['lifetime_scope']})
+          'lifetime_scope': plan['lifetime_scope'],
+          **({'resource_sampling': plan['resource_sampling']} if args.sample_resources else {})})
     if not args.execute:
         return 0
     signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))

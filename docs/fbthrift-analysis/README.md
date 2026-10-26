@@ -1,10 +1,11 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-26 N采集完成，当前只补打印：** [1403分析47](47-20261026-n-baseline-and-readout.md)确认SDK18/18与TCP2/2 record完成。
-大块READ/WRITE原语带宽重复性较好，SEND64吞吐三次相差10.71倍；TCP四端解码约1秒/端，
-业务指标与热点因打印器选择/预算问题尚未回传。执行[19.N.2](19-performance-diagnostics-workflow.md#n-readout)，
-只读补已有结果，不重跑N.0/N.1或全景。此前[分析46](46-20261026-m-results-and-order.md)的M31功能+12control结论保留：
-callback未命中，默认关闭；TCP池缺页下降99.909%，CPU/QPS未有稳定收益，默认仍关闭。
+**2026-10-26 RPC v1已冻结：** [综合分析48](48-20261026-baseline-v1-and-bottlenecks.md)与
+[基线文件](baselines/fbthrift-urma-rpc-v1.json)固定L同批16条件×3次及制品/窗口；6dec的已测参考与最新源码分开。
+1421已补齐N的TCP业务/热点和SDK三次配置：TCP主要成本落在内核复制/收发，TX池无稳定CPU/QPS收益；
+SDK SEND64相同配置吞吐仍波动10.71倍。[当前指南19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)
+只做离线基线校验并选做三次SDK资源诊断，不重跑全景、RPC或N补打印。SDK波动和未交付的Core规范bench
+单独记录，不阻挡使用RPC参考；[M](46-20261026-m-results-and-order.md)/[N](47-20261026-n-baseline-and-readout.md)保留原始历史。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 
@@ -15,7 +16,7 @@ callback未命中，默认关闭；TCP池缺页下降99.909%，CPU/QPS未有稳�
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
 1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
-2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；K也已完成，当前下一项为19.N；旧J/K/L/M命令只供复现。
+2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；K也已完成，当前下一项为19.O；旧J/K/L/M/N命令只供复现。
 3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
 5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。

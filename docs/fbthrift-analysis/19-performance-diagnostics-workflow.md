@@ -1,15 +1,80 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26：1403已完成SDK18项和TCP两次record，当前只补打印已有结果。**
-[结果47](47-20261026-n-baseline-and-readout.md)记录原语成绩、SEND吞吐波动和两个打印缺陷。
-record四端解码均成功，约1秒/端；当前缺少业务指标与热点正文，先执行N.2。
-不重复N.0/N.1、M功能/control、L48次或全景采集，暂不追加BPF。
+**2026-10-26：1421补打印已齐，首版RPC参考基线已冻结。**
+[结果48](48-20261026-baseline-v1-and-bottlenecks.md)综合L/K/M/N的性能、线程、时延和热点。
+TCP剩余CPU主要落在内核复制/检查/收发路径，TX池没有稳定业务收益；SDK SEND三次配置已一致，吞吐波动尚未归因。
+当前O只校验基线并选做三次SDK SEND资源诊断，不重复N补打印、RPC功能、L48或全景；不追加TCP BPF。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
+<a id="o-baseline-v1"></a>
+## O. 当前操作：基线校验与三次SEND定点诊断
+
+[RPC v1](baselines/fbthrift-urma-rpc-v1.json)已包含L完整48次、合同、制品、窗口、范围与同批TCP比较，
+K调优与SDK N参考独立保存。它是6dec制品的已测参考，不是最新源码的性能验收。
+三次SDK诊断用于解释小包原语波动，不阻挡使用RPC v1。没有新RPC负载、编译或部署需求。
+
+以下在server1执行；仅准备阶段更新工具，采集阶段使用已有SDK和相同参数。
+如果当前不安排SDK诊断，只执行`python3 -B tools/fbthrift-lab/baseline_v1.py --check`即可离线校验。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_O_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('RPC采集仍在执行，等结束且资源空闲后再测试')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK测试仍在执行，等结束后再测试')
+PY_O_IDLE
+  git pull --ff-only
+  python3 -B tools/fbthrift-lab/baseline_v1.py --check
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_O_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-o-send-XXXXXXXX)
+  printf '%s\n' "$LAB_O_ROOT" > .fbthrift-lab-results/latest-urma-o-send.txt
+  printf 'URMA_O_SEND=%s\n' "$LAB_O_ROOT"
+  LAB_O_PROBE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/readout-Y3d4WCcr
+  python3 -B tools/fbthrift-lab/urma_perftest_workflow.py \
+    --server-probe "$LAB_O_PROBE/server-probe.json" \
+    --client-probe "$LAB_O_PROBE/client-probe.json" \
+    --peer "$LAB_PEER" --server-address 76.53.151.39 \
+    --case send_bw --sample-resources --order-policy tool-default \
+    --output "$LAB_O_ROOT/run" --execute
+)
+```
+
+**测什么：** 只取原18项中的SEND64三次，保留原case index、端口、CPU集合、NUMA、inline0、队列、
+post16/signal16与默认order。没有固定单核或新批量参数，也不启动perf/BPF。
+每端最多12次、约1秒间隔读取本次拥有的进程；输出CPU时间/近似用核、缺页、主线程调度等待/切换、
+采样时CPU、允许CPU集合和NUMA映射页数。原始资源记录留在本次目录，终端只回传有界汇总。
+调度字段来自主线程，不能冒充所有线程；采样点CPU不能证明两次读取之间没有迁移。
+
+**寿命与退出：** 最多3对SDK进程，`-D 10`仍沿用工具原来的阶段划分；约30秒名义测试参数，
+不是整个脚本的硬时限。每对启动/监听/执行90秒预算，采样RPC共享此预算，每次最多5秒；
+身份采集、停止和结果读取另有期限。首个执行失败即停；采样不支持或不可用时停止继续采样实验，
+保留负载退出与资源覆盖的独立状态，不隐式退化成新的完整18项。缺失字段打印null，不补零。
+`resource_status=valid`只说明核心CPU观察窗可计算；可选调度、频率、NUMA字段可能仍缺失，
+须同时检查`unsupported_or_partial_files`，不据此认定全部系统字段齐全。
+
+资源读取的端内单调窗口跨越进程运行阶段，未与工具内部有效测量窗精确对齐；
+不能拿CPU秒除以工具iterations当CPU/operation。采样也可能扰动结果，本轮只用于定位稳定性线索。
+直接回传这段终端，不再重印N/L/M旧结果。成功也不自动扩展参数矩阵或修改全局设置。
+
+后续按结果分流：CPU调度等待或实际落核明显不同，则只验证该因素；字段缺失则修复该字段；
+CPU证据不能解释差异时，再选一个低/高吞吐条件补设备侧或post/CQ证据，不连续盲跑完整矩阵。
+RPC前沿方向可同时以v1作为版本化参考，真正评估新实现时另做同版单变量对照。
+
 <a id="n-next"></a>
 <a id="n-readout"></a>
-## N.2 当前操作：只读补打印SDK配置与TCP两次record
+## N.2 历史只读补打印：1421已完成，无需再次执行
 
 `1403-007`的SDK18/18和TCP2/2均完成。业务摘要错误地只选control，单个完整run展开后的热点记录超过64KiB余量，
 因此`baseline_end.complete=false`、`profile_end.next_offset=0`；不是负载或解码失败。
@@ -72,8 +137,8 @@ SDK只选三个SEND_BW的argv、原stdout及哈希校验，正文上限32KiB；�
 若某个热点run仍因预算放不下，保留其offset，仅将该条只读命令的`--max-bytes`改为131072。
 SDK同理按其next_offset续读。任何打印缺口都不要通过重跑N.0/N.1解决。
 
-补打印后再决定是否需要两次TCP BPF。SDK READ/WRITE的大块参考已获得；SEND64吞吐10.71倍波动尚未归因，
-先核对三次实际配置，后续只做SEND定点重复及同窗CPU/调度诊断，不重复整套18项。
+1421已完成本节：目前不追加TCP BPF，SDK三次实际配置已核对一致。后续按O只做SEND定点资源诊断，
+不重复整套18项；SDK READ/WRITE的大块参考保留。
 
 ## N.0 / N.1 历史执行步骤：1403已完成
 

@@ -450,6 +450,18 @@ class Agent:
                 else:
                     result[role] = {"status": "process_exited", "returncode": poll_child(item)}
             return {"processes": result, "host": host_snapshot()}
+        if op == "sdk_snapshot":
+            from sdk_resources import snapshot
+            item = self.children[request['role']]
+            pid = item['process'].pid
+            if poll_child(item) is not None:
+                return {'status': 'process_exited', 'returncode': poll_child(item)}
+            if item['start_ticks'] is None or process_start(pid) != item['start_ticks']:
+                return {'status': 'identity_mismatch'}
+            value = snapshot(pid, item['start_ticks'])
+            if poll_child(item) is not None or process_start(pid) != item['start_ticks']:
+                return {'status': 'process_exited_during_snapshot'}
+            return value
         if op == "stop":
             return self.stop(request["role"], request.get("grace_seconds", 3))
         if op == "read":

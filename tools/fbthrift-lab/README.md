@@ -2,19 +2,20 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-1403已完成SDK18项、TCP池两次record及四端解码。当前按
-[指南19.N.2](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#n-readout)
-只读补SEND三次实际配置、TCP采样运行的业务指标与热点；不重建、不重跑、不重新解码。
-SEND64吞吐波动10.71倍；profile指标和热点缺口补齐前不追加全景或BPF。
-
+1421补打印已齐，RPC v1固定L48次及其制品/负载合同。
+[当前19.O](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#o-baseline-v1)
+只做离线校验并选做SDK SEND64三次资源诊断，不重建RPC、不重跑N或全景。
+SDK相同配置吞吐仍波动10.71倍；TCP定点热点已足够判断TX池未改善主要内核收发成本。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
+| `baseline_v1.py --check` | 离线复算L48次，核验原件/负载/制品并比较冻结JSON；`--write`显式重新生成 | 否 |
 | `saved_supplement.py WORKFLOW` | 原workflow中54池实验的数值、首control双端IRQ原因；终端输出，原件不改 | 否 |
 | `focused_workflow.py WORKFLOW --print-existing --layers perf-record` | 选定hotpath/large/iobuf条件，展开已存Top符号、标明省略 | 否 |
 | `focused_workflow.py WORKFLOW --output NEW_DIR` | 精确复用已保存计划，校验业务argv/env/绑核/时间窗；生成新计划与预算 | 默认否；加`--execute`才串行执行/分析/打印 |
 | `urma_baseline_probe.py --device bonding_dev_0` | 已安装原语工具的版本、hash、帮助声明和有限sysfs；命令列表不等于选项帮助 | 否；顶层被明确拒绝后可查询固定send_lat help/version，最多4个子命令各5秒 |
 | `urma_perftest_workflow.py --server-probe JSON --client-probe JSON --peer HOST --output NEW_DIR` | 六原语条件×3；旧probe复核、工具哈希、owned PID、期限与原始表格；首失败停止 | 默认仅计划；`--order-policy tool-default --execute`运行新合同18对；旧explicit-ol暂停 |
+| 同一工具加`--case send_bw --sample-resources --order-policy tool-default` | 只保留原SEND64三次，owned PID轻量资源观察；有界汇总与覆盖状态 | 默认仅计划；`--execute`运行3对，最多12次资源快照/端 |
 | 同一工具加`--bind-check` | 最小配置→仅order3→原配置，各1对；首失败停止，保留argv/输出及本次退出PID journal | 默认仅计划；1250已完成定位，此入口留作复现 |
 | `urma_perftest_terminal.py SDK_RUN --case send_bw --max-bytes 32768` | 最多3次保存的plan/run argv、实际stdout、哈希与缺项；next_offset续页 | 否；不调用SSH、工具或解码 |
 | `tuning_plans.py CONTROL_PLAN --kind callback-batch` / `--kind tcp-tx-pool` | 各一负载、两策略×3；保存新workflow并打印有限baseline | 默认仅计划，须`--output NEW_DIR`；`--execute`运行各6对 |
@@ -583,4 +584,4 @@ I的六项双端资源验收通过，收尾等待降到30.5–46.3ms；两项tim
 `profile_end.next_offset`非null时仅用`profile_terminal.py`续页，首run超预算可扩大只读页预算；
 不因打印不全重跑。`tuning_end.status`只记录执行，另有`reporting_status`和`terminal_progress`记录打印结果，
 有剩余run即reporting_status=incomplete。`page_complete`不保证所有运行热点已打印，需看remaining_runs。
-N已完成采样，当前只读命令见[19.N.2](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#n-readout)。
+N采样及1421只读补打印均完成；历史命令保留，当前操作见[19.O](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#o-baseline-v1)。

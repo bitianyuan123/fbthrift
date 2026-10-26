@@ -1,0 +1,18 @@
+test_capture_mismatch_is_rejected (test_analysis.ReadoutEvidenceTest.test_capture_mismatch_is_rejected) ... ok
+test_leaf_lower_bounds_do_not_sum_children (test_analysis.ReadoutEvidenceTest.test_leaf_lower_bounds_do_not_sum_children) ... ok
+test_minor_fault_normalization_uses_measure_success (test_analysis.ReadoutEvidenceTest.test_minor_fault_normalization_uses_measure_success) ... ok
+test_omissions_are_explicit (test_analysis.ReadoutEvidenceTest.test_omissions_are_explicit) ... ok
+test_partial_business_readout_is_rejected (test_analysis.ReadoutEvidenceTest.test_partial_business_readout_is_rejected) ... ok
+test_partial_profile_page_is_rejected (test_analysis.ReadoutEvidenceTest.test_partial_profile_page_is_rejected) ... ok
+test_pool_performance_not_claimed_to_improve (test_analysis.ReadoutEvidenceTest.test_pool_performance_not_claimed_to_improve) ... ok
+test_replay_complete_and_no_new_execution (test_analysis.ReadoutEvidenceTest.test_replay_complete_and_no_new_execution) ... ok
+test_requested_argv_change_is_not_treated_as_identical (test_analysis.ReadoutEvidenceTest.test_requested_argv_change_is_not_treated_as_identical) ... ok
+test_sdk_configuration_is_same_not_effective_core_proof (test_analysis.ReadoutEvidenceTest.test_sdk_configuration_is_same_not_effective_core_proof) ... ok
+test_source_binary_and_boot_match_m (test_analysis.ReadoutEvidenceTest.test_source_binary_and_boot_match_m) ... ok
+test_stdout_corruption_is_rejected (test_analysis.ReadoutEvidenceTest.test_stdout_corruption_is_rejected) ... ok
+test_truncated_source_table_is_rejected (test_analysis.ReadoutEvidenceTest.test_truncated_source_table_is_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 13 tests in 0.040s
+
+OK

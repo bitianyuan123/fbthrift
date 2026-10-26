@@ -2,13 +2,13 @@
 
 核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002及1040-003终端；1040只是读取原件后完整打印，没有另行启动负载。
 
-**1403已完成tool-default原语18项；当前不再运行矩阵。** inline0/原队列首项及六条件×3次全部完成，
-[结果47](47-20261026-n-baseline-and-readout.md)与[SDK证据](evidence/20261026-n-sdk-results.json)记录原始单位。
-SEND64 t_avg中位1.80µs，READ/WRITE64KiB为3.67/2.87µs；大块带宽重复性较好，
-SEND64吞吐最大/最小10.71倍，不能把其中位认定为稳定基线。
-[19.N.2](19-performance-diagnostics-workflow.md#n-readout)只读补SEND三次配置以及已完成的TCP两次record。
-1250显式order3的bind故障仍保留；实际默认order未知，不与RPC Native OL混算。
-L48次、M31功能+12control已齐；Core规范双机benchmark仍未交付。
+**1421已补齐N，RPC v1冻结完成。** [综合分析48](48-20261026-baseline-v1-and-bottlenecks.md)与
+[冻结文件](baselines/fbthrift-urma-rpc-v1.json)固定L完整48次；K调优、M/N诊断及SDK分别记账。
+N的tool-default原语18项完成，SEND64 t_avg中位1.80µs，READ/WRITE64KiB为3.67/2.87µs；
+大块带宽重复性较好。SEND64三次argv/实际配置一致，吞吐仍相差10.71倍，不能冻结为稳定小包容量。
+当前[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)只选做原参数SEND三次资源诊断；
+不重跑SDK18项、RPC48项或TCP record。1250显式order3的bind故障仍保留；实际默认order未知。
+Core规范双机benchmark尚未交付，RPC v1不是三层全部完成的声明。
 
 ## 1. 能直接复用什么
 
@@ -150,8 +150,9 @@ Redis的现成L1可复用**测试合同与runner设计**。其真实源接口`--
 当前只读探针、RPC runner/紧凑打印器以及SDK18对自动编排器均已交付；1106选项核对已完成，
 [本轮30项探针与8项证据回归](validation/20261026-m-probe/README.md)保留版本不支持的准确解释。
 SDK order诊断已在1250完成，Core规范双机benchmark尚未交付。L48次、M.1的31功能+12control及终端已齐；
-当前按[19.N](19-performance-diagnostics-workflow.md#n-next)显式执行tool-default原语合同，另做TCP定点record。
-不重跑已完成的M.1/L或全景profile。
+N原语18项及TCP两次record、1421补打印均已完成。当前[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)
+离线核验RPC v1，并选做原参数SEND_BW三次资源诊断；新增工具`--case send_bw --sample-resources`，
+不重跑M/L/N或全景profile。资源观察窗不等于原语有效测量窗，不能换算CPU/operation。
 
 后续完整入口的设计仍为：`inventory → 原语功能与六条件control → 已实现的Core对照 → RPC固定control → summary`。这不是要求将已经完成的L轮从头重跑；各层独立保留身份与执行状态。未实现的层输出`not_implemented`；能力不匹配输出`unsupported/unknown`；失败保存原件并停止真正依赖该结果的步骤，不补零；SDK建链失败不应阻断独立RPC功能验证。对每个实验重复记录身份与有效窗口即可，不每轮重印完整help/系统清单。
 
