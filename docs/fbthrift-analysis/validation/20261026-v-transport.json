@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "passed_local_release_ASan_UBSan_target_pending",
+  "base_commit": "8f715a38a1a3fcfc4aa97a893fb22c64ad0679d0",
+  "source_sha256": {
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "bac3fa1e31456849968230c38eab46a236492c52916bf2938b167ce0d2268d64",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "af4484b6311efdc3e7a33dfc0c3907b466ad1965dcce3d609ebb46112a453d88"
+  },
+  "target_evidence": "../../../tmp_log/20261026/2230-015",
+  "change": "SharedPollTimer defers physical arm until runAfterLoop; canceled temporary deadlines need no syscall and already elapsed new deadlines use existing next-turn bounded dispatch. Existing armed deadline retained; private timer and polling parameters unchanged.",
+  "abi": "No public header/layout change; standalone Core SDK remains 0.2.0/ABI2.",
+  "tests": {
+    "release": {
+      "status": "passed",
+      "scenario_calls": 41,
+      "log": "20261026-v-transport/release-test.log"
+    },
+    "asan_ubsan": {
+      "status": "passed",
+      "scenario_calls": 41,
+      "log": "20261026-v-transport/asan-ubsan-test.log"
+    },
+    "baseline_immediate_arm_with_new_tests": {
+      "status": "expected_failure_detected",
+      "returncode": -6,
+      "assertion": "timerArms(*pair) == 0",
+      "summary": "20261026-v-transport/baseline-rejection-summary.json"
+    }
+  },
+  "correctness": [
+    "schedulePollTimer is called from owner drive; drive entry points are EventBase loop/fd callbacks. runAfterLoop does not have to wake a dormant EventBase from another thread.",
+    "runAfterLoop callback re-evaluates final earliest absolute deadline; a queued runInLoop(false) makes next EventBase backend iteration nonblocking because loopCallbacks is nonempty.",
+    "No pending node means queued reconciliation or dispatch is canceled; shared_from_this guards executing timer callbacks across callback-triggered owner destruction.",
+    "Already armed kernel deadlines keep the previous cancellation/stale-read contract; only a necessary earlier deadline triggers settime.",
+    "16-owner fixed-cutoff dispatch budget is unchanged; successor batches are queued for the following iteration through after-loop.",
+    "No CQE, provider, lease, pool or DMA synchronization change."
+  ],
+  "limitations": [
+    "Not a target performance measurement; no gain percentage asserted.",
+    "ASan/UBSan instrument adapter/Core/fake provider, existing Folly and system libraries are not rebuilt.",
+    "LSan disabled for inherited intentional uncertain-DMA-retention scenarios; no TSan or weak-memory exhaustive proof.",
+    "Future idle deadlines still require kernel timer arm/read; existing earlier physical arm may still yield one stale wake."
+  ],
+  "artifacts_sha256": {
+    "README.md": "eb878ac7d79083f691047ead646b9b6d5faffad823e6bd1a0b23508cdc6263ca",
+    "asan-ubsan-ArenaMemory.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-AsyncTransportTest.log": "e7204bff9ce7d7f9acdf1e1846d211e165ab6d961131a96417ef984350d71bd8",
+    "asan-ubsan-Core.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-FakeProvider.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-ProcessMemoryPool.log": "cf43d4ecc4068bdfb3fffb4673021c248186c710c53e29fc849c47af98f60c24",
+    "asan-ubsan-UrmaAsyncTransport.log": "fa35bef956206be7a193341386f0ac99eafd42eb6641c2940645f985e13120a5",
+    "asan-ubsan-commands.json": "3b45f741fedb10e98c7d0ee0c9ff97b6a20f2c8d0ba534b2d34c45a76f2b4b47",
+    "asan-ubsan-link.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-test.log": "4821f1fd217091cefb8407dd14f707a6f439cbc075582bc62d0603ab825fd6cc",
+    "baseline-rejection-summary.json": "9bd2d6568bcf521ac87ce8fe5a897518a79a53f0d1e587d26d692d7ee601c709",
+    "baseline-rejection-test.log": "801c04917ffca085265b791cac7f03bec7297cb3822f4f2e692ae8339f5bb0ae",
+    "release-ArenaMemory.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-AsyncTransportTest.log": "82f7bc75994e733b223ec222a1f9afc86abb180ada9eefa16d0cdd0e6e665014",
+    "release-Core.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-FakeProvider.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-ProcessMemoryPool.log": "c08d10fe5369363f071c5d4f188ed20dc183f27a3e2c0542f3a27261f8b35f36",
+    "release-UrmaAsyncTransport.log": "b2742cc60b59736b9fe97e13887106734124f422bc97ceb2bc5a349bb45d0d67",
+    "release-commands.json": "a0722550e98dcbe29ab736413e7040e57541fedce8bd014542cd76b1efa4d566",
+    "release-link.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-test.log": "4821f1fd217091cefb8407dd14f707a6f439cbc075582bc62d0603ab825fd6cc"
+  }
+}

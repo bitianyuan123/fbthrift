@@ -1,15 +1,176 @@
 # 性能采集、打印与下一步操作
 
-当前执行[U：owner成本与采样修正](#u-owner-cost)。[2058分析55](55-20261026-u-selected-turn-and-cost-attribution.md)
-确认上轮49对及旧record补印完整；multi CPU/RPC仍比TCP高54.28%。
-按下方U验证新制品51对；历史T及更早命令保留复现，不与U重复执行。首版性能基线仍未验收，标准见[49章](49-performance-baseline-acceptance.md)。
+当前执行[V：共享timer物理arm合并](#v-timer-arm)。[2230分析56](56-20261026-v-current-profile-and-timer-cost.md)
+确认51对与四端当前record完整；multi client CPU/RPC仍比TCP高54.35%。
+先有限补印已有record的地址/caller归因，再验证新制品49对；默认不再录record或BPF。
+首版性能基线仍未验收，标准见[49章](49-performance-baseline-acceptance.md)。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本；更新前确认任务结束且资源空闲。推送不自动部署。
 [构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、
 [计量边界](20-performance-diagnostics-reference.md)按需查阅。
 
+<a id="v-timer-arm"></a>
+## V. 当前下一步：减少共享timer的临时arm
+
+2230的51对没有缺页，也没有失败负载需要重跑。现制品`fa3152d808`的multi client CPU/RPC为3.186947µs，
+TCP2.064700µs；timerfd字面self5.63%，生命周期settime1333638次。新改动位于共享timer自身after-loop回调：
+合并此前的deadline更新；已到期且无旧物理arm时排下一轮，不新增内核timer往返。
+已有物理arm、绝对deadline、16-owner派发上限、active/idle参数、CQ与DMA寿命均保持。
+
+### V.0 只读补当前record的地址及直接caller，不运行RPC
+
+目标任务结束后更新checkout并使用新Python工具，保持已安装二进制。这里不重新构建或部署benchmark，也不修改既有perf数据和报告。
+工具按匹配build-ID、ELF可执行段和有效符号区间核对地址；无匹配时保留missing，不把vDSO匿名地址自动命名clock。
+它仅从既有调用栈汇总选定符号的直接caller，按事件保留样本数、period权重和完整/部分状态。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  python3 -B - <<'PY_V_READ_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目采集仍在执行；结束后更新工具')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_V_READ_IDLE
+  git pull --ff-only
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_V_OLD_RECORD=/home/bty/fbthrift_diag/urma-u-owner-060u568q/record-multi-tcp-turn1
+  LAB_V_FOCUS_STATUS=0
+  for LAB_V_RUN in 0000-6fa8ccdb72 0001-23de0b0442; do
+    for LAB_V_ROLE in server client; do
+      if python3 -B tools/fbthrift-lab/profile_focus.py "$LAB_V_OLD_RECORD" \
+          --run-id "$LAB_V_RUN" --role "$LAB_V_ROLE" --timeout-seconds 45; then
+        :
+      else
+        LAB_V_FOCUS_STATUS=2
+      fi
+    done
+  done
+  exit "$LAB_V_FOCUS_STATUS"
+)
+```
+
+四端串行，流式分析超时预算每端45秒；总分析预算180秒，启动、有限ELF检查、临时目录清理和打印另计，
+不是整个命令的硬实时截止。
+每端最多32KiB，保留省略数；不用传出perf.data、不安装在线依赖。
+超时/未知符号意味着本次归因不完整，不意味着原RPC失败，不删除或重录已有数据。
+某端返回2仍继续打印其余三端，最后统一退出2；按该端next_action只读重试或保留缺失，不能重启全部负载。
+该输出属于fa3152，后续新制品的性能仍由V.1/V.2判断。
+
+### V.1 新制品功能和control：47对
+
+复用既有Folly/SDK/构建树，增量编译RPC库、IDL生成代码、adapter和benchmark，不重新下载依赖。
+共享timer调度变化需双端新制品功能验证；标准31对包含SEND/WRITE/READ及池/建链检查，
+随后4候选字节验证、small/multi各TCP与URMA三次交错control，共47对。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_V_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目采集仍在执行；结束且资源空闲后更新')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_V_IDLE
+  git pull --ff-only
+  LAB_V_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-v-timer-XXXXXXXX)
+  printf '%s\n' "$LAB_V_ROOT" > .fbthrift-lab-results/latest-urma-v-root.txt
+  printf 'URMA_V_ROOT=%s\n' "$LAB_V_ROOT"
+  LAB_V_SOURCE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc/plans/focus-diagnostic-control.json
+  test -f "$LAB_V_SOURCE"
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_V_ROOT/functional" >"$LAB_V_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_V_ROOT/functional"
+  else
+    tail -n 80 "$LAB_V_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/convergence_workflow.py "$LAB_V_SOURCE" \
+    --phase selected-turn --gate-workflow "$LAB_V_ROOT/functional" \
+    --output "$LAB_V_ROOT/control" --execute
+)
+```
+
+负载继续为64B `serialize_cpu`、闭环异步；small=C1/K1、active max/min50/8µs；multi=C64/K4、8/8µs。
+URMA SG8、turn1、25µs turn预算、shared timer固定10µs、yield0、callback合批0；同制品TCP保持相同业务和线程。
+候选功能/control名义负载206.8秒，另加31标准功能、构建/部署、建链和收尾。
+convergence阶段runner/分析预算7200秒，15秒进度，退出清理另30秒；
+前置31项标准功能、构建/部署和最后打印不在该预算中，标准功能使用各计划的单对超时。
+业务最多2页×64KiB，CPU最多2页×32KiB。完成之后再运行V.2。
+
+核验顺序：业务零错误→实际参数/二进制一致→timer settime/read/due continuation变化→CPU/RPC、QPS及尾部。
+计数含预热和排空，不能除以业务15秒当精确系统调用速率；新旧版本变化也不自动归因到单一修改。
+若settime下降但总CPU或时延恶化，不能宣称优化成功；需要结合批量、空poll和app交接解释。
+本轮不把永久busy、扩大预算或拆散Rocket批量混入同一实验。
+
+### V.2 两对app：核对等待是否转移，共49对
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_V_ROOT=$(cat .fbthrift-lab-results/latest-urma-v-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase app --reference-control "$LAB_V_ROOT/control" \
+    --point multi --arm tcp --arm gather8-spin8us-turn1 \
+    --output "$LAB_V_ROOT/app-multi-tcp-turn1" --execute
+  python3 -B tools/fbthrift-lab/convergence_supplement.py "$LAB_V_ROOT" \
+    --app-directory "$LAB_V_ROOT/app-multi-tcp-turn1" \
+    --section app --section app-threads --section app-cpu --thread-limit 4
+)
+```
+
+名义负载34秒，启动、排空和采集另计；phase预算仍7200秒。三项app补印每节最多2页×32KiB。
+2230的URMA写前42.304、写后14.036µs，但回复交接107.826µs；不能只挑一个缩短的区间宣布RTT改善。
+检查六段coverage、同请求均值之和、hash sample_policy/cap/drop及全量cohort；客户端与服务端时钟不能相减。
+V.1+V.2共49对，默认不新增record/BPF；本次已保存当前版本完整record，先用V.0补具体成本。
+如果新实现的CPU差距仍未收敛，下一次根据实际计数和caller决定定点实验，不能以功能通过验收性能。
+容量、SDK稳定性、双端同业务窗CPU和最终全负载复验仍保持未关闭。
+
+### V.3 失败与续印
+
+V.1/V.2各用独立目录。退出2时先区分capture失败/possibly_active与report分页；前者检查原日志，
+后者仅按真实游标续印。不要把下面的N当字面参数运行，换成输出中的next_condition/next_offset。
+
+```bash
+LAB_V_ROOT=$(cat /home/bty/dev_fbthrift/.fbthrift-lab-results/latest-urma-v-root.txt)
+# control业务使用next_condition
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_V_ROOT/control" --start-condition N
+# control CPU使用next_cpu_offset
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/system_terminal.py \
+  "$LAB_V_ROOT/control" --section cpu --offset N --max-bytes 32768
+# app某节使用supplement_section_end.next_offset；示例为app
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_supplement.py "$LAB_V_ROOT" \
+  --app-directory "$LAB_V_ROOT/app-multi-tcp-turn1" --section app --offset N
+```
+
 <a id="u-owner-cost"></a>
-## U. 当前下一步：验证RX状态、timer读钟和采样修正
+## U. 历史步骤：2230已完成51对；当前执行V
 
 [2058分析55](55-20261026-u-selected-turn-and-cost-attribution.md)：新49对及旧record两页已完整，无缺页需要补采。
 multi同制品URMA QPS181795.5、mean309.730µs、client CPU/RPC3.189642µs；相对TCP CPU仍高54.28%。

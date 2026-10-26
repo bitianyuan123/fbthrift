@@ -7,45 +7,43 @@
 [验收标准49](49-performance-baseline-acceptance.md)、[逐项状态](performance-baseline-acceptance.json)
 控制完成判定；L48次归档校验成功不表示性能通过。
 
-最新回传[2058-014](../../tmp_log/20261026/2058-014)，详见[分析55](55-20261026-u-selected-turn-and-cost-attribution.md)、
-[逐次证据](evidence/20261026-u-results.json)、[复算检查](validation/20261026-u-results/README.md)。
-U轮49对完成：31标准功能、4候选功能、12交错control、2app；没有新record。
-旧bb29/turn8 record四端的全部self汇总已补印，共3460样本；不再列为缺页。
-server源码`271e498dd6e556d5900df1da9e96e2bbba7a1cf3`、clean，双端二进制SHA见证据；client checkout未打印。
+最新回传[2230-015](../../tmp_log/20261026/2230-015)，详见[分析56](56-20261026-v-current-profile-and-timer-cost.md)、
+[逐次证据](evidence/20261026-v-results.json)、[复算检查](validation/20261026-v-results/README.md)。
+V轮51对完成：31标准功能、4候选功能、12交错control、2app、2当前turn1 record；各有限打印无剩余游标。
+server源码`fa3152d8088c3debef20407d54a37ff15da01266`、clean，双端二进制SHA见证据；client checkout未打印。
 
-- small active50µs/turn1：URMA/TCP QPS52360.47/16505.47，mean18.241/60.227µs，
-  client CPU/RPC19.029121/8.421024µs。URMA业务窗仍约一核，不是CPU成本已经收敛。
-- multi active8µs/turn1：URMA/TCP QPS181795.47/166452.60，mean309.730/352.250µs，
-  P99桶上界413.695/438.271µs，client CPU/RPC3.189642/2.067483µs，仍高54.28%。
-  相比T同turn1，URMA CPU/RPC仅−0.21%，范围重叠，不能把跨版变化单独归因到timer引用优化。
-- 新app同请求server六段有效：TCP/URMA写提交前40.808/52.202µs、提交后4.636/20.072µs，
-  replyReady交接106.837/93.966µs。都是本机相邻steady_clock区间，不是纯网络或设备时间。
-  相比旧turn8写段下降，但交接上升；参数、制品和运行时间都变，不能称为孤立因果结果。
-- client旧周期采样`sequence%1000==0`与四连接round-robin共振，源码推导只选连接序号3。
-  全量cohort/QPS/RTT不受影响；client采样均值不能代表全部连接。server六段仍来自独立采样。
-- 完整旧record：URMA client `urmalab::` self9.76%，SDK DSO合计3.17%，timerfd字面组3.60%，
-  匿名地址25.08%；`Core::deliver` children22.71%包含上层RPC回调，不能全部记到传输。
-  `ThrottledLifoSem`模板组含queue/mutex，`free`含kernel/NIC，均不是互斥模块账单。
-- 新实现：RX owner状态使用relaxed访问，releaseHead/Armed跨线程同步保留；共享timer仅首个实际派发
-  复用本批fresh cutoff，后续owner和afterPoll时钟不变。新增`poll_timer_dispatch_clock_reuses`统计命中。
-  client在issue时按可重复hash选择约1/N样本，control关闭采样时issue热路不执行hash；保留cap/drop说明。
-  [本地集成验证](validation/20261026-u-integration.json)与[传输验证](validation/20261026-u-dispatch-rx.json)
-  单独记录软件检查。上述新改动不在2058制品中，目标收益待测。
+- small active50µs/turn1：URMA/TCP QPS52456.33/17462.60，mean18.196/56.915µs，
+  client CPU/RPC18.999386/7.129435µs；URMA业务窗仍约一核。
+- multi active8µs/turn1：URMA/TCP QPS177646.40/166600.40，mean315.743/352.417µs，
+  P99桶上界401.407/438.271µs，client CPU/RPC3.186947/2.064700µs，仍高54.35%。
+  对比U同turn1，URMA CPU/RPC仅−0.0845%、QPS−2.28%，不宣称上一轮两项修改已有整体收益。
+- app同请求server六段有效：TCP/URMA提交前38.675/42.304µs、提交后4.724/14.036µs，
+  replyReady交接106.185/107.826µs。写段下降却不等于总RTT下降，提交后也不是纯设备时间。
+- client hash采样已在目标运行，retained TCP2463/URMA2611、drop0，sample/full均值偏差+0.259%/+0.316%。
+  消除了已知周期轮转重合；尚未打印连接分布，不能以均值接近证明所有样本均匀或无偏。
+- 当前turn1 record四端29294样本，lost报告0，解码1.36–2.18s；URMA client字面self：
+  `urmalab::`8.92%、timerfd5.63%、SDK DSO3.62%、vDSO13.15%；匿名地址23.40%。
+  百分比是当前record事件权重，不是control CPU秒数；children含上层回调，不能相加或全记到传输。
+- 目标已验证上一轮RX owner relaxed状态、首次dispatch读钟复用；multi client复用计数1334686。
+  同期settime却有1333638次，比U增5.41%；user/RPC下降而system/RPC上升，总成本基本未变。
+- 新实现把共享timer物理arm合并到after-loop，最早deadline已到期且没有已有物理arm时用既有next-turn续跑。
+  不改绝对deadline、轮询预算和CQ/DMA合同，避免同轮稍后被取消或过期的临时arm。
+  本轮修改的目标收益待测；本地验证单独记录于[集成检查](validation/20261026-v-integration.json)。
 
-**当前操作：[指南19.U](19-performance-diagnostics-workflow.md#u-owner-cost)。**
-新制品31标准功能→4候选字节验证→12control，再2app和2当前turn1 record，共51对。
-record为两臂各双端10秒499Hz，默认不展开inline；独立于control，不能拿record吞吐代替无采样吞吐。
-默认打印完整self字面组与未过滤Top，保留匿名、重叠和省略；不重采全景、BPF或再补旧record。
+**当前操作：[指南19.V](19-performance-diagnostics-workflow.md#v-timer-arm)。**
+先按需只读补当前record的定点归因；新制品31标准功能→4候选字节验证→12control，再2app，共49对。
+默认不重录record，不重复全景/BPF；既有四端record仍保留为fa3152版本证据，不移作新补丁收益。
 
-尚未关闭：multi每RPC CPU高54.28%、C1约一核成本、回复交接及写入等待归因、双端同窗系统成本和容量边界、
-SDK SEND64三次10.71倍波动，以及最终制品全负载复验。全负载READ/WRITE/大包参考仍为L。
+尚未关闭：multi每RPC CPU高54.35%、C1约一核成本、回复交接及写入等待归因、匿名地址、
+双端同窗系统成本和容量边界、SDK SEND64三次10.71倍波动、最终制品全负载复验。
+全负载READ/WRITE/大包参考仍为L；两点64B结果不能验收全部场景。
 
-历史：[T54](54-20261026-t-turn-budget-and-write-stages.md)、[S53](53-20261026-s-spin-window-and-write-handoff.md)、
-[R52](52-20261026-r-candidate-costs-and-reply-handoff.md)、[Q51](51-20261026-q-profile-and-candidate.md)、
-[P50](50-20261026-p-results-and-convergence.md)、[L44](44-20261026-l-baseline-results.md)。
+历史：[U55](55-20261026-u-selected-turn-and-cost-attribution.md)、[T54](54-20261026-t-turn-budget-and-write-stages.md)、
+[S53](53-20261026-s-spin-window-and-write-handoff.md)、[R52](52-20261026-r-candidate-costs-and-reply-handoff.md)、
+[Q51](51-20261026-q-profile-and-candidate.md)、[P50](50-20261026-p-results-and-convergence.md)、[L44](44-20261026-l-baseline-results.md)。
 shared、callback合批、TCP TX池、RX让出默认关闭，gather默认1、turn默认8；候选显式shared/gather8/turn1。
-独立URMA Core SDK仍0.2.0/ABI2；Core公开布局不变。Folly adapter新增计数字段，其C++消费者须重建。
-[通用接入汇报](urma-adaptation-briefing.html)仍为2026-10-24版，不能替代当前性能；ConnectionDriver与Redis桥尚未交付。
+独立URMA Core SDK仍0.2.0/ABI2；Folly adapter消费者应随框架重建。
+[通用接入汇报](urma-adaptation-briefing.html)为2026-10-24版，不能替代当前性能；ConnectionDriver与Redis桥尚未交付。
 
 ## 2. 已实现的传输与资源机制
 
@@ -92,7 +90,7 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
-最新小包收敛以55章U为准，54章T、53章S、52章R、51章Q及50章P保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
+最新小包收敛以56章V为准，55章U、54章T、53章S、52章R、51章Q及50章P保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
 完整参考表仍不等于已知全部RTT组成或SDK设备极限。原语、Core/adapter、RPC三层分别建账。
 
 K同制品三重复中位：QPS113416.5→121732.8，RTT511.303→459.360µs，P99桶688.127→655.359µs；
@@ -148,8 +146,8 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-当前执行[19.T](19-performance-diagnostics-workflow.md#t-selected-turn)：先补印已有record定点符号与完整self汇总；
-新制品功能与定点control共47对，再采2对multi TCP与active8µs/turn1 app，共49对，不自动新增record/BPF。
-small保持active50µs，multi保持8µs，两类URMA候选使用已测turn1并与同制品TCP对照。
-按CPU/RPC、实际CPU占用、时延、WR/Part和空poll/唤醒共同判断；小包吞吐增加不能替代CPU预算分析。
-SDK稳定性调查独立保留，最终需同制品覆盖全负载和容量范围；首版性能基线仍未验收。
+执行[19.V](19-performance-diagnostics-workflow.md#v-timer-arm)：只读补当前record的定点成本与地址证据，
+新制品47对功能/control后采2对app，共49对；不自动新增record/BPF。
+固定small50µs、multi8µs和turn1，核验共享timer物理arm合并是否降低settime/read和总CPU/RPC，
+同时保留吞吐、尾部、回复交接、批量和完成寿命约束。若成本仍高，保留问题并据调用路径继续定位。
+SDK稳定性、双端同业务窗、容量及最终全负载仍需收敛；首版性能基线未验收。

@@ -8,14 +8,14 @@
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
-## 2026-10-26 U：当前turn1实测与采样修正
+## 2026-10-26 V：当前record及共享timer成本
 
-[2058分析](../../../docs/fbthrift-analysis/55-20261026-u-selected-turn-and-cost-attribution.md)的新49对已完成；
-64B/C64/K4的URMA比TCP QPS高9.22%、mean低12.07%，client CPU/RPC仍高54.28%。
-server同请求写段由提交前52.202µs、提交后20.072µs组成，不能命名为纯设备时延。
-终端补印的record仍为旧turn8，不是当前制品热点。下一步
-[19.U](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#u-owner-cost)只做
-31标准功能+4字节验证+12交错control+2app+2当前multi record，共51对；record请求499Hz/10秒独立运行。
+[2230分析](../../../docs/fbthrift-analysis/56-20261026-v-current-profile-and-timer-cost.md)的51对已完成；
+64B/C64/K4的URMA比TCP QPS高6.63%、mean低10.41%，client CPU/RPC仍高54.35%。
+server同请求写段为提交前42.304µs、提交后14.036µs，回复交接107.826µs，不能只用写段下降宣布总体收益。
+当前turn1 record四端共29294样本、报告lost0；client timerfd字面self5.63%，匿名地址仍占23.40%。
+[19.V](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#v-timer-arm)先只读补已有record归因，
+再验证共享timer物理arm合并：31标准功能+4候选字节+12交错control+2app，共49对，不默认新增record/BPF。
 
 client原`sequence%sample_every`会与连接轮转重合，N1000/K4只命中一条连接。
 新[RequestSampling](RequestSampling.h)使用可复现hash，N>1预计约1/N概率，N1全采、N0关闭；
@@ -26,9 +26,10 @@ hash消除确定性连接重合，仍需比较样本和完整cohort，不能保�
 旧文件缺策略字段打印not_available。回归包括[百万序列测试](request_sampling_test.cpp)与
 [实际TCP三场景](request_sampling_integration_test.py)（N1000/K4、N1/cap7、N0）。
 
-本轮Core RX owner状态relaxed、shared timer首次dispatch复用cutoff只完成本地验证。
-新`poll_timer_dispatch_clock_reuses`记录机制命中；不据旧热点换算收益。
-adapter计数改变C++对象布局，需完整重编相关消费者；独立Core SDK仍0.2.0/ABI2。
+V目标已验证RX owner状态relaxed、首次dispatch复用cutoff和hash采样；2463/2611条样本全部保留，无drop。
+`poll_timer_dispatch_clock_reuses`已命中，但整体CPU成本未收敛，不能按计数换算性能收益。
+新共享timer只在自身after-loop回调合并此前的deadline更新；已到期且无旧物理arm时使用next-turn续跑。
+这项修改尚待目标复测，不改公开布局、Core SDK0.2.0/ABI2或业务参数。
 
 ## 2026-10-26 T历史：保留选定配置，只补定点证据
 

@@ -11,28 +11,28 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261026/2058-014",
-  "new_target_executions_this_revision": 49,
+  "latest_target_source": "../../tmp_log/20261026/2230-015",
+  "new_target_executions_this_revision": 51,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "U271e498_31standard_plus4candidate_passed_latestRXclock_sampling_targetpending",
-    "same_artifact_tcp_urma_comparison_complete": "U12control_plus2app_complete_no_newrecord_finalscope_pending",
+    "functional_and_resource_lifetime_passed": "V_fa3152_31standard_plus4candidate_passed_new_afterloop_arm_targetpending",
+    "same_artifact_tcp_urma_comparison_complete": "V12control_2app_2currentrecord_complete_finalscope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "Uturn1_server_sixpart_valid_client_sample_connection_alias_unresolved_targetfix",
-    "cpu_memory_scheduling_network_costs_accounted": "UdualendpointlifetimeCPU_plusoldTrecord_self_complete_alignedserverCPU_currentprofile_capacity_pending",
+    "request_and_local_stage_latency_accounted": "Vserver_sixpart_valid_clienthash_observed_waiting_attribution_and_connectioncoverage_open",
+    "cpu_memory_scheduling_network_costs_accounted": "Vcurrentrecord_anddualendlifetime_complete_unknownaddresses_alignedserverCPU_capacity_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "Umulti clientCPU/RPC3.189642us remains54.28percent aboveTCP2.067483us;previouspatch crossversion -.21percentdoesnotclosecost",
-    "Usmall19.029121usCPU/RPC about2.26timesTCP andapproximatelyonebusinesscore",
-    "Uturn1app writebeforeSubmitted52.202us/after20.072us andhandoff93.966us remainsoftwareandqueueintervals,notpuredevice",
-    "Oldrecord urmalab self9.76percentclient and6.60server;drive/deliverchildren includeRPC callbacks;unresolvedaddresses notcompletecostattribution",
-    "Client periodicsamplingN1000 aliasesK4 connection;fullcohort metricsvalid;newhashsampling localtestsonly",
-    "NewRXownerstate relaxed accesses and sharedtimer firstdispatchclockreuse targetpending;releaseHead/Armedhandshake preserved",
-    "SDK SEND64 historical10.71xvariance,serveralignedCPU,capacityandfinalwholeworkload retest remainpending"
+    "Vmulti clientCPU/RPC3.186947us remains54.35percent aboveTCP2.064700us;U-to-VtotalCPU-.0845percent doesnotclosecost",
+    "Vsmall18.999386usCPU/RPC about2.665timesTCP andapproximatelyonebusinesscore",
+    "Vturn1app writebeforeSubmitted42.304us/after14.036us andhandoff107.826us arestillsoftware/queue intervals",
+    "Currentrecord clienturmalabself8.92percent,timerfd5.63percent,SDKDSO3.62percent;23.40percent unresolvedaddressweight;children includenormalRPC callbacks",
+    "Hashsampling targetobserved valid2463/2611samples no drop; perconnection coverage unprinted, no blanketunbiasedclaim",
+    "After-loop sharedtimer physicalarmcoalescing implemented; newartifacttargetfunctional andperformance pending",
+    "SDK SEND64 historical10.71xvariance,alignedserverCPU,capacityandfinalwholeworkload retest remainpending"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -45,17 +45,17 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "runtime": "271e498dd6e556d5900df1da9e96e2bbba7a1cf3",
+    "runtime": "fa3152d8088c3debef20407d54a37ff15da01266",
     "runtime_scope": "server sourceclean;bothbinarySHAs recorded;clientcheckoutnotprinted",
-    "server_sha256": "4b43e861a7a217c87772ff38cd49884da7aeccc46ad68de5b8694e2e945cf155",
-    "client_sha256": "daacab186bff2a5c0101e644cbc3a58e2785d2df0802b39c11cdaea9c19bf8d2",
+    "server_sha256": "acc34d4b5880f0645cb8fcbce506dc13d7d75cbb69c4dd1071f5a63d707acc5c",
+    "client_sha256": "431527ae0841623f66d36ca7ad18db05440b295c94ed663c53417d57e48312f6",
     "arm": "SEND64 multi sharedfixed10us gather8active8usmin8usyield0pollsPerTurn1;smallactive50us",
     "role": "measured_convergence_candidate_not_final",
-    "qps": 181795.46666666667,
-    "client_cpu_ns_per_rpc": 3189.641845643334,
-    "scope": "3sameartifact interleavedcontrol repeats;Uappturn1;record onlyoldbb29turn8;newRX/clock/samplingtargetpending"
+    "qps": 177646.4,
+    "client_cpu_ns_per_rpc": 3186.946572029792,
+    "scope": "3 sameartifact interleavedcontrol repeats plus2app and2currentturn1record; newtimerarm targetpending"
   },
-  "latest_analysis": "55-20261026-u-selected-turn-and-cost-attribution.md",
+  "latest_analysis": "56-20261026-v-current-profile-and-timer-cost.md",
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
     "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
@@ -65,9 +65,9 @@
     "Dual-endpoint current-candidate CPU/system accounting and saturation curves incomplete; local empty-progress optimization and instrumentation require target revalidation"
   ],
   "supplemental_record_comparison": {
-    "source": "../../tmp_log/20261026/2058-014",
-    "scope": "oldbb29turn8allself4endpointscomplete;no current271e498profile",
-    "report": "55-20261026-u-selected-turn-and-cost-attribution.md"
+    "source": "../../tmp_log/20261026/2230-015",
+    "scope": "Currentfa3152 turn1,4endpoints29294samples,lostreported0;read-only focused attribution next,not freshrecord",
+    "report": "56-20261026-v-current-profile-and-timer-cost.md"
   },
   "historical_blocking_findings_before_R_results": [
     "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
@@ -110,18 +110,18 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261026-u-integration.json",
+  "validation": "validation/20261026-v-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#u-owner-cost",
+    "guide": "19-performance-diagnostics-workflow.md#v-timer-arm",
     "standard_functional_pairs": 31,
     "candidate_functional_pairs": 4,
     "control_pairs": 12,
     "total_before_diagnostics": 47,
     "app_pairs": 2,
-    "record_pairs": 2,
-    "total_with_diagnostics": 51,
-    "automatic_record_or_BPF": "twoexplicitrecordpairs499Hz10s;noBPF",
-    "comparison": "sameartifactTCPvsselectedturn1smallactive50us/multiactive8us;multiappandrecordonly"
+    "record_pairs": 0,
+    "total_with_diagnostics": 49,
+    "automatic_record_or_BPF": false,
+    "comparison": "Same explicit TCP/turn1 configuration; current timer arm candidate versus sameartifactTCP; priorV crossversion reference is not isolated patch gain"
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -235,5 +235,59 @@
       "scope": "Tbb29b00oneprofiledrunperarm;URMAturn8,notturn1;no repeatability or tailacceptance"
     },
     "validation": "validation/20261026-t-integration.json"
+  },
+  "historical_before_V": {
+    "latest_target_source": "../../tmp_log/20261026/2058-014",
+    "new_target_executions_this_revision": 49,
+    "current_candidate": {
+      "runtime": "271e498dd6e556d5900df1da9e96e2bbba7a1cf3",
+      "runtime_scope": "server sourceclean;bothbinarySHAs recorded;clientcheckoutnotprinted",
+      "server_sha256": "4b43e861a7a217c87772ff38cd49884da7aeccc46ad68de5b8694e2e945cf155",
+      "client_sha256": "daacab186bff2a5c0101e644cbc3a58e2785d2df0802b39c11cdaea9c19bf8d2",
+      "arm": "SEND64 multi sharedfixed10us gather8active8usmin8usyield0pollsPerTurn1;smallactive50us",
+      "role": "measured_convergence_candidate_not_final",
+      "qps": 181795.46666666667,
+      "client_cpu_ns_per_rpc": 3189.641845643334,
+      "scope": "3sameartifact interleavedcontrol repeats;Uappturn1;record onlyoldbb29turn8;newRX/clock/samplingtargetpending"
+    },
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "U271e498_31standard_plus4candidate_passed_latestRXclock_sampling_targetpending",
+      "same_artifact_tcp_urma_comparison_complete": "U12control_plus2app_complete_no_newrecord_finalscope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "Uturn1_server_sixpart_valid_client_sample_connection_alias_unresolved_targetfix",
+      "cpu_memory_scheduling_network_costs_accounted": "UdualendpointlifetimeCPU_plusoldTrecord_self_complete_alignedserverCPU_currentprofile_capacity_pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "Umulti clientCPU/RPC3.189642us remains54.28percent aboveTCP2.067483us;previouspatch crossversion -.21percentdoesnotclosecost",
+      "Usmall19.029121usCPU/RPC about2.26timesTCP andapproximatelyonebusinesscore",
+      "Uturn1app writebeforeSubmitted52.202us/after20.072us andhandoff93.966us remainsoftwareandqueueintervals,notpuredevice",
+      "Oldrecord urmalab self9.76percentclient and6.60server;drive/deliverchildren includeRPC callbacks;unresolvedaddresses notcompletecostattribution",
+      "Client periodicsamplingN1000 aliasesK4 connection;fullcohort metricsvalid;newhashsampling localtestsonly",
+      "NewRXownerstate relaxed accesses and sharedtimer firstdispatchclockreuse targetpending;releaseHead/Armedhandshake preserved",
+      "SDK SEND64 historical10.71xvariance,serveralignedCPU,capacityandfinalwholeworkload retest remainpending"
+    ],
+    "latest_analysis": "55-20261026-u-selected-turn-and-cost-attribution.md",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#u-owner-cost",
+      "standard_functional_pairs": 31,
+      "candidate_functional_pairs": 4,
+      "control_pairs": 12,
+      "total_before_diagnostics": 47,
+      "app_pairs": 2,
+      "record_pairs": 2,
+      "total_with_diagnostics": 51,
+      "automatic_record_or_BPF": "twoexplicitrecordpairs499Hz10s;noBPF",
+      "comparison": "sameartifactTCPvsselectedturn1smallactive50us/multiactive8us;multiappandrecordonly"
+    },
+    "supplemental_record_comparison": {
+      "source": "../../tmp_log/20261026/2058-014",
+      "scope": "oldbb29turn8allself4endpointscomplete;no current271e498profile",
+      "report": "55-20261026-u-selected-turn-and-cost-attribution.md"
+    },
+    "validation": "validation/20261026-u-integration.json"
   }
 }

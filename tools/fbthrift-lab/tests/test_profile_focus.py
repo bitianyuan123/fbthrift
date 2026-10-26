@@ -1,0 +1,220 @@
+#!/usr/bin/env python3
+import contextlib
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import struct
+import sys
+import tempfile
+import time
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import profile_focus as focus
+
+ID = '1234567890abcdef1234567890abcdef12345678'
+
+
+def elf_fixture(path, ident=ID, order='<'):
+    data = bytearray(0x600)
+    data[:16] = b'\x7fELF' + bytes((2, 1 if order == '<' else 2, 1)) + bytes(9)
+    struct.pack_into(order + 'HHIQQQIHHHHHH', data, 16,
+                     3, 183, 1, 0, 64, 0x400, 0, 64, 56, 2, 64, 4, 0)
+    struct.pack_into(order + 'IIQQQQQQ', data, 64, 1, 5, 0x100, 0x1100, 0, 0x80, 0x100, 0x1000)
+    struct.pack_into(order + 'IIQQQQQQ', data, 120, 4, 4, 0x200, 0x200, 0, 36, 36, 4)
+    struct.pack_into(order + 'III', data, 0x200, 4, 20, 3)
+    data[0x20c:0x210] = b'GNU\0'
+    data[0x210:0x224] = bytes.fromhex(ident)
+    names = b'\0clock_gettime\0alias\0zero\0undefined\0'
+    data[0x2d0:0x2d0 + len(names)] = names
+    entries = [(0, 0, 0, 0, 0, 0), (1, 2, 0, 1, 0x1110, 16),
+               (15, 2, 0, 1, 0x1110, 16), (21, 2, 0, 1, 0x1120, 0),
+               (26, 2, 0, 0, 0x1110, 16)]
+    # Derive offsets rather than assume spelling lengths.
+    entries[2] = (names.index(b'alias'), 2, 0, 1, 0x1110, 16)
+    entries[3] = (names.index(b'zero'), 2, 0, 1, 0x1120, 0)
+    entries[4] = (names.index(b'undefined'), 2, 0, 0, 0x1110, 16)
+    for index, entry in enumerate(entries):
+        struct.pack_into(order + 'IBBHQQ', data, 0x240 + index * 24, *entry)
+    struct.pack_into(order + 'IIQQQQIIQQ', data, 0x440, 0, 2, 0, 0, 0x240, len(entries) * 24, 2, 0, 8, 24)
+    struct.pack_into(order + 'IIQQQQIIQQ', data, 0x480, 0, 3, 0, 0, 0x2d0, len(names), 0, 0, 1, 0)
+    struct.pack_into(order + 'IIQQQQIIQQ', data, 0x4c0, 0, 7, 0, 0, 0x200, 36, 0, 0, 4, 0)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(data)
+
+
+class FocusTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+
+    def resolver(self):
+        return focus.Resolver({}, self.root)
+
+    def aggregate(self, text, terms=('urmalab::', 'clock_gettime', 'timerfd')):
+        result = focus.Aggregator(self.resolver(), terms)
+        for line in text.splitlines():
+            result.line(line)
+        result.flush()
+        return result
+
+    def test_ELF_file_offset_not_virtual_address_and_alias_bounds(self):
+        for order in ('<', '>'):
+            path = self.root / ('lib' + order)
+            elf_fixture(path, order=order)
+            elf = focus.Elf(path)
+            self.assertEqual(elf.buildids, {ID})
+            self.assertEqual(elf.machine, 183)
+            self.assertEqual(elf.lookup(0x11f)['symbols'], ['alias', 'clock_gettime'])
+            self.assertEqual(elf.lookup(0x120)['status'], 'no_sized_function_interval')
+            self.assertEqual(elf.lookup(0x180)['status'], 'offset_not_in_unique_executable_segment')
+            self.assertEqual(elf.lookup(0x1110)['status'], 'offset_not_in_unique_executable_segment')
+
+    def test_wrong_buildid_rejected_even_if_name_matches(self):
+        current = self.root / 'lib.so'
+        elf_fixture(current, 'abcdef1234567890abcdef1234567890abcdef12')
+        resolver = focus.Resolver({str(current): {ID}}, self.root / 'cache')
+        self.assertEqual(resolver.native_identity(str(current))['status'], 'current_DSO_buildid_mismatch')
+        self.assertEqual(resolver.resolve(str(current), 0x110)['status'], 'matching_ELF_missing')
+        cached = self.root / 'other' / '.build-id' / ID[:2] / ID[2:] / 'elf'
+        elf_fixture(cached)
+        resolver = focus.Resolver({str(current): {ID}}, self.root / 'other')
+        self.assertEqual(resolver.resolve(str(current), 0x110)['symbols'], ['alias', 'clock_gettime'])
+        self.assertEqual(resolver.native_identity(str(current))['status'], 'current_DSO_buildid_mismatch')
+
+    def test_vdso_cache_and_ambiguous_identity_no_guess(self):
+        cached = self.root / '.build-id' / ID[:2] / ID[2:] / 'vdso'
+        elf_fixture(cached)
+        resolver = focus.Resolver({'[vdso]': {ID}}, self.root)
+        self.assertEqual(resolver.resolve('[vdso]', 0x110)['status'], 'matched_sized_function_interval')
+        self.assertEqual(resolver.native_identity('[vdso]')['status'], 'native_symbol_source_unverified')
+        resolver = focus.Resolver({'[vdso]': {ID, 'aaaa'}}, self.root)
+        self.assertEqual(resolver.resolve('[vdso]', 0x110)['status'], 'recorded_buildid_missing_or_ambiguous')
+
+    def test_malformed_ELF_and_shared_budget(self):
+        path = self.root / 'elf'
+        elf_fixture(path)
+        data = bytearray(path.read_bytes())
+        struct.pack_into('<Q', data, 32, 10**9)
+        path.write_bytes(data)
+        with self.assertRaises(ValueError):
+            focus.Elf(path)
+        resolver = self.resolver()
+        resolver.total_elf_read_bytes = 128 * 1024 * 1024
+        with self.assertRaisesRegex(ValueError, 'total ELF'):
+            resolver.consume(1)
+        resolver.deadline = time.monotonic() - 1
+        with self.assertRaisesRegex(ValueError, 'deadline'):
+            resolver.consume(0)
+
+    def test_multi_event_weights_remain_separate_and_leaf_kernel_not_caller(self):
+        a = self.aggregate(''' 1/2 90 cycles:P:
+ ffffffff schedule (/proc/kcore+0x100)
+ 100 clock_gettime (/lib.so+0x110)
+ 200 urmalab::Core::pump() (/app+0x200)
+
+ 1/2 10 cycles:P:
+ 200 urmalab::Core::pump() (/app+0x200)
+ 300 app (/app+0x300)
+
+ 1/3 3 cpu-clock:
+ 100 clock_gettime (/lib.so+0x110)
+ 300 app (/app+0x300)
+''')
+        events = {e['event']: e for e in a.result(True, 12, 12)}
+        self.assertEqual(events['cycles:P']['period_sum'], 100)
+        self.assertEqual(events['cpu-clock']['period_sum'], 3)
+        clock = next(e for e in events['cycles:P']['direct_callers'] if e['callee'] == 'clock_gettime')
+        self.assertEqual(clock['caller'], 'urmalab::Core::pump()')
+        self.assertEqual(clock['period'], 90)
+        self.assertEqual(clock['leaf_period'], 0)
+        self.assertEqual(clock['percent_of_complete_event_period'], 90)
+
+    def test_recursion_once_per_sample_and_partial_has_no_percent(self):
+        a = self.aggregate(''' 1/2 20 cycles:P:
+ 100 urmalab::pump (/app+0x100)
+ 100 urmalab::pump (/app+0x100)
+ 100 urmalab::pump (/app+0x100)
+''')
+        event = a.result(False, 12, 12)[0]
+        edge = next(e for e in event['direct_callers'] if e['caller'] == 'urmalab::pump')
+        self.assertEqual(edge['samples'], 1)
+        self.assertEqual(edge['period'], 20)
+        self.assertEqual(edge['leaf_period'], 20)
+        self.assertIsNone(edge['percent_of_complete_event_period'])
+
+    def test_round_robin_caller_selection_keeps_clock_among_large_URMA(self):
+        text = ''.join(f' 1/2 {100+i} cycles:P:\n 100 urmalab::{i} (/app+0x100)\n 200 caller (/app+0x200)\n\n' for i in range(10))
+        text += ' 1/2 1 cycles:P:\n 100 clock_gettime (/lib.so+0x110)\n 200 caller (/app+0x200)\n'
+        event = self.aggregate(text).result(True, 2, 2)[0]
+        self.assertEqual(len(event['direct_callers']), 2)
+        self.assertIn('clock_gettime', [r['callee'] for r in event['direct_callers']])
+        self.assertEqual(event['omitted_direct_callers'], 9)
+
+    def test_unknown_offset_preserved_and_dso_path_parentheses(self):
+        parsed = focus.frame(' 123 [unknown] (/dir/(test)/lib.so+0x110)')
+        self.assertEqual(parsed['dso'], '/dir/(test)/lib.so')
+        self.assertEqual(parsed['offset'], 0x110)
+        a = self.aggregate(' 1/2 5 cycles:P:\n 100 [unknown] ([vdso]+0x110)\n 200 caller (/app+0x200)\n')
+        event = a.result(True, 12, 12)[0]
+        self.assertEqual(event['unknown_leaf_period'], 5)
+        self.assertEqual(event['unknown_addresses'][0]['file_offset'], '0x110')
+        self.assertIn('+file:0x110', event['direct_callers'][0]['callee'])
+        self.assertEqual(event['direct_callers'][0]['callee_identity'], 'recorded_buildid_missing_or_ambiguous')
+
+    def fake_perf(self, body):
+        program = self.root / 'perf'
+        program.write_text('#!/usr/bin/env python3\n' + body)
+        program.chmod(0o755)
+        return mock.patch.dict(os.environ, {'PATH': str(self.root) + os.pathsep + os.environ['PATH']})
+
+    def test_timeout_discards_partial_sample_and_child_exits(self):
+        with self.fake_perf("import time\nprint(' 1/2 1 cycles:P:', flush=True)\ntime.sleep(10)\n"):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), .1)
+        self.assertEqual(state['status'], 'timeout')
+        self.assertEqual(a.events, {})
+        self.assertLess(state['elapsed_seconds'], 3)
+
+    def test_stream_no_newline_incomplete_and_no_addr2line_config(self):
+        with self.fake_perf("import os,sys\nassert os.environ['DEBUGINFOD_URLS']==''\nassert os.environ['PERF_CONFIG']=='/dev/null'\nassert '--no-inline' in sys.argv\nassert sys.argv[sys.argv.index('--addr2line')+1]=='/bin/false'\nassert '--demangle' in sys.argv\nsys.stdout.write(' 1/2 1 cycles:P:\\n 100 clock (/lib+0x10)')\n"):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        self.assertEqual(state['status'], 'unterminated_output')
+        self.assertEqual(a.events, {})
+
+    def test_bad_frame_does_not_join_nonadjacent_frames_or_validate_period(self):
+        a = self.aggregate(' 1/2 10 cycles:P:\n 100 clock (/lib+0x10)\n BAD FRAME\n 200 caller (/app+0x20)\n')
+        event = a.result(True, 12, 12)[0]
+        self.assertEqual(event['invalid_samples'], 1)
+        self.assertFalse(event['complete_event_period_denominator'])
+        self.assertEqual(event['direct_callers'], [])
+
+    def test_end_to_end_source_unchanged_inventory_and_output_budget(self):
+        directory = self.root / '0000-test'
+        role = directory / 'server'
+        role.mkdir(parents=True)
+        (directory / 'run.json').write_text(json.dumps({'run_id':'0000-test', 'effective_plan':{'profile':{'mode':'perf-record'}}}))
+        (role / 'server.perf-record.data').write_bytes(b'raw fixture')
+        (role / 'server.perf-record.buildids.txt').write_text('')
+        (role / 'server.perf-record.self.txt').write_text("# Samples: 1 of event 'cycles:P'\n# Overhead\tSamples\tPid:Command\tShared Object\tSymbol\n100.00%\t1\t2:IO\tlib\t[.] clock\n")
+        (role / 'server.perf-record.decode.json').write_text(json.dumps({'thread_coverage':{'sample_count':1}}))
+        def hashes():
+            return {str(p):hashlib.sha256(p.read_bytes()).hexdigest() for p in directory.rglob('*') if p.is_file()}
+        before = hashes()
+        with self.fake_perf("print(' 1/2 10 cycles:P:\\n 100 clock_gettime (/lib.so+0x110)\\n 200 caller (/app+0x200)\\n')\n"):
+            result = focus.focus(self.root, '0000-test', 'server')
+        self.assertEqual(result['status'], 'complete')
+        self.assertTrue(result['inventory']['matches'])
+        self.assertEqual(before, hashes())
+        with mock.patch.object(focus, 'focus', return_value=dict(result, padding='a'*40000)), contextlib.redirect_stdout(io.StringIO()) as out:
+            code = focus.main([str(self.root), '--run-id','0000-test','--role','server'])
+        self.assertEqual(code, 2)
+        self.assertEqual(json.loads(out.getvalue())['status'], 'output_budget_exceeded')
+        self.assertLess(len(out.getvalue().encode()), 32768)
+
+
+if __name__ == '__main__':
+    unittest.main()

@@ -6,10 +6,11 @@
 [48章](48-20261026-baseline-v1-and-bottlenecks.md)中的“RPC v1冻结”仅指L48次历史结果归档，
 不能替代性能验收。原始JSON与校验器保留用于复算，不删除或改写原测量；
 `baseline_v1.py --check`成功仅表示归档一致，不表示本章任何性能门槛通过。
-当前判定保存在[验收状态](performance-baseline-acceptance.json)。最新U结果见[55章](55-20261026-u-selected-turn-and-cost-attribution.md)：
-multi turn1 client CPU/RPC仍比TCP高54.28%，C1仍约一核；上一timer补丁跨版改善仅约0.21%，不能关闭差距。
-turn1同请求server写前/后已测；client旧周期采样只覆盖四连接中的一条，新hash采样待目标复测。
-旧record全self补印完整但仍属turn8，新RX/clock优化及当前制品record按[19.U](19-performance-diagnostics-workflow.md#u-owner-cost)验证。
+当前判定保存在[验收状态](performance-baseline-acceptance.json)。最新V结果见[56章](56-20261026-v-current-profile-and-timer-cost.md)：
+51对及当前turn1 record完整，但multi client CPU/RPC仍比TCP高54.35%，C1仍约一核。
+上一轮RX/clock改动功能通过且读钟复用命中，不能用它代替整体收益；client hash采样已目标运行。
+六段时延完整但不能消除写入和回复交接归因问题；匿名地址、server同业务窗成本、容量与SDK波动仍未关闭。
+本轮继续优化共享timer物理arm合并，目标收益按[19.V](19-performance-diagnostics-workflow.md#v-timer-arm)验证。
 
 ## 1. 什么情况下才能称为首版性能基线
 

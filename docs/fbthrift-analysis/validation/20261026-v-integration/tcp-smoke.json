@@ -1,0 +1,75 @@
+{
+  "artifacts": "/tmp/fbthrift-v-tcp-smoke",
+  "checks": [
+    {
+      "case": 0,
+      "method": "noop_evb",
+      "status": "passed"
+    },
+    {
+      "case": 1,
+      "method": "noop_cpu",
+      "status": "passed"
+    },
+    {
+      "case": 2,
+      "method": "echo_evb",
+      "status": "passed"
+    },
+    {
+      "case": 3,
+      "method": "echo_cpu",
+      "status": "passed"
+    },
+    {
+      "case": 4,
+      "method": "echo_cpu",
+      "status": "passed"
+    },
+    {
+      "case": 5,
+      "method": "echo_cpu",
+      "status": "passed"
+    },
+    {
+      "case": 6,
+      "method": "echo_cpu",
+      "status": "passed"
+    },
+    {
+      "case": 7,
+      "method": "serialize_evb",
+      "status": "passed"
+    },
+    {
+      "case": 8,
+      "method": "serialize_cpu",
+      "status": "passed"
+    },
+    {
+      "case": 9,
+      "method": "serialize_cpu",
+      "status": "passed"
+    },
+    {
+      "case": "same_process_connection_rounds",
+      "status": "passed"
+    },
+    {
+      "case": "overload",
+      "status": "passed"
+    },
+    {
+      "case": "timeout_and_drain",
+      "status": "passed"
+    },
+    {
+      "case": "connection_refused",
+      "status": "passed"
+    },
+    {
+      "case": "bounded_server_transport_records",
+      "status": "passed"
+    }
+  ]
+}

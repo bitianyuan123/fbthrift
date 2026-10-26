@@ -1,0 +1,27 @@
+{
+  "blocks": [
+    {
+      "block": 1,
+      "returncode": 0,
+      "stderr": ""
+    },
+    {
+      "block": 2,
+      "returncode": 0,
+      "stderr": ""
+    },
+    {
+      "block": 3,
+      "returncode": 0,
+      "stderr": ""
+    },
+    {
+      "block": 4,
+      "returncode": 0,
+      "stderr": ""
+    }
+  ],
+  "pairs": 49,
+  "readonly_old_record_endpoints": 4,
+  "partial_focus_behavior": "all four endpoints attempted; final aggregate exit2 if any failed"
+}

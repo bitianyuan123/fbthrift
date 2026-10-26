@@ -86,6 +86,7 @@ DOCS = [
     "53-20261026-s-spin-window-and-write-handoff.md",
     "54-20261026-t-turn-budget-and-write-stages.md",
     "55-20261026-u-selected-turn-and-cost-attribution.md",
+    "56-20261026-v-current-profile-and-timer-cost.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

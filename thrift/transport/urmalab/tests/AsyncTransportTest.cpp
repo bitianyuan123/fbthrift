@@ -1163,6 +1163,62 @@ uint64_t dispatchClockReuses(const Pair& pair) {
   return pair.left->pollTimerCounters().dispatchClockReuses +
       pair.right->pollTimerCounters().dispatchClockReuses;
 }
+uint64_t timerArms(const Pair& pair) {
+  return pair.left->pollTimerCounters().settimeCalls +
+      pair.right->pollTimerCounters().settimeCalls;
+}
+void sharedTimerCanceledInSameIterationNeedsNoArm() {
+  for (bool afterLoop : {false, true}) {
+    Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000));
+    struct Cancel : folly::EventBase::LoopCallback {
+      Pair* pair;
+      explicit Cancel(Pair* value) : pair(value) {}
+      void runLoopCallback() noexcept override {
+        // Both drive callbacks have requested an idle deadline. Cancel the
+        // owners later in this iteration, before the shared reconciliation.
+        REQUIRE(pair->left->pollingCounters().timerWaits == 1);
+        REQUIRE(pair->right->pollingCounters().timerWaits == 1);
+        REQUIRE(timerArms(*pair) == 0);
+        pair->left->closeNow(); pair->right->closeNow();
+      }
+    } cancel(&pair);
+    if (afterLoop) pair.evb.runAfterLoop(&cancel);
+    else pair.evb.runInLoop(&cancel);
+    pair.evb.loopOnce(EVLOOP_NONBLOCK);
+    REQUIRE(timerArms(pair) == 0 && physicalReads(pair) == 0);
+    REQUIRE(timerDispatches(pair) == 0);
+    pair.evb.loopOnce(EVLOOP_NONBLOCK); // No detached reconciliation survives.
+  }
+}
+void sharedTimerExpiresBehindOtherWorkWithoutKernelRoundTrip() {
+  Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(1000000));
+  struct SlowWork : folly::EventBase::LoopCallback {
+    Pair* pair;
+    explicit SlowWork(Pair* value) : pair(value) {}
+    void runLoopCallback() noexcept override {
+      REQUIRE(pair->left->pollingCounters().timerWaits == 1);
+      REQUIRE(pair->right->pollingCounters().timerWaits == 1);
+      REQUIRE(timerArms(*pair) == 0);
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  } work(&pair);
+  pair.evb.runInLoop(&work);
+  pair.evb.loopOnce(EVLOOP_NONBLOCK);
+  REQUIRE(timerArms(pair) == 0 && physicalReads(pair) == 0);
+  REQUIRE(timerDispatches(pair) == 0 && dueContinuations(pair) == 0);
+  // A queued next-turn continuation must also prevent a blocking backend
+  // from sleeping forever: there is no armed shared timer to wake it. The
+  // guard bounds a regression, and must not fire on the successful path.
+  bool guardFired = false;
+  pair.evb.runAfterDelay([&] { guardFired = true; }, 50);
+  pair.evb.loopOnce();
+  REQUIRE(!guardFired);
+  REQUIRE(timerDispatches(pair) == 2 && dueContinuations(pair) == 1);
+  REQUIRE(physicalReads(pair) == 0);
+  REQUIRE(pair.left->counters().cqArmCalls == 0 &&
+      pair.right->counters().cqArmCalls == 0);
+  pair.left->closeNow(); pair.right->closeNow();
+}
 void sharedTimerOnlyFirstDispatchReusesClock() {
   Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000));
   pair.tick();
@@ -1592,6 +1648,8 @@ int main(int argc, char** argv) {
   reentrantWorkSurvivesLastEmptyPoll();
   readWriteAndBufferCallbacksCanSubmitWork();
   sharedTimersBatchAndReleaseLastFd();
+  sharedTimerCanceledInSameIterationNeedsNoArm();
+  sharedTimerExpiresBehindOtherWorkWithoutKernelRoundTrip();
   sharedTimerRepeatedScheduleCancelKeepsProgress();
   sharedTimerOnlyFirstDispatchReusesClock();
   sharedTimerArmFailureCanDestroyOwners();
@@ -1602,5 +1660,5 @@ int main(int argc, char** argv) {
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "39 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "41 AsyncTransport scenarios passed (fake provider)\n";
 }

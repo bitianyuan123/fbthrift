@@ -768,3 +768,38 @@ for (due_owner : due_snapshot) {
 hash也不保证短运行严格均匀。旧summary无sample_policy时不补造新策略。
 验证见[采样测试](validation/20261026-u-sampling.json)和[本轮整合](validation/20261026-u-integration.json)。
 下一步只按[19.U](19-performance-diagnostics-workflow.md#u-owner-cost)验证同版两点，不把本地通过记作目标收益。
+
+## 14.19 V：在本轮事件循环结束时合并共享timer的物理设定
+
+[2230实测](56-20261026-v-current-profile-and-timer-cost.md)已覆盖U的功能、control、app及当前turn1 record。
+首次dispatch读钟复用已命中，但multi client CPU/RPC仍比TCP高54.35%。本轮把优化移到物理系统调用：
+原`schedule()`立即尝试`armNext()`，没有更早的物理deadline覆盖时执行`timerfd_settime`；
+同一轮后续普通回调却可能取消、替换deadline，或运行到deadline已经到期。
+这些调用不承担新的业务进展，却可能带来额外timerfd就绪、read和调度。
+
+```cpp
+// 伪代码；实现位于UrmaAsyncTransport.cpp::SharedPollTimer。
+schedule(node, deadline) {
+  replace_pending_deadline(node, deadline);
+  request_after_loop_once();
+}
+after_loop() {
+  if (pending.empty()) return;
+  if (!physical_timer_armed && earliest_deadline <= monotonic_now()) {
+    eventBase.runInLoop(dispatch, false); // 下一轮推进；不在after-loop内poll
+  } else {
+    arm_earliest_if_needed();
+  }
+}
+```
+
+共享timer的after-loop回调位于本轮实际执行的普通loop回调之后；它本身按队列快照顺序运行，排在合并回调之后的其他after-loop回调
+仍可能改变deadline。因此本次消除的是合并回调之前的临时arm，不承诺同轮所有临时arm都消失。
+逻辑deadline仍在schedule时记录，不能把10µs改成“after-loop之后再等10µs”。已有物理deadline仍按原规则保留，
+较早的有效物理deadline不重复设置，过期就绪仍需要read确认；pending变空时取消排队的用户态回调。
+下一轮到期派发继续采用固定cutoff、最多16个owner；`runInLoop(..., false)`承担下一轮可运行性，
+不能只把poll搬到after-loop然后允许backend无限阻塞。错误回调保活、连接迁移/销毁、CQ重新检查与DMA寿命不变。
+
+这是共享timer内部的合并，不改变active/idle预算，不引入周期性常驻timer，不创建新线程，也不改变单连接私有timer。
+控制实验检查`settimeCalls/readCalls/dueContinuations`和业务CPU、吞吐、尾部是否同时改善。
+系统调用数量降低并不自动证明总CPU降低；新增实现的目标收益仍待[19.V](19-performance-diagnostics-workflow.md#v-timer-arm)复测。

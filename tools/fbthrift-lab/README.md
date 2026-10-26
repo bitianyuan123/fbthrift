@@ -1,13 +1,11 @@
 # fbthrift TCP / URMA 测量工具
 
-当前执行[19.U](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#u-owner-cost)：
-2058的49对及旧record补印已全。新制品47对功能/control、2app、2当前turn1 record，共51对。
-`--phase perf-record --record-frequency 499`显式提高本次采样频率；默认99不变，仅perf-record接受1..999。
-profile工作负载仍从同制品control派生，频率是仪表合同，不是RPC参数；record吞吐不与control混算。
-`perf_self_totals`现在默认给字面成本组，保持全部TID、未过滤Top和原分母，组之间可能重叠；
-`free`可匹配kernel/NIC，`ThrottledLifoSem`可匹配queue模板，不能按组名强作互斥模块归因。
-`poll_timer_dispatch_clock_reuses`表示共享timer第一位实际派发复用已有cutoff的次数，旧缺字段不补零，
-部分覆盖保留数值及贡献数/缺项，不代表全部时钟开销或CPU收益。
+当前执行[19.V](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#v-timer-arm)：
+2230的51对已完成。先从同批已有record只读补地址和调用者，再构建新制品并执行47对功能/control、2app，共49对。
+默认不再启动record。新制品改变共享timerfd重设时机；控制吞吐与CPU收益必须以新对照测量确认。
+本轮旧record实际事件为`cycles:P`，499Hz是请求频率，报告丢失样本0不证明符号与展开质量已通过。
+`perf_self_totals`保留全部self行、原事件分母与字面组重叠；`free`可含kernel/NIC，
+`ThrottledLifoSem`可含queue模板。新的`profile_focus.py`补相邻展开帧和匿名地址，仍不称互斥模块账单。
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
@@ -15,8 +13,33 @@ profile工作负载仍从同制品control派生，频率是仪表合同，不是
 字面filter分别汇总且给出去重union，组间可重叠不能相加；Children永远不求和。不重新归一，也不把百分比当业务窗CPU时间。
 读取截断/坏行/无事件名保留partial或unavailable，最多12个DSO，长DSO名称不合并，未匹配不代表零成本。
 
+`profile_focus.py RECORD_DIR --run-id ID --role server --timeout-seconds 45`只读取一个已完成record端点，
+默认打印12个匿名leaf地址和12条caller边，每端最多32KiB；client单独调用。
+`RECORD_DIR`为workflow目录或包含`run.json`的单次目录。输入必须包含已存`perf-record.data`、
+`buildids.txt`、`self.txt`和`decode.json`；缺项保留状态，不要求重跑负载。
+应在覆盖原可执行文件前执行，其他DSO也按Build ID核对。
+
+工具重新运行有界`perf script --no-inline --demangle`，读取`dsoff`文件偏移、原sample period和调用链。
+45秒是解码流预算，ELF有总128MiB读取及200000函数项上限，结束检查/临时目录清理另计，非硬实时期限。
+每个事件单独给分母；超时、截断、坏样本、inventory不一致时不给完整事件百分比。
+caller来自相邻展开帧，可能受尾调用、内联关闭、DWARF栈深127截断和展开质量影响；
+`leaf_period`是本工具self，其他edge period是包含callee以下栈的权重，多条edge会重叠不能相加。
+这不是调用次数、RPC窗口CPU时间或跨机时延。按各字面组轮流选Top，避免高权重URMA包含边挤掉所有clock/timer边。
+
+匿名地址只有在recorded Build ID匹配ELF、文件偏移属于唯一可执行`PT_LOAD`、
+虚拟地址落入有长度的`FUNC/IFUNC`符号区间时才恢复名字；没有最近符号猜测或addr2line调用。
+动态库隐藏实现缺失符号时继续报告未知。具名perf帧也给当前DSO Build ID核验状态；
+无法核验的vDSO/kernel/native名字明确unverified，不能据此完成函数级归因。
+原build-ID缓存只读查询；perf使用自动清理的独立临时缓存，且禁用debuginfod和全局配置。
+因此原记录/报告/缓存不修改，但解码会有临时文件和本机CPU/IO开销；请放在新性能测量之前。
+输出`status=partial/unavailable/output_budget_exceeded`返回2，保留诊断；不要因缺少ELF重新采集。
+地址/边输出超预算时可降低`--top-addresses`/`--top-callers`后只读重试，或最多设置`--max-bytes 65536`。
+当前库与记录不一致时，`--buildid-cache ORIGINAL_CACHE`只能用于检查记录对应的旧ELF区间，
+不能使未核验的perf具名帧自动可信。旧缓存恢复的C++符号可能保持mangled形式，选择字面时须留意。
+
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
+| `profile_focus.py RECORD_DIR --run-id ID --role server` | 单事件period、有限匿名地址/Build ID与相邻caller；默认每端45秒解码预算、32KiB终端输出 | 否；仅旧perf.data离线解码，临时缓存隔离 |
 | `convergence_workflow.py CONTROL_PLAN --phase selected-turn --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 两工作点TCP与已测SG8-turn1，同版制品/实际窗口/turn预算校验 | `--execute`先4项字节验证再12次交错control；后续app只选两个已有条件 |
 | `convergence_workflow.py CONTROL_PLAN --phase io-turn --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；small50µs/multi8µs各自TCP/SG8-turn8/SG8-turn1；实际active/min/polls_per_turn/poll_turn_ns双端校验 | `--execute`先6项字节验证再18项交错control，默认有限双端CPU打印 |
 | `convergence_workflow.py CONTROL_PLAN --phase cpu-candidates --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；TCP/SG8/SG12/SG8-spin8us两点，每臂yield关闭；实际双端active/min字段校验 | `--execute`先8项功能再24项交错control，默认有限双端CPU打印；SGE不足直接失败 |

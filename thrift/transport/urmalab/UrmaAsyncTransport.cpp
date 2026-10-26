@@ -114,7 +114,7 @@ class UrmaAsyncTransport::SharedPollTimer final
     if (failed_)
       failPending();
     else if (!dispatching_)
-      armNext();
+      reconcileAfterLoop();
   }
 
  private:
@@ -161,21 +161,27 @@ class UrmaAsyncTransport::SharedPollTimer final
     cancelLoopCallback();
     continuation_ = Continuation::None;
   }
-  void continueOrArm(bool fromLoop) noexcept {
+  void reconcileAfterLoop() noexcept {
+    if (pending_.empty() || failed_ || continuation_ != Continuation::None)
+      return;
+    // A deadline requested inside one drive may be canceled/replaced by a
+    // later RPC callback in this iteration, or expire while that callback
+    // runs. Arm once after all ordinary loop callbacks have finished. This
+    // preserves the absolute deadline and avoids arming a temporary deadline
+    // only to read its already-expired timer on the following iteration.
+    continuation_ = Continuation::AfterLoop;
+    ownerEventBase_->runAfterLoop(this);
+  }
+  void continueOrArm() noexcept {
     if (pending_.empty() || failed_)
       return;
     // Only replace an unnecessary *new* kernel round trip. An outstanding
     // physical deadline retains its normal read/cancellation semantics.
     if (!armedDeadline_ && pending_.begin()->deadline <= monotonicNs()) {
-      if (fromLoop) {
-        continuation_ = Continuation::Dispatch;
-        ownerEventBase_->runInLoop(this, false);
-      } else {
-        // runInLoop from an fd callback runs later in this same iteration.
-        // Queue from after-loop instead, preserving the 16-node turn bound.
-        continuation_ = Continuation::AfterLoop;
-        ownerEventBase_->runAfterLoop(this);
-      }
+      // This runs after-loop. Dispatch on the next iteration so other normal
+      // callbacks run between bounded batches of at most 16 due owners.
+      continuation_ = Continuation::Dispatch;
+      ownerEventBase_->runInLoop(this, false);
     } else {
       armNext();
     }
@@ -187,14 +193,13 @@ class UrmaAsyncTransport::SharedPollTimer final
     if (failed_ || pending_.empty())
       return;
     if (stage == Continuation::AfterLoop) {
-      continuation_ = Continuation::Dispatch;
-      ownerEventBase_->runInLoop(this, false);
+      continueOrArm();
       return;
     }
     assert(stage == Continuation::Dispatch);
     ++pending_.begin()->owner->pollTimerCounters_.dueContinuations;
     dispatchDue(monotonicNs());
-    continueOrArm(true);
+    reconcileAfterLoop();
   }
   void dispatchDue(uint64_t cutoff) noexcept {
     dispatching_ = true;
@@ -244,7 +249,7 @@ class UrmaAsyncTransport::SharedPollTimer final
     if (pending_.empty() || pending_.begin()->deadline > cutoff)
       ++charged->pollTimerCounters_.staleWakeups;
     dispatchDue(cutoff);
-    continueOrArm(false);
+    reconcileAfterLoop();
   }
   TimerFd fd_;
   folly::EventBase* const ownerEventBase_;

@@ -1,0 +1,78 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "base_commit": "8f715a38a1a3fcfc4aa97a893fb22c64ad0679d0",
+  "status": "passed_local_software_TCP_target_performance_pending",
+  "scope": "Local x86_64 software/TCP; no target execution this turn",
+  "target_evidence": "../evidence/20261026-v-results.json",
+  "tests": {
+    "fulltree": {
+      "status": "passed",
+      "jobs": 2,
+      "summary": "20261026-v-integration/fullbuild-summary.txt",
+      "note": "Incremental build command exited0; BUILD_TESTING=false, test binaries invoked directly"
+    },
+    "adapter": {
+      "status": "passed",
+      "scenarios": 41,
+      "log": "20261026-v-integration/transport.log"
+    },
+    "TCP": {
+      "status": "passed",
+      "checks": 15,
+      "log": "20261026-v-integration/tcp-smoke.json"
+    },
+    "transport_sanitizers": "20261026-v-transport.json",
+    "evidence": "20261026-v-results/manifest.json",
+    "guide_syntax": "20261026-v-integration/guide-syntax.json",
+    "lab_python": {
+      "status": "passed",
+      "tests": 667,
+      "elapsed_seconds": 19.343,
+      "summary": "20261026-v-integration/python-summary.txt"
+    },
+    "offline_profile_focus": "20261026-v-measurement.json",
+    "documentation": {
+      "status": "passed",
+      "local_links_checked": 1492,
+      "diagrams": 43,
+      "summary": "20261026-v-integration/documentation.json"
+    }
+  },
+  "review": {
+    "transport": "Independent review of EventBase ordinary/after-loop snapshot ordering, next-turn nonblocking guarantee, ownership/cancel/error/migration; no blocker",
+    "profile": "Independent24 main/review cases plus real saved localperf replay; unknown and mismatched identities retained",
+    "guide": "Four bash blocks syntax checked;49pairs andactualselected-turn plan independently checked;partialfocus doesnotabortremainingendpoints",
+    "limits": [
+      "No target execution or target speedup claimed this turn",
+      "After-loop coalesces changes preceding its own callback, not every later after-loop callback",
+      "Existing physicalarm maystillcause stale read; futureidle deadlines stillrequirearm",
+      "Current record is fa3152; newtimerpatch targetpending; performancebaseline unaccepted"
+    ]
+  },
+  "target_pending": [
+    "New after-loop physicalarm sameartifactfunctional/control/app",
+    "Existing ARM currentrecord read-only address/caller replay",
+    "CPUgap,smallCPU,replyhandoff/writewaiting,alignedserverresources,capacity,SDKvariance andfinalwholeworkload"
+  ],
+  "binary_sha256": {
+    "fbthrift_transport_lab_client": "071f71d254cc06cec92a4b84f50399115fc27e83968f9a290bc9092646e4bfec",
+    "fbthrift_transport_lab_server": "26e758c51796e03b4521e9ae88c1cca46e5f157d413c2e6ccbc3f36ba85caa3a",
+    "urmalab_transport_test": "d395f5d94957ba3860214a1324b29bb16f94806bbb6c0b848f1e1640df9e7b3a"
+  },
+  "source_sha256": {
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "bac3fa1e31456849968230c38eab46a236492c52916bf2938b167ce0d2268d64",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "af4484b6311efdc3e7a33dfc0c3907b466ad1965dcce3d609ebb46112a453d88",
+    "tools/fbthrift-lab/profile_focus.py": "46dd5fcefe63626473371d03381673224c0b6c34291db6213ceaa5d7ca61d43c",
+    "tools/fbthrift-lab/tests/test_profile_focus.py": "ac6462c004bc76eb69454b28056a181260925a1becd9946fac99d3fd93f6a163",
+    "tools/fbthrift-lab/tests/test_profile_focus_review.py": "16a1e19dfe1ed955821d2abc9cfdad606bde372a0ddf61d18acb55a331faae2e"
+  },
+  "artifacts_sha256": {
+    "documentation.json": "91750c9a7057306e88941f51f5fd67d1e5f5adf96243421deea46fd513d648df",
+    "fullbuild-summary.txt": "7e667512196284d0bb8c6744c01f0b53ba26d591faa799fc4a7fd2653eeee477",
+    "guide-syntax.json": "502e932e55d4a2226e2825c83fbad51cbbacf198bb3143df77b8021a39c0d593",
+    "python-summary.txt": "05b0c70b4a29f94b3452ddc3e3a7c8534e8d51379ff21748b7b0ab2e294e2f33",
+    "tcp-smoke.json": "621dd9905bbf8587e62bca22d311aa7533f3cc217975d8661f277188a0978ee1",
+    "transport.log": "4821f1fd217091cefb8407dd14f707a6f439cbc075582bc62d0603ab825fd6cc"
+  }
+}
