@@ -1,0 +1,24 @@
+test_binary_hash_and_limits (test_urma_baseline_probe.BaselineProbeTest.test_binary_hash_and_limits) ... ok
+test_device_count_and_field_size_bounds (test_urma_baseline_probe.BaselineProbeTest.test_device_count_and_field_size_bounds) ... ok
+test_json_output_and_incomplete_exit (test_urma_baseline_probe.BaselineProbeTest.test_json_output_and_incomplete_exit) ... ok
+test_missing_binary_never_launches (test_urma_baseline_probe.BaselineProbeTest.test_missing_binary_never_launches) ... ok
+test_nonzero_help_and_version_exit_is_preserved_not_load_failure (test_urma_baseline_probe.BaselineProbeTest.test_nonzero_help_and_version_exit_is_preserved_not_load_failure) ... ok
+test_only_top_level_read_only_arguments (test_urma_baseline_probe.BaselineProbeTest.test_only_top_level_read_only_arguments) ... ok
+test_option_boundaries_not_prefix_matching (test_urma_baseline_probe.BaselineProbeTest.test_option_boundaries_not_prefix_matching) ... ok
+test_output_bound_and_timeout (test_urma_baseline_probe.BaselineProbeTest.test_output_bound_and_timeout) ... ok
+test_recognized_version_does_not_claim_source_equivalence (test_urma_baseline_probe.BaselineProbeTest.test_recognized_version_does_not_claim_source_equivalence) ... ok
+test_signalled_help_does_not_certify_complete_inventory (test_urma_baseline_probe.BaselineProbeTest.test_signalled_help_does_not_certify_complete_inventory) ... ok
+test_sysfs_filter_uses_ubdev_and_preserves_missing (test_urma_baseline_probe.BaselineProbeTest.test_sysfs_filter_uses_ubdev_and_preserves_missing) ... ok
+test_sysfs_missing_bonding_device_remains_unknown (test_urma_baseline_probe.BaselineProbeTest.test_sysfs_missing_bonding_device_remains_unknown) ... ok
+test_truncated_output_does_not_certify_missing_options (test_urma_baseline_probe.BaselineProbeTest.test_truncated_output_does_not_certify_missing_options) ... ok
+test_unknown_output_not_false_unsupported (test_urma_baseline_probe.BaselineProbeTest.test_unknown_output_not_false_unsupported) ... ok
+test_version_error_cannot_hide_behind_undefined_output (test_urma_baseline_probe.BaselineProbeTest.test_version_error_cannot_hide_behind_undefined_output) ... ok
+test_version_loader_error_is_not_inventory_complete (test_urma_baseline_probe.BaselineProbeTest.test_version_loader_error_is_not_inventory_complete) ... ok
+test_version_signal_is_not_inventory_complete (test_urma_baseline_probe.BaselineProbeTest.test_version_signal_is_not_inventory_complete) ... ok
+test_version_unknown_and_partial_output_not_recognized (test_urma_baseline_probe.BaselineProbeTest.test_version_unknown_and_partial_output_not_recognized) ... ok
+test_version_unknown_is_not_inventory_complete (test_urma_baseline_probe.BaselineProbeTest.test_version_unknown_is_not_inventory_complete) ... ok
+
+----------------------------------------------------------------------
+Ran 19 tests in 0.209s
+
+OK

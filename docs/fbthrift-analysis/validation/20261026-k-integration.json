@@ -1,0 +1,107 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "passed_local_tooling_evidence_and_documentation",
+  "base_commit": "8e5285562ca0c783f877d6c125236747e014b6f7",
+  "target_access": false,
+  "runtime_changed": false,
+  "operator_hardware_runs_analyzed": 37,
+  "operator_hardware_scope": "K31functional+6samebinary controls from0939-001;6dec implementation validated; no agent target execution",
+  "baseline_runs_executed": 0,
+  "tests": {
+    "lab_python": 460,
+    "new_baseline_terminal": 16,
+    "new_urma_probe": 19,
+    "build_entry_python": 62,
+    "k_evidence": 6,
+    "bash_blocks_syntax": 47
+  },
+  "commands": [
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests"
+      ],
+      "returncode": 0,
+      "output": "validation/20261026-k-integration/lab-tests.txt"
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "tools/fbthrift-build/entry_test.py"
+      ],
+      "returncode": 0,
+      "output": "validation/20261026-k-integration/build-tests.txt"
+    },
+    {
+      "argv": [
+        "python3",
+        "docs/fbthrift-analysis/validation/20261026-k-results/analyze.py",
+        "--check"
+      ],
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs/fbthrift-analysis/validation/20261026-k-results",
+        "-p",
+        "test_*.py"
+      ],
+      "returncode": 0
+    }
+  ],
+  "baseline_terminal_fixture": {
+    "conditions": 16,
+    "runs": 48,
+    "bytes": 85474,
+    "records": 100,
+    "omitted_records": 0,
+    "budget_bytes": 102400,
+    "scope": "Saved synthetic measurements with real generated v2 overview workload; proves formatter/coverage, not target performance"
+  },
+  "probe_manifest": "validation/20261026-urma-baseline-probe/manifest.json",
+  "evidence": "evidence/20261026-k-results.json",
+  "source_sha256": {
+    "tools/fbthrift-lab/baseline_terminal.py": "2d3986697cabe696def0d368712788faf6d022b00ebed55c68620cece029b5cd",
+    "tools/fbthrift-lab/urma_baseline_probe.py": "535ac5b268e2b1b1540b2256822eb0c201f9702d7db04aec4eecf9b01a61fe69",
+    "tools/fbthrift-lab/focused_workflow.py": "efc3b5c495d4e4914e57e12dc701801cbc97e9530c52517fe6866f8c703f19ea",
+    "tools/fbthrift-lab/tests/test_baseline_terminal.py": "5e634b9a72d1232bbb18fd0866bd2c66afdcb54856a9efa0a4999b6fe099fd2f",
+    "tools/fbthrift-lab/tests/test_urma_baseline_probe.py": "7fb4961248a6a24582882520b23b430012a843e3ac7037485bc7930d8d7d16ea",
+    "tools/fbthrift-lab/tests/test_focused_workflow.py": "0cc62e16c7734ca31e37e0f0453bb2fb3c7306f1852c11452413d866de89e4ec"
+  },
+  "limits": [
+    "Target baseline L is planned, not executed; SDK perftest capabilities unknown until operator probe",
+    "Core/adapter standardized native dualhost benchmark and SDK load orchestrator not delivered",
+    "No runtime source changes, no repeated native build or C++ sanitizer run this turn;6dec local validation retained separately",
+    "Binary SHA does not certify unhashed SDK/shared library identity; contract hashes include env but terminal prints whitelist only",
+    "No target SSH/deployment/workload/profiler/driver change by agent"
+  ],
+  "documentation": {
+    "local_links_checked": 1164,
+    "bad_links": [],
+    "diagrams": 41,
+    "bad_diagrams": [],
+    "browser": {
+      "title": "fbthrift 架构与组件性能分析",
+      "headings": 625,
+      "diagrams": 41,
+      "documentWidth": 1600,
+      "viewportWidth": 1600,
+      "brokenAnchors": [],
+      "missingImages": 0,
+      "errors": []
+    },
+    "renderer_command": "PYTHONPATH=/root/redis_dev/.tmp-urma1019/doc-tools python3 docs/fbthrift-analysis/build_report.py"
+  }
+}

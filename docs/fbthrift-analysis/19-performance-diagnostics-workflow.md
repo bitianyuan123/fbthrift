@@ -1,12 +1,125 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26：1800-019 重复 J，新增执行数为 0。** [复核与修改39](39-20261026-j-review-and-timer-continuation.md)保留 J 的 CPU/吞吐结论，并把自愿切换增加主要定位到 IO 线程。新代码把已经到期的共享 timer 工作放到下一 EventBase 轮次续跑，目标尚未验证；共享默认仍 0。下一项是下面 K 的新代码验收，不重跑全景或旧 record/BPF。[Cornflakes SG专题40](40-cornflakes-scatter-gather-probes.md)和[RPC方向41](41-rpc-evolution-on-fbthrift.md)是另一条实验线，不混入 K。
+**2026-10-26 K 已完成：31功能+6同制品control全部有效。** [42章](42-20261026-k-results-and-baseline.md)记录吞吐+7.33%、client CPU/RPC−10.11%，以及实际批量下降和一次9.887ms最大RTT。续跑已命中，当前默认shared仍0。K不重跑；下一步L冻结基线，先只读原语能力探针，再以当前同一制品完成有限RPC control。[43章](43-urma-performance-baseline.md)定义原语/Core/RPC三层及原语测试口径；不自动追加全景record/BPF。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
-## K. 待执行：到期续跑功能与六轮对照
+<a id="l-baseline"></a>
+## L. 待执行：固定制品基线与紧凑打印
 
-J 的六项已完成；本轮因 `SharedPollTimer` 调度与取消路径修改，需用新制品重新验收。
+L不修改运行时、不构建、不部署二进制。K的两端制品先固定；共享timer已调优工作点
+另按K保存，不把其10µs配置推广到其他负载。下面RPC表沿用原保存计划的默认
+adaptive/timer配置；计划参数、CPU/NUMA、池大小、profile开关都由工具校验并保留。
+旧F.2目录仅提供配置，不提供本次成绩。不要改用K目录作来源，它有shared0/1重复条件。
+
+### L.0 更新工具，打印两端原语能力（不运行负载）
+
+在测试资源空闲、现有采集结束后，在server1执行一次：
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_L_IDLE'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目runner仍在执行；先等待结束，不更新采集中的工具')
+PY_L_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_L_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-baseline-XXXXXXXX)
+  printf '%s\n' "$LAB_L_ROOT" > .fbthrift-lab-results/latest-urma-baseline-root.txt
+  printf 'URMA_BASELINE_ROOT=%s\n' "$LAB_L_ROOT"
+  git rev-parse HEAD
+  LAB_SERVER_PROBE_RC=0
+  python3 -B tools/fbthrift-lab/urma_baseline_probe.py \
+    --device bonding_dev_0 --eid-index 0 >"$LAB_L_ROOT/server-probe.json" || LAB_SERVER_PROBE_RC=$?
+  cat "$LAB_L_ROOT/server-probe.json"
+  LAB_CLIENT_PROBE_RC=0
+  ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
+    'cd /home/bty/dev_fbthrift && python3 -B tools/fbthrift-lab/urma_baseline_probe.py --device bonding_dev_0 --eid-index 0' \
+    >"$LAB_L_ROOT/client-probe.json" || LAB_CLIENT_PROBE_RC=$?
+  cat "$LAB_L_ROOT/client-probe.json"
+  printf 'BASELINE_PROBE_EXIT server=%s client=%s\n' "$LAB_SERVER_PROBE_RC" "$LAB_CLIENT_PROBE_RC"
+  if [ "$LAB_SERVER_PROBE_RC" -ne 0 ] || [ "$LAB_CLIENT_PROBE_RC" -ne 0 ]; then exit 2; fi
+)
+```
+
+这是一次性只读操作：每端help/version各最多5秒，只打印有限身份、选项和sysfs。
+探针非零通常表示工具缺失/帮助不完整，不等于URMA通信失败；把结果回传即可，不要
+因此升级驱动或重新安装SDK。原语负载尚未启动。若目标二进制有其他路径，按43章
+用`--binary`明确指定已安装工具。实际SDK库身份与perftest程序身份分别保留。
+
+### L.1 采集16条件×3次RPC control
+
+L.0缺少perftest不会阻止这个已支持的RPC基线；前提是K制品仍在、环境空闲。
+本段先核对K的两端二进制hash，任一变化即停止，避免把未验收制品混进基线。
+若需要换制品，应另建实验版本并先功能验收，不删除这个检查凑过关。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  LAB_L_ROOT=$(cat .fbthrift-lab-results/latest-urma-baseline-root.txt)
+  test -d "$LAB_L_ROOT"
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_L_SERVER_SHA=$(sha256sum install/bin/fbthrift_transport_lab_server)
+  LAB_L_CLIENT_SHA=$(ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
+    'sha256sum /home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client')
+  printf 'BASELINE_SERVER_BINARY=%s\nBASELINE_CLIENT_BINARY=%s\n' "$LAB_L_SERVER_SHA" "$LAB_L_CLIENT_SHA"
+  test "${LAB_L_SERVER_SHA%% *}" = 354ef35236910143432c350b33374f7ee7cd27d195f465d410818d846ef4368d
+  test "${LAB_L_CLIENT_SHA%% *}" = a1ad5cdb5cf864e3b3dda55d9cbdd02ce6b04f908bb666efde9055febea3b04e
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after \
+    --group hotpath --group large --layers diagnostic-control --repeats 3 \
+    --print-section baseline --output "$LAB_L_ROOT/rpc" --execute
+  printf 'RPC_BASELINE_COMPLETE=%s\n' "$LAB_L_ROOT/rpc"
+)
+```
+
+四种传输TCP/SEND/WRITE_IMM/READ，每种四负载：64B/C1/K1、64B/C64/K4、
+64KiB/C4/K1、2MiB/C1/K1。总48对进程；每次2秒预热+15秒业务窗的合计下界为
+**816秒（13分36秒）**，另有启动、排空和汇总。不是13分36秒硬超时；各子步骤仍受
+原计划期限控制。前台串行、失败即停、不自动重试，不运行app/stat/record/BPF。
+不要求重复K功能或I退役。生成计划默认不执行；若只需预览，去掉`--execute`并换新输出目录。
+
+最后的`baseline`节使用[baseline_terminal.py](../../tools/fbthrift-lab/baseline_terminal.py)，
+默认输出预算100KiB：身份/执行合同去重，保留各条件三次读数、hash、运行ID、窗口/缺项、实测内存
+与传输效率摘要。合同包含实际线程/绑核/环境参数，终端只打印安全白名单及hash，不展开环境。
+失败项同时保留原件与分析复校的有界原因。缺失为null；不同制品/合同/实际内存模式不合成一组。缺项或超预算保留状态，
+不补零、不把“打印完成”当性能验收。只回传终端摘要和`URMA_BASELINE_ROOT`，原件留机。
+
+### L.2 只补打印、原语基线和后续穿刺
+
+若终端截断，只打印已保存结果，不重跑负载：
+
+```bash
+(
+  cd /home/bty/dev_fbthrift || exit
+  LAB_L_ROOT=$(cat .fbthrift-lab-results/latest-urma-baseline-root.txt) || exit
+  python3 -B tools/fbthrift-lab/baseline_terminal.py "$LAB_L_ROOT/rpc" --max-bytes 102400
+)
+```
+
+若报告明确`omitted`因预算不足，可以仅把预算提高到204800再打印；不要全量cat原件。
+只有明确缺失/异常的条件，才用[诊断参考](20-performance-diagnostics-reference.md)展开
+对应run。K已有结果不再补全量线程/OS。现有L control会保留低频进程快照，需归因时再读取。
+
+L.0确认目标选项和资源能力后，按[43.4原语表](43-urma-performance-baseline.md#4-最小-sdk-基线六个条件各三次)
+执行6条件各3次，共18对原语测试；原语不会由上面脚本自动启动。SDK测试命令已给出，
+规范双机Core benchmark尚未交付，不能用功能例子替代其成绩。之后优先比较实际批量、
+同owner多源SG、CPU/EVB交接；只对出现差异的条件补采。同窗CPU与尾延迟必须与QPS一起看，
+不以原语半RTT或连续SGE结果替代完整RPC收益。
+
+<a id="k-待执行到期续跑功能与六轮对照"></a>
+## K. 已完成：到期续跑功能与六轮对照（历史复现）
+
+K已由0939-001完成，结果见42章；以下保留原复现命令，不作为下一步重复执行。原实验因 `SharedPollTimer` 调度与取消路径修改，使用新制品验收。
 条件仍是 SEND64B/C64/K4、fixed10µs、shared=0/1 各三次；两组使用同一新二进制。
 新实现只影响 shared=1，默认仍关闭。先跑 31 功能，再跑 6 control；本脚本不自动追加
 record、BPF、旧退役实验或 SG 测试。

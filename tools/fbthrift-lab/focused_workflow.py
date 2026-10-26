@@ -37,7 +37,7 @@ TRANSPORTS = (('tcp', 'send'), ('urma', 'send'), ('urma', 'write_imm'), ('urma',
 VARIANTS = {'tcp': ('tcp', 'send'), 'send': ('urma', 'send'),
             'write_imm': ('urma', 'write_imm'), 'read': ('urma', 'read')}
 POLL_MODES = ('adaptive', 'busy')
-PRINT_SECTIONS = ('all', 'identity', 'cpu', 'transport', 'threads', 'app', 'os',
+PRINT_SECTIONS = ('all', 'baseline', 'identity', 'cpu', 'transport', 'threads', 'app', 'os',
                   'record', 'record-new', 'bpf-syscalls', 'bpf-offcpu')
 SAMPLING_FLAGS = {
     'server': {'enable_observer', 'noenable_observer', 'sample_every', 'profile_every',
@@ -398,10 +398,13 @@ def execute(output, index, command_runner=command):
     sections = index.get('print_sections', ['all'])
     print_results = {}
     for section in sections:
-        argv = [sys.executable, str(HERE / 'next_step.py'), 'print-workflow',
-                '--workflow', str(output), '--capture-tools', str(HERE)]
-        if section != 'all':
-            argv.extend(('--section', section))
+        if section == 'baseline':
+            argv = [sys.executable, str(HERE / 'baseline_terminal.py'), str(output)]
+        else:
+            argv = [sys.executable, str(HERE / 'next_step.py'), 'print-workflow',
+                    '--workflow', str(output), '--capture-tools', str(HERE)]
+            if section != 'all':
+                argv.extend(('--section', section))
         print_results[section] = command_runner(argv)
     print_rc = (next(iter(print_results.values())) if len(print_results) == 1
                 else 2 if any(print_results.values()) else 0)
@@ -460,7 +463,7 @@ def main(argv=None):
     parser.add_argument('--fixed-idle-poll-ns', type=int,
                         help='common min=max interval for --shared-poll-timer; not a global default change')
     parser.add_argument('--print-section', action='append', choices=PRINT_SECTIONS,
-                        help='post-execution print-workflow section; repeat to select sections; default all')
+                        help='post-execution section; baseline prints compact control evidence (100KiB); others use print-workflow; repeat to select, default all')
     action = parser.add_mutually_exclusive_group()
     action.add_argument('--execute', action='store_true')
     action.add_argument('--print-existing', action='store_true')

@@ -2,17 +2,23 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-当前10月23日全景已经完成，下一轮按[性能指南A–D](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)执行，默认不重跑全景。
+当前K轮31功能+6control已完成，下一轮按[性能指南19.L](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#l-baseline)冻结有限基线，默认不重跑全景或K。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
 | `saved_supplement.py WORKFLOW` | 原workflow中54池实验的数值、首control双端IRQ原因；终端输出，原件不改 | 否 |
 | `focused_workflow.py WORKFLOW --print-existing --layers perf-record` | 选定hotpath/large/iobuf条件，展开已存Top符号、标明省略 | 否 |
 | `focused_workflow.py WORKFLOW --output NEW_DIR` | 精确复用已保存计划，校验业务argv/env/绑核/时间窗；生成新计划与预算 | 默认否；加`--execute`才串行执行/分析/打印 |
+| `urma_baseline_probe.py --device bonding_dev_0` | 已安装原语工具的版本、hash、帮助声明和有限sysfs；能力缺失保持未知 | 否；只执行顶层help/version，不建context |
+| `baseline_terminal.py WORKFLOW --max-bytes 102400` | 读取保存的control，身份/实际内存分组，逐轮性能、CPU、传输效率和缺项 | 否；超预算非零，可只扩大预算重打 |
 | `campaign_terminal_analysis.py EXEC_LOG PRINT_LOG --output NEW_JSON` | 从回传终端文本重建覆盖/性能/热点证据，原输入只读 | 否 |
 | [`syscall_focus.py PID`](syscall_focus.md) | 指定诊断进程身份、SDK日志变量白名单、fd/socket；加`--capture`采10秒sendto栈 | 不启动/停止目标；仅显式capture启动BPF |
 
 `focused`默认hotpath12条件：64B/C1/K1、64B/C64/K4、64KiB/C4/K1 × 四传输。
+`--group hotpath --group large --layers diagnostic-control --repeats 3 --print-section baseline`
+生成16条件、48次control，业务预热/测量下界816秒；`baseline`节直接调用紧凑打印工具，
+不展开全部线程/OS/record。这里只描述计划，仍须`--execute`才运行。原语半RTT、局部完成、
+Core流RTT与RPC RTT的区别见[43章](../../docs/fbthrift-analysis/43-urma-performance-baseline.md)。
 control3+app1+record1为60轮/17分钟业务时间下界，不含启动、建链、排空和解码。
 `--polls-per-turn 8,32,64`是显式单变量实验，默认不改轮询策略。失败停止后续层；新输出目录不得位于原workflow内。
 独立报告checkout读取时，两只读工具支持`--capture-tools /原checkout/tools/fbthrift-lab`，用于识别原路径活动runner。

@@ -404,6 +404,26 @@ class FocusedTests(unittest.TestCase):
         self.assertEqual(sum(argv[1].endswith('/run.py') for argv in commands), 1)
         self.assertEqual(index['plans'][0]['process_pair_runs'], 6)
 
+    def test_baseline_section_cli_and_execution_use_compact_reader_directly(self):
+        with patch.object(focus, 'execute') as execute, contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.main([str(self.source), '--output', str(self.output),
+                '--group', 'hotpath', '--group', 'large', '--layers', 'diagnostic-control',
+                '--repeats', '3', '--print-section', 'baseline']), 0)
+        execute.assert_not_called()
+        index = json.loads((self.output / 'workflow-index.json').read_text())
+        self.assertEqual(index['process_pair_runs'], 48)
+        self.assertEqual(index['print_sections'], ['baseline'])
+        commands = []
+        def command(argv):
+            commands.append(argv)
+            return 2 if argv[1].endswith('/baseline_terminal.py') else 0
+        with patch.object(focus, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(focus.execute(self.output, index, command), 2)
+        printed = [argv for argv in commands if argv[1].endswith('/baseline_terminal.py')]
+        self.assertEqual(printed, [[sys.executable, str(focus.HERE / 'baseline_terminal.py'), str(self.output)]])
+        self.assertFalse(any('print-workflow' in argv for argv in commands))
+        self.assertEqual(index['plans'][0]['status'], 'passed')
+
     def test_print_failure_is_nonzero_and_keeps_other_requested_evidence(self):
         index = focus.prepare(self.source, self.output, ['multi'], ['diagnostic-control'],
                               3, variants=['send'], print_sections=['identity', 'transport'])

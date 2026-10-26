@@ -1,0 +1,47 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "scope": "Local read-only probe tests and documentation syntax; no target, SDK workload or URMA device validation",
+  "reference_umdk_commit": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+  "commands": [
+    {
+      "argv": [
+        "python3",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests",
+        "-p",
+        "test_urma_baseline_probe.py",
+        "-v"
+      ],
+      "returncode": 0,
+      "expected_returncode": 0,
+      "output": "unit-tests.txt"
+    },
+    {
+      "argv": [
+        "python3",
+        "tools/fbthrift-lab/urma_baseline_probe.py",
+        "--binary",
+        "urma_perftest",
+        "--device",
+        "bonding_dev_0"
+      ],
+      "returncode": 2,
+      "expected_returncode": 2,
+      "output": "local-inventory.json"
+    }
+  ],
+  "unit_tests": 19,
+  "source_sha256": {
+    "tools/fbthrift-lab/urma_baseline_probe.py": "535ac5b268e2b1b1540b2256822eb0c201f9702d7db04aec4eecf9b01a61fe69",
+    "tools/fbthrift-lab/tests/test_urma_baseline_probe.py": "7fb4961248a6a24582882520b23b430012a843e3ac7037485bc7930d8d7d16ea"
+  },
+  "checks": {
+    "document_relative_links": 17,
+    "bash_blocks_syntax": 3
+  },
+  "local_binary": "urma_perftest absent; exit 2 is expected inventory status, not a device result"
+}
