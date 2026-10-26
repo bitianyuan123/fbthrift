@@ -67,6 +67,7 @@ struct UrmaMetrics {
         << ",\"strict_zero_copy\":" << (strict ? "true" : "false")
         << ",\"batch_size\":" << config.batchSize
         << ",\"signal_every\":" << config.signalEvery
+        << ",\"callback_batch_writes\":" << (config.callbackBatchWrites ? "true" : "false")
         << ",\"send_chunk_bytes\":" << config.sendChunkBytes
         << ",\"allocation_slot_bytes\":" << config.slotBytes
         << ",\"max_parts\":" << config.maxParts
@@ -108,6 +109,7 @@ struct UrmaMetrics {
     out << ",\"registration_calls\":" << counters.registrationCalls;
     out << ",\"peak_buffered_bytes\":" << counters.peakBufferedBytes;
     out << ",\"batch_posts\":" << counters.batchPosts;
+    out << ",\"callback_batched_writes\":" << counters.callbackBatchedWrites;
     out << ",\"receive_batch_posts\":" << counters.receiveBatchPosts;
     out << ",\"signaled_wrs\":" << counters.signaledWrs;
     out << ",\"write_wrs\":" << counters.writeImmWrs;

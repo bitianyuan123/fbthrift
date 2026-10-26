@@ -1,0 +1,391 @@
+import base64
+import copy
+import json
+from pathlib import Path
+import socket
+import sys
+import tempfile
+import time
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import urma_perftest_workflow as sdk
+from host_agent import Agent
+
+ROOT = Path(__file__).resolve().parents[3]
+
+
+def probes():
+    return [json.loads(line) for line in (ROOT / 'tmp_log/20261026/1106-004').read_text().splitlines()
+            if line.startswith('{')]
+
+
+class SdkWorkflowTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.root = Path(self.temp.name)
+        self.paths = []
+        for i, value in enumerate(probes()):
+            path = self.root / ('probe%d.json' % i)
+            path.write_text(json.dumps(value))
+            self.paths.append(path)
+
+    def tearDown(self):
+        self.temp.cleanup()
+
+    def plan(self):
+        return sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out')
+
+    def test_recorded_help_is_enough_without_supported_version_or_bond_flags(self):
+        plan = self.plan()
+        self.assertEqual(len(plan['cases']), 18)
+        self.assertEqual(plan['cases'][0]['case'], 'send_lat')
+        self.assertEqual(len({c['port'] for c in plan['cases']}), 18)
+        for name, _, _ in sdk.CASES:
+            self.assertEqual(sum(c['case'] == name for c in plan['cases']), 3)
+        for case in plan['cases']:
+            for role in ('server', 'client'):
+                argv = case['argv'][role]
+                self.assertIn('--ctp', argv)
+                self.assertNotIn('--bond_mode', argv)
+                self.assertNotIn('--bond_level', argv)
+                self.assertNotIn('--bw_unit', argv)
+                self.assertNotIn('-e', argv)
+                self.assertEqual(argv[argv.index('-I') + 1], '0')
+            self.assertNotIn('-S', case['argv']['server'])
+            self.assertIn('-S', case['argv']['client'])
+        self.assertEqual(plan['probes']['server']['version_identity'], 'unknown')
+
+    def test_missing_required_option_and_small_device_capability_refused(self):
+        for mutate in (lambda p: p['help']['options'].update(ctp='not_advertised'),
+                       lambda p: p['device_inventory']['devices'][0]['attributes']['max_jfs_depth'].update(value='16'),
+                       lambda p: p.update(binary_unchanged_after_commands=False)):
+            value = probes()[0]; mutate(value); self.paths[0].write_text(json.dumps(value))
+            with self.assertRaises(ValueError): self.plan()
+
+    def test_loader_failure_never_waived_as_unsupported_version(self):
+        value = probes()[0]
+        value['version']['text'] = "loader: error opening shared library\nunrecognized option '--version'"
+        self.paths[0].write_text(json.dumps(value))
+        with self.assertRaisesRegex(ValueError, 'version probe failed'): self.plan()
+
+    def test_saved_complete_help_flag_does_not_override_failure_status(self):
+        for change in ({'status': 'timeout'}, {'status': 'output_limit'},
+                       {'returncode': -15}, {'returncode': None}, {'returncode': True}):
+            with self.subTest(change=change):
+                value = probes()[0]
+                value['help'].update(change)
+                self.paths[0].write_text(json.dumps(value))
+                with self.assertRaisesRegex(ValueError, 'complete option help'):
+                    self.plan()
+
+    def test_binary_mismatch_and_duplicate_eid_refused(self):
+        for mutate in (lambda p: p['binary'].update(sha256='a' * 64),
+                       lambda p: p['device_inventory']['devices'][0]['eid'].update(value=probes()[0]['device_inventory']['devices'][0]['eid']['value'])):
+            value = probes()[1]; mutate(value); self.paths[1].write_text(json.dumps(value))
+            with self.assertRaises(ValueError): self.plan()
+
+    def test_argv_and_ports_cannot_inject_extra_arguments(self):
+        for peer in ('-oProxyCommand=bad', 'host extra', ''):
+            with self.assertRaises(ValueError):
+                sdk.make_plan(*self.paths, peer, '76.53.151.39', self.root / 'out')
+        with self.assertRaises(ValueError):
+            sdk.make_plan(*self.paths, 'host', '76.53.151.39;id', self.root / 'out')
+        with self.assertRaises(ValueError):
+            sdk.make_plan(*self.paths, 'host', '76.53.151.39', self.root / 'out', 65530)
+
+    def test_table_preserves_units_and_refuses_nan_or_duplicate(self):
+        case = {'case': 'send_bw', 'bytes': 64}
+        header = ' bytes iterations BW peak[MB/sec] BW average[MB/sec] MsgRate[Mpps]\n'
+        row = '64 10000 0 512.5 8.125\n'
+        result = sdk.table_readout(header + row, case)
+        self.assertEqual(result['status'], 'valid')
+        self.assertEqual(result['tables'][0]['values'][3], 512.5)
+        self.assertIn('MB/sec', result['tables'][0]['header'])
+        for text in (row, header + row + row, header + row.replace('512.5', 'nan'),
+                     header + row.replace('64 ', '65 ')):
+            self.assertNotEqual(sdk.table_readout(text, case)['status'], 'valid')
+
+    def test_latency_requires_exactly_10000_integer_iterations(self):
+        header = ('bytes iterations t_min[us] t_max[us] t_median[us] t_avg[us] '
+                  't_stdev[us] 99%[us] 99.9%[us] 99.99%[us] 99.999%[us]\n')
+        for iterations in ('1', '9999', '10001', '10000.5', '0'):
+            with self.subTest(iterations=iterations):
+                text = header + '64 ' + iterations + ' 1 3 2 2 0.1 2 3 3 3\n'
+                self.assertNotEqual(sdk.table_readout(text, {'case': 'send_lat', 'bytes': 64})['status'], 'valid')
+        self.assertEqual(sdk.table_readout(header + '64 10000 1 3 2 2 0.1 2 3 3 3\n',
+                                          {'case': 'send_lat', 'bytes': 64})['status'], 'valid')
+
+    def fake_host(self, failures=None):
+        failures = failures or {}
+        created = []
+        class FakeHost:
+            def __init__(self, config):
+                self.role = 'client' if config else 'server'
+                self.started = False; self.stopped = False; self.closed = False
+                created.append(self)
+            def initialize(self, root, repos, binaries, probe):
+                return {'metadata': {'binaries': {binaries[0]: {'status': 'valid',
+                    'sha256': probes()[0]['binary']['sha256'] if not failures.get('hash') else 'a'*64}}}}
+            def rpc(self, op, **kw):
+                if op == 'start': self.started = True; return {'pid': 123, 'start_ticks': 1}
+                if op == 'listening':
+                    if failures.get('ready'): raise TimeoutError('readiness failure')
+                    return {'status': 'listening'}
+                if op == 'poll':
+                    return {self.role: {'returncode': 1 if failures.get('exit') else 0}} if self.started else {}
+                if op == 'stop': self.stopped = True; return {'returncode': 0}
+                if op == 'read':
+                    raw = self.read(kw['name'], kw['limit'])
+                    return ({'status': 'valid', 'data_b64': base64.b64encode(raw).decode()}
+                            if raw is not None else {'status': 'not_found'})
+                raise AssertionError(op)
+            def read(self, path, limit):
+                if path.endswith('stderr'): return b''
+                if failures.get('read'): raise OSError('read failed')
+                if failures.get('table'): return b'no result\n'
+                return b' bytes iterations t_min[us] t_max[us] t_median[us] t_avg[us] t_stdev[us] 99%[us] 99.9%[us] 99.99%[us] 99.999%[us]\n64 10000 1 3 2 2 0.1 2 3 3 3\n'
+            def close(self): self.closed = True
+        return FakeHost, created
+
+    def test_owned_both_endpoints_finish_and_result_is_saved(self):
+        factory, created = self.fake_host()
+        result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'completed')
+        self.assertTrue(all(h.closed and h.stopped for h in created))
+        self.assertEqual(result['endpoints']['client']['table']['status'], 'valid')
+        self.assertTrue((self.root/'00-send_lat/run.json').is_file())
+
+    def test_failure_stops_only_owned_processes_harvests_and_never_accepts_no_table(self):
+        for failure in ('hash', 'ready', 'exit', 'read', 'table'):
+            output = self.root / failure; output.mkdir()
+            factory, created = self.fake_host({failure: True})
+            result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], output, factory)
+            self.assertEqual(result['status'], 'failed', failure)
+            self.assertTrue(all(h.closed for h in created), failure)
+            self.assertTrue(all(h.stopped for h in created if h.started), failure)
+
+    def test_missing_output_is_not_an_empty_successful_file(self):
+        for role in ('server', 'client'):
+            for stream in ('stdout', 'stderr'):
+                with self.subTest(role=role, stream=stream):
+                    output = self.root / (role + '-' + stream); output.mkdir()
+                    factory, created = self.fake_host()
+                    original_read = factory.read
+                    def missing(host, path, limit):
+                        return None if path == role + '.' + stream else original_read(host, path, limit)
+                    factory.read = missing
+                    result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], output, factory)
+                    self.assertEqual(result['status'], 'failed')
+                    self.assertIn(stream, result['endpoints'][role]['missing_streams'])
+                    self.assertFalse((output / '00-send_lat' / (role + '.' + stream)).exists())
+                    self.assertTrue(all(host.closed and host.stopped for host in created))
+
+    def test_late_server_start_cannot_certify_ready_or_completed(self):
+        factory, created = self.fake_host()
+        original_rpc = factory.rpc
+        clock = [0.0]
+        starts = []
+        def late(host, op, **kw):
+            if op == 'start':
+                starts.append(host.role)
+                self.assertLessEqual(kw['rpc_timeout'], 5)
+                clock[0] += 100
+            return original_rpc(host, op, **kw)
+        factory.rpc = late
+        with patch.object(sdk.time, 'monotonic', side_effect=lambda: clock[0]):
+            result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('readiness deadline exceeded after start', result['error'])
+        self.assertEqual(result['execution_seconds'], 100)
+        self.assertEqual(starts, ['server'])
+        self.assertTrue(all(host.closed for host in created))
+        self.assertTrue(created[0].stopped)
+
+    def test_poll_uses_remaining_budget_and_late_zero_exit_is_rejected(self):
+        factory, created = self.fake_host()
+        original_rpc = factory.rpc
+        clock = [0.0]
+        first_poll = [True]
+        def late(host, op, **kw):
+            if op == 'start' and host.role == 'client':
+                clock[0] = 89.75
+            if op == 'poll' and first_poll[0]:
+                first_poll[0] = False
+                self.assertAlmostEqual(kw['rpc_timeout'], 0.25)
+                clock[0] = 90.01
+            return original_rpc(host, op, **kw)
+        factory.rpc = late
+        with patch.object(sdk.time, 'monotonic', side_effect=lambda: clock[0]):
+            result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('execution deadline exceeded after poll', result['error'])
+        self.assertTrue(all(host.closed and host.stopped for host in created))
+
+    def test_expired_deadline_never_sends_an_rpc(self):
+        factory, _ = self.fake_host()
+        host = factory({})
+        with patch.object(sdk.time, 'monotonic', return_value=10), patch.object(host, 'rpc') as rpc:
+            with self.assertRaisesRegex(TimeoutError, 'before start'):
+                sdk.rpc_before_deadline(host, 10, 'readiness', 'start')
+        rpc.assert_not_called()
+
+    def test_both_endpoints_stop_before_first_read_even_when_read_fails(self):
+        factory, created = self.fake_host({'read': True})
+        original_rpc = factory.rpc
+        read_roles = []
+        def checked(host, op, **kw):
+            if op == 'read':
+                self.assertTrue(all(item.stopped for item in created))
+                self.assertEqual(kw['rpc_timeout'], 10)
+                read_roles.append(host.role)
+            return original_rpc(host, op, **kw)
+        factory.rpc = checked
+        result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(read_roles, ['server', 'client'])
+        self.assertTrue(all(host.closed for host in created))
+
+    def test_one_stop_failure_does_not_prevent_other_stop_or_cleanup(self):
+        factory, created = self.fake_host()
+        original_rpc = factory.rpc
+        events = []
+        def failing(host, op, **kw):
+            if op in ('stop', 'read'):
+                events.append((host.role, op))
+            if host.role == 'server' and op == 'stop':
+                raise TimeoutError('server control channel failed')
+            if op == 'read':
+                self.assertTrue(created[0].closed)
+                self.assertTrue(created[1].stopped)
+            return original_rpc(host, op, **kw)
+        factory.rpc = failing
+        result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'failed')
+        self.assertEqual(events[:2], [('server', 'stop'), ('client', 'stop')])
+        self.assertNotIn(('server', 'read'), events)
+        self.assertIn('stop_error', result['endpoints']['server'])
+        self.assertTrue(all(host.closed for host in created))
+
+    def test_interrupt_during_first_stop_still_stops_the_other_endpoint(self):
+        factory, created = self.fake_host()
+        original_rpc = factory.rpc
+        def interrupted(host, op, **kw):
+            if host.role == 'server' and op == 'stop':
+                raise KeyboardInterrupt()
+            return original_rpc(host, op, **kw)
+        factory.rpc = interrupted
+        result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
+        self.assertEqual(result['status'], 'failed')
+        self.assertTrue(created[1].stopped)
+        self.assertTrue(all(host.closed for host in created))
+        self.assertIn('KeyboardInterrupt', result['endpoints']['server']['stop_error'])
+
+    def test_execution_lock_rejects_overlap_and_releases_after_failure(self):
+        lock = self.root / 'sdk.lock'
+        with self.assertRaisesRegex(RuntimeError, 'test failure'):
+            with sdk.execution_lock(lock):
+                with self.assertRaisesRegex(ValueError, 'another SDK baseline'):
+                    with sdk.execution_lock(lock):
+                        self.fail('overlapping lock unexpectedly acquired')
+                raise RuntimeError('test failure')
+        with sdk.execution_lock(lock):
+            pass
+
+    def test_main_defaults_to_plan_only_and_never_creates_a_host(self):
+        output = self.root / 'plan-only'
+        args = ['--server-probe', str(self.paths[0]), '--client-probe', str(self.paths[1]),
+                '--peer', 'root@host', '--output', str(output)]
+        with patch.object(sdk, 'execute_plan', side_effect=AssertionError('load attempted')), \
+             patch.object(sdk, 'Host', side_effect=AssertionError('host attempted')), \
+             patch.object(sdk, 'execution_lock', side_effect=AssertionError('execution lock attempted')), \
+             patch.object(sdk, 'emit') as emit:
+            self.assertEqual(sdk.main(args), 0)
+        self.assertEqual(len(json.loads((output / 'plan.json').read_text())['cases']), 18)
+        self.assertEqual(emit.call_args.args[0]['event'], 'sdk_plan')
+        self.assertFalse(emit.call_args.args[0]['execute'])
+
+    def finished_record(self, case, unit='MB'):
+        header = ('bytes iterations BW peak[' + unit + '/sec] BW average[' + unit +
+                  '/sec] MsgRate[Mpps]' if case['case'].endswith('_bw') else
+                  'bytes iterations t_min[us] t_max[us] t_median[us] t_avg[us] '
+                  't_stdev[us] 99%[us] 99.9%[us] 99.99%[us] 99.999%[us]')
+        return {'event': 'sdk_run', **case, 'status': 'completed', 'endpoints': {'client': {
+            'table': {'status': 'valid', 'tables': [{'header': header,
+                'values': [case['bytes'], 10000, 1, 2, 3] +
+                          ([] if case['case'].endswith('_bw') else [2, .1, 2, 3, 3, 3])}]}}}}
+
+    def test_execute_plan_stops_at_first_failure_and_saves_incomplete_summary(self):
+        plan = self.plan()
+        record = {'event': 'sdk_run', **plan['cases'][0], 'status': 'failed',
+                  'error': 'test failure', 'endpoints': {}}
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', return_value=record) as execute, patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 2)
+        execute.assert_called_once()
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertEqual(saved['end']['status'], 'incomplete')
+        self.assertEqual(saved['end']['started'], 1)
+        self.assertEqual(saved['end']['completed'], 0)
+
+    def test_execute_plan_refuses_to_certify_mixed_units_as_complete(self):
+        plan = self.plan()
+        records = [self.finished_record(case, 'MiB' if case['repeat'] == 1 else 'MB')
+                   for case in plan['cases']]
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', side_effect=records), patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 2)
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertEqual(saved['end']['completed'], 18)
+        self.assertEqual(saved['end']['status'], 'incomplete')
+        for row in saved['conditions']:
+            self.assertEqual(row['status'], 'inconsistent_headers' if row['case'].endswith('_bw') else 'valid')
+            if row['case'].endswith('_bw'):
+                self.assertIsNone(row['columns_median_min_max'])
+
+    def test_execute_plan_certifies_all_18_consistent_completed_records(self):
+        plan = self.plan()
+        records = [self.finished_record(case) for case in plan['cases']]
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', side_effect=records) as execute, patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 0)
+        self.assertEqual(execute.call_count, 18)
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertEqual(saved['end']['status'], 'completed')
+        self.assertEqual(saved['end']['summary_issues'], [])
+        self.assertTrue(all(row['status'] == 'valid' and row['completed'] == 3
+                            for row in saved['conditions']))
+
+    def test_summary_ignores_header_spacing_but_retains_original_headers(self):
+        case = self.plan()['cases'][0]
+        records = [self.finished_record(case) for _ in range(3)]
+        records[1]['endpoints']['client']['table']['tables'][0]['header'] = \
+            records[1]['endpoints']['client']['table']['tables'][0]['header'].replace(' ', '   ')
+        summary = sdk.summaries(records)[0]
+        self.assertEqual(summary['status'], 'valid')
+        self.assertEqual(len(summary['observed_headers']), 2)
+        self.assertEqual(summary['columns_median_min_max'][0], [64, 64, 64])
+
+    def test_actual_owned_listener_check_does_not_connect_or_accept_other_socket(self):
+        agent = Agent()
+        agent.request({'op': 'initialize', 'artifact_dir': str(self.root/'agent')})
+        code = "import socket,time; s=socket.socket(); s.bind(('127.0.0.1',0)); s.listen(1); print(s.getsockname()[1],flush=True); time.sleep(10)"
+        agent.request({'op': 'start', 'role': 'server', 'argv': [sys.executable, '-u', '-c', code]})
+        try:
+            deadline = time.monotonic()+3
+            while not (self.root/'agent/server.stdout').read_text().strip():
+                if time.monotonic() > deadline: self.fail('child not ready')
+                time.sleep(0.01)
+            port = int((self.root/'agent/server.stdout').read_text())
+            self.assertEqual(agent.request({'op':'listening','role':'server','port':port})['status'], 'listening')
+            with socket.socket() as other:
+                other.bind(('127.0.0.1',0)); other.listen(1)
+                self.assertEqual(agent.request({'op':'listening','role':'server','port':other.getsockname()[1]})['status'], 'not_listening')
+            with self.assertRaises(ValueError): agent.request({'op':'listening','role':'server','port':0})
+        finally:
+            agent.close()
+
+
+if __name__ == '__main__':
+    unittest.main()

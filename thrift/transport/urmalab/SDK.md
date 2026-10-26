@@ -4,6 +4,12 @@ Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，�
 `apache::thrift::urmalab` 命名空间以兼容现有代码；core/native 没有 Thrift、Folly 或 Redis 链接依赖。
 当前交付是 C++ 接口原型，要求匹配编译器/标准库 ABI；不承诺跨版本二进制兼容、C ABI 或与 Redis 线上协议互通。
 
+2026-10-26：`Config::callbackBatchWrites`默认true。在一次已poll CQ前缀触发的同步完成/接收回调内，
+`write`先排入有序队列，回调范围结束立即pump；独立write、递归progress和peer FIN前需要的flush仍即时推进。
+不等待批满、不跨owner yield；首响应可能等待同批后续回调，使用false可做同制品对照。
+`Counters::callbackBatchedWrites`记录被合并即时pump的写次数，不能代替实际WR/post。
+本次Config/Counters内存布局改变，安装库与C++消费者必须同时重新编译，0.1.0不提供跨提交ABI保证。
+
 ## 离线构建与安装
 
 源包不下载依赖。core 只需 C++20 标准库、Linux 用户态接口和 Threads；native 构建另需目标 SDK 的 URMA 头文件。

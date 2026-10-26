@@ -109,6 +109,65 @@ class BaselineProbeTest(unittest.TestCase):
             'text': 'The version remains undefined.\nloader: symbol lookup error'})
         self.assertEqual(features['content_status'], 'error')
 
+    def test_unsupported_version_is_not_help_documentation_error(self):
+        text = ("/usr/bin/urma_perftest: unrecognized option '--version'\n" +
+                OPTION_HELP + '  --err_timeout timeout before report error\n')
+        features = probe.version_features({'status': 'complete', 'returncode': 255, 'text': text})
+        self.assertEqual(features['content_status'], 'unsupported')
+        self.assertIsNone(features['reported_version'])
+        self.assertEqual(features['reference_source_match'], 'unknown')
+
+    def test_unsupported_version_with_complete_help_is_complete_inventory(self):
+        exe = self.executable('import sys\n'
+            'if sys.argv[1]=="--help":\n'
+            f' print({OPTION_HELP!r})\n'
+            'else:\n'
+            ' print("perftest: unrecognized option \'--version\'")\n'
+            f' print({OPTION_HELP!r})\n'
+            ' print("  --err_timeout time before report error")\n'
+            'sys.exit(255)\n')
+        result = probe.probe(str(exe))
+        self.assertEqual(result['status'], 'inventory_complete')
+        self.assertEqual(result['version']['content_status'], 'unsupported')
+        self.assertEqual(result['readout_summary']['version_identity'], 'unknown')
+        self.assertEqual(result['device_communication'], 'not_tested')
+
+    def test_loader_error_precedes_version_unsupported(self):
+        rejected = "perftest: unrecognized option '--version'\n" + OPTION_HELP
+        for text in ('loader: symbol lookup error\n' + rejected,
+                     rejected + '\nloader: symbol lookup error',
+                     rejected + '\nerror while loading shared libraries: liburma.so'):
+            with self.subTest(text=text):
+                features = probe.version_features({'status': 'complete', 'returncode': 1,
+                                                    'text': text})
+                self.assertEqual(features['content_status'], 'error')
+
+    def test_baseline_cli_does_not_require_optional_bond_or_units(self):
+        fields = {'recognized_complete_help': True,
+                  'options': {key: 'advertised' for key in probe.BASELINE_OPTIONS},
+                  'commands': {key: 'advertised' for key in probe.COMMANDS}}
+        fields['options'].update(bond_mode='not_advertised', bond_level='not_advertised',
+                                 bw_unit='not_advertised')
+        result = probe.baseline_cli_features(fields)
+        self.assertEqual(result['status'], 'advertised')
+        self.assertEqual(result['not_advertised_options'], [])
+        fields['options']['ctp'] = 'not_advertised'
+        result = probe.baseline_cli_features(fields)
+        self.assertEqual(result['status'], 'incomplete')
+        self.assertEqual(result['not_advertised_options'], ['ctp'])
+
+    def test_baseline_cli_missing_help_or_commands_does_not_pass(self):
+        fields = {'recognized_complete_help': True,
+                  'options': {key: 'advertised' for key in probe.BASELINE_OPTIONS},
+                  'commands': {key: 'advertised' for key in probe.COMMANDS}}
+        del fields['commands']['read_bw']
+        result = probe.baseline_cli_features(fields)
+        self.assertEqual(result['status'], 'incomplete')
+        self.assertEqual(result['unknown_commands'], ['read_bw'])
+        fields['commands']['read_bw'] = 'advertised'
+        fields['recognized_complete_help'] = False
+        self.assertEqual(probe.baseline_cli_features(fields)['status'], 'incomplete')
+
     def test_unknown_output_not_false_unsupported(self):
         features = probe.help_features({'status': 'complete', 'text': 'loader: missing library'})
         self.assertFalse(features['recognized_complete_help'])

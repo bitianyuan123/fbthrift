@@ -120,6 +120,24 @@ class BaselineTerminalTests(unittest.TestCase):
         self.assertNotIn('PRIVATE_FILE', text)
         self.assertNotIn('PRIVATE_CONTENT', text)
 
+    def test_new_actual_batch_policy_and_tcp_pool_keep_missing_distinct_from_zero(self):
+        role = {'application_profiles': {'transport': [{'raw_summary': {'callback_batch_writes': True, 'callback_batched_writes': 4}}, {'raw_summary': {}}]}}
+        observed = baseline.transport_values(role, True)
+        self.assertEqual(observed['callback_batch_writes'], {'true': 1, 'missing': 1})
+        self.assertIn('callback_batched_writes', observed['missing_or_partial'])
+        self.assertEqual(baseline.tcp_pool_values({}), {'status': 'not_reported'})
+        pool = baseline.tcp_pool_values({'raw_summary': {'tcp_tx_pool': {'status': 'available', 'enabled': True, 'misses': 0, 'live_slots': 0, 'private': 'secret'}}})
+        self.assertEqual(pool['misses'], 0)
+        self.assertIsNone(pool['retained_data_bytes'])
+        self.assertNotIn('private', pool)
+        value = self.sample(transport='tcp')
+        value['parameters']['tcp_tx_pool_slots'] = 16
+        value['roles']['client']['summaries'][0]['raw_summary'] = {'tcp_tx_pool': {'enabled': True, 'status': 'available', 'misses': 0}}
+        self.write([value])
+        code, rows, text = self.report()
+        self.assertEqual(code, 0)
+        self.assertTrue(next(r for r in rows if r['event'] == 'run')['tcp_tx_pool'][0]['enabled'])
+
     def assert_complete_blocks(self, rows):
         conditions = [r for r in rows if r['event'] == 'condition']
         for condition in conditions:

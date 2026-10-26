@@ -19,6 +19,49 @@ class TuningPlansTests(unittest.TestCase):
     def setUp(self):
         self.base=v2_plans.generate(fixture(),'test',diagnostic_points='overview')['diagnostic-control']
         self.original=copy.deepcopy(self.base)
+    def test_callback_ablation_is_six_runs_with_fixed_shared_timer(self):
+        plan = derive(self.base, 'callback-batch')
+        self.assertEqual(len(run.matrix(plan)), 6)
+        self.assertEqual({c['callback_batch_writes'] for c in plan['cases']}, {0, 1})
+        for case in plan['cases']:
+            self.assertEqual((case['transport'], case['payload_bytes'], case['inflight'], case['connections']), ('urma', 64, 64, 4))
+            for role in ('client', 'server'):
+                args = argv_for(plan, role, case)
+                for flag in ('--urma_shared_poll_timer=1', '--urma_idle_poll_min_ns=10000', '--urma_idle_poll_max_ns=10000', '--urma_callback_batch_writes=' + str(case['callback_batch_writes'])):
+                    self.assertIn(flag, args)
+                self.assertEqual(plan[role]['cpu_set'], self.base[role]['cpu_set'])
+        self.assertEqual(self.base, self.original)
+
+    def test_tcp_pool_ablation_is_six_runs_client_tx_only(self):
+        plan = derive(self.base, 'tcp-tx-pool')
+        self.assertEqual(len(run.matrix(plan)), 6)
+        self.assertEqual({(c['tcp_tx_pool_slots'], c['tcp_tx_pool_bytes']) for c in plan['cases']}, {(0, 0), (16, 131072)})
+        for case in plan['cases']:
+            self.assertEqual((case['transport'], case['payload_bytes'], case['inflight'], case['connections']), ('tcp', 65536, 4, 1))
+            self.assertIn('--tcp_tx_pool_slots=' + str(case['tcp_tx_pool_slots']), argv_for(plan, 'client', case))
+            self.assertFalse(any('tcp_tx_pool' in arg for arg in argv_for(plan, 'server', case)))
+        self.assertEqual(self.base, self.original)
+
+    def test_targeted_ablations_reject_duplicate_or_sampled_source(self):
+        for kind in ('callback-batch', 'tcp-tx-pool'):
+            duplicate = copy.deepcopy(self.base)
+            duplicate['cases'] *= 2
+            with self.assertRaisesRegex(ValueError, 'exactly one'): derive(duplicate, kind)
+            sampled = copy.deepcopy(self.base)
+            v2_plans.set_flag(sampled, 'server', 'profile_every', '100')
+            with self.assertRaisesRegex(ValueError, 'layer app'): derive(sampled, kind)
+
+    def test_actual_callback_policy_required_and_mismatch_rejected(self):
+        from analyze import validate_urma_features
+        record = {'record_type': 'transport_summary', 'transport': 'urma', 'available': True,
+                  'uncertain_posts': 0, 'protocol_errors': 0, 'write_errors': 0}
+        coverage = {'record_type': 'transport_coverage', 'complete': True}
+        for value in (True, False, None, 'true'):
+            actual = dict(record)
+            if value is not None: actual['callback_batch_writes'] = value
+            result = validate_urma_features([actual], [actual, coverage], 'urma', {'callback_batch_writes': '1'})
+            self.assertEqual(result['status'] == 'valid', value is True)
+
     def test_io_scaling_changes_only_thread_flags_and_keeps_fixed_global_load(self):
         plan=derive(self.base,'io-threads')
         self.assertEqual(len(plan['cases']),48)

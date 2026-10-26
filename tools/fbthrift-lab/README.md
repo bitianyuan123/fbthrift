@@ -2,7 +2,8 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-当前L轮48次control已完成，1040已补齐全部终端数值。按[性能指南L帮助探针](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#l-print-recovery)只重查两端原语帮助，不再补condition15；不重跑48次、K或全景。SDK原语负载仍未执行。
+L轮48次control及完整终端数值已齐，1106两端原语帮助也已核对。按[性能指南M](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#m-next)
+复用probe执行18对SDK原语，再对新运行时做31功能和callback/TCP TX池各6次control。原语和新优化收益尚未测定；不再重复帮助、L或全景。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
@@ -10,6 +11,8 @@
 | `focused_workflow.py WORKFLOW --print-existing --layers perf-record` | 选定hotpath/large/iobuf条件，展开已存Top符号、标明省略 | 否 |
 | `focused_workflow.py WORKFLOW --output NEW_DIR` | 精确复用已保存计划，校验业务argv/env/绑核/时间窗；生成新计划与预算 | 默认否；加`--execute`才串行执行/分析/打印 |
 | `urma_baseline_probe.py --device bonding_dev_0` | 已安装原语工具的版本、hash、帮助声明和有限sysfs；命令列表不等于选项帮助 | 否；顶层被明确拒绝后可查询固定send_lat help/version，最多4个子命令各5秒 |
+| `urma_perftest_workflow.py --server-probe JSON --client-probe JSON --peer HOST --output NEW_DIR` | 六原语条件×3；旧probe复核、工具哈希、owned PID、期限与原始表格；首失败停止 | 默认仅计划；`--execute`运行18对 |
+| `tuning_plans.py CONTROL_PLAN --kind callback-batch` / `--kind tcp-tx-pool` | 各一负载、两策略×3；保存新workflow并打印有限baseline | 默认仅计划，须`--output NEW_DIR`；`--execute`运行各6对 |
 | `baseline_terminal.py WORKFLOW --condition 15 --max-bytes 32768` | 稳定条件编号、依赖身份/合同、三轮性能、CPU、传输效率与缺项 | 否；完整条件块预算，按next_condition续打，不重跑负载 |
 | `campaign_terminal_analysis.py EXEC_LOG PRINT_LOG --output NEW_JSON` | 从回传终端文本重建覆盖/性能/热点证据，原输入只读 | 否 |
 | [`syscall_focus.py PID`](syscall_focus.md) | 指定诊断进程身份、SDK日志变量白名单、fd/socket；加`--capture`采10秒sendto栈 | 不启动/停止目标；仅显式capture启动BPF |

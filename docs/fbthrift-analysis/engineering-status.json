@@ -1,12 +1,12 @@
 {
-  "schema_version": 16,
+  "schema_version": 17,
   "updated_date": "2026-10-26",
   "timezone": "Asia/Shanghai",
-  "status": "L_RPC48_captured_and_returned_SDK_help_reprobe_pending_no_newload1040",
+  "status": "M_probe_complete_runtime_optimizations_locally_validated_SDK18_and_target_AB_pending",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261026-l-integration.json",
+  "validation": "validation/20261026-m-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -99,7 +99,10 @@
     "shared_poll_timer_default": false,
     "shared_poll_timer_hardware_validated": true,
     "null_jfce_enabled": false,
-    "shared_timer_due_continuation_hardware_validated": true
+    "shared_timer_due_continuation_hardware_validated": true,
+    "callback_scope_write_batching": true,
+    "callback_scope_write_batching_default": true,
+    "callback_scope_write_batching_target_validated": false
   },
   "workflow": {
     "default_stages": [
@@ -128,13 +131,17 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "manifest": "validation/20261026-l-integration.json",
-    "status": "passed_local_tooling_evidence_and_documentation",
+    "manifest": "validation/20261026-m-integration.json",
+    "status": "passed_local_runtime_tooling_target_pending",
     "target_access": false,
-    "scope": "L evidence, condition print recovery and command-first help compatibility; no runtime modification",
-    "runtime_validation_retained": "validation/20261026-integration.json",
-    "python": "473lab including23baseline and25probe;62build-entry;8L evidence+7completeness-supplement tests",
-    "documents": "60bash blocks;1204local links,41diagrams andbrowser passed"
+    "scope": "Core callback batching, bounded TCP TX pool, benchmark failure accounting, SDK18 runner and terminal analysis; no target measurements",
+    "runtime_manifests": [
+      "validation/20261026-callback-write-batching.json",
+      "validation/20261026-tcp-tx-pool.json"
+    ],
+    "python": "507 lab tests;100 build-entry tests;8 M evidence tests;24 SDK runner tests included in lab",
+    "cpp": "14 targets built;12 software test executables passed;53 Core/28 adapter scenarios in Release and ASAN/UBSAN;6 pool scenarios and5 localhost TCP cases",
+    "documents": "50 bash blocks and entry syntax;1238 local links;42 diagrams;browser passed"
   },
   "hardware_execution": {
     "performed": true,
@@ -146,16 +153,16 @@
     "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
     "acceptance": "L48runner completed;1040supplement closesc15;16conditions48 metric records available;no newload1040",
     "new_changes_hardware_tested": false,
-    "new_changes_scope": "current print/probe changes only locally tested; K runtime validation retained separately",
+    "new_changes_scope": "M runtime/benchmark changes not target-tested; latest measured runtime remains6dec and L/K evidence is retained",
     "direct_target_action_this_turn": false
   },
   "next_steps": [
-    "19.L only: update tools afteridle check, repeat two fixed help/version/sysfs probes;1040alreadyreturned all48records,no RPC print/build/rerun",
-    "Freeze L default16condition48run reference table;keep current6dec runtime and Kfixed10us/shared1 tuned point separately",
-    "After target CLI verification, run43 six SDK conditions each3; no automatic SDK workload, SGcandidate1/2/4 limited by currentcoupledRX4",
-    "For TCP64KiB fault candidate, optional singlecondition allocator2strategiesx3, then targetedminor-fault/mapping summaries; compareCPU/RSS/tails, no globalallocator change",
-    "Core/adapter standard dualhost benchmark and true multi-source SG remain separate undelivered work; no device orRPC benefit claimed from contiguousSG or offlineprobe",
-    "Do not rerun panorama; retain no-newprofile boundary, investigate only specific unresolved differences"
+    "19.M0: after resource/runner idle update tools, use saved1106server/client probe JSONs to run SDK sixconditions x3=18; firstsend_lat64 communicationgate, stopfirstfailure; no help rerun or SDK upgrade",
+    "19.M1: incrementally build and deploy new runtime,31functional with callbackdefaulttrue; preserve L/K binary/results as historicalbaseline",
+    "Same-new-binary SEND64B/C64/K4 fixed10us/shared1 callback0/1 x3=6; observe actualpolicy, callbackcounter, WR/post,CQE,CPU andlatency; zero hit cannot explain gain",
+    "Same-new-binary TCP64KiB/C4/K1 clientTXpool0 versus16x128KiB x3=6; require initializedworkers/miss/error/live evidence; comparefaults,CPU,QPS/tail; no RX orglobalallocator claim",
+    "Return bounded terminalbaseline only; no full48RPC rerun, help query or panorama; add app/record/fault-stack only for a specific unresolveddifference",
+    "Core standardized dualhost benchmark,true multi-sourceSG andRedis bridge remain undelivered; do not substitute offline tests for hardwareperformance"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -400,7 +407,7 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "44-20261026-l-baseline-results.md",
+  "latest_results_report": "45-20261026-m-analysis-and-optimizations.md",
   "latest_hardware_validation": "evidence/20261026-l-complete.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
@@ -607,15 +614,16 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "44-20261026-l-baseline-results.md",
+    "current_report": "45-20261026-m-analysis-and-optimizations.md",
     "module_redis_review": "33-generic-sdk-redis-review.md",
-    "source": "../../tmp_log/20261026/1030-002",
+    "source": "../../tmp_log/20261026/1106-004",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
-    "source_new_executions": 48,
+    "source_new_executions": 0,
     "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
     "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
     "baseline_report": "43-urma-performance-baseline.md",
-    "supplemental_source": "../../tmp_log/20261026/1040-003"
+    "supplemental_source": "../../tmp_log/20261026/1040-003",
+    "latest_performance_source": "../../tmp_log/20261026/1030-002"
   },
   "knowledge_review": {
     "updated": "2026-10-26 L1030 plus1040 print recovery review",
@@ -1061,10 +1069,10 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "status": "L48capture_and_metrics_completed_SDK_not_started",
+    "status": "M_help_complete_SDK_and_new_runtime_AB_not_started",
     "results_returned": true,
-    "latest_terminal_log": "../../tmp_log/20261026/1040-003",
-    "new_candidate_results_returned": true,
+    "latest_terminal_log": "../../tmp_log/20261026/1106-004",
+    "new_candidate_results_returned": false,
     "target_updates_allowed_now": "only after active runner check and resource availability"
   },
   "documentation_synthesis_20261022": {
@@ -1764,16 +1772,15 @@
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "latest_supplemental_evidence": {
-    "source": "../../tmp_log/20261026/1040-003",
-    "evidence": "evidence/20261026-l-complete.json",
+    "source": "../../tmp_log/20261026/1106-004",
+    "evidence": "evidence/20261026-m-probe.json",
     "new_executions": 0,
-    "scope": "Sameworkflow fullprint;45knownrun+15summary identical;3missing runmetrics and1summary recovered"
+    "scope": "Read-only complete subcommand help plus explicitly unsupported version; sixcommands/19optionsadvertised; unknownversion, no communication measurement"
   },
   "latest_analysis_validation": {
-    "manifest": "validation/20261026-l-integration.json",
-    "evidence": "evidence/20261026-l-results.json",
-    "scope": "reproducible terminal analysis, read-only print/probe fixes and docs; no target action",
-    "supplemental_evidence": "evidence/20261026-l-complete.json"
+    "manifest": "validation/20261026-m-integration.json",
+    "evidence": "evidence/20261026-m-probe.json",
+    "scope": "Terminal probe review, local code/tests and SDK workflow; target gains remain pending"
   },
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
@@ -3494,7 +3501,7 @@
   },
   "urma_baseline_20261026": {
     "report": "43-urma-performance-baseline.md",
-    "status": "RPC48completed_and_metrics_returned_SDK_not_executed",
+    "status": "L_RPC48frozen_M_CLIverified_SDK18notexecuted",
     "target_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
     "rpc_conditions": 16,
     "rpc_repeats": 3,
@@ -3502,7 +3509,7 @@
     "sdk_conditions": 6,
     "sdk_repeats": 3,
     "sdk_runs": 18,
-    "sdk_runner_implemented": false,
+    "sdk_runner_implemented": true,
     "read_only_capability_probe": "../../tools/fbthrift-lab/urma_baseline_probe.py",
     "compact_report": "../../tools/fbthrift-lab/baseline_terminal.py",
     "core_standardized_benchmark_implemented": false,
@@ -3514,7 +3521,7 @@
     "rpc_missing_condition": null,
     "rpc_missing_run_ids": [],
     "sdk_runs_completed": 0,
-    "probe_status": "two_top_level_command_rejections;new_fixed_subcommand_probe_not_yet_target_run",
+    "probe_status": "1106_complete_subcommand_help_sixcommands19options_version_explicitlyunsupported_unknown",
     "actual_urma_memory_group": "hugetlb",
     "sdk_sg_candidate": [
       1,
@@ -3531,7 +3538,9 @@
       "ctp_send_implementation_limit": 4096
     },
     "rpc_supplement_source": "../../tmp_log/20261026/1040-003",
-    "rpc_supplement_new_executions": 0
+    "rpc_supplement_new_executions": 0,
+    "sdk_runner": "../../tools/fbthrift-lab/urma_perftest_workflow.py",
+    "probe_evidence": "evidence/20261026-m-probe.json"
   },
   "historical_status_before_L_20261026": "K_31functional_6control_hardware_validated_runtime_frozen_L_layered_baseline_pending",
   "historical_validation_before_L_20261026": "validation/20261026-k-integration.json",
@@ -3805,5 +3814,107 @@
     "print_copies": 2,
     "same_json_records": 96,
     "status": "L_48RPC_completed_45_metrics_returned_c15_print_pending_SDK_help_reprobe_pending"
+  },
+  "historical_latest_validation_before_M_20261026": {
+    "manifest": "validation/20261026-l-integration.json",
+    "status": "passed_local_tooling_evidence_and_documentation",
+    "target_access": false,
+    "scope": "L evidence, condition print recovery and command-first help compatibility; no runtime modification",
+    "runtime_validation_retained": "validation/20261026-integration.json",
+    "python": "473lab including23baseline and25probe;62build-entry;8L evidence+7completeness-supplement tests",
+    "documents": "60bash blocks;1204local links,41diagrams andbrowser passed"
+  },
+  "historical_latest_supplemental_evidence_before_M_20261026": {
+    "source": "../../tmp_log/20261026/1040-003",
+    "evidence": "evidence/20261026-l-complete.json",
+    "new_executions": 0,
+    "scope": "Sameworkflow fullprint;45knownrun+15summary identical;3missing runmetrics and1summary recovered"
+  },
+  "historical_latest_analysis_validation_before_M_20261026": {
+    "manifest": "validation/20261026-l-integration.json",
+    "evidence": "evidence/20261026-l-results.json",
+    "scope": "reproducible terminal analysis, read-only print/probe fixes and docs; no target action",
+    "supplemental_evidence": "evidence/20261026-l-complete.json"
+  },
+  "historical_next_steps_before_M_20261026": [
+    "19.L only: update tools afteridle check, repeat two fixed help/version/sysfs probes;1040alreadyreturned all48records,no RPC print/build/rerun",
+    "Freeze L default16condition48run reference table;keep current6dec runtime and Kfixed10us/shared1 tuned point separately",
+    "After target CLI verification, run43 six SDK conditions each3; no automatic SDK workload, SGcandidate1/2/4 limited by currentcoupledRX4",
+    "For TCP64KiB fault candidate, optional singlecondition allocator2strategiesx3, then targetedminor-fault/mapping summaries; compareCPU/RSS/tails, no globalallocator change",
+    "Core/adapter standard dualhost benchmark and true multi-source SG remain separate undelivered work; no device orRPC benefit claimed from contiguousSG or offlineprobe",
+    "Do not rerun panorama; retain no-newprofile boundary, investigate only specific unresolved differences"
+  ],
+  "historical_current_context_before_M_20261026": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "44-20261026-l-baseline-results.md",
+    "module_redis_review": "33-generic-sdk-redis-review.md",
+    "source": "../../tmp_log/20261026/1030-002",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
+    "source_new_executions": 48,
+    "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
+    "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
+    "baseline_report": "43-urma-performance-baseline.md",
+    "supplemental_source": "../../tmp_log/20261026/1040-003"
+  },
+  "historical_operator_reported_current_capture_before_M_20261026": {
+    "status": "L48capture_and_metrics_completed_SDK_not_started",
+    "results_returned": true,
+    "latest_terminal_log": "../../tmp_log/20261026/1040-003",
+    "new_candidate_results_returned": true,
+    "target_updates_allowed_now": "only after active runner check and resource availability"
+  },
+  "historical_urma_baseline_20261026_before_M_20261026": {
+    "report": "43-urma-performance-baseline.md",
+    "status": "RPC48completed_and_metrics_returned_SDK_not_executed",
+    "target_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
+    "rpc_conditions": 16,
+    "rpc_repeats": 3,
+    "rpc_control_runs": 48,
+    "sdk_conditions": 6,
+    "sdk_repeats": 3,
+    "sdk_runs": 18,
+    "sdk_runner_implemented": false,
+    "read_only_capability_probe": "../../tools/fbthrift-lab/urma_baseline_probe.py",
+    "compact_report": "../../tools/fbthrift-lab/baseline_terminal.py",
+    "core_standardized_benchmark_implemented": false,
+    "automatic_profiling": false,
+    "scope": "L defaultadaptive1ms reference; K fixed10us/shared tuning retained separately; device capabilities not measurements",
+    "results_report": "44-20261026-l-baseline-results.md",
+    "rpc_capture_completed": 48,
+    "rpc_metric_runs_returned": 48,
+    "rpc_missing_condition": null,
+    "rpc_missing_run_ids": [],
+    "sdk_runs_completed": 0,
+    "probe_status": "two_top_level_command_rejections;new_fixed_subcommand_probe_not_yet_target_run",
+    "actual_urma_memory_group": "hugetlb",
+    "sdk_sg_candidate": [
+      1,
+      2,
+      4
+    ],
+    "target_reported_capabilities": {
+      "max_jfs_sge": 13,
+      "max_jfs_rsge": 31,
+      "max_jfr_sge": 4,
+      "max_msg_size": 65536,
+      "max_read_size": 268435456,
+      "max_write_size": 268435456,
+      "ctp_send_implementation_limit": 4096
+    },
+    "rpc_supplement_source": "../../tmp_log/20261026/1040-003",
+    "rpc_supplement_new_executions": 0
+  },
+  "m_runtime_20261026": {
+    "callback_batch_default": true,
+    "callback_validation": "validation/20261026-callback-write-batching.json",
+    "tcp_tx_pool_default": "disabled",
+    "tcp_tx_pool_scope": "benchmark client request-encoding output perIOworker; bounded prefault ordinary memory and metadata; last-reference recycling; no heap fallback on exhaustion",
+    "tcp_validation": "validation/20261026-tcp-tx-pool.json",
+    "sdk_consumers_must_rebuild": true,
+    "target_functional_passed": false,
+    "target_performance_measured": false,
+    "planned_new_runtime_functional_runs": 31,
+    "planned_new_runtime_control_runs": 12,
+    "new_profile_runs": 0
   }
 }

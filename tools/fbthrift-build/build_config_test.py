@@ -38,6 +38,7 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertFalse(manifest["benchmarks_enabled"])
         self.assertIn("fbthrift_transport_lab_server", manifest["targets"])
         self.assertIn("fbthrift_transport_lab_client", manifest["targets"])
+        self.assertIn("fbthrift_tcp_tx_buffer_pool_test", manifest["targets"])
         self.assertNotIn("ProtocolBench", manifest["targets"])
 
     def test_explicit_application_targets_disable_unrelated_microbenchmark(self):

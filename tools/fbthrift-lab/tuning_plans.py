@@ -155,7 +155,10 @@ def execute_workflow(output, plan, entry, *, capture_tools=HERE,
     entry['analysis_status'] = 'completed' if entry['analyzer_returncode'] == 0 else 'failed'
     save(index_path, index)
     results = {}
-    if not entry['analyzer_returncode']:
+    if not entry['analyzer_returncode'] and entry['id'] in ('tuning-callback-batch', 'tuning-tcp-tx-pool'):
+        from baseline_terminal import print_report
+        results['baseline'] = print_report(output, max_bytes)
+    elif not entry['analyzer_returncode']:
         for section in ('cpu', 'app', 'transport', 'threads'):
             results[section] = pages([sys.executable,
                 str(HERE / 'system_terminal.py'), str(output), '--section', section],
@@ -178,7 +181,7 @@ def derive(base, kind, repeats=3):
         raise ValueError('use the saved uninstrumented diagnostic-control plan')
     if type(repeats) is not int or not 1 <= repeats <= 20:
         raise ValueError('repeats must be 1..20')
-    if kind not in ('io-threads', 'allocator'):
+    if kind not in ('io-threads', 'allocator', 'callback-batch', 'tcp-tx-pool'):
         raise ValueError('unknown experiment')
     original = [c for c in base.get('cases', [])
                 if c.get('method') == 'serialize_cpu'
@@ -187,11 +190,20 @@ def derive(base, kind, repeats=3):
     if kind == 'io-threads':
         original = [c for c in original if c.get('connections') == 4
                     and (c.get('payload_bytes'), c.get('inflight')) in ((64, 16), (64, 64), (65536, 16))]
-    else:
+    elif kind == 'allocator':
         original = [c for c in original if c.get('connections') == 1
                     and (c.get('payload_bytes'), c.get('inflight')) in ((65536, 4), (2097152, 1))]
+    elif kind == 'callback-batch':
+        original = [c for c in original if c.get('transport') == 'urma'
+                    and c.get('transfer_mode') == 'send' and c.get('connections') == 4
+                    and (c.get('payload_bytes'), c.get('inflight')) == (64, 64)]
+    else:
+        original = [c for c in original if c.get('transport') == 'tcp' and c.get('connections') == 1
+                    and (c.get('payload_bytes'), c.get('inflight')) == (65536, 4)]
     if not original:
         raise ValueError('no matching original cases; do not invent a replacement load')
+    if kind in ('callback-batch', 'tcp-tx-pool') and len(original) != 1:
+        raise ValueError('targeted experiment requires exactly one source condition')
     for index, case in enumerate(original):
         signature = measurement_signature({'effective_plan': base, 'parameters': case})
         if signature['layer'] != 'baseline':
@@ -201,22 +213,29 @@ def derive(base, kind, repeats=3):
     plan.update(matrix={}, cases=[], repeats=repeats, randomize=True, random_seed=20261022,
                 purpose='Explicit '+kind+' ablation; original endpoint/NUMA/CPU sets and workload preserved')
     for c in original:
-        variants = ((1, 1), (2, 1), (1, 2), (2, 2)) if kind == 'io-threads' else ('inherited-default', 'glibc-reuse-8m-16m')
+        variants = (((1, 1), (2, 1), (1, 2), (2, 2)) if kind == 'io-threads' else
+                    ('inherited-default', 'glibc-reuse-8m-16m') if kind == 'allocator' else (0, 1))
         for variant in variants:
             item = copy.deepcopy(c)
             if kind == 'io-threads':
                 item.update(client_io_threads=variant[0], server_io_threads=variant[1])
-            else:
+            elif kind == 'allocator':
                 item.update(allocator_policy=variant,
                             malloc_mmap_threshold='' if variant == 'inherited-default' else '8388608',
                             malloc_trim_threshold='' if variant == 'inherited-default' else '16777216',
                             allocator_tunables='' if variant == 'inherited-default' else
                             'glibc.malloc.mmap_threshold=8388608:glibc.malloc.trim_threshold=16777216')
+            elif kind == 'callback-batch':
+                item.update(callback_batch_writes=variant, shared_poll_timer=1,
+                            idle_poll_min_ns=10000, idle_poll_max_ns=10000)
+            else:
+                item.update(tcp_tx_pool_slots=16 if variant else 0,
+                            tcp_tx_pool_bytes=131072 if variant else 0)
             plan['cases'].append(item)
     if kind == 'io-threads':
         for role in ('client', 'server'):
             set_flag(plan, role, 'io_threads', '{'+role+'_io_threads}')
-    else:
+    elif kind == 'allocator':
         for role in ('client', 'server'):
             env = plan[role].setdefault('env', {})
             if any(k in env for k in ALLOCATOR_KEYS) or any(k.startswith('MALLOC_') for k in env):
@@ -227,6 +246,19 @@ def derive(base, kind, repeats=3):
         plan['purpose'] += ('; glibc requested mmap threshold8MiB/trim16MiB, process-local and both endpoints; '
                             'empty values select libc default. Requires glibc malloc, no allocator injection. '
                             'Not a hard memory cap; measure RSS/PSS and page faults before adoption.')
+    elif kind == 'callback-batch':
+        plan.setdefault('urma_requirements', {}).update(
+            shared_poll_timer='{shared_poll_timer}', callback_batch_writes='{callback_batch_writes}')
+        for role in ('client', 'server'):
+            set_flag(plan, role, 'urma_callback_batch_writes', '{callback_batch_writes}')
+            set_flag(plan, role, 'urma_shared_poll_timer', '{shared_poll_timer}')
+            set_flag(plan, role, 'urma_idle_poll_min_ns', '{idle_poll_min_ns}')
+            set_flag(plan, role, 'urma_idle_poll_max_ns', '{idle_poll_max_ns}')
+        plan['purpose'] += '; same binary, fixed10us/shared1 on both arms; only callback batching differs'
+    else:
+        set_flag(plan, 'client', 'tcp_tx_pool_slots', '{tcp_tx_pool_slots}')
+        set_flag(plan, 'client', 'tcp_tx_pool_bytes', '{tcp_tx_pool_bytes}')
+        plan['purpose'] += '; TCP64KiB/C4/K1 only; client TX preallocated pool0 versus16x128KiB; no RX/globalallocator change'
     for host in plan['hosts'].values():
         host['artifact_root'] = str(Path(host['artifact_root']) / ('tuning-'+uuid.uuid4().hex))
     run.validate_plan(plan)
@@ -242,7 +274,7 @@ def derive(base, kind, repeats=3):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('control_plan', type=Path)
-    parser.add_argument('--kind', required=True, choices=('io-threads','allocator'))
+    parser.add_argument('--kind', required=True, choices=('io-threads','allocator','callback-batch','tcp-tx-pool'))
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--repeats', type=int, default=3)
     parser.add_argument('--execute', action='store_true',

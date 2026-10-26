@@ -62,6 +62,7 @@ struct Config {
   uint32_t sendChunkBytes{4072}; // SEND wire payload; independent of slot allocation
   MemoryMode memoryMode{MemoryMode::System};
   uint64_t hugePageBytes{0}; // zero selects /proc/meminfo Hugepagesize
+  bool callbackBatchWrites{true}; // flush at the end of this synchronous CQ callback batch
 };
 struct Span {
   const std::byte* data;
@@ -157,6 +158,10 @@ struct Counters {
   // Number of RX index entries compared/consumed, including binary-search
   // comparisons. Excludes contiguous shifts of the bounded resident index.
   uint64_t rxScanSteps{0};
+  // Accepted writes from this Core's CQ callback batch whose immediate pump
+  // was combined with the existing pump at the end of that synchronous batch.
+  // Not a WR/post ratio: backpressure, nested progress and FIN may split posts.
+  uint64_t callbackBatchedWrites{0};
 };
 struct Resources;
 
@@ -337,6 +342,9 @@ class Core {
   // this cold-initialized CQ storage; nested invocations keep their own array.
   std::array<Completion, kPollBatch> completionScratch_;
   bool completionScratchInUse_{false};
+  // Only while dispatching finish()/deliver() from a completed CQ prefix.
+  // Explicit nested progress still pumps immediately; no timer/batch wait.
+  bool deferCallbackWritePump_{false}, callbackWritePumpPending_{false};
   size_t progressBatchDepth_{0};
   std::vector<Lease> copyScratch_;
   std::vector<Flight> flights_;

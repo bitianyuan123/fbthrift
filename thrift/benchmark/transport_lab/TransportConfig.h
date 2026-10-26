@@ -52,6 +52,9 @@ DEFINE_uint32(
     urma_batch_size, 16, "Maximum WRs in one native post list (1..32)");
 DEFINE_uint32(
     urma_signal_every, 16, "Signal every Nth WR and every batch tail");
+DEFINE_bool(
+    urma_callback_batch_writes, true,
+    "Combine writes from a ready CQ callback batch before returning; no timer or size wait");
 DEFINE_uint32(
     urma_max_parts, 0, "Preallocated parts per write; 0 selects tx_slots");
 DEFINE_uint32(
@@ -172,6 +175,7 @@ inline std::shared_ptr<apache::thrift::urma_rpc::Options> makeUrmaOptions() {
                                            : TransferMode::Send;
   options->queues.batchSize = FLAGS_urma_batch_size;
   options->queues.signalEvery = FLAGS_urma_signal_every;
+  options->queues.callbackBatchWrites = FLAGS_urma_callback_batch_writes;
   options->queues.maxParts = FLAGS_urma_max_parts;
   options->queues.sendChunkBytes = FLAGS_urma_send_chunk_bytes;
   options->polling.mode = FLAGS_urma_poll_mode == "busy" ? PollingMode::Busy

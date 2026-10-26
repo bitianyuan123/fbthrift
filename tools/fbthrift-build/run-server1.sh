@@ -401,6 +401,7 @@ def check_binaries(directory, output):
     names = [
         "fbthrift_transport_lab_server", "fbthrift_transport_lab_client",
         "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
+        "fbthrift_tcp_tx_buffer_pool_test",
         "urmalab_core_test", "urmalab_free_slots_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
         "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",
@@ -1276,6 +1277,7 @@ def main():
     targets = [
         "fbthrift_transport_lab_server", "fbthrift_transport_lab_client",
         "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
+        "fbthrift_tcp_tx_buffer_pool_test",
         "urmalab_core_test", "urmalab_free_slots_test", "urmalab_transport_test",
         "urmalab_polling_test", "urmalab_native_load_test",
         "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",

@@ -1,0 +1,407 @@
+#!/usr/bin/env python3
+"""Fixed, bounded two-host SDK baseline; plan-only unless --execute is supplied."""
+from __future__ import annotations
+
+import argparse
+import base64
+from contextlib import contextmanager
+import fcntl
+import hashlib
+import ipaddress
+import json
+import math
+from pathlib import Path
+import random
+import re
+import signal
+import statistics
+import sys
+import time
+import uuid
+
+from collect import dump_json
+from run import Host
+from urma_baseline_probe import baseline_cli_features, version_features
+
+HERE = Path(__file__).resolve().parent
+LAT_FLAGS = ['-n', '10000', '-T', '1', '-R', '512', '-C', '1024', '-l', '1', '-r', '1', '-Q', '1']
+CASES = [
+    ('send_lat', 64, LAT_FLAGS),
+    ('send_bw', 64, ['-D', '10', '-T', '64', '-R', '512', '-C', '2048', '-l', '16', '-r', '16', '-Q', '16', '-N']),
+    ('read_lat', 65536, LAT_FLAGS),
+    ('write_lat', 65536, LAT_FLAGS),
+    ('read_bw', 2097152, ['-D', '10', '-T', '16', '-R', '512', '-C', '2048', '-l', '1', '-r', '1', '-Q', '1', '-N']),
+    ('write_bw', 2097152, ['-D', '10', '-T', '16', '-R', '512', '-C', '2048', '-l', '1', '-r', '1', '-Q', '1', '-N']),
+]
+
+
+def load_probe(path):
+    data = json.loads(Path(path).read_text())
+    binary = data.get('binary', {})
+    help_data = data.get('help', {})
+    if (data.get('event') != 'urma_baseline_capability_probe'
+            or binary.get('status') != 'available' or not binary.get('executable')
+            or not re.fullmatch(r'[0-9a-f]{64}', binary.get('sha256', ''))
+            or not Path(binary.get('path', '')).is_absolute()
+            or data.get('binary_unchanged_after_commands') is not True
+            or help_data.get('status') != 'complete'
+            or type(help_data.get('returncode')) is not int or help_data['returncode'] < 0
+            or help_data.get('recognized_complete_help') is not True):
+        raise ValueError('probe lacks stable executable identity or complete option help')
+    if baseline_cli_features(help_data)['status'] != 'advertised':
+        raise ValueError('required help advertisement missing')
+    # Version support is optional. Complete, explicit rejection is different
+    # from a loader failure, signal, timeout or an arbitrarily incomplete probe.
+    version = data.get('version', {})
+    if version_features(version)['content_status'] not in ('recognized', 'undefined', 'unsupported'):
+        raise ValueError('version probe failed for a reason other than unsupported --version')
+    inventory = data.get('device_inventory', {})
+    matches = [item for item in inventory.get('devices', [])
+               if item.get('name') == inventory.get('requested_device')
+               and item.get('attributes', {}).get('max_jfs_sge', {}).get('status') == 'available']
+    if len(matches) != 1:
+        raise ValueError('one usable device capability record required')
+    device = matches[0]
+    caps = {}
+    for key in ('max_jfs_sge', 'max_jfs_rsge', 'max_jfr_sge', 'max_msg_size',
+                'max_read_size', 'max_write_size', 'max_jfs_depth', 'max_jfr_depth', 'max_jfc_depth'):
+        entry = device.get('attributes', {}).get(key, {})
+        if entry.get('status') != 'available':
+            raise ValueError('missing capability ' + key)
+        caps[key] = int(entry['value'], 0)
+    eid = device.get('eid', {})
+    if eid.get('status') != 'available' or not eid.get('value'):
+        raise ValueError('requested EID missing')
+    for key, minimum in {'max_jfs_sge': 1, 'max_jfs_rsge': 1, 'max_jfr_sge': 1,
+                         'max_msg_size': 64, 'max_read_size': 2097152, 'max_write_size': 2097152,
+                         'max_jfs_depth': 64, 'max_jfr_depth': 512, 'max_jfc_depth': 2048}.items():
+        if caps[key] < minimum:
+            raise ValueError('baseline exceeds ' + key)
+    return {'binary': binary, 'hostname': data.get('hostname'), 'kernel': data.get('kernel'),
+            'device': device['name'], 'eid_index': device['eid_index'], 'eid': eid['value'],
+            'capabilities': caps, 'version_identity': data.get('readout_summary', {}).get('version_identity', 'unknown'),
+            'source_sha256': hashlib.sha256(Path(path).read_bytes()).hexdigest(),
+            'source': str(Path(path).resolve())}
+
+
+def make_plan(server_probe, client_probe, peer, server_address, output, port=22115):
+    if not peer or peer.startswith('-') or any(c.isspace() for c in peer):
+        raise ValueError('peer must be one SSH destination')
+    ipaddress.IPv4Address(server_address)
+    if type(port) is not int or not 1024 <= port <= 65518:
+        raise ValueError('base port must be1024..65518')
+    probes = {'server': load_probe(server_probe), 'client': load_probe(client_probe)}
+    if probes['server']['binary']['sha256'] != probes['client']['binary']['sha256']:
+        raise ValueError('two endpoint perftest binaries differ')
+    if probes['server']['eid'] == probes['client']['eid']:
+        raise ValueError('server/client EIDs must differ')
+    cases = []
+    for repeat in range(3):
+        order = list(range(6))
+        if repeat:
+            random.Random(20261026 + repeat).shuffle(order)
+        for index in order:
+            name, size, flags = CASES[index]
+            current = {'index': len(cases), 'repeat': repeat, 'case': name, 'bytes': size, 'argv': {}}
+            for role, probe in probes.items():
+                cpu, numa = ('48-51', '1') if role == 'server' else ('0-3', '0')
+                args = ['numactl', '--physcpubind=' + cpu, '--membind=' + numa,
+                        probe['binary']['path'], name, '-s', str(size), *flags,
+                        '-d', probe['device'], '--eid_idx', str(probe['eid_index']),
+                        '-p', '1', '--ctp', '-J', '1', '-I', '0', '--order_type', '3',
+                        '-P', str(port + len(cases))]
+                if role == 'client':
+                    args += ['-S', server_address]
+                current['argv'][role] = args
+            current['port'] = port + len(cases)
+            cases.append(current)
+    return {'schema_version': 1, 'kind': 'urma_sdk_baseline', 'output': str(Path(output).resolve()),
+            'probes': probes, 'hosts': {'server': {}, 'client': {'ssh': peer,
+                'agent_dir': '/home/bty/dev_fbthrift/tools/fbthrift-lab'}},
+            'cases': cases, 'pair_timeout_seconds': 90, 'ready_timeout_seconds': 15,
+            'lifetime_scope': '90s covers start/readiness/execution after identity collection; '
+                              'initialization, stopping, log retrieval and agent closure have separate limits. '
+                              'Readiness/execution RPCs use at most 5s and the remaining deadline; '
+                              'each log read uses at most 10s after both endpoints have been stopped.',
+            'scope': '18 SDK process pairs; first send_lat64 is the initial execution gate. '
+                     'No SDK upgrade, bond-mode override, profiler or RPC rerun. Unsupported version retained. '
+                     'CPU sets are affinity sets, not worker counts. Reported table units are not converted; '
+                     'reference SEND/WRITE latency is halfRTT, READ is local completion; target source match unknown.'}
+
+
+def table_readout(text, case):
+    """Keep the target header and numbers; never silently convert its units."""
+    headers, rows = [], []
+    is_bw = case['case'].endswith('_bw')
+    expected = 5 if is_bw else 11
+    for line in text.splitlines():
+        if ('bytes' in line and 'iterations' in line
+                and ('BW average[' in line if is_bw else 't_avg[' in line)):
+            headers.append(line.strip())
+        tokens = line.split()
+        if len(tokens) != expected or not headers:
+            continue
+        try:
+            values = [float(value) for value in tokens]
+        except ValueError:
+            continue
+        if (all(math.isfinite(v) and v >= 0 for v in values)
+                and values[0] == case['bytes'] and values[1] > 0 and values[1].is_integer()
+                and (is_bw or values[1] == 10000)):
+            rows.append({'header': headers[-1], 'values': values})
+    return {'status': 'valid' if len(rows) == 1 else 'missing_or_ambiguous',
+            'tables': rows, 'headers': list(dict.fromkeys(headers)),
+            'scope': 'Original tool columns and units; no RPC RTT or binary-SI conversion inferred'}
+
+
+def bounded_text(data, limit):
+    data = data or b''
+    return {'text': data[:limit].decode(errors='replace'), 'bytes': len(data),
+            'omitted_bytes': max(0, len(data) - limit)}
+
+
+def rpc_before_deadline(host, deadline, phase, op, **kwargs):
+    remaining = deadline - time.monotonic()
+    if remaining <= 0:
+        raise TimeoutError(phase + ' deadline exceeded before ' + op)
+    result = host.rpc(op, rpc_timeout=min(5.0, remaining), **kwargs)
+    # A successful but late response must not certify readiness or completion.
+    if time.monotonic() >= deadline:
+        raise TimeoutError(phase + ' deadline exceeded after ' + op)
+    return result
+
+
+def read_output(host, name, limit=1048576):
+    result = host.rpc('read', name=name, limit=limit, rpc_timeout=10)
+    return base64.b64decode(result['data_b64'], validate=True) if result['status'] == 'valid' else None
+
+
+def execute_pair(plan, case, output, host_factory=Host):
+    """Every child is retained by a host agent; only owned PIDs are stopped."""
+    directory = output / ('%02d-%s' % (case['index'], case['case']))
+    directory.mkdir()
+    record = {'event': 'sdk_run', **case, 'status': 'starting', 'endpoints': {},
+              'scope': 'Process completion plus a client result table, not independent data-integrity certification'}
+    hosts = {}
+    token = uuid.uuid4().hex
+    started = None
+    try:
+        for role in ('server', 'client'):
+            host = hosts[role] = host_factory(plan['hosts'][role])
+            root = str(output / 'agents' / (token + '-' + role))
+            binary = plan['probes'][role]['binary']
+            info = host.initialize(root, [], [binary['path']], False)
+            dump_json(directory / (role + '-identity.json'), info)
+            actual = info['metadata']['binaries'].get(binary['path'], {})
+            if actual.get('status') != 'valid' or actual.get('sha256') != binary['sha256']:
+                raise ValueError(role + ' binary differs from captured probe')
+            record['endpoints'][role] = {'binary_sha256': actual['sha256']}
+        started = time.monotonic()
+        deadline = started + plan['pair_timeout_seconds']
+        ready_deadline = min(deadline, started + plan['ready_timeout_seconds'])
+        rpc_before_deadline(hosts['server'], ready_deadline, 'readiness', 'start',
+                            role='server', argv=case['argv']['server'])
+        while True:
+            ready = rpc_before_deadline(hosts['server'], ready_deadline, 'readiness', 'listening',
+                                        role='server', port=case['port'])
+            if ready['status'] == 'listening':
+                record['server_ready'] = ready
+                break
+            if ready['status'] == 'exited':
+                raise RuntimeError('server exited before listening')
+            time.sleep(min(0.05, max(0, ready_deadline - time.monotonic())))
+        rpc_before_deadline(hosts['client'], deadline, 'execution', 'start',
+                            role='client', argv=case['argv']['client'])
+        while True:
+            states = {r: rpc_before_deadline(h, deadline, 'execution', 'poll')[r]
+                      for r, h in hosts.items()}
+            if any(v['returncode'] not in (None, 0) for v in states.values()):
+                raise RuntimeError('perftest endpoint returned nonzero: ' + str(states))
+            if all(v['returncode'] == 0 for v in states.values()):
+                record['status'] = 'completed'
+                break
+            time.sleep(min(0.1, max(0, deadline - time.monotonic())))
+    except (Exception, KeyboardInterrupt) as error:
+        record.update(status='failed', error=(type(error).__name__ + ': ' + str(error))[:2048])
+    finally:
+        if started is not None:
+            record['execution_seconds'] = time.monotonic() - started
+        # Stop every endpoint before reading any artifact. A slow server log
+        # retrieval must not leave the client's failed workload running.
+        stop_failed = set()
+        for role, host in hosts.items():
+            endpoint = record['endpoints'].setdefault(role, {})
+            try:
+                if role in host.rpc('poll', rpc_timeout=5):
+                    endpoint['exit'] = host.rpc('stop', role=role, grace_seconds=3, rpc_timeout=10)
+            except (Exception, KeyboardInterrupt) as error:
+                record['status'] = 'failed'
+                endpoint['stop_error'] = (type(error).__name__ + ': ' + str(error))[:1024]
+                stop_failed.add(role)
+        # A broken control channel cannot service stop or reads. Closing it
+        # gives the owning agent its EOF cleanup path, before any retrieval.
+        for role in stop_failed:
+            try:
+                hosts[role].close()
+            except (Exception, KeyboardInterrupt) as error:
+                record['endpoints'][role]['close_error'] = (type(error).__name__ + ': ' + str(error))[:1024]
+            record['endpoints'][role]['collection_error'] = 'not attempted after stop/control-channel failure'
+        for role, host in hosts.items():
+            if role in stop_failed:
+                continue
+            endpoint = record['endpoints'][role]
+            try:
+                for stream in ('stdout', 'stderr'):
+                    raw = read_output(host, role + '.' + stream)
+                    if raw is None:
+                        record['status'] = 'failed'
+                        endpoint.setdefault('missing_streams', []).append(stream)
+                        continue
+                    (directory / (role + '.' + stream)).write_bytes(raw)
+                    endpoint[stream] = bounded_text(raw, 1024 if stream == 'stderr' else 2048)
+                    if len(raw) >= 1048576:
+                        raise ValueError('raw output exceeds retrieval limit; original retained on endpoint')
+                    if stream == 'stdout':
+                        text = raw.decode(errors='replace')
+                        endpoint['table'] = table_readout(text, case)
+                        notices = [line for line in text.splitlines()
+                                   if re.search(r'warn|error|fail|adjust|chang', line, re.I)]
+                        endpoint['stdout_notices'] = notices[:8]
+                        endpoint['omitted_stdout_notices'] = max(0, len(notices) - 8)
+                        endpoint['stdout_sha256'] = hashlib.sha256(raw).hexdigest()
+            except (Exception, KeyboardInterrupt) as error:
+                record.update(status='failed')
+                endpoint['collection_error'] = (type(error).__name__ + ': ' + str(error))[:1024]
+            finally:
+                try:
+                    host.close()
+                except (Exception, KeyboardInterrupt) as error:
+                    record['status'] = 'failed'
+                    endpoint['close_error'] = (type(error).__name__ + ': ' + str(error))[:1024]
+        if record['status'] != 'completed':
+            record['status'] = 'failed'
+        elif record['endpoints'].get('client', {}).get('table', {}).get('status') != 'valid':
+            record.update(status='failed', error='client result table missing or ambiguous; raw output retained')
+        dump_json(directory / 'run.json', record)
+    return record
+
+
+def compact_run(record):
+    result = {key: value for key, value in record.items() if key not in ('argv', 'endpoints')}
+    result['endpoints'] = {}
+    for role, source in record['endpoints'].items():
+        entry = {k: v for k, v in source.items() if k not in ('stdout', 'stderr')}
+        entry['stderr'] = source.get('stderr')
+        # Normal configuration is printed once per condition in plan.json;
+        # preserve actual stdout as raw files and show tables + warnings.
+        if record['status'] != 'completed':
+            entry['stdout'] = source.get('stdout')
+        else:
+            entry['stdout_saved_bytes'] = source.get('stdout', {}).get('bytes')
+            if record['repeat'] == 0:
+                entry['configuration_excerpt'] = source.get('stdout')
+            entry['configuration_scope'] = 'argv in plan; actual tool stdout saved locally, table header preserved'
+        result['endpoints'][role] = entry
+    return result
+
+
+def summaries(records):
+    result = []
+    for name, size, _ in CASES:
+        runs = [r for r in records if r['case'] == name and r['status'] == 'completed']
+        tables = [r['endpoints']['client']['table']['tables'][0] for r in runs]
+        headers = {tuple(r['header'].split()) for r in tables}
+        result.append({'event': 'sdk_summary', 'case': name, 'bytes': size, 'completed': len(runs),
+                       'expected': 3,
+                       'status': ('inconsistent_headers' if len(headers) > 1 else
+                                  'valid' if len(runs) == 3 and len(headers) == 1 else 'incomplete'),
+                       'observed_headers': list(dict.fromkeys(r['header'] for r in tables)),
+                       'header': tables[0]['header'] if len(headers) == 1 else None,
+                       'columns_median_min_max': [[statistics.median(col), min(col), max(col)]
+                           for col in zip(*(r['values'] for r in tables))] if len(headers) == 1 else None,
+                       'scope': 'Each original column independently summarized; no cross-layer subtraction'})
+    return result
+
+
+def emit(record):
+    print(json.dumps(record, ensure_ascii=False, separators=(',', ':'), allow_nan=False), flush=True)
+
+
+@contextmanager
+def execution_lock(path):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open('a') as stream:
+        try:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as error:
+            raise ValueError('another SDK baseline owns this checkout execution lock') from error
+        try:
+            yield
+        finally:
+            fcntl.flock(stream.fileno(), fcntl.LOCK_UN)
+
+
+def execute_plan(plan, output):
+    from next_step import active_runners
+    if active_runners(HERE):
+        raise ValueError('RPC runner active; wait before using shared test resources')
+    records = []
+    try:
+        for case in plan['cases']:
+            emit({'event': 'sdk_begin', 'index': case['index'], 'case': case['case'],
+                  'repeat': case['repeat'], 'port': case['port']})
+            record = execute_pair(plan, case, output)
+            records.append(record)
+            emit(compact_run(record))
+            if record['status'] != 'completed':
+                break
+    finally:
+        summary = summaries(records)
+        for row in summary:
+            emit(row)
+        result = {'event': 'sdk_end', 'completed': sum(r['status'] == 'completed' for r in records),
+                  'started': len(records), 'expected': 18, 'output': str(output),
+                  'status': 'completed' if len(records) == 18 and
+                            all(r['status'] == 'completed' for r in records) and
+                            all(row['status'] == 'valid' for row in summary) else 'incomplete',
+                  'summary_issues': [{'case': row['case'], 'status': row['status']}
+                                     for row in summary if row['status'] != 'valid'],
+                  'scope': 'No automatic rerun or RPC profiling; remaining cases stay unexecuted after failure'}
+        dump_json(output / 'summary.json', {'end': result, 'conditions': summary})
+        emit(result)
+    return 0 if result['status'] == 'completed' else 2
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--server-probe', type=Path, required=True)
+    parser.add_argument('--client-probe', type=Path, required=True)
+    parser.add_argument('--peer', required=True)
+    parser.add_argument('--server-address', default='76.53.151.39')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--base-port', type=int, default=22115)
+    parser.add_argument('--execute', action='store_true')
+    args = parser.parse_args(argv)
+    plan = make_plan(args.server_probe, args.client_probe, args.peer, args.server_address,
+                     args.output, args.base_port)
+    output = args.output.resolve()
+    if output.exists():
+        raise ValueError('output must be new; never overwrite or resume unknown partial runs')
+    output.mkdir(parents=True)
+    dump_json(output / 'plan.json', plan)
+    emit({'event': 'sdk_plan', 'output': str(output), 'cases': 6, 'process_pairs': 18,
+          'execute': args.execute, 'probes': plan['probes'], 'scope': plan['scope'],
+          'lifetime_scope': plan['lifetime_scope']})
+    if not args.execute:
+        return 0
+    signal.signal(signal.SIGTERM, lambda *_: (_ for _ in ()).throw(KeyboardInterrupt()))
+    with execution_lock(HERE.parents[1] / '.fbthrift-lab-results/sdk-baseline.lock'):
+        return execute_plan(plan, output)
+
+
+if __name__ == '__main__':
+    try:
+        raise SystemExit(main())
+    except (OSError, ValueError, KeyError) as error:
+        emit({'event': 'sdk_refused', 'error': str(error)[:2048]})
+        raise SystemExit(2)

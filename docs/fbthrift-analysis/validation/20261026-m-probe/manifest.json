@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "scope": "Local recorded-help review only; no target access and no workload",
+  "tests": {
+    "probe": 30,
+    "analysis": 8,
+    "shell_blocks": "bash -n passed",
+    "readme_relative_links": "passed"
+  },
+  "files": {
+    "tools/fbthrift-lab/urma_baseline_probe.py": "1a4733f54b6350965989f791603e40516b08d8728f9b73b3c1c7795ba8866983",
+    "tools/fbthrift-lab/tests/test_urma_baseline_probe.py": "4690f4ba28d80870bdfcf07dddb61e6334067915695180ec32c42e1251568ad1",
+    "docs/fbthrift-analysis/evidence/20261026-m-probe.json": "147fb7e5834c67a4e2eb377ff168434bc4c0bc4908ba6cb5150ef5c6a8b0e93f",
+    "docs/fbthrift-analysis/validation/20261026-m-probe/analyze.py": "850054e31e9a3cbc73fc9ffbef430f4312fbb2d2e3e3e4685e362dc1548cb844",
+    "docs/fbthrift-analysis/validation/20261026-m-probe/test_analysis.py": "1e700c6dc60cb1d8ae4424ceac5cd8204a9440e156e4d85502e45bb20e66a52d",
+    "docs/fbthrift-analysis/validation/20261026-m-probe/README.md": "1a56913f9f2c06e655d7ffbbafff801d93d3b236707fcff9fd2a0232be658cad",
+    "docs/fbthrift-analysis/validation/20261026-m-probe/probe-tests.txt": "bd45dfed69fc34a5acf2d8b3cfddb5792cf03c3c36406e8e353a52c48b63dd14",
+    "docs/fbthrift-analysis/validation/20261026-m-probe/analysis-tests.txt": "0472937a54c00d30c36426b3b485e1e6b1224e7cdeaaf437dbe846028762dc50"
+  }
+}

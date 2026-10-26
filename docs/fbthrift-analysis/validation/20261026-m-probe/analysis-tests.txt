@@ -1,0 +1,13 @@
+test_capture_is_eligible_without_more_help_or_device_claim (test_analysis.ProbeReviewTest.test_capture_is_eligible_without_more_help_or_device_claim) ... ok
+test_conflicting_available_sysfs_alias_not_silently_chosen (test_analysis.ProbeReviewTest.test_conflicting_available_sysfs_alias_not_silently_chosen) ... ok
+test_hash_change_and_duplicate_endpoint_are_rejected (test_analysis.ProbeReviewTest.test_hash_change_and_duplicate_endpoint_are_rejected) ... ok
+test_help_signal_and_stale_binary_gate (test_analysis.ProbeReviewTest.test_help_signal_and_stale_binary_gate) ... ok
+test_loader_error_is_not_treated_as_unsupported_version (test_analysis.ProbeReviewTest.test_loader_error_is_not_treated_as_unsupported_version) ... ok
+test_required_flag_missing_is_rejected (test_analysis.ProbeReviewTest.test_required_flag_missing_is_rejected) ... ok
+test_six_case_argv_have_no_unadvertised_overrides (test_analysis.ProbeReviewTest.test_six_case_argv_have_no_unadvertised_overrides) ... ok
+test_sysfs_limits_and_unknown_values_are_not_passed (test_analysis.ProbeReviewTest.test_sysfs_limits_and_unknown_values_are_not_passed) ... ok
+
+----------------------------------------------------------------------
+Ran 8 tests in 0.010s
+
+OK

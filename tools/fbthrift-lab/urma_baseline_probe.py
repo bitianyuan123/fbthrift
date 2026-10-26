@@ -26,6 +26,12 @@ OPTIONS = ('dev', 'eid_idx', 'trans_mode', 'ctp', 'bond_mode', 'bond_level',
            'wait_jfc_timeout', 'inline_size', 'sge_num', 'no_peak', 'enable_imm',
            'order_type', 'hugepage_size', 'page_size', 'bw_unit', 'port', 'server')
 COMMANDS = ('send_lat', 'send_bw', 'write_lat', 'write_bw', 'read_lat', 'read_bw')
+# Only options used by the six-condition SDK baseline. Bond overrides and
+# unit selection are deliberately absent; missing optional flags do not block it.
+BASELINE_OPTIONS = ('dev', 'eid_idx', 'trans_mode', 'ctp', 'size', 'iters',
+                    'duration', 'jettys', 'jfs_depth', 'jfr_depth', 'jfc_depth',
+                    'jfs_post_list', 'jfr_post_list', 'cq_mod', 'inline_size',
+                    'no_peak', 'order_type', 'port', 'server')
 ATTRIBUTES = ('ubdev', 'driver_name', 'transport_type', 'max_jfs_sge',
               'max_jfs_rsge', 'max_jfr_sge', 'max_msg_size', 'max_read_size',
               'max_write_size', 'max_jfs_depth', 'max_jfr_depth', 'max_jfc_depth',
@@ -174,18 +180,47 @@ def command_first_fallback_allowed(result, flag):
                       re.escape(flag) + r'\.?(?:\s|$)', result.get('text', '')) is not None)
 
 
+def baseline_cli_features(help_result):
+    """Evaluate saved help fields; this neither executes nor validates a device."""
+    options = help_result.get('options', {})
+    commands = help_result.get('commands', {})
+    absent_options = [key for key in BASELINE_OPTIONS if options.get(key) == 'not_advertised']
+    unknown_options = [key for key in BASELINE_OPTIONS
+                       if options.get(key) not in ('advertised', 'not_advertised')]
+    absent_commands = [key for key in COMMANDS if commands.get(key) == 'not_advertised']
+    unknown_commands = [key for key in COMMANDS
+                        if commands.get(key) not in ('advertised', 'not_advertised')]
+    ready = (help_result.get('recognized_complete_help') is True and
+             not (absent_options or unknown_options or absent_commands or unknown_commands))
+    return {'status': 'advertised' if ready else 'incomplete',
+            'required_options': list(BASELINE_OPTIONS),
+            'not_advertised_options': absent_options, 'unknown_options': unknown_options,
+            'not_advertised_commands': absent_commands, 'unknown_commands': unknown_commands,
+            'scope': 'Six-condition baseline CLI only. Device/EID/resource acceptance and '
+                     'communication are untested; version identity may remain unknown.'}
+
+
 def version_features(result):
     """Recognize reference-source output, not an SDK/source-version match."""
     raw = result.get('text', '').strip()
+    # A rejected --version can print the entire help, including words such as
+    # "error" in --err_timeout documentation. Only the diagnostic prefix is an
+    # error signal; option descriptions are not loader/runtime failures.
+    diagnostic = re.split(r'(?m)^\s*Usage:', raw, maxsplit=1)[0]
     returncode = result.get('returncode')
     version = None
     if result.get('status') != 'complete':
         status = 'incomplete'
     elif isinstance(returncode, int) and returncode < 0:
         status = 'signal'
-    elif re.search(r'\b(error|failed|failure|fatal|cannot|traceback)\b|'
-                   r'loader:|segmentation fault|shared librar', raw, re.IGNORECASE):
+    elif (re.search(r'loader:|segmentation fault|error while loading shared librar|'
+                    r'symbol lookup error|Traceback \(most recent call last\)', raw, re.IGNORECASE) or
+          re.search(r'\b(error|failed|failure|fatal|cannot|traceback)\b|'
+                    r'shared librar', diagnostic, re.IGNORECASE)):
         status = 'error'
+    elif re.search(r'''(?m)^.*\b(?:unrecognized|unknown) option\s+['"]--version['"]\s*$''',
+                   diagnostic, re.IGNORECASE):
+        status = 'unsupported'
     elif raw == 'The version remains undefined.':
         status = 'undefined'
     elif help_features(result)['content_status'] == 'command_list':
@@ -197,7 +232,8 @@ def version_features(result):
             version = match.group(1)
     return {'content_status': status, 'reported_version': version,
             'reference_source_match': 'unknown',
-            'scope': 'Reported version text only; undefined has no version identity. '
+            'scope': 'Reported version text only; undefined/unsupported has no version identity. '
+                     'Unsupported refers only to --version, not the SDK or device. '
                      'Neither recognized output nor binary hash proves reference-source equivalence.'}
 
 
@@ -289,6 +325,7 @@ def probe(binary='urma_perftest', requested_device='', eid_index=0, timeout=5.0)
     result['version'] = {**version, **version_content, 'text': version_text[:1024],
                          'omitted_characters': max(0, len(version_text) - 1024)}
     result['help'] = {**help_result, **features}
+    result['baseline_cli'] = baseline_cli_features(features)
     result['readout_summary'] = {
         'option_help': 'available' if features['recognized_complete_help'] else 'unknown',
         'version_identity': ('reported' if version_content['content_status'] == 'recognized'
@@ -302,7 +339,7 @@ def probe(binary='urma_perftest', requested_device='', eid_index=0, timeout=5.0)
     result['binary_unchanged_after_commands'] = (
         after.get('status') == 'available' and after.get('sha256') == identity.get('sha256'))
     result['status'] = ('inventory_complete' if features['recognized_complete_help'] and
-                        version_content['content_status'] in ('recognized', 'undefined') and
+                        version_content['content_status'] in ('recognized', 'undefined', 'unsupported') and
                         result['binary_unchanged_after_commands']
                         else 'inventory_incomplete')
     return result

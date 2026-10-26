@@ -1,0 +1,204 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "passed_local_release_and_asan_ubsan_target_pending",
+  "base_commit": "d87b1930aba125469834adf1a826e1f9891d6dce",
+  "source_sha256": {
+    "thrift/transport/urmalab/Core.cpp": "e8d0451be8053316e314680dbe9605cebb60edabd2a8a61e8704a1d5ed9684be",
+    "thrift/transport/urmalab/Core.h": "25cf5daebb552ed41b5ba0b9c9c07abbcd8045fa31262f3cf730d3ec49dca1fc",
+    "thrift/transport/urmalab/tests/CoreTest.cpp": "21cc2c3e1a66119f49304158e1e8f6a8dcfbd8a1fb5351639b5ef03776d81d3c",
+    "thrift/benchmark/transport_lab/TransportConfig.h": "e276e9e881fba7e36b5e4e7fe01c57bcbaccfd78a9ce37769787b01b2147c45f",
+    "thrift/benchmark/transport_lab/UrmaMetrics.h": "86b3b93ee561e33f9a6ce6a3610e8c95d115cf027a7bea10c3546d2f4c7ee822"
+  },
+  "scope": "Only Core writes submitted from the currently dispatching CQ callback batch are combined. No target access, hardware performance claim, timer default change, wire format change or allocation/registration in the new path.",
+  "configuration": {
+    "core": "Config::callbackBatchWrites",
+    "default": true,
+    "cli": "--urma_callback_batch_writes=0/1",
+    "observed": "callback_batch_writes",
+    "counter": "callback_batched_writes",
+    "counter_meaning": "Accepted Core::write operations whose immediate pump was deferred inside this Core's current finish/deliver callback scope. Not proof of full batches or post/CQE savings; Unposted, nested progress and FIN may split posts.",
+    "memory_pool": "The policy flag does not enter MemoryLayout or ProcessMemoryPool::compatible. Every Core retains its own Config; RPC Options already passes queues by value."
+  },
+  "contract": {
+    "scope": "The existing pump after finish/deliver runs before another CQ poll or return/yield. It does not wait for a batch size, timer or another EventBase iteration.",
+    "independent_writes": "Outside that synchronous callback scope, Core::write still pumps immediately; flag0 preserves that behavior inside callbacks too.",
+    "reentry": "Nested progress pumps at entry, including budget0. The prior callback deferral value is restored after each nested scope.",
+    "ordering": "Core operation/part order is unchanged. A pending response batch is pumped before a following SEND FIN forbids submissions. Pump failure is checked before FIN can change the state.",
+    "failure": "close cancels queued writes once; Unposted rolls back and retries in later progress; Uncertain fails and retains all source leases until provider retirement proves safety. No replay or early DMA release.",
+    "callbacks": "Read/write callbacks are noexcept under the existing Core interface; throwing terminates rather than continuing with an unrestored scope."
+  },
+  "tests": {
+    "core_scenarios": 53,
+    "added_groups": 6,
+    "core": {
+      "release-core": {
+        "argv": [
+          "/tmp/fbthrift-callback-batch-20261026/release-core/urmalab_core_test"
+        ],
+        "returncode": 0,
+        "seconds": 0.16679394099628553,
+        "output": "{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":false,\"ready_read_callbacks\":8,\"post_calls\":8,\"send_wrs\":8,\"signaled_wrs\":8,\"send_cqes\":8,\"callback_batched_writes\":0}\n{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":true,\"ready_read_callbacks\":8,\"post_calls\":1,\"send_wrs\":8,\"signaled_wrs\":1,\"send_cqes\":1,\"callback_batched_writes\":8}\nRX index visits mode=0 slots=64/4096: 192/192 for 64 writes\nRX index visits mode=1 slots=64/4096: 192/192 for 64 writes\nRX index visits mode=2 slots=64/4096: 256/256 for 64 writes\n53 core scenarios passed (deterministic fake; not URMA hardware validation)\n",
+        "ctest_suite_count": 5,
+        "ctest_status": "passed",
+        "ctest_log_sha256": "e32db228a9e9de9099ce6fff6594dfbaedd222d2c8918e1d83a2c0b9e18daa28"
+      },
+      "asan-core": {
+        "argv": [
+          "/tmp/fbthrift-callback-batch-20261026/asan-core/urmalab_core_test"
+        ],
+        "returncode": 0,
+        "seconds": 0.20536621200153604,
+        "output": "{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":false,\"ready_read_callbacks\":8,\"post_calls\":8,\"send_wrs\":8,\"signaled_wrs\":8,\"send_cqes\":8,\"callback_batched_writes\":0}\n{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":true,\"ready_read_callbacks\":8,\"post_calls\":1,\"send_wrs\":8,\"signaled_wrs\":1,\"send_cqes\":1,\"callback_batched_writes\":8}\nRX index visits mode=0 slots=64/4096: 192/192 for 64 writes\nRX index visits mode=1 slots=64/4096: 192/192 for 64 writes\nRX index visits mode=2 slots=64/4096: 256/256 for 64 writes\n53 core scenarios passed (deterministic fake; not URMA hardware validation)\n",
+        "ctest_suite_count": 5,
+        "ctest_status": "passed",
+        "ctest_log_sha256": "eb85489ac371693bec7a75a233310a3842a006d71a04236683dd85b0a7bff324"
+      }
+    },
+    "adapter": {
+      "release": {
+        "compile": [
+          {
+            "name": "Core",
+            "returncode": 0,
+            "seconds": 4.204207433969714,
+            "output": ""
+          },
+          {
+            "name": "ProcessMemoryPool",
+            "returncode": 0,
+            "seconds": 1.352924634993542,
+            "output": "In file included from /tmp/fbthrift-callback-batch-20261026/snapshot/ProcessMemoryPool.cpp:2:\n/tmp/fbthrift-callback-batch-20261026/snapshot/ProcessMemoryPool.h:62:14: warning: private field 'capacity_' is not used [-Wunused-private-field]\n   62 |     uint32_t capacity_;\n      |              ^\n1 warning generated.\n"
+          },
+          {
+            "name": "ArenaMemory",
+            "returncode": 0,
+            "seconds": 0.9519928469671868,
+            "output": ""
+          },
+          {
+            "name": "UrmaAsyncTransport",
+            "returncode": 0,
+            "seconds": 6.164774774981197,
+            "output": "folly/folly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:110:49: warning: 'EC_KEY_free' is deprecated [-Wdeprecated-declarations]\n  110 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(EcKey, EC_KEY, EC_KEY_free);\n      |                                                 ^\n/usr/include/openssl/ec.h:1014:1: note: 'EC_KEY_free' has been explicitly marked deprecated here\n 1014 | OSSL_DEPRECATEDIN_3_0 void EC_KEY_free(EC_KEY *key);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/UrmaAsyncTransport.cpp:2:\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/UrmaAsyncTransport.h:7:\nIn file included from /root/redis_dev/.build-fbthrift-lab/deps/folly/folly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:118:44: warning: 'DSA_free' is deprecated [-Wdeprecated-declarations]\n  118 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(Dsa, DSA, DSA_free);\n      |                                            ^\n/usr/include/openssl/dsa.h:131:1: note: 'DSA_free' has been explicitly marked deprecated here\n  131 | OSSL_DEPRECATEDIN_3_0 void DSA_free(DSA *r);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\n4 warnings generated.\n"
+          },
+          {
+            "name": "FakeProvider",
+            "returncode": 0,
+            "seconds": 1.1689391130348668,
+            "output": ""
+          },
+          {
+            "name": "AsyncTransportTest",
+            "returncode": 0,
+            "seconds": 6.035691222990863,
+            "output": "olly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:110:49: warning: 'EC_KEY_free' is deprecated [-Wdeprecated-declarations]\n  110 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(EcKey, EC_KEY, EC_KEY_free);\n      |                                                 ^\n/usr/include/openssl/ec.h:1014:1: note: 'EC_KEY_free' has been explicitly marked deprecated here\n 1014 | OSSL_DEPRECATEDIN_3_0 void EC_KEY_free(EC_KEY *key);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/tests/AsyncTransportTest.cpp:10:\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/UrmaAsyncTransport.h:7:\nIn file included from /root/redis_dev/.build-fbthrift-lab/deps/folly/folly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:118:44: warning: 'DSA_free' is deprecated [-Wdeprecated-declarations]\n  118 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(Dsa, DSA, DSA_free);\n      |                                            ^\n/usr/include/openssl/dsa.h:131:1: note: 'DSA_free' has been explicitly marked deprecated here\n  131 | OSSL_DEPRECATEDIN_3_0 void DSA_free(DSA *r);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\n4 warnings generated.\n"
+          }
+        ],
+        "link": {
+          "name": "link",
+          "returncode": 0,
+          "seconds": 0.09326324303401634,
+          "output": ""
+        },
+        "test": {
+          "argv": [
+            "/tmp/fbthrift-callback-batch-20261026/release/bin/urmalab_transport_test"
+          ],
+          "returncode": 0,
+          "seconds": 6.950841634999961,
+          "output": "28 AsyncTransport scenarios passed (fake provider)\n"
+        }
+      },
+      "asan-ubsan": {
+        "compile": [
+          {
+            "name": "Core",
+            "returncode": 0,
+            "seconds": 5.142467497033067,
+            "output": ""
+          },
+          {
+            "name": "ProcessMemoryPool",
+            "returncode": 0,
+            "seconds": 0.9067117769736797,
+            "output": "In file included from /tmp/fbthrift-callback-batch-20261026/snapshot/ProcessMemoryPool.cpp:2:\n/tmp/fbthrift-callback-batch-20261026/snapshot/ProcessMemoryPool.h:62:14: warning: private field 'capacity_' is not used [-Wunused-private-field]\n   62 |     uint32_t capacity_;\n      |              ^\n1 warning generated.\n"
+          },
+          {
+            "name": "ArenaMemory",
+            "returncode": 0,
+            "seconds": 1.717063375050202,
+            "output": ""
+          },
+          {
+            "name": "UrmaAsyncTransport",
+            "returncode": 0,
+            "seconds": 8.841442049015313,
+            "output": "folly/folly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:110:49: warning: 'EC_KEY_free' is deprecated [-Wdeprecated-declarations]\n  110 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(EcKey, EC_KEY, EC_KEY_free);\n      |                                                 ^\n/usr/include/openssl/ec.h:1014:1: note: 'EC_KEY_free' has been explicitly marked deprecated here\n 1014 | OSSL_DEPRECATEDIN_3_0 void EC_KEY_free(EC_KEY *key);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/UrmaAsyncTransport.cpp:2:\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/UrmaAsyncTransport.h:7:\nIn file included from /root/redis_dev/.build-fbthrift-lab/deps/folly/folly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:118:44: warning: 'DSA_free' is deprecated [-Wdeprecated-declarations]\n  118 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(Dsa, DSA, DSA_free);\n      |                                            ^\n/usr/include/openssl/dsa.h:131:1: note: 'DSA_free' has been explicitly marked deprecated here\n  131 | OSSL_DEPRECATEDIN_3_0 void DSA_free(DSA *r);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\n4 warnings generated.\n"
+          },
+          {
+            "name": "FakeProvider",
+            "returncode": 0,
+            "seconds": 1.9463967249612324,
+            "output": ""
+          },
+          {
+            "name": "AsyncTransportTest",
+            "returncode": 0,
+            "seconds": 9.227523795037996,
+            "output": "olly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:110:49: warning: 'EC_KEY_free' is deprecated [-Wdeprecated-declarations]\n  110 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(EcKey, EC_KEY, EC_KEY_free);\n      |                                                 ^\n/usr/include/openssl/ec.h:1014:1: note: 'EC_KEY_free' has been explicitly marked deprecated here\n 1014 | OSSL_DEPRECATEDIN_3_0 void EC_KEY_free(EC_KEY *key);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/tests/AsyncTransportTest.cpp:10:\nIn file included from /tmp/fbthrift-callback-batch-20261026/snapshot/UrmaAsyncTransport.h:7:\nIn file included from /root/redis_dev/.build-fbthrift-lab/deps/folly/folly/io/async/AsyncTransport.h:32:\n/root/redis_dev/.build-fbthrift-lab/deps/folly/folly/ssl/OpenSSLPtrTypes.h:118:44: warning: 'DSA_free' is deprecated [-Wdeprecated-declarations]\n  118 | FOLLY_SSL_DETAIL_DEFINE_PTR_TYPE(Dsa, DSA, DSA_free);\n      |                                            ^\n/usr/include/openssl/dsa.h:131:1: note: 'DSA_free' has been explicitly marked deprecated here\n  131 | OSSL_DEPRECATEDIN_3_0 void DSA_free(DSA *r);\n      | ^\n/usr/include/openssl/macros.h:217:31: note: expanded from macro 'OSSL_DEPRECATEDIN_3_0'\n  217 | #define OSSL_DEPRECATEDIN_3_0 OSSL_DEPRECATED(3.0)\n      |                               ^\n/usr/include/openssl/macros.h:61:47: note: expanded from macro 'OSSL_DEPRECATED'\n   61 | #define OSSL_DEPRECATED(since) __attribute__((deprecated))\n      |                                               ^\n4 warnings generated.\n"
+          }
+        ],
+        "link": {
+          "name": "link",
+          "returncode": 0,
+          "seconds": 0.1093420090037398,
+          "output": ""
+        },
+        "test": {
+          "argv": [
+            "/tmp/fbthrift-callback-batch-20261026/asan-ubsan/bin/urmalab_transport_test"
+          ],
+          "returncode": 0,
+          "seconds": 7.001134860969614,
+          "output": "28 AsyncTransport scenarios passed (fake provider)\n"
+        }
+      }
+    },
+    "sanitizer_environment": {
+      "ASAN_OPTIONS": "detect_leaks=0:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+    },
+    "sanitizer_scope": "Core/transport/fake-provider objects instrumented; adapter links existing Folly. LeakSanitizer disabled for inherited intentional uncertain-resource retention tests; ownership and retirement asserted separately.",
+    "initial_fixture_correction": "First ASAN run found new failure-path request callback contexts outliving their test scope because the peer was not progressed before Pair destruction. Fixtures now complete/assert these request callbacks before context destruction; production code did not change for this correction."
+  },
+  "same_binary_mechanism_counts": [
+    {
+      "event": "fake_callback_batch",
+      "callback_batch_writes": false,
+      "ready_read_callbacks": 8,
+      "post_calls": 8,
+      "send_wrs": 8,
+      "signaled_wrs": 8,
+      "send_cqes": 8,
+      "callback_batched_writes": 0
+    },
+    {
+      "event": "fake_callback_batch",
+      "callback_batch_writes": true,
+      "ready_read_callbacks": 8,
+      "post_calls": 1,
+      "send_wrs": 8,
+      "signaled_wrs": 1,
+      "send_cqes": 1,
+      "callback_batched_writes": 8
+    }
+  ],
+  "limits": [
+    "These counts are from deterministic fake CQ delivery, not RPC throughput or hardware latency.",
+    "Real application callbacks scheduled outside Core progress do not hit this optimization; callback_batched_writes can legitimately be0.",
+    "The first response may remain queued while the rest of the same already-polled callback batch runs. Target same-binary0/1 comparison must check p99 and CPU/RPC as well as WR/post and WR/CQE.",
+    "A larger batch is still bounded by configured batch size, free flights and peer receive capacity; no full-batch guarantee."
+  ],
+  "artifacts": "/tmp/fbthrift-callback-batch-20261026"
+}

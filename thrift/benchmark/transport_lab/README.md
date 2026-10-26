@@ -8,6 +8,28 @@
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
+## 2026-10-26 定点优化开关
+
+`--urma_callback_batch_writes=1`默认启用：Core同步CQ回调产生的写请求在本回调批结束时一起pump，
+没有等满批或跨轮次等待。0恢复逐write即时pump，两臂均需同一新制品。实际配置输出
+`callback_batch_writes`，命中数`callback_batched_writes`不是WR/post；首响应会有等待同批其余回调的可能。
+
+TCP client可用`--tcp_tx_pool_slots=16 --tcp_tx_pool_bytes=131072`预备请求编码输出池。
+参数均为0时关闭，必须同时为正且transport=tcp；每IO worker有独立16槽×128KiB，
+总数据上限512MiB，另计固定元数据。连接共享同worker池；不是每连接池，也不是URMA注册内存。
+冷启动分配并触页；`RequestChannel`使用`IOBufFactory`借槽，最后IOBuf引用/元数据释放才归还。
+池耗尽、请求超槽容量或元数据容量不足均失败，不隐式扩容或走堆回退。
+
+`summary.tcp_tx_pool`报告实际enabled/status、worker数、申请/归还、miss/oversized/metadata failure、
+结束live slots及保留字节。计数含预热与排空，结束快照在连接销毁后；`peak_live_slots_sum`是各worker峰值之和。
+只覆盖TX编码输出，TCP RX分配、普通对象编解码和业务字符串仍在；普通TCP的内核复制也仍在。
+`serialize_cpu`的64KiB/C4/K1是当前定点实验，不能将其结论外推2MiB或所有RPC。
+
+[池实现](TcpTxBufferPool.h)、[本地五场景集成测试](tcp_tx_pool_integration_test.py)、
+[完整设计与证据边界](../../../docs/fbthrift-analysis/45-20261026-m-analysis-and-optimizations.md)、
+[一键实验](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#m-next)。
+两项本地功能测试已通过，双机性能收益待测；不改轮询预算/退避默认值。
+
 ## 一个负载如何运行
 
 这个 benchmark 有独立的 server 和 client 进程。以如下负载为例：

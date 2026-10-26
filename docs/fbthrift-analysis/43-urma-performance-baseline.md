@@ -2,7 +2,12 @@
 
 核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002及1040-003终端；1040只是读取原件后完整打印，没有另行启动负载。
 
-**L轮48次RPC执行与数值回传均已完成，当前只重查两端工具帮助。** 1030原先仅返回45次数值，c15（WRITE_IMM/64B/C64/K4）缺3次；1040已完整打印全部48次、零省略，关闭该缺口，见[完整证据](evidence/20261026-l-complete.json)。按[19.L只读探针步骤](19-performance-diagnostics-workflow.md#l-print-recovery)重查帮助，不再补打印c15或重跑48次。SDK18次原语尚未执行，Core/adapter规范双机benchmark尚未交付。三个层次回答不同问题，不把它们的平均值相减作为时延拆解。
+**1106已完成两端CLI核对；下一步直接执行SDK18对。** L轮48次RPC数值已齐，无需重采。
+[1106证据](evidence/20261026-m-probe.json)表明六命令与19项必需选项都已声明，
+不支持`send_lat --version`只使版本身份保持unknown。新增[原语runner](../../tools/fbthrift-lab/urma_perftest_workflow.py)
+复用机上两份probe，逐次核对工具哈希、双端生命周期、表头和完整结果。
+执行步骤见[19.M](19-performance-diagnostics-workflow.md#m-next)。SDK18对尚无测量结果；
+Core/adapter规范双机benchmark仍未交付。三层平均值不能相减作为时延拆解。
 
 ## 1. 能直接复用什么
 
@@ -21,11 +26,11 @@
 
 本机没有可用的`urma_perftest`或UB设备验证结果，但L轮已经确认两端目标工具存在：server为`/usr/local/bin/urma_perftest`，client为`/usr/bin/urma_perftest`，均133256字节、SHA256为`3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724`。同hash证明这两个文件内容相同，不证明与本地UMDK同版。优先复用现有工具，不因帮助查询失败升级liburma、切换驱动或全量安装UMDK。若以后必须自行构建perftest，要选与目标对应的源码和现有库，保留独立文件名；Redis的[context探针构建说明](../../../redis/tools/urma/patches/PERFTEST-CONTEXT-PROBE.md)展示了只编译工具、显式链接core/common的方法，但带context诊断的制品不用于正式性能成绩。
 
-## 2. 先在两端运行只读能力探针
+## 2. 已完成的能力探针与结果解释
 
 已新增[urma_baseline_probe.py](../../tools/fbthrift-lab/urma_baseline_probe.py)。依赖Python 3.9+标准库；本机/目标分别执行，不由工具SSH。L轮两端顶层`--help`/`--version`均以255退出，输出`Input command invalid`和命令列表；旧探针误把命令列表当成选项帮助，不能据此判断选项不受支持或设备不可用。
 
-修正后先查询顶层；仅遇到完整的明确命令拒绝时，分别追加一次固定`send_lat --help`/`send_lat --version`。允许的argv只有这四种形状，不接受额外负载、设备参数。参考源码中，这两个子命令形式在参数解析时退出，早于网络连接、context创建和内存注册；源控制流与回归见[本轮验证](validation/20261026-l-probe/README.md)。目标兼容分支尚未执行，取得真实选项帮助后才能核对后文候选参数。
+修正后先查询顶层；仅遇到完整的明确命令拒绝时，分别追加一次固定`send_lat --help`/`send_lat --version`。允许的argv只有这四种形状，不接受额外负载、设备参数。参考源码中，这两个子命令形式在参数解析时退出，早于网络连接、context创建和内存注册；源控制流与回归见[L轮验证](validation/20261026-l-probe/README.md)。1106已执行兼容分支并返回完整选项帮助；当前无需重复本节命令。版本查询明确不支持，重新分类为unsupported，保留原argv、退出255和原文，版本身份仍unknown。
 
 ```bash
 cd /home/bty/dev_fbthrift
@@ -33,13 +38,13 @@ python3 tools/fbthrift-lab/urma_baseline_probe.py \
   --binary urma_perftest --device bonding_dev_0 --eid-index 0
 ```
 
-在server1与agent1各执行一次，返回各一行JSON。工具输出：实际路径/SHA256、版本原文、命令退出码、所需选项的帮助声明、有限设备属性及EID。正常查询两个帮助进程，兼容分支最多四个；每个最多5秒、64KiB捕获，仅打印相关选项行与有界诊断。`Options:`节及真实选项定义存在时才认定`option_help`，仅命令列表为`command_list`、所有未见选项保持`unknown`。`inventory_complete`只表示这些读取完成，**不表示SDK版本匹配、设备通信通过或性能通过**。
+1106已在server1与agent1各执行一次并返回各一行JSON；本节命令仅供以后环境变化时复查。工具输出：实际路径/SHA256、版本原文、命令退出码、所需选项的帮助声明、有限设备属性及EID。正常查询两个帮助进程，兼容分支最多四个；每个最多5秒、64KiB捕获，仅打印相关选项行与有界诊断。`Options:`节及真实选项定义存在时才认定`option_help`，仅命令列表为`command_list`、所有未见选项保持`unknown`。`inventory_complete`只表示这些读取完成，**不表示SDK版本匹配、设备通信通过或性能通过**。
 
-版本`content_status=recognized`表示参考源码格式的版本字符串，`undefined`表示精确匹配未定义版本提示；两者的`reference_source_match`都为`unknown`。信号退出、loader/error、未知输出、读取不完整分别标记`signal/error/unrecognized/incomplete`。子命令version若仍返回命令列表或帮助，版本仍未知；`readout_summary`把选项帮助可用与版本身份未知分开，`device_communication=not_tested`。帮助查询非零退出不自动解释为网络或设备故障。
+版本`content_status=recognized`表示参考源码格式的版本字符串，`undefined`表示精确匹配未定义版本提示；两者的`reference_source_match`都为`unknown`。信号退出、loader/error、未知输出、读取不完整分别标记`signal/error/unrecognized/incomplete`。明确拒绝`--version`且附完整帮助时为`unsupported`，仅当诊断前缀无loader等真实错误才接受；版本身份仍未知。仅返回命令列表或不明帮助时保持未知；`readout_summary`把选项帮助可用与版本身份未知分开，`device_communication=not_tested`。帮助查询非零退出不自动解释为网络或设备故障。
 
 L轮两端`/sys/class/ubcore/bonding_dev_0`均报告：JFS SGE13、remote SGE31、JFR SGE4，`max_msg_size=65536`，READ/WRITE上限各268435456字节；另一个uburma目录缺失属性不抵消已读取条目。真实context/provider接受的能力还需后续资源创建确认。`advertised`只表示帮助中有这个选项。探针不把perftest SHA当作运行时UDMA/ubagg/liburma的身份；运行库仍使用已有采集的实际路径和哈希核对。
 
-初版[19项验证记录](validation/20261026-urma-baseline-probe/README.md)保留历史；[本轮25项测试](validation/20261026-l-probe/README.md)新增命令列表、固定fallback及1030两端输出重分类回归。本机缺少perftest时返回`binary_unavailable`、退出2，与目标已存在工具及目标设备是否可用是不同问题。
+初版[19项验证记录](validation/20261026-urma-baseline-probe/README.md)保留历史；[L轮25项测试](validation/20261026-l-probe/README.md)新增命令列表、固定fallback及1030两端输出重分类回归。本机缺少perftest时返回`binary_unavailable`、退出2，与目标已存在工具及目标设备是否可用是不同问题。
 
 ## 3. 原语测试有哪些容易误读的地方
 
@@ -65,7 +70,7 @@ L轮两端`/sys/class/ubcore/bonding_dev_0`均报告：JFS SGE13、remote SGE31�
 
 ## 4. 最小 SDK 基线：六个条件，各三次
 
-以下18次原语负载仍为待执行设计，本轮没有其运行结果。下一步先完成[19.L两端只读帮助重查](19-performance-diagnostics-workflow.md#l-print-recovery)；1040已经补齐RPC数值，不再追加c15打印或重复负载。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
+以下18次原语runner已交付，本轮没有其运行结果。1106帮助与静态能力已核对，直接执行[19.M.0](19-performance-diagnostics-workflow.md#m-next)，首个SEND_LAT/64B验证资源创建和通信；1040已经补齐RPC数值，不再追加c15打印或重复负载。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
 
 | 条件 | 消息字节 | 关键参数 | 用途 |
 |---|---:|---|---|
@@ -76,7 +81,7 @@ L轮两端`/sys/class/ubcore/bonding_dev_0`均报告：JFS SGE13、remote SGE31�
 | `read_bw` | 2097152 | `-D 10 -T 16 -R 512 -C 2048 -l 1 -r 1 -Q 1 -N` | 大块READ持续带宽 |
 | `write_bw` | 2097152 | 同上 | 大块WRITE持续带宽，非应用WRITE_IMM协议 |
 
-这些深度和大小是候选基线配置，须由目标能力接受；不接受则记录原因并修订条件，不能静默缩小后沿用同一结果名。三次是重复性初筛，不是统计显著性承诺。不同轮次交换条件顺序，两端必须顺序一致。没有通过当前设备能力核对前，不启动这张表。
+这些深度和大小是候选基线配置，须由目标能力接受；不接受则记录原因并修订条件，不能静默缩小后沿用同一结果名。三次是重复性初筛，不是统计显著性承诺。不同轮次交换条件顺序，两端必须顺序一致。1106静态上限覆盖本表配置，实际创建/通信由第一对进程验证；任一失败即停止后续项。
 
 下面是已核对语法的**单个条件双端命令**，沿用历史已出现的设备/EID/CTP/地址及CPU/NUMA集合，仅用于明确执行形状。server使用CPU48–51/NUMA1，client使用CPU0–3/NUMA0；这是允许调度的核集合，不表示perftest创建四个工作线程。端口占用、拓扑与设备对应关系须在当次空闲环境核对；`numactl`必须已安装，缺失即停止，不静默退化为不绑核/不绑内存。先启动 server，再在 agent 启动 client；不要用额外 TCP 连接探测 perftest 的唯一控制端口。
 
@@ -141,7 +146,10 @@ Redis的现成L1可复用**测试合同与runner设计**。其真实源接口`--
 
 ## 7. 一键流程与低输出合同
 
-当前只读能力探针及RPC runner/紧凑打印器已交付；L轮48次RPC执行完成，1040已完整打印48次数值、零省略，c15缺口关闭。当前仅按[19.L只读探针步骤](19-performance-diagnostics-workflow.md#l-print-recovery)重查两端help/version，不再要求补打印c15。SDK18次原语尚未执行，SDK负载自动编排器与Core原生benchmark尚未交付；不为这次工具兼容重查重跑48次RPC或record/BPF全景。
+当前只读探针、RPC runner/紧凑打印器以及SDK18对自动编排器均已交付；1106选项核对已完成，
+[本轮30项探针与8项证据回归](validation/20261026-m-probe/README.md)保留版本不支持的准确解释。
+SDK负载尚未执行，Core规范双机benchmark尚未交付。L48次及终端已齐，当前按[19.M](19-performance-diagnostics-workflow.md#m-next)
+启动SDK基线，再重建并定点验证两项新运行时优化，不重跑L或全景profile。
 
 后续完整入口的设计仍为：`inventory → 原语功能与六条件control → 已实现的Core对照 → RPC固定control → summary`。这不是要求将已经完成的L轮从头重跑；各层独立保留身份与执行状态。未实现的层输出`not_implemented`；能力不匹配输出`unsupported/unknown`；失败保存原件并停止依赖步骤，不补零。对每个实验重复记录身份与有效窗口即可，不每轮重印完整help/系统清单。
 

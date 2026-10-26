@@ -517,7 +517,12 @@ Status Core::write(
   buffered_ += bytes;
   counters_.peakBufferedBytes =
       std::max<uint64_t>(counters_.peakBufferedBytes, buffered_);
-  pump();
+  if (deferCallbackWritePump_) {
+    ++counters_.callbackBatchedWrites;
+    callbackWritePumpPending_ = true;
+  } else {
+    pump();
+  }
   return Status::Ok;
 }
 Status Core::writeCopy(
@@ -590,6 +595,7 @@ void Core::advanceSubmission() noexcept {
   }
 }
 void Core::pump() noexcept {
+  callbackWritePumpPending_ = false;
   if (config_.transferMode != TransferMode::Send) { pumpBulk(); return; }
   if (state_ != State::Ready && state_ != State::Draining)
     return;
@@ -1345,8 +1351,17 @@ size_t Core::progressWithCompletions(
       if (state_ == State::Failed)
         break;
     }
+    // The already-polled CQ prefix can trigger several writes from completion
+    // and receive callbacks. Queue those writes in order and use the existing
+    // pump immediately below, rather than posting/signaling one tail per
+    // callback. Never extend this scope across a poll or an owner yield.
+    // Callbacks are noexcept. Nested progress keeps its own prior value and
+    // still pumps at entry, so explicitly requested progress is never delayed.
+    const bool previousDeferral = deferCallbackWritePump_;
+    deferCallbackWritePump_ = config_.callbackBatchWrites;
     finish();
     deliver();
+    deferCallbackWritePump_ = previousDeferral;
     repostReleased();
     pump();
   }
@@ -1445,6 +1460,15 @@ void Core::deliver() noexcept {
     residentRx_.erase(residentRx_.begin());
     --readyCount_;
     if (rxFlags_[slot] == 1) {
+      // Preserve the pre-batching order: responses queued by preceding data
+      // or write callbacks must be offered to the provider before peer FIN
+      // forbids new SENDs. Unposted tails keep their existing cancellation
+      // semantics; uncertain submissions retain their leases on failure.
+      if (callbackWritePumpPending_) {
+        pump();
+        if (state_ != State::Ready && state_ != State::Draining)
+          break;
+      }
       resources_->rx[slot].store(kReleased);
       // Remote stream completion says nothing about the order in which our
       // provider exposes local TX CQEs. Keep the leases and write callbacks

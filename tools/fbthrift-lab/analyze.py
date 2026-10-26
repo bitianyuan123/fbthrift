@@ -462,16 +462,18 @@ def validate_urma_features(client_records, server_records, expected, requirement
                     missing.append(label + ": " + field)
                 elif record[field] != requirements[requirement]:
                     errors.append(label + ": " + field + " differs from requested mode")
-            if "shared_poll_timer" in requirements:
-                expected_shared = requirements["shared_poll_timer"]
-                if type(expected_shared) not in (bool, int, str) or str(expected_shared).lower() not in ("0", "1", "false", "true"):
-                    errors.append(label + ": invalid requested shared_poll_timer")
-                elif "shared_poll_timer" not in record:
-                    missing.append(label + ": shared_poll_timer")
-                elif type(record["shared_poll_timer"]) not in (bool, int) or record["shared_poll_timer"] not in (0, 1):
-                    errors.append(label + ": invalid observed shared_poll_timer")
-                elif bool(record["shared_poll_timer"]) != (str(expected_shared).lower() in ("1", "true")):
-                    errors.append(label + ": shared_poll_timer differs from requested mode")
+            for field in ('shared_poll_timer', 'callback_batch_writes'):
+                if field not in requirements:
+                    continue
+                expected_boolean = requirements[field]
+                if type(expected_boolean) not in (bool, int, str) or str(expected_boolean).lower() not in ("0", "1", "false", "true"):
+                    errors.append(label + ": invalid requested " + field)
+                elif field not in record:
+                    missing.append(label + ": " + field)
+                elif type(record[field]) not in (bool, int) or record[field] not in (0, 1):
+                    errors.append(label + ": invalid observed " + field)
+                elif bool(record[field]) != (str(expected_boolean).lower() in ("1", "true")):
+                    errors.append(label + ": " + field + " differs from requested mode")
             zero_fields = ["uncertain_posts", "protocol_errors", "write_errors"]
             if requirements.get("strict_zero_copy"):
                 zero_fields += ["copied_tx_bytes", "copied_rx_bytes"]

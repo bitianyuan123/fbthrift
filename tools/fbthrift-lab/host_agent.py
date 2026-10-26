@@ -340,6 +340,38 @@ class Agent:
         if op == "poll":
             return {role: {"pid": item["process"].pid, "returncode": item["process"].poll(),
                            "start_ticks": item["start_ticks"]} for role, item in self.children.items()}
+        if op == "listening":
+            # Inspect only this retained child's sockets. Connecting to probe a
+            # perftest listener would consume its single control connection.
+            item = self.children[request["role"]]
+            port = request["port"]
+            if type(port) is not int or not 1 <= port <= 65535:
+                raise ValueError("port must be1..65535")
+            process = item["process"]
+            if process.poll() is not None:
+                return {"status": "exited", "returncode": process.returncode}
+            if item["start_ticks"] is None or process_start(process.pid) != item["start_ticks"]:
+                raise RuntimeError("process identity mismatch during readiness")
+            inodes = set()
+            for fd in Path('/proc', str(process.pid), 'fd').iterdir():
+                try:
+                    target = os.readlink(fd)
+                except FileNotFoundError:
+                    continue
+                if target.startswith('socket:[') and target.endswith(']'):
+                    inodes.add(target[8:-1])
+            for family in ('tcp', 'tcp6'):
+                path = Path('/proc', str(process.pid), 'net', family)
+                if not path.exists():
+                    continue
+                for line in path.read_text().splitlines()[1:]:
+                    fields = line.split()
+                    if (len(fields) >= 10 and fields[3] == '0A'
+                            and fields[9] in inodes
+                            and int(fields[1].rsplit(':', 1)[1], 16) == port):
+                        return {"status": "listening", "port": port,
+                                "pid": process.pid, "start_ticks": item["start_ticks"]}
+            return {"status": "not_listening", "port": port}
         if op == "snapshot":
             selected = request.get("roles", list(self.children))
             result = {}

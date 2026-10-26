@@ -2,25 +2,32 @@
 
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-最新独立实测为[1030-002](../../tmp_log/20261026/1030-002)的L：**16条件×3次共48次RPC control完成**，
-1030两次100KiB打印完全重复，都只给出45次数值；[1040-003](../../tmp_log/20261026/1040-003)
-已用204800预算补齐48次，无省略、无新增负载。[补齐证据](evidence/20261026-l-complete.json)核对原45次相同。
-当前只按[19.L帮助探针](19-performance-diagnostics-workflow.md#l-print-recovery)重查两端原语选项，不再打印或重跑48次。详见[44章](44-20261026-l-baseline-results.md)、
-[证据](evidence/20261026-l-results.json)和[复算](validation/20261026-l-results/README.md)。
+最新回传[1106-004](../../tmp_log/20261026/1106-004)是两端perftest只读探针，**新增负载0**。
+子命令帮助已齐，六命令/19必需选项声明有效；版本明确不支持查询，保留unknown，旧probe退出2不是通信失败。
+无需再采帮助。两端perftest同SHA，SDK通信与18对性能仍未执行；[证据](evidence/20261026-m-probe.json)、
+[分析45](45-20261026-m-analysis-and-optimizations.md)、[操作19.M](19-performance-diagnostics-workflow.md#m-next)。
 
-L checkout为26f85d7，但运行二进制hash与K一致，运行时代码仍6dec。L沿用adaptive/timer、
-idle_max1ms默认合同，不是K的fixed10µs/shared1。12个URMA条件分组实际hugetlb；
-全部12个现有完整逐次性能。2MiB WRITE/READ吞吐约TCP7.36/7.25倍，client CPU/RPC约降75%/73%；
-64B/C1 SEND吞吐2.71倍但client CPU/RPC2.94倍；64B/C64/K4默认SEND吞吐仅TCP44.9%。
-小包K4 WRITE中位121484.7QPS、460.319µs，吞吐约TCP72.4%、client CPU/RPC约3.41倍。
-TCP64KiB/C4 client minor fault每次76.7万—82.3万，结合高system CPU是定向分配/触页候选，
-不是已证实malloc根因。无新app/PMU/record/BPF、同窗server CPU或设备利用率证据。
+最新独立RPC实测仍为L：1030执行16条件×3共48次，1040完整打印48次、没有新增负载；
+[44章](44-20261026-l-baseline-results.md)、[证据](evidence/20261026-l-complete.json)。L checkout为26f85d7，
+运行二进制与K一致、运行时代码6dec；adaptive/timer、idle_max1ms，不能混入K fixed10µs/shared1。
+12个URMA条件均为实际hugetlb。2MiB WRITE/READ QPS为TCP7.36/7.25倍、client CPU/RPC约降75%/73%；
+64B/C1 SEND QPS2.71倍但CPU/RPC2.94倍；64B/C64/K4 SEND仅TCP44.9%，WRITE72.4%、CPU/RPC3.41倍。
+TCP64KiB/C4 client minor fault76.7万—82.3万与高system CPU是分配/触页候选，不是已证实malloc根因。
+没有新增app/PMU/record/BPF、同窗server CPU或设备利用率，不能合成可加RTT拆解。
 
-原语工具两端均存在、hash相同；此前顶层帮助被拒绝，只返回命令列表。新工具固定尝试
-send_lat help/version兼容形式，仍保留未知版本；通信尚未测试。静态能力TX13/RX4/远端31，
-现有perftest耦合SG参数改1/2/4；CTP SEND4096约束不因max_msg65536改变。
-SDK原语18对仍未执行，Core规范双机bench仍未交付。本轮只改采集工具/分析文档，没有运行时
-或默认参数变化；未访问、更新或部署测试环境。
+本轮新实现与旧成绩分开：
+
+- Core默认开启`callbackBatchWrites`：仅在已poll CQ触发的同步finish/deliver回调内暂存写，范围结束立即pump；
+  独立write/递归progress仍即时，FIN前flush。新增实际配置/命中计数，同制品0/1对照可关闭。
+  首响应可等待同批后续回调，时延代价需验收。[Release/ASAN本地验证](validation/20261026-callback-write-batching.json)。
+- benchmark可选TCP TX IOBuf池，默认关闭；每IO worker预分配/预触页、复用元数据，有界容量，耗尽无隐式堆回退。
+  最后引用归还，持有者保活池；修复序列化异常时callback detach与catch重复记账。只覆盖请求编码输出，不覆盖TCP RX或对象物化。
+  [本地验证](validation/20261026-tcp-tx-pool.json)。
+- 已交付18对SDK原语runner，直接读取1106机上probe并核对每次哈希、期限、两端退出及原始单位；首次失败停止。
+  新增callback/TCP池两个2条件×3定点计划及有限终端打印。计划与软件测试不等同硬件收益。
+
+Core Config/Counters布局改变，C++消费者须重编译。新运行时尚未目标功能/性能验收；本轮未访问、更新或部署测试环境。
+默认shared仍false，轮询预算/退避参数未改；原语SG候选仍1/2/4，Core规范双机bench尚未交付。
 
 以下K保留为独立调优验收：
 [0939-001](../../tmp_log/20261026/0939-001)是新增K实测，**31功能+6同制品control完成**，
@@ -38,7 +45,7 @@ client实际WR/post从15.997降为8.887，post/CQE+92.18%，是下一项定向�
 无法给可加的全RTT拆解或设备/内存带宽归因；`prefer_hugetlb`请求不代替实际页型。
 
 K之后的RPC参考表已由L完成采集；打印缺口和原语能力重查以上述L状态为准。
-SDK原语6条件×3次须先核对目标选项，不自动启动。详见[43章](43-urma-performance-baseline.md)。
+SDK原语6条件×3次所需选项已核对，现可显式执行，不自动启动。详见[43章](43-urma-performance-baseline.md)。
 
 历史1800-019与1719-018的393个JSON相同，新增执行0；J是旧 `3ec3ca2b0f` 制品，
 [38](38-20261023-shared-timer-results.md)/[39](39-20261026-j-review-and-timer-continuation.md)保留。
@@ -142,19 +149,19 @@ I六组server/client均完成20次、FD empty20，active连接、RX/TX、quarant
 
 RetirementService有进展快重试、无进展2ms退避已经在I验收，32次/250µs预算仍仅在provider调用之间检查。Native最终独立判空、ACK、peer静默、DMA及最后lease条件保留。原G/F.2失败与观察缺口按版本保存。
 
-共享timer采用owner内有序节点、绝对deadline和有界派发。6dec新增已到期工作next-turn续跑，不修改Core/native/wire；本地[集成验证](validation/20261026-integration.json)与[28场景sanitizer验证](validation/20261026-shared-timer-continuation.json)通过，现已由K的31功能+6control验收。物理FD操作只归属一个连接，续跑批次另计；dispatch/read比值现在也包含用户态续跑。从旧运行时升级到6dec的C++消费者需重新编译；本轮工具更新不需重建。
+共享timer采用owner内有序节点、绝对deadline和有界派发。6dec新增已到期工作next-turn续跑，不修改Core/native/wire；本地[集成验证](validation/20261026-integration.json)与[28场景sanitizer验证](validation/20261026-shared-timer-continuation.json)通过，现已由K的31功能+6control验收。物理FD操作只归属一个连接，续跑批次另计；dispatch/read比值现在也包含用户态续跑。从旧运行时升级到6dec的C++消费者需重新编译；以上是6dec历史；M新增Core配置/计数与benchmark内存池，需要重新构建。
 
 按JFC不绑定JFCE有参考实现路径，但公开头Required、provider能力和无FD退役合同尚未验收；不能直接设默认或宣称硬件免中断。SDK bonding physical wait固定请求1，应用不能绕开ACK直接读物理FD。[具体源码/实现前提](validation/20261023-i-retirement/README.md)
 
 ## 6. 下一步
 
-K与L负载和RPC数值回传均已完成，不重新执行19.K或19.L1，也不再补c15。按19.L只重查两端原语帮助，
-原件留机，仅回传有限probe。新的完整条件块打印支持稳定编号选择和续页，
-100KiB不再视为所有48次输出必定可容纳的保证。K已调优shared1/fixed10µs作为独立工作点保存。
-SDK原语先核对目标help/能力，再做6条件18对；Core层规范bench尚未交付，不能用功能测试或Redis不同组件的结果顶替。
+K/L已完成，1106也完成帮助核对。按19.M.0先执行18对SDK原语，复用原probe，不重跑L或全景采样。
+随后19.M.1增量构建/部署新制品，31功能通过后，做SEND64B/C64/K4 callback0/1（fixed10µs/shared1）共6次，
+以及TCP64KiB/C4/K1 TX池0对16×128KiB共6次。回传有限baseline终端：身份、窗口、CPU/RPC、缺页、
+时延、真实合批与池计数。新旧制品不拼成补丁独立收益，命中为0时不能归因。
 
-TCP64KiB触页候选可复用已有进程局部allocator实验，限一个条件2策略×3次，之后按需补minor-fault栈和映射聚合。
-请求预建、响应reserve和免初始化扩容已实现，不重复记为待做优化；实际分配路径/allocator/基本页大小仍需证据。
+源端请求预建/响应reserve已实现；新增TX编码池是另一处明确分配点。若仍有大量fault，再补该条件
+minor-fault栈与映射汇总，检查RX路径；不直接全局改glibc阈值，也不把TCP2MiB与64KiB当同一根因。
 
 若仍需等待归因，仅对该条件追加owner epoll/阻塞采样并保留control判断扰动。高自愿切换不自动等于低效率，不能靠人为忙等压低计数。未知锁不凭符号名删除；无JFCE保留独立能力与退役验证前提。
 

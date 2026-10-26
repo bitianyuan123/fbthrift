@@ -35,6 +35,11 @@ endforeach()
 add_executable(fbthrift_transport_lab_histogram_test histogram_test.cpp)
 add_executable(fbthrift_transport_lab_retirement_wait_test retirement_wait_test.cpp)
 add_executable(fbthrift_response_factory_test ResponseFactoryTest.cpp)
+add_executable(fbthrift_tcp_tx_buffer_pool_test TcpTxBufferPoolTest.cpp)
+target_compile_features(fbthrift_tcp_tx_buffer_pool_test PRIVATE cxx_std_20)
+target_include_directories(fbthrift_tcp_tx_buffer_pool_test PRIVATE
+  "${PROJECT_SOURCE_DIR}")
+target_link_libraries(fbthrift_tcp_tx_buffer_pool_test PRIVATE Folly::folly)
 target_link_libraries(fbthrift_response_factory_test PRIVATE thriftcpp2 Folly::folly)
 if(THRIFT_URMA)
   target_compile_definitions(fbthrift_response_factory_test PRIVATE TRANSPORT_LAB_HAS_URMA=1)
@@ -49,4 +54,14 @@ if(BUILD_TESTING)
     COMMAND fbthrift_transport_lab_retirement_wait_test)
   add_test(NAME fbthrift_response_factory
     COMMAND fbthrift_response_factory_test)
+  add_test(NAME fbthrift_tcp_tx_buffer_pool
+    COMMAND fbthrift_tcp_tx_buffer_pool_test)
+  find_package(Python3 COMPONENTS Interpreter QUIET)
+  if(Python3_Interpreter_FOUND)
+    add_test(NAME fbthrift_tcp_tx_pool_integration
+      COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/tcp_tx_pool_integration_test.py"
+        --bin-dir "$<TARGET_FILE_DIR:fbthrift_transport_lab_client>")
+    set_tests_properties(fbthrift_tcp_tx_pool_integration PROPERTIES TIMEOUT 75)
+  endif()
 endif()

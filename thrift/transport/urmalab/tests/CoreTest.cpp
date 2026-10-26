@@ -1489,6 +1489,259 @@ void submissionCursorSurvivesBackpressureAndRingReuse() {
   }
 }
 
+struct CallbackBatchEcho {
+  Core* core;
+  std::array<Result, 16> writes;
+  size_t submitted{0};
+  unsigned errors{0};
+  Status lastError{Status::Ok};
+  void send(char byte) noexcept {
+    REQUIRE(submitted < writes.size());
+    auto lease = core->acquireTx();
+    REQUIRE(lease);
+    lease.mutableData()[0] = std::byte(byte);
+    REQUIRE(lease.resize(1));
+    REQUIRE(core->write(&lease, 1, written, &writes[submitted++]) == Status::Ok);
+  }
+  static void echo(void* context, Lease&& lease) noexcept {
+    REQUIRE(lease.size() == 1);
+    auto& self = *static_cast<CallbackBatchEcho*>(context);
+    self.send(char(lease.data()[0]));
+  }
+  static void error(void* context, Status status) noexcept {
+    auto& self = *static_cast<CallbackBatchEcho*>(context);
+    ++self.errors;
+    self.lastError = status;
+  }
+};
+Config callbackBatchConfig(TransferMode mode = TransferMode::Send) {
+  Config config{16, 16, 64, 16};
+  config.transferMode = mode;
+  config.batchSize = config.signalEvery = 16;
+  return config;
+}
+void callbackWritesFlushBeforeProgressReturns() {
+  for (bool enabled : {false, true})
+  for (size_t requestCount : {size_t(1), size_t(8)})
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    auto config = callbackBatchConfig(mode);
+    config.callbackBatchWrites = enabled;
+    Pair pair(config);
+    const auto registrations = pair.right.counters().registrationCalls;
+    CallbackBatchEcho echo{&pair.right};
+    std::string response;
+    pair.left.setReadCallback(readString, noError, &response);
+    pair.right.setReadCallback(CallbackBatchEcho::echo, CallbackBatchEcho::error, &echo);
+    Result requests[8];
+    for (size_t i = 0; i < requestCount; ++i) {
+      const char byte = char('a' + i);
+      copy(pair.left, std::string_view(&byte, 1), requests[i]);
+      // Independent writes still submit immediately, without waiting for a CQ.
+      REQUIRE(pair.left.counters().sendWrs == i + 1);
+      REQUIRE(pair.left.counters().callbackBatchedWrites == 0);
+    }
+    pair.right.progress();
+    REQUIRE(echo.submitted == requestCount);
+    REQUIRE(pair.right.counters().callbackBatchedWrites == (enabled ? requestCount : 0));
+    if (mode == TransferMode::Send) {
+      // Ready receive callbacks share one post and one signaled tail. A
+      // single response also posts before return, without waiting to fill it.
+      REQUIRE(pair.right.counters().postCalls == (enabled ? 1 : requestCount));
+      REQUIRE(pair.right.counters().sendWrs == requestCount);
+      REQUIRE(pair.right.counters().signaledWrs == (enabled ? 1 : requestCount));
+      REQUIRE(pair.right.counters().sendCqes == (enabled ? 1 : requestCount));
+      if (requestCount == 8) {
+        const auto& counters = pair.right.counters();
+        std::cout << "{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":"
+                  << (enabled ? "true" : "false") << ",\"ready_read_callbacks\":" << requestCount
+                  << ",\"post_calls\":" << counters.postCalls
+                  << ",\"send_wrs\":" << counters.sendWrs
+                  << ",\"signaled_wrs\":" << counters.signaledWrs
+                  << ",\"send_cqes\":" << counters.sendCqes
+                  << ",\"callback_batched_writes\":" << counters.callbackBatchedWrites
+                  << "}\n";
+      }
+    }
+    for (unsigned turn = 0; turn < 64; ++turn) {
+      pair.left.progress();
+      pair.right.progress();
+    }
+    REQUIRE(response == std::string_view("abcdefgh").substr(0, requestCount) && echo.errors == 0);
+    for (size_t i = 0; i < requestCount; ++i) {
+      REQUIRE(requests[i].called == 1 && requests[i].result.status == Status::Ok);
+      REQUIRE(echo.writes[i].called == 1 && echo.writes[i].result.status == Status::Ok);
+    }
+    REQUIRE(pair.right.counters().copiedTxBytes == 0);
+    REQUIRE(pair.right.counters().registrationCalls == registrations);
+    REQUIRE(pair.right.snapshotCounters().txHeldSlots == 0);
+  }
+}
+void writeCompletionCallbacksShareCurrentBatch() {
+  Pair pair(callbackBatchConfig());
+  std::string received;
+  pair.right.setReadCallback(readString, noError, &received);
+  struct Context {
+    CallbackBatchEcho followups;
+    unsigned callbacks{0};
+    static void done(void* ptr, WriteResult result) noexcept {
+      REQUIRE(result.status == Status::Ok && result.bytes == 1);
+      auto& self = *static_cast<Context*>(ptr);
+      self.followups.send(char('A' + self.callbacks++));
+    }
+  } context{{&pair.left}};
+  for (unsigned i = 0; i < 4; ++i) {
+    auto lease = pair.left.acquireTx();
+    REQUIRE(lease);
+    lease.mutableData()[0] = std::byte('a' + i);
+    lease.resize(1);
+    REQUIRE(pair.left.write(&lease, 1, Context::done, &context) == Status::Ok);
+  }
+  REQUIRE(pair.left.counters().postCalls == 4);
+  pair.left.progress();
+  REQUIRE(context.callbacks == 4 && context.followups.submitted == 4);
+  REQUIRE(pair.left.counters().callbackBatchedWrites == 4);
+  REQUIRE(pair.left.counters().postCalls == 5);
+  REQUIRE(pair.left.counters().sendWrs == 8 && pair.left.counters().signaledWrs == 5);
+  pair.right.progress();
+  REQUIRE(received == "abcdABCD");
+  for (unsigned i = 0; i < 4; ++i)
+    REQUIRE(context.followups.writes[i].called == 1 && context.followups.writes[i].result.status == Status::Ok);
+}
+void nestedProgressFlushesCallbackWritesAndRestoresOuterBatch() {
+  Pair pair(callbackBatchConfig());
+  std::string response;
+  pair.left.setReadCallback(readString, noError, &response);
+  struct Context {
+    CallbackBatchEcho echo;
+    static void read(void* ptr, Lease&&) noexcept {
+      auto& self = *static_cast<Context*>(ptr);
+      self.echo.send('a');
+      self.echo.send('b');
+      REQUIRE(self.echo.core->counters().postCalls == 0);
+      self.echo.core->progress(0); // Explicit progress flushes, even before callback return.
+      REQUIRE(self.echo.core->counters().postCalls == 1);
+      self.echo.send('c');
+      REQUIRE(self.echo.core->counters().postCalls == 1); // Outer scope restored.
+    }
+  } context{{&pair.right}};
+  pair.right.setReadCallback(Context::read, noError, &context);
+  Result request;
+  copy(pair.left, "x", request);
+  pair.right.progress();
+  REQUIRE(pair.right.counters().postCalls == 2);
+  REQUIRE(pair.right.counters().sendWrs == 3 && pair.right.counters().signaledWrs == 2);
+  REQUIRE(pair.right.counters().callbackBatchedWrites == 3);
+  pair.left.progress();
+  REQUIRE(response == "abc");
+  for (unsigned i = 0; i < 3; ++i)
+    REQUIRE(context.echo.writes[i].called == 1 && context.echo.writes[i].result.status == Status::Ok);
+}
+void callbackBatchUnpostedRetriesAndUncertainDoesNotReplay() {
+  for (bool uncertain : {false, true}) {
+    Pair pair(callbackBatchConfig());
+    CallbackBatchEcho echo{&pair.right};
+    std::string response;
+    pair.left.setReadCallback(readString, noError, &response);
+    pair.right.setReadCallback(CallbackBatchEcho::echo, CallbackBatchEcho::error, &echo);
+    Result requests[3];
+    for (unsigned i = 0; i < 3; ++i) {
+      const char byte = char('a' + i);
+      copy(pair.left, std::string_view(&byte, 1), requests[i]);
+    }
+    pair.rightProvider->blockSend = !uncertain;
+    pair.rightProvider->uncertainAfter = uncertain ? 1 : SIZE_MAX;
+    pair.right.progress();
+    REQUIRE(echo.submitted == 3 && pair.right.counters().callbackBatchedWrites == 3);
+    REQUIRE(pair.right.counters().postCalls == 1);
+    REQUIRE(pair.right.snapshotCounters().txHeldSlots == 3);
+    if (uncertain) {
+      REQUIRE(pair.right.state() == State::Failed);
+      REQUIRE(echo.errors == 1 && echo.lastError == Status::ProviderError);
+      REQUIRE(pair.right.counters().uncertainPosts == 1);
+      for (unsigned i = 0; i < 3; ++i)
+        REQUIRE(echo.writes[i].called == 1 && echo.writes[i].result.status == Status::ProviderError);
+      pair.right.progress();
+      REQUIRE(pair.right.counters().postCalls == 1); // Unknown DMA is never replayed.
+      REQUIRE(pair.right.snapshotCounters().txHeldSlots == 3);
+      REQUIRE(pair.right.retire());
+      REQUIRE(pair.right.snapshotCounters().txHeldSlots == 0);
+      pair.left.progress(); // Finish request callbacks while their contexts live.
+    } else {
+      for (unsigned i = 0; i < 3; ++i) REQUIRE(echo.writes[i].called == 0);
+      pair.rightProvider->blockSend = false;
+      pair.right.progress();
+      pair.left.progress();
+      REQUIRE(response == "abc" && echo.errors == 0);
+      REQUIRE(pair.right.counters().postCalls == 2 && pair.right.counters().sendWrs == 3);
+      REQUIRE(pair.right.counters().signaledWrs == 1);
+      for (unsigned i = 0; i < 3; ++i)
+        REQUIRE(echo.writes[i].called == 1 && echo.writes[i].result.status == Status::Ok);
+    }
+    for (auto& request : requests) REQUIRE(request.called == 1);
+  }
+}
+void callbackBatchCloseCancelsExactlyOnceBeforePosting() {
+  Pair pair(callbackBatchConfig());
+  struct Context {
+    CallbackBatchEcho echo;
+    static void read(void* ptr, Lease&&) noexcept {
+      auto& self = *static_cast<Context*>(ptr);
+      self.echo.send('a');
+      self.echo.send('b');
+      self.echo.core->close();
+    }
+  } context{{&pair.right}};
+  pair.right.setReadCallback(Context::read, noError, &context);
+  Result request;
+  copy(pair.left, "x", request);
+  pair.right.progress();
+  REQUIRE(pair.right.state() == State::Closed);
+  REQUIRE(pair.right.counters().callbackBatchedWrites == 2);
+  REQUIRE(pair.right.counters().postCalls == 0 && pair.right.counters().sendWrs == 0);
+  for (unsigned i = 0; i < 2; ++i)
+    REQUIRE(context.echo.writes[i].called == 1 && context.echo.writes[i].result.status == Status::Cancelled);
+  pair.right.progress();
+  pair.right.close();
+  for (unsigned i = 0; i < 2; ++i) REQUIRE(context.echo.writes[i].called == 1);
+  REQUIRE(pair.right.retire());
+  REQUIRE(pair.right.snapshotCounters().txHeldSlots == 0);
+  pair.left.progress();
+  REQUIRE(request.called == 1);
+}
+void callbackResponsesArePostedBeforeFollowingSendFin() {
+  for (unsigned behavior = 0; behavior < 3; ++behavior) {
+    Pair pair(callbackBatchConfig());
+    CallbackBatchEcho echo{&pair.right};
+    pair.right.setReadCallback(CallbackBatchEcho::echo, CallbackBatchEcho::error, &echo);
+    Result requests[2];
+    copy(pair.left, "a", requests[0]);
+    copy(pair.left, "b", requests[1]);
+    pair.left.drain();
+    pair.left.progress();
+    REQUIRE(pair.left.state() == State::Closed);
+    pair.rightProvider->reverseCq = true; // Delivery must order data before FIN.
+    pair.rightProvider->blockSend = behavior == 1;
+    pair.rightProvider->uncertainAfter = behavior == 2 ? 1 : SIZE_MAX;
+    pair.right.progress();
+    REQUIRE(echo.submitted == 2 && pair.right.counters().callbackBatchedWrites == 2);
+    REQUIRE(pair.right.counters().postCalls == 1);
+    REQUIRE(echo.errors == 1);
+    if (behavior == 0) {
+      REQUIRE(pair.right.state() == State::Closed && echo.lastError == Status::Closed);
+      REQUIRE(pair.right.counters().sendWrs == 2 && pair.right.counters().signaledWrs == 1);
+      for (unsigned i = 0; i < 2; ++i)
+        REQUIRE(echo.writes[i].called == 1 && echo.writes[i].result.status == Status::Ok);
+    } else {
+      REQUIRE(pair.right.state() == State::Failed);
+      const auto expected = behavior == 1 ? Status::Cancelled : Status::ProviderError;
+      REQUIRE(echo.lastError == expected);
+      for (unsigned i = 0; i < 2; ++i)
+        REQUIRE(echo.writes[i].called == 1 && echo.writes[i].result.status == expected);
+      REQUIRE(pair.right.snapshotCounters().txHeldSlots == 2);
+    }
+  }
+}
+
 } // namespace
 int main(int argc, char** argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--rx-scan-cost") {
@@ -1499,6 +1752,12 @@ int main(int argc, char** argv) {
     }
     return 0;
   }
+  callbackWritesFlushBeforeProgressReturns();
+  writeCompletionCallbacksShareCurrentBatch();
+  nestedProgressFlushesCallbackWritesAndRestoresOuterBatch();
+  callbackBatchUnpostedRetriesAndUncertainDoesNotReplay();
+  callbackBatchCloseCancelsExactlyOnceBeforePosting();
+  callbackResponsesArePostedBeforeFollowingSendFin();
   nestedProgressPreservesOuterCompletions();
   wireIntegersMatchNetworkBytesAtEveryAlignment();
   retainedWriteAccountingTracksOwnershipAndReentrancy();
@@ -1547,5 +1806,5 @@ int main(int argc, char** argv) {
   retirementProgressHintNeverAuthorizesRelease();
   retirementProgressIsFairAndNoProgressBacksOff();
   std::cout
-      << "47 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "53 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

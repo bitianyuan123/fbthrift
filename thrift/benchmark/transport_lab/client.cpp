@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "Common.h"
 #include "RetirementWait.h"
+#include "TcpTxBufferPool.h"
 #include "TransportConfig.h"
 #include "UrmaMetrics.h"
 
@@ -32,6 +33,12 @@
 DEFINE_string(host, "127.0.0.1", "Server address");
 DEFINE_int32(port, 18181, "Server TCP port");
 DEFINE_uint32(io_threads, 1, "Client EventBase threads");
+DEFINE_uint32(
+    tcp_tx_pool_slots, 0,
+    "Ordinary-memory TX IOBuf slots per client IO worker; 0 disables");
+DEFINE_uint32(
+    tcp_tx_pool_bytes, 0,
+    "Bytes per TCP TX pool slot; set together with tcp_tx_pool_slots");
 DEFINE_uint32(
     connections, 1, "Total Rocket connections, independent of in-flight");
 DEFINE_uint32(
@@ -202,6 +209,8 @@ struct Statistics {
   std::vector<ConnectionSample> connectionSamples;
   std::vector<std::string> transportRecords;
   std::string firstError;
+  TcpTxBufferPool::Snapshot tcpTxPool;
+  uint64_t tcpTxPoolWorkers{0};
 
   void merge(const Statistics& other) {
     attempt += other.attempt;
@@ -223,6 +232,8 @@ struct Statistics {
     successLatency.merge(other.successLatency);
     errorLatency.merge(other.errorLatency);
     timeoutLatency.merge(other.timeoutLatency);
+    tcpTxPool.merge(other.tcpTxPool);
+    tcpTxPoolWorkers += other.tcpTxPoolWorkers;
     scheduledLatency.merge(other.scheduledLatency);
     generatorLag.merge(other.generatorLag);
     if (firstError.empty()) {
@@ -262,6 +273,11 @@ class Worker : public folly::EventBase::LoopCallback {
           (id_ < FLAGS_connections % FLAGS_io_threads);
       const size_t slotCount = FLAGS_inflight / FLAGS_io_threads +
           (id_ < FLAGS_inflight % FLAGS_io_threads);
+      if (FLAGS_tcp_tx_pool_slots) {
+        tcpTxPool_ = std::make_shared<TcpTxBufferPool>(
+            FLAGS_tcp_tx_pool_slots, FLAGS_tcp_tx_pool_bytes);
+        stats.tcpTxPoolWorkers = 1;
+      }
       folly::SocketAddress address(FLAGS_host, FLAGS_port);
       stats.connectionSamples.reserve(connectionCount);
       for (size_t i = 0; i < connectionCount; ++i) {
@@ -286,6 +302,9 @@ class Worker : public folly::EventBase::LoopCallback {
         } else
 #endif
         {
+          if (tcpTxPool_) {
+            clientOptions.setIOBufFactory(tcpTxPool_->makeFactory());
+          }
           auto socket = folly::AsyncSocket::newSocket(&eventBase_);
           TcpConnect callback;
           auto connected = callback.promise.getFuture();
@@ -366,6 +385,7 @@ class Worker : public folly::EventBase::LoopCallback {
       }
       shutdownTransports();
       clients_.clear();
+      captureTcpTxPool();
       return;
     }
     if (FLAGS_load_model == "open_loop") {
@@ -382,12 +402,19 @@ class Worker : public folly::EventBase::LoopCallback {
       timerFd_ = -1;
     }
     clients_.clear(); // Every callback has completed before stopping the loop.
+    captureTcpTxPool();
   }
 
   Statistics stats;
   std::string setupError;
 
  private:
+  void captureTcpTxPool() noexcept {
+    if (tcpTxPool_) {
+      stats.tcpTxPool = tcpTxPool_->snapshot();
+    }
+  }
+
   class TcpConnect final : public folly::AsyncSocket::ConnectCallback {
    public:
     void connectSuccess() noexcept override { promise.setValue(); }
@@ -409,6 +436,7 @@ class Worker : public folly::EventBase::LoopCallback {
     uint64_t start{0};
     uint64_t sent{0};
     bool sampled{false};
+    bool active{false};
   };
 
   class ArrivalTimer final : public folly::EventHandler {
@@ -430,9 +458,17 @@ class Worker : public folly::EventBase::LoopCallback {
 
   class Callback : public RequestCallback {
    public:
-    Callback(Worker& owner, size_t slot) : owner_(owner), slot_(slot) {}
-    void requestSent() override { owner_.slots_[slot_].sent = nowNs(); }
+    Callback(Worker& owner, size_t slot)
+        : owner_(owner), slot_(slot), requestId_(owner.slots_[slot].requestId) {}
+    void requestSent() override {
+      if (current()) {
+        owner_.slots_[slot_].sent = nowNs();
+      }
+    }
     void replyReceived(ClientReceiveState&& state) override {
+      if (!current()) {
+        return;
+      }
       auto status = Status::Success;
       try {
         auto& slot = owner_.slots_[slot_];
@@ -485,16 +521,25 @@ class Worker : public folly::EventBase::LoopCallback {
       // one previous response per slot can exhaust a bounded URMA RX pool and
       // deadlock the next batch even though all previous RPCs completed.
       owner_.slots_[slot_].response = Response{};
-      owner_.complete(slot_, status);
+      owner_.complete(slot_, status, requestId_);
     }
     void requestError(ClientReceiveState&& state) override {
+      if (!current()) {
+        return;
+      }
       owner_.recordError(state.exception().what().toStdString());
-      owner_.complete(slot_, classify(state.exception()));
+      owner_.complete(slot_, classify(state.exception()), requestId_);
     }
 
    private:
     Worker& owner_;
     size_t slot_;
+    uint64_t requestId_;
+
+    bool current() const noexcept {
+      const auto& slot = owner_.slots_[slot_];
+      return slot.active && slot.requestId == requestId_;
+    }
   };
 
   void recordError(std::string error) {
@@ -726,6 +771,8 @@ class Worker : public folly::EventBase::LoopCallback {
       }
     }
     ++active_;
+    slot.active = true;
+    const uint64_t requestId = slot.requestId;
     auto* client = clients_[nextConnection_++ % clients_.size()].get();
     try {
       auto callback = std::make_unique<Callback>(*this, index);
@@ -754,14 +801,21 @@ class Worker : public folly::EventBase::LoopCallback {
     } catch (...) {
       auto error = folly::exception_wrapper(std::current_exception());
       recordError(error.what().toStdString());
-      complete(index, classify(error));
+      complete(index, classify(error), requestId);
     }
     return true;
   }
 
-  void complete(size_t index, Status status) noexcept {
-    const uint64_t end = nowNs();
+  void complete(size_t index, Status status, uint64_t requestId) noexcept {
     auto& slot = slots_[index];
+    // Serialization can throw after RequestClientCallback::Ptr has already
+    // delivered its detach error from its deleter. Do not complete twice from
+    // that callback and issue()'s catch, or decrement active_ for an old slot.
+    if (!slot.active || slot.requestId != requestId) {
+      return;
+    }
+    slot.active = false;
+    const uint64_t end = nowNs();
     const auto populationTime = slot.scheduled ? slot.scheduled : slot.start;
     const bool inCohort = populationTime >= timeline_.measureBegin &&
         populationTime < timeline_.measureEnd;
@@ -820,6 +874,7 @@ class Worker : public folly::EventBase::LoopCallback {
   uint32_t round_;
   const std::string& processInstance_;
   folly::EventBase eventBase_;
+  std::shared_ptr<TcpTxBufferPool> tcpTxPool_;
   std::vector<std::unique_ptr<Client>> clients_;
   folly::IOBuf payload_;
   std::vector<Slot> slots_;
@@ -926,6 +981,24 @@ void writeResults(
       << ",\"unavailable\":" << stats.shutdownUnavailable
       << ",\"error\":" << stats.shutdownErrors << "}"
       << ",\"io_threads\":" << FLAGS_io_threads
+      << ",\"tcp_tx_pool\":{\"enabled\":"
+      << (FLAGS_tcp_tx_pool_slots ? "true" : "false")
+      << ",\"status\":" << quote(!FLAGS_tcp_tx_pool_slots ? "disabled"
+          : stats.tcpTxPoolWorkers == FLAGS_io_threads ? "available" : "incomplete")
+      << ",\"slots_per_worker\":" << FLAGS_tcp_tx_pool_slots
+      << ",\"bytes_per_slot\":" << FLAGS_tcp_tx_pool_bytes
+      << ",\"initialized_workers\":" << stats.tcpTxPoolWorkers
+      << ",\"acquire_calls\":" << stats.tcpTxPool.acquireCalls
+      << ",\"successful_buffers\":" << stats.tcpTxPool.successfulBuffers
+      << ",\"returned_slots\":" << stats.tcpTxPool.returnedSlots
+      << ",\"misses\":" << stats.tcpTxPool.misses
+      << ",\"oversized_requests\":" << stats.tcpTxPool.oversizedRequests
+      << ",\"metadata_failures\":" << stats.tcpTxPool.metadataFailures
+      << ",\"live_slots\":" << stats.tcpTxPool.liveSlots
+      << ",\"peak_live_slots_sum\":" << stats.tcpTxPool.peakLiveSlots
+      << ",\"retained_data_bytes\":" << stats.tcpTxPool.retainedDataBytes
+      << ",\"retained_metadata_bytes\":" << stats.tcpTxPool.retainedMetadataBytes
+      << ",\"scope\":\"worker pool lifetime incl warmup/drain; snapshot after client teardown; peak is sum of worker peaks; TX encoding only, no RX/application allocation claim\"}"
       << ",\"connections\":" << FLAGS_connections
       << ",\"inflight\":" << FLAGS_inflight
       << ",\"request_bytes\":" << FLAGS_request_bytes
@@ -1002,6 +1075,19 @@ int main(int argc, char** argv) {
   using namespace apache::thrift::transport_lab;
   try {
     validateTransport();
+    require(
+        bool(FLAGS_tcp_tx_pool_slots) == bool(FLAGS_tcp_tx_pool_bytes),
+        "tcp_tx_pool_slots and tcp_tx_pool_bytes must both be zero or positive");
+    if (FLAGS_tcp_tx_pool_slots) {
+      require(FLAGS_transport == "tcp", "TCP TX pool is supported only with tcp");
+      TcpTxBufferPool::validate(FLAGS_tcp_tx_pool_slots, FLAGS_tcp_tx_pool_bytes);
+      const uint64_t perWorker =
+          uint64_t(FLAGS_tcp_tx_pool_slots) * FLAGS_tcp_tx_pool_bytes;
+      require(
+          FLAGS_io_threads > 0 &&
+              FLAGS_io_threads <= TcpTxBufferPool::kMaxRetainedDataBytes / perWorker,
+          "TCP TX pool process retained data exceeds 512 MiB");
+    }
     require(
         !FLAGS_urma_retirement_wait_ms ||
             (FLAGS_transport == "urma" && FLAGS_urma_process_pool &&

@@ -20,7 +20,8 @@ SIDES = ('client', 'server')
 METRICS = ('post_calls', 'send_wrs', 'send_cqes', 'poll_calls', 'empty_polls',
            'poll_timer_settime_calls', 'poll_timer_read_events', 'poll_timer_due_continuations',
            'poll_timer_dispatches', 'copied_tx_bytes', 'copied_rx_bytes', 'pool_misses',
-           'remote_credit_stalls', 'registration_calls', 'uncertain_posts', 'protocol_errors', 'write_errors')
+           'remote_credit_stalls', 'registration_calls', 'uncertain_posts', 'protocol_errors', 'write_errors',
+           'callback_batched_writes')
 ZERO_EXPECTED = ('copied_tx_bytes', 'copied_rx_bytes', 'pool_misses', 'remote_credit_stalls',
                  'uncertain_posts', 'protocol_errors', 'write_errors')
 RPC = ('window_status', 'success', 'elapsed_ns', 'qps', 'latency_count', 'mean_us',
@@ -36,7 +37,22 @@ FLAGS = ('io_threads', 'cpu_threads', 'load_model', 'connections', 'inflight',
          'urma_poll_mode', 'urma_idle_fallback', 'urma_spin_ns', 'urma_min_spin_ns',
          'urma_polls_per_turn', 'urma_poll_turn_ns', 'urma_idle_poll_min_ns',
          'urma_idle_poll_max_ns', 'urma_shared_poll_timer', 'urma_batch_size',
-         'urma_signal_every', 'urma_cq_moderation_count', 'urma_cq_moderation_period_us')
+         'urma_signal_every', 'urma_cq_moderation_count', 'urma_cq_moderation_period_us',
+         'urma_callback_batch_writes', 'tcp_tx_pool_slots', 'tcp_tx_pool_bytes')
+TCP_POOL_NUMBERS = ('slots_per_worker', 'bytes_per_slot', 'initialized_workers',
+                    'acquire_calls', 'successful_buffers', 'returned_slots', 'misses',
+                    'oversized_requests', 'metadata_failures', 'live_slots',
+                    'peak_live_slots_sum', 'retained_data_bytes', 'retained_metadata_bytes')
+
+
+def tcp_pool_values(summary):
+    value = (summary.get('raw_summary') or {}).get('tcp_tx_pool')
+    if not isinstance(value, dict):
+        return {'status': 'not_reported'}
+    return {'status': value.get('status') if value.get('status') in
+            ('disabled', 'available', 'incomplete') else 'invalid',
+            'enabled': value.get('enabled') if type(value.get('enabled')) is bool else None,
+            **{key: number(value.get(key)) for key in TCP_POOL_NUMBERS}}
 
 
 def read_object(root, relative):
@@ -184,7 +200,12 @@ def transport_values(role, is_urma):
         if a.get('records') != value['records'] or b.get('records') != value['records'] or not b.get('sum'):
             return None
         return a['sum'] / b['sum']
+    records = [v.get('raw_summary', {}) for v in
+               (role.get('application_profiles') or {}).get('transport', [])]
+    actual = Counter('true' if r.get('callback_batch_writes') is True else
+                     'false' if r.get('callback_batch_writes') is False else 'missing' for r in records)
     return {'records': value['records'], 'available': value['available_records'], 'v': sums, 'n': counts,
+            **({'callback_batch_writes': dict(actual)} if any('callback_batch_writes' in r for r in records) else {}),
             'ratios': [ratio('send_wrs', 'post_calls'), ratio('send_wrs', 'send_cqes'), ratio('empty_polls', 'poll_calls')],
             'missing_or_partial': missing, 'nonzero_counters': anomalies}
 
@@ -257,6 +278,10 @@ def build_rows(root):
                    'parse_errors': parsed + len(run.get('proc_parse_errors') or []),
                    'issues': run_errors, 'windows': [{'rpc': rpc, 'cpu': cpu, 'time': time} for rpc, cpu, time in windows],
                    'transport': {side: transport_values((run.get('roles') or {}).get(side, {}), run['parameters'].get('transport') == 'urma') for side in SIDES}}
+            if run['parameters'].get('transport') == 'tcp' and (
+                    'tcp_tx_pool_slots' in run['parameters'] or
+                    any('tcp_tx_pool' in (s.get('raw_summary') or {}) for s in summaries)):
+                row['tcp_tx_pool'] = [tcp_pool_values(s) for s in summaries]
             raw_validation_status = [(original.get(name) or {}).get('status') for name in
                                      ('transport_validation', 'urma_feature_validation')]
             if any(status not in (None, 'completed', 'valid', 'not_requested')
