@@ -1,12 +1,14 @@
 # 当前工程与性能状态
 
-核对日期：2026-10-23，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。最新[1719-018](../../tmp_log/20261023/1719-018)完成J轮：**31功能+6同制品control，错误/超时/取消均0，传输与特征验证通过。** 共享timer减少实际settime/read；client近似业务窗CPU/RPC下降4.83%，吞吐中位+1.82%但范围重叠，自愿切换增加160.26%。默认仍false。
+核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。[1800-019](../../tmp_log/20261023/1800-019)与1719-018的393个JSON完全相同，只追加30字节终端提示符，**新增执行数0**。最新独立硬件实验仍是J的31功能+6同制品control。client CPU/RPC下降4.83%，系统态下降13.67%；QPS中位+1.82%但范围重叠；自愿切换增加160.26%，原有线程明细把变化主要定位到IO路径，runqueue等待仍仅毫秒级。默认shared仍false。
 
-J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29cd…`；client没有独立仓库身份，12端点二进制身份齐全。新日志入库提交`30b1d5c86b`。只读取终端原件，未连接或部署目标。I退役/record、H短cap、F.2跨传输比较分别保留，不混制品与窗口。
+J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29cd…`；client没有独立仓库身份，12端点二进制身份齐全。[原J报告38](38-20261023-shared-timer-results.md)保留当时实现；[本轮复核39](39-20261026-j-review-and-timer-continuation.md)、[线程/去重证据](evidence/20261026-j-log-review.json)给出进一步分析。I/H/F.2分别保留制品与窗口，不跨轮拼接。
 
-当前分析：[内部共享timer报告38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)；[I专题37](37-20261023-i-retirement-and-timer-profile.md)保留退役与采样。19.J已经完成，命令仅供复现；目前无需重复全景采集或I退役/record。共享timer只有本地验证的旧状态已由J更新。
+本轮运行时已实现：共享owner剩余deadline已到期时，在下一EventBase iteration有界续跑，避免重新设置已过期timer再read；保留取消/迁移/关闭保护。新增`poll_timer_due_continuations`，旧日志缺字段保持null。Release与ASAN/UBSAN各28场景通过；目标尚未测量本次实现。下一项为[19.K](19-performance-diagnostics-workflow.md#k-待执行到期续跑功能与六轮对照)的31功能+6control；不默认追加全量record/BPF。
 
-面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 更新为通用接入版，保持 12 页。第 7–10 页区分：已独立的 core/native/PollingPolicy、从 UrmaAsyncTransport 拟提取但尚未交付的 ConnectionDriver、按框架实现的连接/LoopPort/BufferBridge、应用协议。用 producer/consumer/token 替代固定 RPC/编码/线程池假设，并对照 RPC、Redis、文件分块及阻塞/协程包装；通用设计与当前 API 限制见[32.6 节](32-independent-urma-sdk.md#generic-application-integration)。正文性能仍只展示用户指定的三类收益场景，完整对照与无收益记录未改写。[前版 12 页接入说明](urma-adaptation-briefing-20261024-integration.html)、[10 页完整对照版](urma-adaptation-briefing-20261024-comparison.html)、[13 页原版](urma-adaptation-briefing-20261023.html)和[计算证据](evidence/20261024-briefing-performance-comparison.json)均保留。本次是文档/接口设计审阅，未新增驱动实现、框架桥、运行时修改或目标实测。[校验记录](validation/20261024-urma-briefing-generic.json)。
+RPC演进评估见[41章](41-rpc-evolution-on-fbthrift.md)，重点[Cornflakes SG专题40](40-cornflakes-scatter-gather-probes.md)。本次另交付离线C++布局/CPU探针：能验证字节顺序、容量限制和描述符模型，不能证明NIC/RPC收益。真实多源SEND、共享注册slice、descriptor sink、通用Redis桥尚未交付；当前Native仍固定2SGE，Core每Flight仍对应单Part。
+
+面向汇报的[独立 HTML](urma-adaptation-briefing.html)于 2026-10-24 更新为通用接入版，保持 12 页。第 7–10 页区分：已独立的 core/native/PollingPolicy、从 UrmaAsyncTransport 拟提取但尚未交付的 ConnectionDriver、按框架实现的连接/LoopPort/BufferBridge、应用协议。用 producer/consumer/token 替代固定 RPC/编码/线程池假设，并对照 RPC、Redis、文件分块及阻塞/协程包装；通用设计与当前 API 限制见[32.6 节](32-independent-urma-sdk.md#generic-application-integration)。正文性能仍只展示用户指定的三类收益场景，完整对照与无收益记录未改写。[前版 12 页接入说明](urma-adaptation-briefing-20261024-integration.html)、[10 页完整对照版](urma-adaptation-briefing-20261024-comparison.html)、[13 页原版](urma-adaptation-briefing-20261023.html)和[计算证据](evidence/20261024-briefing-performance-comparison.json)均保留。2026-10-24这次更新仅是文档/接口设计审阅，未新增驱动实现、框架桥、运行时修改或目标实测。[校验记录](validation/20261024-urma-briefing-generic.json)。
 
 ## 2. 已实现的传输与资源机制
 
@@ -14,7 +16,7 @@ J目标checkout `3ec3ca2b0f` clean，server SHA `ef2a1d1f…`、client `14b4e29c
 |---|---|---|
 | 批量与 CQE | TX/RX 批量 post、选择性发送完成、批次尾 signaled、通知合并/调节 | 配置 batch/signal 不等于实际每批数量；策略计数不等于设备 IRQ 数 |
 | 轮询 | `busy`、`adaptive`、`event`；RPC factory/benchmark 默认 adaptive/timer | 直接构造适配器不传策略时默认 event；busy 在连接 EventBase 上按次数/时间预算推进并让出，不是独占线程无限自旋；event arm 后重查 CQ 防漏唤醒 |
-| 共享timer | 可选同EventBase共用timerfd，每连接策略/截止时间独立 | 默认false；不是共享CQ；J的功能及同制品对照通过，收益限已测SEND K4 |
+| 共享timer | 可选同EventBase共用timerfd；新增到期next-turn续跑 | 默认false；不是共享CQ；J验证旧共享实现，新续跑仅本地通过、待K |
 | 大块传输 | SEND、WRITE_IMM、READ | 当前模式在建链时选定，未按消息大小自动切换；READ 有 offer/ACK 和源内存寿命要求 |
 | 注册池 | 可选进程池共享 arena、context、local/exported segment；全局 TX 槽 | `--urma_process_pool=1` 启用，默认关闭；可按设备/NUMA/权限域建立不同池，不是全系统单池 |
 | 连接资源 | RX/control window、Jetty、JFR、JFC/JFCE 和信用仍属于连接 | 共享 context 不等于共享 CQ；承诺给远端的 RX 窗口容量不能同时重复借出 |
@@ -89,14 +91,16 @@ I六组server/client均完成20次、FD empty20，active连接、RX/TX、quarant
 
 RetirementService有进展快重试、无进展2ms退避已经在I验收，32次/250µs预算仍仅在provider调用之间检查。Native最终独立判空、ACK、peer静默、DMA及最后lease条件保留。原G/F.2失败与观察缺口按版本保存。
 
-本轮共享timer采用owner内有序节点、绝对deadline、到期有界派发和取消/销毁/迁移保护；不修改Core/native/wire。物理FD操作只归属单个连接，和逻辑timer请求分别计数；新代码本地验证见[本轮清单](validation/20261023-i-integration.json)，目标功能和六control现已由J验证。公共PollingConfig布局变化需要相关C++消费者重编译。
+J验证的共享timer采用owner内有序节点、绝对deadline和有界派发。本轮又增加已到期工作next-turn续跑，不修改Core/native/wire；本地[集成验证](validation/20261026-integration.json)与[28场景sanitizer验证](validation/20261026-shared-timer-continuation.json)通过，目标待K。物理FD操作只归属一个连接，续跑批次另计；dispatch/read比值现在也包含用户态续跑。相关C++消费者需要重新编译。
 
 按JFC不绑定JFCE有参考实现路径，但公开头Required、provider能力和无FD退役合同尚未验收；不能直接设默认或宣称硬件免中断。SDK bonding physical wait固定请求1，应用不能绕开ACK直接读物理FD。[具体源码/实现前提](validation/20261023-i-retirement/README.md)
 
 ## 6. 下一步
 
-19.J的37次执行已完成；不重复启动全量性能层、I退役或record。下一项只针对共享timer下client自愿切换增加做owner调度/系统调用路径归因，需相同制品、负载和窗口；没有新证据前不把增加归到某个特定调用。
+旧J/I及全景矩阵不重跑。新代码按19.K执行31功能+6同制品control，保持SEND64B/C64/K4、固定10µs和shared0/1；先只打印identity/CPU/transport/threads。比较真实continuation命中、settime/read、CPU/RPC和尾延迟，默认仍0。K不是J的新增重复，J也不是同制品第三臂；补丁独立收益若需量化，另做旧/新shared1交错对照。
 
-现有结果支持降低物理timer成本与client CPU/RPC，但不足以推广所有场景；默认仍0。未知libc/锁/网络队列的精确来源需调用链，不凭名字删锁。无JFCE独立功能候选留有明确合同，后续单独验证，避免叠加实验。
+若仍需等待归因，仅对该条件追加owner epoll/阻塞采样并保留control判断扰动。高自愿切换不自动等于低效率，不能靠人为忙等压低计数。未知锁不凭符号名删除；无JFCE保留独立能力与退役验证前提。
 
-SDK边界仍按33章：同Core TXLease、无任意注册对象发送API、无通用C ABI/Redis桥。共享timer属于Folly适配器，不能直接作为Redis事件循环实现；J没有新增Redis设备结果。
+SG离线probe可在开发机运行，不占双机环境；随后按40章实现同owner多源SEND，再做合法共享注册字段与同schema RPC。现有EVB/CPU方法可用于短handler交接初筛；view/混合负载限流/owner端过滤按41章分别开发，不与timer同时改。源代码事实、本地测试和未来计划分别记录。
+
+SDK仍无任意注册对象公开发送API、通用C ABI或Redis桥。共享timer属于Folly适配器；通用ConnectionDriver仍待提取，离线probe不改变这些交付边界。本轮未连接、更新或部署目标环境。

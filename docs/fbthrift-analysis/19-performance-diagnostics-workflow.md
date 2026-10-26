@@ -1,8 +1,88 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-23：J已完成，不重复执行。** [1719-018](../../tmp_log/20261023/1719-018)包含31功能和6同制品control；[内部分析38](38-20261023-shared-timer-results.md)、[逐运行证据](evidence/20261023-j-briefing.json)记录shared0/1比较。client CPU/RPC −4.83%，物理timer调用减少；QPS中位+1.82%但范围重叠，自愿切换+160.26%。保留默认0；后续仅围绕owner调度与切换补针对性证据，不预先重跑全量profiling。以下J命令保留为复现入口；I及更早步骤保留历史。
+**2026-10-26：1800-019 重复 J，新增执行数为 0。** [复核与修改39](39-20261026-j-review-and-timer-continuation.md)保留 J 的 CPU/吞吐结论，并把自愿切换增加主要定位到 IO 线程。新代码把已经到期的共享 timer 工作放到下一 EventBase 轮次续跑，目标尚未验证；共享默认仍 0。下一项是下面 K 的新代码验收，不重跑全景或旧 record/BPF。[Cornflakes SG专题40](40-cornflakes-scatter-gather-probes.md)和[RPC方向41](41-rpc-evolution-on-fbthrift.md)是另一条实验线，不混入 K。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
+
+## K. 待执行：到期续跑功能与六轮对照
+
+J 的六项已完成；本轮因 `SharedPollTimer` 调度与取消路径修改，需用新制品重新验收。
+条件仍是 SEND64B/C64/K4、fixed10µs、shared=0/1 各三次；两组使用同一新二进制。
+新实现只影响 shared=1，默认仍关闭。先跑 31 功能，再跑 6 control；本脚本不自动追加
+record、BPF、旧退役实验或 SG 测试。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_K_IDLE'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目runner仍在执行；先等待结束，不更新采集中的工具')
+PY_K_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_K_ROOT=$(mktemp -d /home/bty/fbthrift_diag/timer-continuation-XXXXXXXX)
+  printf 'TIMER_CONTINUATION_ROOT=%s\n' "$LAB_K_ROOT"
+  git rev-parse HEAD
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_K_ROOT/functional" >"$LAB_K_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_K_ROOT/functional"
+  else
+    tail -n 80 "$LAB_K_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/focused_workflow.py \
+    /home/bty/fbthrift_diag/owner-rx-retire-RVaAs3uZ/after \
+    --group multi --variant send --shared-poll-timer --fixed-idle-poll-ns 10000 \
+    --layers diagnostic-control --repeats 3 \
+    --print-section identity --print-section cpu --print-section transport --print-section threads \
+    --output "$LAB_K_ROOT/control" --execute
+  printf 'TIMER_CONTINUATION_COMPLETE=%s\n' "$LAB_K_ROOT"
+)
+```
+
+**执行次数与寿命：** 前台一次性执行，31 功能+6 control，失败即停、不自动重试。
+六轮预热与业务窗的合计下界 102 秒；构建、启动、排空、功能与打印另计。输出目录
+独立，历史 F.2 路径仅提供计划参数和环境，不借用它的性能成绩。脚本会在更新前检查
+本工程 runner；不要在占用中的测试机另起同端口负载。开发机推送不会更新正在运行的目标进程。
+
+**回传范围：** 只需终端摘要及 `TIMER_CONTINUATION_ROOT`。保存目录内原件，首次
+仅打印 identity/CPU/transport/threads；不要整包外传，不用全量 cat JSONL/perf。
+若出现分页提示，只按提示续打同目录的剩余页；补打印不会重新运行负载。
+
+**验收：** 先看 31 功能、6 control 全部完成、错误/超时/取消为 0、两端实际 shared
+设置匹配、相同二进制身份。然后比较 QPS/RTT/P99/max、client CPU/RPC、thread
+runqueue/voluntary 及下面三类计数：
+
+```text
+poll_timer_due_continuations : 实际执行的用户态续跑批次，允许一次派发0节点
+poll_timer_dispatches        : FD read 与用户态续跑合计的逻辑派发
+poll_timer_settime/read_*    : 物理操作；不是前两者的同义词
+```
+
+新 shared=0 应报告 continuation=0；新 shared=1 是否命中由实际负载决定，不预设必须
+大于 0。旧制品缺字段输出 null，不算有效零。若 shared=1 全为 0，就不能把性能差值归
+到该优化；若 CPU 或尾延迟退化，保留结果、默认仍 0。生命周期 timer 计数不除以
+15 秒当业务窗 syscall 速率，`dispatches/read_events` 现在包含用户态续跑的贡献。
+
+K 内是同制品 shared0/1 对照；J 与 K 制品不同，不能把 J 当第三实验臂计算该补丁
+的独立收益。若要严格区分补丁增量，需要在相同环境、交错次序重建旧/新制品并固定
+shared=1；只有 K 确有候选收益时才追加，不默认把采集翻倍。
+
+只有 K 中仍有解释不清的 CPU/尾延迟变化，才对一组 shared0/1 追加 owner TID 的
+短时 epoll/阻塞采样：次数、累计/分位阻塞时间、ready 数、时间窗和丢事件数必须一起
+输出，并留未采样 control 判断扰动。现有聚合切换数不够确认具体锁；本轮先不为它
+运行全景 BPF。SG 离线 probe 可独立在开发机运行，命令见40章，不占双机环境。
 
 ## J. 已完成实验的复现入口：共享timer功能验收与六轮同制品对照
 

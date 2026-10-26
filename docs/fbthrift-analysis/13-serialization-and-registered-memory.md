@@ -1,5 +1,7 @@
 # 13. 序列化到注册内存与免反序列化
 
+2026-10-26补充：注册输出省去的是后续staging，普通string字段写入编码输出仍有复制。当前IOBuf链会形成多个Part/WR，并非多个字段在同一个WR中的NIC gather。Cornflakes机制、共享只读slice设计、离线探针和同wire验证路径见[40章](40-cornflakes-scatter-gather-probes.md)。真实多源Native SEND和共享对象接口尚未交付。
+
 本文区分三个可独立验证的目标。源代码以本仓库快照为准；是否在 UB 硬件上通过，由实验记录决定。
 
 ```cpp

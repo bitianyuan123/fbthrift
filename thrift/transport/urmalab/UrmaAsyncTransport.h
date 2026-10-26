@@ -62,7 +62,7 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   // from a shared owner. Sum these counters across connections on an EventBase.
   struct PollTimerCounters {
     uint64_t settimeCalls{0}, disarmCalls{0}, readCalls{0}, readEvents{0},
-        staleWakeups{0}, dispatches{0};
+        staleWakeups{0}, dispatches{0}, dueContinuations{0};
   };
   const PollTimerCounters& pollTimerCounters() const noexcept {
     return pollTimerCounters_;

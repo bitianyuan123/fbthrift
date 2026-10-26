@@ -117,6 +117,20 @@ class SystemReportTests(unittest.TestCase):
         p = process_evidence({'threads': {'x': {'user_cpu_seconds': 1}, 'y': {'runqueue_wait_ns': 10}}})
         self.assertEqual(p['threads']['counters']['user_cpu_seconds'], {'sum': 1, 'records': 1})
 
+    def test_due_continuations_preserve_partial_coverage_and_reject_invalid_counts(self):
+        metric = 'poll_timer_due_continuations'
+        values = [0, 7, None, True, -1, float('nan')]
+        records = [{'raw_summary': {metric: value}} for value in values]
+        records.append({'raw_summary': {'poll_timer_dispatches': 21}})
+        result = transport_evidence({'application_profiles': {'transport': records}})
+        self.assertEqual(result['records'], 7)
+        self.assertEqual(result['counters'][metric], {'sum': 7, 'records': 2})
+        self.assertEqual(result['counters']['poll_timer_dispatches'], {'sum': 21, 'records': 1})
+        self.assertIn('not kernel wakeups', result['scope'])
+        legacy = transport_evidence({'application_profiles': {'transport': [
+            {'raw_summary': {'poll_timer_dispatches': 21}}]}})
+        self.assertNotIn(metric, legacy['counters'])
+
     def test_thread_records_preserve_lifetimes_and_sort_cpu_without_normalization(self):
         result = process_evidence({'threads': {
             '40:100': {'start_ticks': 100, 'comm': 'ThriftIO0', 'samples': 20,

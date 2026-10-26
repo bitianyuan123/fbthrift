@@ -66,6 +66,8 @@ SCOPES = {
                  'cq_event_calls is not hardware IRQ count; registration_calls is not SDK invocation count. '
                  'Timer fd counters charge one selected live connection once, not causal ownership: settime includes disarm; '
                  'read includes EINTR attempts; read_events counts successful reads; '
+                 'due_continuations counts executed shared-owner userspace continuation batches, possibly zero callbacks, not kernel wakes; '
+                 'dispatches includes callbacks from reads and continuations; '
                  'later destruction operations are outside summary, not a complete syscall trace.',
     'threads': 'TID+start_ticks identifies a sampled lifetime within this run/role. '
                'Descending sampled user+system CPU seconds; missing CPU components sort last. '

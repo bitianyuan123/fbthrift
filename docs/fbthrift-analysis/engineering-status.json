@@ -1,12 +1,12 @@
 {
   "schema_version": 14,
-  "updated_date": "2026-10-23",
+  "updated_date": "2026-10-26",
   "timezone": "Asia/Shanghai",
-  "status": "J_completed_shared_timer_physical_operations_reduced_client_cpu_per_rpc_lower_context_switches_increased",
+  "status": "J_log_duplicate_confirmed_timer_due_continuation_locally_validated_K_target_pending_SG_offline_probe_only",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261023-i-integration.json",
+  "validation": "validation/20261026-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "I terminal results returned; analysis does not access/deploy test hosts; operator checks idle before J"
+    "current_availability": "Latest independent hardware experiment J completed;1800-019 is a duplicate. No live target availability check this turn; operator checks idle before K."
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -127,14 +127,13 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "manifest": "validation/20261023-i-integration.json",
-    "scope": "Historical I local integration and evidence checks; shared timer target follow-up now completed in J",
+    "manifest": "validation/20261026-integration.json",
+    "status": "passed_local_software_only",
     "target_access": false,
-    "status": "passed_local_software_and_evidence_only",
-    "native": "full local build;8 ctest;5 RPC/benchmark programs; adapter26 Release and26 ASAN/UBSAN",
-    "python": "422 lab+62 entry+8 evidence tests;24H/Iretirement endpoints checked",
-    "documentation": "40bash blocks/9Python heredocs;1044 links/41 diagrams passed",
-    "source_scope": "production build hashes match; final test refresh recorded;2 report explanatory strings rechecked"
+    "scope": "timer continuation + metrics + SG offline probe + report integration; J binary predates these runtime changes",
+    "native": "full local build;8 ctest;5 RPC/benchmark programs;28 adapter cases Release and28 ASAN/UBSAN",
+    "python": "424 lab tests;62 build entry tests;5 log evidence tests;SG probe validation separate",
+    "sg_manifest": "validation/20261026-sg-probe/manifest.json"
   },
   "hardware_execution": {
     "performed": true,
@@ -142,16 +141,17 @@
     "evidence": "../../tmp_log/20261023/1719-018",
     "tested_runtime_commit": "3ec3ca2b0f567f824260d950687325f0abb812e0",
     "acceptance": "31functional and6samebinary shared0/1 controls valid",
-    "new_changes_hardware_tested": true,
-    "new_changes_scope": "optional shared EventBase polling timer",
+    "new_changes_hardware_tested": false,
+    "new_changes_scope": "20261026 shared-timer due continuation; historical J tested the prior optional shared timer implementation only",
     "direct_target_action_this_turn": false
   },
   "next_steps": [
-    "Do not repeat completed J, I or full profiling matrix",
-    "Keep shared timer defaultfalse; J shows lower timer/CPU costs but higher voluntary switches and overlapping QPS ranges",
-    "If further measurement is scheduled, target owner scheduling/context-switch attribution with matching binary/workload/windows",
-    "Re-export current SDK source and validate consumers before distribution; historical packages precede I/J",
-    "C ABI/Redis object and event-loop contracts remain separate delivery work"
+    "Run19.K only after active target captures finish:31 functional +6 control on same newbinary shared0/1 fixed10us; no automatic full record/BPF",
+    "Check continuation hit, physical timer counters, client CPU/RPC and latency; keep defaultsharedfalse; retain oldJ version boundary",
+    "Only if unresolved, add paired owner epoll/blocking sampling with no-profiler control",
+    "Use40 offlineSG probe to choose shapes; implement true multi-source SEND and source lifetime before NIC/RPC claims",
+    "Use41 existingEVB/CPU entrypoints for short-handler screening; view/mixed limit/ObjectRef require explicit benchmark development",
+    "Re-export currentSDK when distributing; publicC++ consumers rebuild; CABI/Redis bridge and genericConnectionDriver remain separate"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -462,9 +462,12 @@
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
     "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "J_complete_no_full_rerun_target_scheduling_if_needed",
-    "recommended_first_point": "No default collection; investigate increased voluntary switches before further optimization",
-    "recommended_first_suites": [],
+    "status": "J_duplicate_review_complete_K_due_continuation_target_pending",
+    "recommended_first_point": "19.K:31 functional +6 same-newbinary shared0/1 controls; no full profiling rerun",
+    "recommended_first_suites": [
+      "functional",
+      "diagnostic-control"
+    ],
     "automatic_uninstrumented_control": true,
     "hardware_profile_evidence_observed": true,
     "unimplemented": [
@@ -484,9 +487,9 @@
     "hardware_profile_evidence_scope": "I2record/4endpoints completed, Top8xTop4; prior full panorama and F2 retained by version",
     "target_evidence": "evidence/20261023-poll-wire-summary.json",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
-    "latest_local_validation": "validation/20261023-modular-optimization.json",
+    "latest_local_validation": "validation/20261026-k-tooling.json",
     "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite.",
-    "latest_report": "38-20261023-shared-timer-results.md",
+    "latest_report": "39-20261026-j-review-and-timer-continuation.md",
     "full_matrix_scope": "historical initial panorama design, not current requested execution"
   },
   "historical_operator_run_1600": {
@@ -575,26 +578,34 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "38-20261023-shared-timer-results.md",
+    "current_report": "39-20261026-j-review-and-timer-continuation.md",
     "module_redis_review": "33-generic-sdk-redis-review.md",
-    "source": "../../tmp_log/20261023/1719-018",
-    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
+    "source": "../../tmp_log/20261023/1800-019",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
+    "source_new_executions": 0,
+    "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
+    "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md"
   },
   "knowledge_review": {
-    "updated": "2026-10-23 J",
+    "updated": "2026-10-26 J duplicate review; K local candidate",
     "basis": [
-      "evidence/20261023-j-briefing.json"
+      "evidence/20261023-j-briefing.json",
+      "evidence/20261026-j-log-review.json",
+      "validation/20261026-shared-timer-continuation.json"
     ],
     "obsolete_current_claims": [
       "shared timer is local-only or pending J",
-      "H is latest unprofiled control"
+      "H is latest unprofiled control",
+      "1800-019 is an independent second batch of J runs",
+      "20261026 due-continuation implementation is target validated"
     ],
     "preserved_limits": [
       "fewer physical timer operations does not mean fewer logical wakes or voluntary switches",
       "three repeats are not confidence intervals; QPS ranges overlap",
       "no same-window serverCPU/RPC, app or new profiler",
       "SDK C++core/native is not Redis dropin",
-      "NULLJFCE, PSI/UBIRQ attribution and sustainedchurn capacity unverified"
+      "NULLJFCE, PSI/UBIRQ attribution and sustainedchurn capacity unverified",
+      "J shared timer is target validated, while K due continuation is local validated only; thread lifetime and business resource windows remain separate"
     ]
   },
   "historical_repeated_baseline_1630": {
@@ -739,21 +750,22 @@
   },
   "terminal_evidence_workflow": {
     "guide": "19-performance-diagnostics-workflow.md",
-    "current_step": "J_complete",
+    "current_step": "K_pending_new_implementation",
     "default_full_rerun": false,
-    "new_functional_runs": 0,
+    "new_functional_runs": 31,
     "functional_shared_poll_timer": 1,
-    "new_control_runs": 0,
+    "new_control_runs": 6,
     "new_record_runs": 0,
     "new_retirement_runs": 0,
-    "control": "J completed; retain guide commands for reproduction, no default rerun",
+    "control": "K planned; same new binary, fixed min=max10us,shared0/1 each3; J remains37 historical runs and duplicate1800 adds0",
     "print_sections": [
       "identity",
       "cpu",
       "transport",
       "threads"
     ],
-    "resource_acceptance": "I all12 endpoints passed; native retirement unchanged in J"
+    "resource_acceptance": "I all12 endpoints passed; native retirement unchanged in J/K",
+    "planned_runs_not_completed": true
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1014,11 +1026,11 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "status": "J_complete",
+    "status": "J_complete_1800_duplicate_K_results_not_returned",
     "results_returned": true,
-    "latest_terminal_log": "../../tmp_log/20261023/1719-018",
+    "latest_terminal_log": "../../tmp_log/20261023/1800-019",
     "target_updates_allowed_now": "only after active runner check and test resource availability",
-    "new_candidate_results_returned": true
+    "new_candidate_results_returned": false
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1717,26 +1729,18 @@
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "latest_supplemental_evidence": {
-    "source": "../../tmp_log/20261023/1405-014",
-    "evidence": "evidence/20261023-f2-os.json",
-    "new_rpc_executions": 0,
-    "old_runs_reprinted": 35,
-    "endpoints": 70,
-    "old_required_missing_endpoints": 53,
-    "required_missing_after_reprint": 0,
-    "raw_byte_line_identity_preserved": true,
-    "common_values_windows_unchanged": true,
-    "remaining_unknown": [
-      "PSI originally not_found",
-      "UB port/JFC-IRQ attribution not captured"
-    ],
-    "historical1256_memory_anomaly_resolved_cause": false
+    "source": "../../tmp_log/20261023/1800-019",
+    "evidence": "evidence/20261026-j-log-review.json",
+    "new_executions": 0,
+    "same_workflow_as": "../../tmp_log/20261023/1719-018",
+    "json_records_identical": 393,
+    "added_bytes": 30,
+    "scope": "duplicate J transcript; deeper analysis of existing thread data, no new independent measurement"
   },
   "latest_analysis_validation": {
-    "manifest": "validation/20261023-urma-briefing.json",
-    "evidence": "evidence/20261023-j-briefing.json",
-    "scope": "HTML/browser/link checks and independent reconstruction of six J controls from printed schema; no target access",
-    "target_access": false
+    "manifest": "validation/20261026-integration.json",
+    "evidence": "evidence/20261026-j-log-review.json",
+    "scope": "duplicate detection and thread review; source-driven RPC feasibility; local docs checks; no target access"
   },
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
@@ -3042,5 +3046,190 @@
     "connection_driver_status": "proposed extraction from UrmaAsyncTransport; no independent driver delivered",
     "framework_bridge_status": "current complete adapter depends on fbthrift/Folly; pure Folly and C/ae bridges are not delivered",
     "cross_application_scope": "RPC integration exists; Redis and file mappings are design review, not new application/device validation"
+  },
+  "historical_status_before_20261026": "J_completed_shared_timer_physical_operations_reduced_client_cpu_per_rpc_lower_context_switches_increased",
+  "historical_latest_validation_before_20261026": {
+    "manifest": "validation/20261023-i-integration.json",
+    "scope": "Historical I local integration and evidence checks; shared timer target follow-up now completed in J",
+    "target_access": false,
+    "status": "passed_local_software_and_evidence_only",
+    "native": "full local build;8 ctest;5 RPC/benchmark programs; adapter26 Release and26 ASAN/UBSAN",
+    "python": "422 lab+62 entry+8 evidence tests;24H/Iretirement endpoints checked",
+    "documentation": "40bash blocks/9Python heredocs;1044 links/41 diagrams passed",
+    "source_scope": "production build hashes match; final test refresh recorded;2 report explanatory strings rechecked"
+  },
+  "historical_current_context_before_20261026": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "38-20261023-shared-timer-results.md",
+    "module_redis_review": "33-generic-sdk-redis-review.md",
+    "source": "../../tmp_log/20261023/1719-018",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
+  },
+  "historical_next_steps_before_20261026": [
+    "Do not repeat completed J, I or full profiling matrix",
+    "Keep shared timer defaultfalse; J shows lower timer/CPU costs but higher voluntary switches and overlapping QPS ranges",
+    "If further measurement is scheduled, target owner scheduling/context-switch attribution with matching binary/workload/windows",
+    "Re-export current SDK source and validate consumers before distribution; historical packages precede I/J",
+    "C ABI/Redis object and event-loop contracts remain separate delivery work"
+  ],
+  "historical_latest_analysis_validation_before_20261026": {
+    "manifest": "validation/20261023-urma-briefing.json",
+    "evidence": "evidence/20261023-j-briefing.json",
+    "scope": "HTML/browser/link checks and independent reconstruction of six J controls from printed schema; no target access",
+    "target_access": false
+  },
+  "timer_continuation_20261026": {
+    "implemented": true,
+    "default_shared_poll_timer": false,
+    "hardware_validated": false,
+    "guide": "19-performance-diagnostics-workflow.md#k-待执行到期续跑功能与六轮对照",
+    "scope": "per EventBase shared owner; fixed cutoff and16 per dispatch callback; after-loop queues next iteration for already elapsed deadlines; future deadlines keep timerfd",
+    "metric": "poll_timer_due_continuations",
+    "metric_semantics": "actual Dispatch continuation batches with nonempty pending, possibly0 logical dispatch; not kernel wakeups; old logs missing=null",
+    "manifest": "validation/20261026-shared-timer-continuation.json",
+    "target_plan": {
+      "functional": 31,
+      "control": 6,
+      "profiles": 0,
+      "control_warmup_measure_lower_bound_seconds": 102
+    },
+    "limits": [
+      "no new hardware result",
+      "not proven cause of J voluntary switch increase",
+      "J vs K not isolated samebinary patch effect"
+    ]
+  },
+  "rpc_evolution_20261026": {
+    "report": "41-rpc-evolution-on-fbthrift.md",
+    "share_evidence": "evidence/20261026-rpc-share-review.json",
+    "scatter_gather": "40-cornflakes-scatter-gather-probes.md",
+    "sg_delivery": "offline layout/CPU probe only; real native multi-source SEND/shared registered slice still design",
+    "current_native_sge": 2,
+    "hardware_gain_claimed": false,
+    "priority": [
+      "same-wire same-owner multi-source SEND",
+      "immutable registered fields + equivalent multi-field RPC",
+      "bounded short handler execution placement",
+      "receive view lifetime",
+      "request/byte/stage resource limits with mixed loads"
+    ],
+    "not_delivered": [
+      "arbitrary shared RegisteredSlice API",
+      "generic ConnectionDriver extraction",
+      "Redis C bridge",
+      "UB.mem backend",
+      "hardware codec offload"
+    ]
+  },
+  "historical_validation_before_20261026": "validation/20261023-i-integration.json",
+  "historical_target_environment_before_20261026": {
+    "reuse": "Redis server1 / agent1",
+    "server": "root@76.53.151.39",
+    "client": "root@76.53.151.40",
+    "device": "bonding_dev_0",
+    "eid_index": 0,
+    "transport_path": "CTP",
+    "bonding": "standalone-iodie",
+    "server_cpus": "48-51",
+    "client_cpus": "0-3",
+    "server_numa_node": 1,
+    "client_numa_node": 0,
+    "direct_ssh_from_development_host": "timeout",
+    "historical_execution": "operator executes on server1 and returns logs",
+    "user_confirmed_reuse": true,
+    "connectivity_last_checked": "2026-10-22",
+    "configuration_source": "Prior Redis raw inventories and two-host execution logs, 2026-10-17 through 2026-10-19",
+    "server_expected_eid": "4245:4944:0000:0000:0000:0000:0100:0000",
+    "client_expected_eid": "4245:4944:0000:0000:0000:0000:0200:0000",
+    "server_urma_include": "/usr/include/ub/umdk/urma",
+    "client_urma_include": "/usr/include/ub/umdk/urma",
+    "runtime_entry": "/usr/lib64/liburma.so",
+    "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
+    "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
+    "manual_inventory_required": false,
+    "current_availability": "I terminal results returned; analysis does not access/deploy test hosts; operator checks idle before J"
+  },
+  "historical_hardware_execution_before_20261026": {
+    "performed": true,
+    "executor": "operator; terminal only",
+    "evidence": "../../tmp_log/20261023/1719-018",
+    "tested_runtime_commit": "3ec3ca2b0f567f824260d950687325f0abb812e0",
+    "acceptance": "31functional and6samebinary shared0/1 controls valid",
+    "new_changes_hardware_tested": true,
+    "new_changes_scope": "optional shared EventBase polling timer",
+    "direct_target_action_this_turn": false
+  },
+  "historical_performance_diagnostics_before_20261026": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "reference": "20-performance-diagnostics-reference.md",
+    "validation": "validation/20261021-performance-panorama-tooling.json",
+    "status": "J_complete_no_full_rerun_target_scheduling_if_needed",
+    "recommended_first_point": "No default collection; investigate increased voluntary switches before further optimization",
+    "recommended_first_suites": [],
+    "automatic_uninstrumented_control": true,
+    "hardware_profile_evidence_observed": true,
+    "unimplemented": [
+      "SDK cold-path operation latency breakdown",
+      "exact profiler and application-window synchronization",
+      "per-WR software post-to-CQE latency",
+      "same-window URMA transport-counter deltas",
+      "target UB NIC/TP/uncore counters and cold-path profiler campaign"
+    ],
+    "design": "21-performance-panorama.md",
+    "conditions_per_diagnostic_layer": 78,
+    "diagnostic_layers": 6,
+    "diagnostic_process_pairs_at_repeats_1": 468,
+    "total_process_pairs_for_guide": 553,
+    "diagnostic_warmup_and_measure_seconds_at_repeats_1": 7956,
+    "continue_after_incomplete_capture": true,
+    "hardware_profile_evidence_scope": "I2record/4endpoints completed, Top8xTop4; prior full panorama and F2 retained by version",
+    "target_evidence": "evidence/20261023-poll-wire-summary.json",
+    "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
+    "latest_local_validation": "validation/20261023-modular-optimization.json",
+    "recovery": "Offline re-decode original perf.data; select only never-started original matrix indices into a new run. Existing failed/missing/uncertain evidence requires review; no automatic merging or acceptance rewrite.",
+    "latest_report": "38-20261023-shared-timer-results.md",
+    "full_matrix_scope": "historical initial panorama design, not current requested execution"
+  },
+  "historical_terminal_evidence_workflow_before_20261026": {
+    "guide": "19-performance-diagnostics-workflow.md",
+    "current_step": "J_complete",
+    "default_full_rerun": false,
+    "new_functional_runs": 0,
+    "functional_shared_poll_timer": 1,
+    "new_control_runs": 0,
+    "new_record_runs": 0,
+    "new_retirement_runs": 0,
+    "control": "J completed; retain guide commands for reproduction, no default rerun",
+    "print_sections": [
+      "identity",
+      "cpu",
+      "transport",
+      "threads"
+    ],
+    "resource_acceptance": "I all12 endpoints passed; native retirement unchanged in J"
+  },
+  "historical_operator_reported_current_capture_before_20261026": {
+    "status": "J_complete",
+    "results_returned": true,
+    "latest_terminal_log": "../../tmp_log/20261023/1719-018",
+    "target_updates_allowed_now": "only after active runner check and test resource availability",
+    "new_candidate_results_returned": true
+  },
+  "historical_knowledge_review_before_20261026": {
+    "updated": "2026-10-23 J",
+    "basis": [
+      "evidence/20261023-j-briefing.json"
+    ],
+    "obsolete_current_claims": [
+      "shared timer is local-only or pending J",
+      "H is latest unprofiled control"
+    ],
+    "preserved_limits": [
+      "fewer physical timer operations does not mean fewer logical wakes or voluntary switches",
+      "three repeats are not confidence intervals; QPS ranges overlap",
+      "no same-window serverCPU/RPC, app or new profiler",
+      "SDK C++core/native is not Redis dropin",
+      "NULLJFCE, PSI/UBIRQ attribution and sustainedchurn capacity unverified"
+    ]
   }
 }

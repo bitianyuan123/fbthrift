@@ -48,6 +48,7 @@ struct UrmaAsyncTransport::SharedPollTimerNode {
 
 class UrmaAsyncTransport::SharedPollTimer final
     : private folly::EventHandler,
+      private folly::EventBase::LoopCallback,
       public std::enable_shared_from_this<SharedPollTimer> {
   struct Earlier {
     bool operator()(const SharedPollTimerNode& a,
@@ -83,6 +84,7 @@ class UrmaAsyncTransport::SharedPollTimer final
   }
   ~SharedPollTimer() override {
     assert(pending_.empty() && registered_.empty());
+    cancelContinuation();
     unregisterHandler();
   }
   void attach(SharedPollTimerNode& node) noexcept {
@@ -96,6 +98,8 @@ class UrmaAsyncTransport::SharedPollTimer final
   void cancel(SharedPollTimerNode& node) noexcept {
     if (node.pendingHook.is_linked())
       pending_.erase(pending_.iterator_to(node));
+    if (pending_.empty())
+      cancelContinuation();
     // Keep an earlier kernel deadline. At most one stale wake is needed; this
     // avoids a cancel/re-arm syscall pair for every local-work wakeup. A new
     // earlier deadline still replaces it immediately in armNext().
@@ -113,13 +117,14 @@ class UrmaAsyncTransport::SharedPollTimer final
 
  private:
   explicit SharedPollTimer(folly::EventBase* evb)
-      : folly::EventHandler(evb) {
+      : folly::EventHandler(evb), ownerEventBase_(evb) {
     changeHandlerFD(folly::NetworkSocket::fromFd(fd_.fd));
     if (!registerHandler(READ | PERSIST))
       throw std::runtime_error("URMA shared polling timer registration failed");
   }
   void failPending() noexcept {
     failed_ = true;
+    cancelContinuation();
     unregisterHandler();
     while (!pending_.empty()) {
       auto* owner = pending_.begin()->owner;
@@ -130,7 +135,7 @@ class UrmaAsyncTransport::SharedPollTimer final
     }
   }
   void armNext() noexcept {
-    if (pending_.empty() || failed_)
+    if (pending_.empty() || failed_ || continuation_ != Continuation::None)
       return;
     auto& next = *pending_.begin();
     if (armedDeadline_ && armedDeadline_ <= next.deadline)
@@ -144,6 +149,60 @@ class UrmaAsyncTransport::SharedPollTimer final
       return;
     }
     armedDeadline_ = next.deadline;
+  }
+  enum class Continuation { None, AfterLoop, Dispatch };
+  void cancelContinuation() noexcept {
+    cancelLoopCallback();
+    continuation_ = Continuation::None;
+  }
+  void continueOrArm(bool fromLoop) noexcept {
+    if (pending_.empty() || failed_)
+      return;
+    // Only replace an unnecessary *new* kernel round trip. An outstanding
+    // physical deadline retains its normal read/cancellation semantics.
+    if (!armedDeadline_ && pending_.begin()->deadline <= monotonicNs()) {
+      if (fromLoop) {
+        continuation_ = Continuation::Dispatch;
+        ownerEventBase_->runInLoop(this, false);
+      } else {
+        // runInLoop from an fd callback runs later in this same iteration.
+        // Queue from after-loop instead, preserving the 16-node turn bound.
+        continuation_ = Continuation::AfterLoop;
+        ownerEventBase_->runAfterLoop(this);
+      }
+    } else {
+      armNext();
+    }
+  }
+  void runLoopCallback() noexcept override {
+    auto keepAlive = shared_from_this();
+    const auto stage = continuation_;
+    continuation_ = Continuation::None;
+    if (failed_ || pending_.empty())
+      return;
+    if (stage == Continuation::AfterLoop) {
+      continuation_ = Continuation::Dispatch;
+      ownerEventBase_->runInLoop(this, false);
+      return;
+    }
+    assert(stage == Continuation::Dispatch);
+    ++pending_.begin()->owner->pollTimerCounters_.dueContinuations;
+    dispatchDue(monotonicNs());
+    continueOrArm(true);
+  }
+  void dispatchDue(uint64_t cutoff) noexcept {
+    dispatching_ = true;
+    // Fixed cutoff + count budget: a callback cannot repeatedly reschedule
+    // itself inside this batch, nor can a large idle connection set monopolize
+    // one event-loop turn. Callback-owned nodes may be destroyed by drive().
+    for (size_t dispatched = 0; dispatched < 16 && !pending_.empty() &&
+         pending_.begin()->deadline <= cutoff; ++dispatched) {
+      auto* owner = pending_.begin()->owner;
+      pending_.erase(pending_.begin());
+      ++owner->pollTimerCounters_.dispatches;
+      owner->drive(5);
+    }
+    dispatching_ = false;
   }
   void handlerReady(uint16_t) noexcept override {
     auto keepAlive = shared_from_this();
@@ -165,28 +224,19 @@ class UrmaAsyncTransport::SharedPollTimer final
     }
     ++charged->pollTimerCounters_.readEvents;
     armedDeadline_ = 0;
+    cancelContinuation();
     const auto cutoff = monotonicNs();
     if (pending_.empty() || pending_.begin()->deadline > cutoff)
       ++charged->pollTimerCounters_.staleWakeups;
-    dispatching_ = true;
-    // Fixed cutoff + count budget: a callback cannot repeatedly reschedule
-    // itself inside this batch, nor can a large idle connection set monopolize
-    // one event callback. Remaining due nodes arm an already elapsed deadline.
-    for (size_t dispatched = 0; dispatched < 16 && !pending_.empty() &&
-         pending_.begin()->deadline <= cutoff; ++dispatched) {
-      auto* owner = pending_.begin()->owner;
-      pending_.erase(pending_.begin());
-      ++owner->pollTimerCounters_.dispatches;
-      owner->drive(5); // The shared fd has already been read exactly once.
-      // No owner/node access after drive: callbacks may destroy it or peers.
-    }
-    dispatching_ = false;
-    armNext();
+    dispatchDue(cutoff);
+    continueOrArm(false);
   }
   TimerFd fd_;
+  folly::EventBase* const ownerEventBase_;
   Pending pending_;
   Registered registered_;
   uint64_t armedDeadline_{0};
+  Continuation continuation_{Continuation::None};
   bool dispatching_{false}, failed_{false};
 };
 

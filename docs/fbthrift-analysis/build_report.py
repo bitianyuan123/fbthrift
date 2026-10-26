@@ -68,6 +68,10 @@ DOCS = [
     "35-20261023-g-retirement-and-timer.md",
     "36-20261023-h-retirement-and-idle-cap.md",
     "37-20261023-i-retirement-and-timer-profile.md",
+    "38-20261023-shared-timer-results.md",
+    "39-20261026-j-review-and-timer-continuation.md",
+    "40-cornflakes-scatter-gather-probes.md",
+    "41-rpc-evolution-on-fbthrift.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
@@ -224,8 +228,9 @@ with sync_playwright() as p:
             return f'src="data:{mime};base64,{encoded}"'
 
         body = re.sub(r'src="([^"]+)"', embed_image, body)
-        # Prefix heading IDs, and keep chapter links within the reading copy.
-        body = re.sub(r'(<h[1-6]\s+)id="([^"]+)"',
+        # Prefix heading and explicit Markdown anchor IDs consistently with
+        # local hrefs; leave SVG-internal IDs and references untouched.
+        body = re.sub(r'(<(?:h[1-6]|a)\s+)id="([^"]+)"',
                       lambda m: f'{m.group(1)}id="chapter-{index}-{m.group(2)}"',
                       body)
         body = re.sub(r'href="#([^"]+)"',

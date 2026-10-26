@@ -1,0 +1,424 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "passed_local_software_evidence_and_documentation_target_pending",
+  "base_commit": "b0a91a39a65d768f7c4371aee374a4e363465600",
+  "target_access": false,
+  "hardware_performance_new_executions": 0,
+  "build": "full local build passed",
+  "tests": {
+    "ctest": 8,
+    "rpc_benchmark_programs": 5,
+    "lab_python": 424,
+    "build_entry_python": 62,
+    "timer_release": 28,
+    "timer_asan_ubsan": 28,
+    "sg_release": 16,
+    "sg_asan_ubsan": 16,
+    "j_evidence": 5
+  },
+  "limits": [
+    "Latest J target binary3ec3ca2 predates current timer change;1800 log adds0 runs",
+    "K target31functional+6control pending; no deployment or hardware claims",
+    "No real native multi-source SEND/shared immutable slice added; SG probe is ordinary-memory layout/CPU only",
+    "Share message text read; sandbox report attachments unavailable; primary source mechanisms checked separately",
+    "Timer sanitizer instrumented transport/core/allocator/fakeprovider; existing Folly deps; leak detection disabled for inherited intentional uncertain retirement paths, fd release tested",
+    "Local x86 tests and CPU smoke do not predict Kunpeng/URMA performance",
+    "No target SSH, update, deployment, profiler or test execution by agent"
+  ],
+  "commands": [
+    {
+      "argv": [
+        "cmake",
+        "--build",
+        "/root/redis_dev/.build-fbthrift-lab/build",
+        "--parallel",
+        "4"
+      ],
+      "returncode": 0,
+      "scope": "Full local fbthrift lab build; existing upstream OpenSSL/nullability deprecation warnings."
+    },
+    {
+      "argv": [
+        "ctest",
+        "--test-dir",
+        "/root/redis_dev/.build-fbthrift-lab/build/thrift/transport/urmalab",
+        "--output-on-failure"
+      ],
+      "returncode": 0,
+      "tests": 8
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "tools/fbthrift-lab/tests"
+      ],
+      "returncode": 0,
+      "tests": 424
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "tools/fbthrift-build/entry_test.py"
+      ],
+      "returncode": 0,
+      "tests": 62
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "docs/fbthrift-analysis/validation/20261026-j-log-review/analyze.py",
+        "--check"
+      ],
+      "returncode": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs/fbthrift-analysis/validation/20261026-j-log-review",
+        "-p",
+        "test_*.py"
+      ],
+      "returncode": 0,
+      "tests": 5
+    }
+  ],
+  "programs": {
+    "fbthrift_response_factory_test": {
+      "returncode": 0,
+      "stdout_tail": "llocation fallback: reason=huge_mapping_exceeds_budget errno=0 logical_bytes=67072 mapped_bytes=67072 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system\nresponse factory tests passed\n"
+    },
+    "fbthrift_urma_prepared_pool_test": {
+      "returncode": 0,
+      "stdout_tail": "PASS bounded_checkout\nPASS destroy_with_queued_refill\nPASS refill_failure_retry\nPASS startup_failure_cleanup\nPASS executor_reject_preserves_checkout\nPASS stop_while_preparing\nPASS invalid_factory\n"
+    },
+    "fbthrift_urma_rocket_shutdown_test": {
+      "returncode": 0,
+      "stdout_tail": "quest blocked at 1012/1024 RX leases (fake requires a complete 16-WR list)\nPASS registered_debug_payload_retention_reproduced\nPASS registered_debug_payload_disabled_three_large_rpcs\nPASS tcp_peer_half_close\nPASS tcp_peer_half_close_with_backpressure\n"
+    },
+    "fbthrift_transport_lab_histogram_test": {
+      "returncode": 0,
+      "stdout_tail": ""
+    },
+    "fbthrift_transport_lab_retirement_wait_test": {
+      "returncode": 0,
+      "stdout_tail": ""
+    }
+  },
+  "separate_validation": [
+    "20261026-shared-timer-continuation.json",
+    "20261026-k-tooling.json",
+    "20261026-sg-probe/manifest.json"
+  ],
+  "documentation": {
+    "command": "PYTHONPATH=/root/redis_dev/.tmp-urma1019/doc-tools python3 docs/fbthrift-analysis/build_report.py",
+    "returncode": 0,
+    "guide_syntax": {
+      "bash": [
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 1,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 2,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 3,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 4,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 5,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 6,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 7,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 8,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 9,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 10,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 11,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 12,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 13,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 14,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 15,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 16,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 17,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 18,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 19,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 20,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 21,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 22,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 23,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 24,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 25,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 26,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 27,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 28,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 29,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 30,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 31,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 32,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 33,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 34,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 35,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 36,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 37,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 38,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 39,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 40,
+          "returncode": 0
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "block": 41,
+          "returncode": 0
+        },
+        {
+          "file": "40-cornflakes-scatter-gather-probes.md",
+          "block": 1,
+          "returncode": 0
+        }
+      ],
+      "python": [
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_K_IDLE"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_J_IDLE"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_I_IDLE"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_I_PRINT"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_H_IDLE"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_G_IDLE"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_REPORT_VERSION"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY_MEMINFO"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY"
+        },
+        {
+          "file": "19-performance-diagnostics-workflow.md",
+          "marker": "PY"
+        }
+      ]
+    },
+    "local_links_checked": 1136,
+    "diagrams": 41,
+    "browser_errors": [],
+    "broken_anchors": [],
+    "missing_images": 0,
+    "fix": "Renderer now prefixes explicit anchor IDs as well as heading IDs; resolves pre-existing generic-application-integration reading-copy link."
+  },
+  "source_sha256": {
+    "docs/fbthrift-analysis/13-serialization-and-registered-memory.md": "ee123009f8d999f09680e6b2cb377661df51e431da94d7041fa2e2fe641ba5f0",
+    "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md": "13bb34735d1f1051b32b430f13c1cec59edd847f89764f9a0e6e6ebf1a17b76c",
+    "docs/fbthrift-analysis/26-current-flow-and-load-model.md": "3407b71589ce7b218b07c1d84deaeef44f957b19aa68bcc6b9b4cd3c89ba1bbb",
+    "docs/fbthrift-analysis/28-app-on-urma-performance-method.md": "b3ac5ab3472caec290bf7f6c43f50fcc47f4f8c75d578a22698518a9733cfe6b",
+    "docs/fbthrift-analysis/CURRENT_STATE.md": "36eba6cd8b8a4fb3e877168082d25576aa48b576456c5928b369ae50c5b9d53f",
+    "docs/fbthrift-analysis/README.md": "0ab904292e13b732d9417b513a4664f0057aa56d092d1b2102f9fa1f24cafe71",
+    "docs/fbthrift-analysis/build_report.py": "a13c535eb1a8bd7d534b4bb4e9193b58e1bd5ac2577af43e0b5f70c74f429062",
+    "docs/fbthrift-analysis/engineering-status.json": "950ae88eaaa4a0b5df0473a3fa715e8d30a743b27533420c853bb122c5e45855",
+    "thrift/benchmark/transport_lab/UrmaMetrics.h": "452e5aae6a9fd784f9018a0004547c1671b8975023000eb280dd8161e998eff3",
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "7e53cec340220ae57888731e16a6570d38a49a2e18b0704f3ebea5a59ff6453a",
+    "thrift/transport/urmalab/UrmaAsyncTransport.h": "c06c90a8196242b42a3810c27b7d917c723cfc75d9654c5c1425b910fda2a00e",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "36261567f3ed91dff7fba3b2e96eb762a2da12f4e238429deea3a7f87d897166",
+    "tools/fbthrift-lab/system_report.py": "560859c1f352e745c65fb93fecf1034491686e67c342242cd3083cae637631a1",
+    "tools/fbthrift-lab/system_terminal.py": "e2b17abcb836a2742e0c9239463da6c1bc0ae44a1c8d4014b713419e343f4a2e",
+    "tools/fbthrift-lab/tests/test_system_report.py": "b21ffb1bce24f235bcc4e06b864f8ea6f92b4cc3a252302710a9d051f06d49f5",
+    "tools/fbthrift-lab/tests/test_system_terminal.py": "099e9aa55c71c979a3b0adabb2b237817f7a91ae816377beff77de60f84c962d",
+    "thrift/transport/urmalab/bench/ScatterGatherProbe.cpp": "c361196ad1fbfbc4b51c969a2e950a396913ca1c163da73e9b8ec4a94f9cb5ad",
+    "thrift/transport/urmalab/bench/test_scatter_gather_probe.py": "21faa1fb73340bcf9d2c0f5ba5f8ce92aeae8616b8601789e47ecb3bdf405989",
+    "docs/fbthrift-analysis/39-20261026-j-review-and-timer-continuation.md": "d5fe691a673830b012ddfda8f7c09847bda2abf6d4dbb38de26a031fd5adea63",
+    "docs/fbthrift-analysis/40-cornflakes-scatter-gather-probes.md": "8b158e6d5e5eca8b403eeb3ec80f45ca650410a637a0d69be6c75e4fcccda770",
+    "docs/fbthrift-analysis/41-rpc-evolution-on-fbthrift.md": "c08cee3900d91b2a096aaf458f1e99d729cb0f724b6e738d6fbf42a0d6ec2799"
+  },
+  "test_logs_sha256": {
+    "/tmp/fbthrift-20261026-ctest.log": "af89d0e97d132dccdc59e3403fd9b3b27190d5740baa1973eb8bf017e3dbf62e",
+    "/tmp/fbthrift-20261026-lab-tests.log": "f908cc24c2e5e65586b3fed180eaae39d99a830b24cf149f4b63d6c001c11f0a",
+    "/tmp/fbthrift-20261026-entry-tests.log": "dfaed9c27c0a0adbfe7100093bab26956d963a364184e9d7222ac101a45c1c7b"
+  },
+  "review": [
+    "Independent thread/log review and status reconciliation",
+    "Independent timer/SG source review; no blocking issue",
+    "Corrected stationary retained-byte model to lambda*E[B*T]; no peak/independence claim"
+  ]
+}

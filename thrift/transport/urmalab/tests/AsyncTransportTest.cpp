@@ -871,6 +871,10 @@ uint64_t timerDispatches(const Pair& pair) {
   return pair.left->pollTimerCounters().dispatches +
       pair.right->pollTimerCounters().dispatches;
 }
+uint64_t dueContinuations(const Pair& pair) {
+  return pair.left->pollTimerCounters().dueContinuations +
+      pair.right->pollTimerCounters().dueContinuations;
+}
 void sharedTimersBatchAndReleaseLastFd() {
   for (bool shared : {false, true}) {
     const auto initialFds = liveTimerFds();
@@ -942,16 +946,105 @@ void sharedTimerBatchBudgetAndEarlierInsertion() {
   std::this_thread::sleep_for(std::chrono::milliseconds(30));
   evb.loopOnce(EVLOOP_NONBLOCK);
   std::this_thread::sleep_for(std::chrono::milliseconds(250));
+  auto sum = [&](auto counter) {
+    uint64_t total = 0;
+    for (const auto& pair : pairs) total += counter(*pair);
+    return total;
+  };
+  const auto readsBefore = sum(physicalReads);
   evb.loopOnce(EVLOOP_NONBLOCK);
-  uint64_t dispatched = 0;
-  for (const auto& pair : pairs) dispatched += timerDispatches(*pair);
-  REQUIRE(dispatched == 16);
+  REQUIRE(sum(timerDispatches) == 16);
+  REQUIRE(sum(physicalReads) == readsBefore + 1);
+  REQUIRE(sum(dueContinuations) == 0);
+  struct Observer : folly::EventBase::LoopCallback {
+    unsigned calls{0};
+    void runLoopCallback() noexcept override { ++calls; }
+  } observer;
+  evb.runInLoop(&observer); // Other owner work must run alongside continuation.
   evb.loopOnce(EVLOOP_NONBLOCK);
-  dispatched = 0;
-  for (const auto& pair : pairs) dispatched += timerDispatches(*pair);
-  REQUIRE(dispatched == 20);
+  REQUIRE(sum(timerDispatches) == 20);
+  REQUIRE(sum(physicalReads) == readsBefore + 1); // No elapsed-deadline re-arm.
+  REQUIRE(sum(dueContinuations) == 1 && observer.calls == 1);
   pairs.clear();
   REQUIRE(liveTimerFds() == initialFds);
+}
+void sharedTimerContinuationCancellationAndMigration() {
+  folly::EventBase evb, destination;
+  const auto initialFds = liveTimerFds();
+  std::vector<std::unique_ptr<Pair>> pairs;
+  for (unsigned i = 0; i < 10; ++i)
+    pairs.push_back(std::make_unique<Pair>(
+        Config{8, 8, 1024, 8}, sharedTimerConfig(250000000), &evb));
+  pairs.front()->tick();
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  UrmaAsyncTransport* moved = nullptr;
+  uint64_t before = 0;
+  for (auto& pair : pairs) {
+    for (auto* transport : {pair->left.get(), pair->right.get()}) {
+      before += transport->timerWakeCount();
+      if (!moved && !transport->timerWakeCount()) moved = transport;
+    }
+  }
+  REQUIRE(before == 16 && moved);
+  moved->detachEventBase();
+  moved->attachEventBase(&destination);
+  REQUIRE(liveTimerFds() == initialFds + 2);
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  REQUIRE(moved->timerWakeCount() == 0); // Old queued callback cannot own it.
+  uint64_t after = 0;
+  for (auto& pair : pairs) after += timerDispatches(*pair);
+  REQUIRE(after == 19);
+  destination.loopOnce(EVLOOP_NONBLOCK);
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  destination.loopOnce(EVLOOP_NONBLOCK);
+  REQUIRE(moved->timerWakeCount() == 1);
+  // Queue another bounded continuation, then remove all nodes before it runs.
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  for (auto& pair : pairs) {
+    pair->left->closeNow(); pair->right->closeNow();
+  }
+  REQUIRE(liveTimerFds() == initialFds);
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  destination.loopOnce(EVLOOP_NONBLOCK);
+  pairs.clear();
+}
+void sharedTimerContinuationCanDestroyAllOwners() {
+  folly::EventBase evb;
+  const auto initialFds = liveTimerFds();
+  std::vector<std::unique_ptr<Pair>> pairs;
+  for (unsigned i = 0; i < 10; ++i)
+    pairs.push_back(std::make_unique<Pair>(
+        Config{8, 8, 1024, 8}, sharedTimerConfig(250000000), &evb));
+  pairs.front()->tick();
+  std::this_thread::sleep_for(std::chrono::milliseconds(300));
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  struct Destroy {
+    std::vector<std::unique_ptr<Pair>>* pairs;
+    unsigned calls{0};
+    static void run(void* context) noexcept {
+      auto& self = *static_cast<Destroy*>(context);
+      ++self.calls;
+      uint64_t continuations = 0;
+      for (auto& pair : *self.pairs) continuations += dueContinuations(*pair);
+      REQUIRE(continuations == 1);
+      self.pairs->clear();
+    }
+  } destroy{&pairs};
+  for (auto& pair : pairs) {
+    if (!pair->left->timerWakeCount()) {
+      pair->leftProvider->emptyPollHook = Destroy::run;
+      pair->leftProvider->emptyPollContext = &destroy;
+    }
+    if (!pair->right->timerWakeCount()) {
+      pair->rightProvider->emptyPollHook = Destroy::run;
+      pair->rightProvider->emptyPollContext = &destroy;
+    }
+  }
+  evb.loopOnce(EVLOOP_NONBLOCK);
+  REQUIRE(destroy.calls == 1 && pairs.empty());
+  REQUIRE(liveTimerFds() == initialFds);
+  evb.loopOnce(EVLOOP_NONBLOCK);
 }
 void sharedTimerCallbackCanDestroyPendingPeers() {
   Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000));
@@ -1039,8 +1132,10 @@ int main(int argc, char** argv) {
   sharedTimersBatchAndReleaseLastFd();
   sharedTimerCancellationDoesNotDispatchEarly();
   sharedTimerBatchBudgetAndEarlierInsertion();
+  sharedTimerContinuationCancellationAndMigration();
+  sharedTimerContinuationCanDestroyAllOwners();
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "26 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "28 AsyncTransport scenarios passed (fake provider)\n";
 }

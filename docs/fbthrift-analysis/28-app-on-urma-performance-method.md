@@ -1,5 +1,7 @@
 # 应用 on URMA：从工作量、所有权到性能验收的方法
 
+2026-10-26新场景复审：[Cornflakes多字段SG](40-cornflakes-scatter-gather-probes.md)要求固定业务结果/总字节，再改变字段数和ownership；注册输出copy是公平基线，不能只与heap staging比较。少复制可能增加SGE/WR和源持有量；本地CPU探针不能外推NIC收益。[41章](41-rpc-evolution-on-fbthrift.md)把方法用于短handler交接、接收view、混合资源限制和owner端过滤，分别给出反例及停止条件。
+
 2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
 
 本文提炼 fbthrift 和 Redis 适配中已经遇到的问题，供后续应用使用。性能目标是减少每次有效业务操作的 CPU 工作、复制、完成发现延迟和不必要交接，并明确占用的核、注册内存及连接资源。低开销传输不自动消除应用分配、序列化和调度成本。

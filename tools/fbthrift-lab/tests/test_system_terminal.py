@@ -84,7 +84,8 @@ class SystemTerminalTests(unittest.TestCase):
     def test_shared_timer_conditions_and_owned_counters_survive_terminal_print(self):
         values = []
         names = ('poll_timer_settime_calls', 'poll_timer_disarm_calls', 'poll_timer_read_calls',
-                 'poll_timer_read_events', 'poll_timer_stale_wakeups', 'poll_timer_dispatches')
+                 'poll_timer_read_events', 'poll_timer_stale_wakeups', 'poll_timer_dispatches',
+                 'poll_timer_due_continuations')
         for enabled, qps in ((0, 75), (1, 90)):
             value = run('baseline', name=str(enabled), qps=qps, transport='urma')
             for field in ('parameters', 'comparison_parameters'):
@@ -108,6 +109,26 @@ class SystemTerminalTests(unittest.TestCase):
             for name in names:
                 self.assertEqual(counters[name], 10)
                 self.assertEqual(contributors[name], 2)
+
+    def test_legacy_timer_summary_does_not_invent_continuations(self):
+        value = run('baseline', transport='urma')
+        value['roles']['client']['application_profiles'] = {'transport': [
+            {'raw_summary': {'poll_timer_dispatches': 41, 'poll_timer_read_events': 41}},
+            {'raw_summary': {'poll_timer_dispatches': 9}}]}
+        value['roles']['server'] = {'application_profiles': {'transport': [
+            {'raw_summary': {'poll_timer_due_continuations': 0}}]}}
+        self.add('diagnostic-control', [value])
+        code, rows, _ = self.report(section='transport')
+        self.assertEqual(code, 0)
+        column = rows[0]['columns']['transport'].index('poll_timer_due_continuations')
+        client_row, client = next((r, v) for r, v in self.named(rows, 'transport') if r['side'] == 'client')
+        server_row, server = next((r, v) for r, v in self.named(rows, 'transport') if r['side'] == 'server')
+        self.assertEqual(client['poll_timer_dispatches'], 50)
+        self.assertIsNone(client['poll_timer_due_continuations'])
+        self.assertIsNone(client_row['n'][column])
+        self.assertEqual(server['poll_timer_due_continuations'], 0)
+        self.assertEqual(server_row['n'][column], 1)
+        self.assertIn('userspace continuation batches', rows[0]['scope'])
 
     def test_cpu_pmu_original_root_and_reported_counts_units_windows_unchanged(self):
         value = run('perf-stat')

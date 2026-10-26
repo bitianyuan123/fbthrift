@@ -80,6 +80,7 @@ struct UrmaMetrics {
         << ",\"poll_timer_read_events\":" << timer.readEvents
         << ",\"poll_timer_stale_wakeups\":" << timer.staleWakeups
         << ",\"poll_timer_dispatches\":" << timer.dispatches
+        << ",\"poll_timer_due_continuations\":" << timer.dueContinuations
         << ",\"unsignaled_wrs\":" << counters.sendWrs - counters.signaledWrs;
     out << ",\"post_calls\":" << counters.postCalls;
     out << ",\"send_wrs\":" << counters.sendWrs;

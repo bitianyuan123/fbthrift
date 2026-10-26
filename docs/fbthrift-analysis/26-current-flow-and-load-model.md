@@ -1,5 +1,7 @@
 # 当前处理流程、线程交接与负载模型
 
+2026-10-26更新：[39章](39-20261026-j-review-and-timer-continuation.md)确认1800-019重复J，给出IO线程切换与时延边界。J旧共享timer已通过目标测试；本次新增next-turn到期续跑仅本地验证、待19.K，不重复全景。字段SG与生产/消费布局是独立方向，详见[40](40-cornflakes-scatter-gather-probes.md)/[41](41-rpc-evolution-on-fbthrift.md)；当前2SGE和单Part完成模型没有改变。以下按日期保留历史状态。
+
 2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
 
 2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
