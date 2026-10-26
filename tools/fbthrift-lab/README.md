@@ -2,14 +2,16 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-P的控制/SG实验及旧制品TCP/SG8 record已完成。下一轮按[当前指南](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)
-构建新制品，通过或复用同一SHA的31项双机功能检查，再运行`candidate`的6项定点功能和18次控制对照，
-随后独立执行所选两臂app；不默认重跑五策略或gather1/8矩阵。
-L48次是历史制品及负载合同的参考归档，不能代替首版性能验收。SDK SEND64三次资源诊断是独立调查，
-不阻塞RPC控制实验。P保留实际CPU、时延、错误和URMA机制计数，不自动宣布性能问题已收敛。
+1750已完成57对新制品测试；当前按[指南R](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#r-cpu-candidates)
+构建新制品，通过同一SHA的31项标准功能，再运行`cpu-candidates`的8项字节验证和24次交错control，
+随后两臂app读取同请求replyReady拆分。既有`candidate`三臂实验已完成，保留复现。
+多连接SG8仍比TCP高89.05%的client CPU/RPC，L48归档不能代替性能验收。
+本轮比较SG8/SG12及active窗口50→8µs（min8µs固定），不自动重采record/BPF；SDK SEND64稳定性调查独立保留。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
+| `convergence_workflow.py CONTROL_PLAN --phase cpu-candidates --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；TCP/SG8/SG12/SG8-spin8us两点，每臂yield关闭；实际双端active/min字段校验 | `--execute`先8项功能再24项交错control，默认有限双端CPU打印；SGE不足直接失败 |
+| `convergence_supplement.py ROOT --app-directory APP --section app --section app-threads --section app-cpu` | 已存独立处理器/执行器/事件循环、线程与CPU；每节2页×32KiB，可按节续页 | 否；新同请求拆分仍由app业务`--print-existing`续页，不能用本工具替代 |
 | `convergence_workflow.py CONTROL_PLAN --phase candidate --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新制品31项门禁；small/multi×TCP/SG8/SG8+RX-yield六项字节校验，随后六条件×3次交错控制；SG8固定adaptive/timer/shared、10µs | 默认仅准备；`--execute`运行24对，功能先于性能；默认另打印双端紧凑CPU |
 | `convergence_workflow.py CONTROL_PLAN --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 验证31项标准功能覆盖/原件/analysis/制品；64B两工作点×TCP/timer/fixed/shared/busy五策略×3次交错重复 | 默认仅准备；`--execute`运行30对，新进程启动前核验两端可执行文件SHA |
 | 同一工具`--phase gather --reference-control CONTROL --arm shared --output NEW_DIR` | 独立gather=1/8候选；先4次字节校验，再两工作点×两策略×3次control | `--execute`运行16对；功能失败不启动后续control，无复制回退 |

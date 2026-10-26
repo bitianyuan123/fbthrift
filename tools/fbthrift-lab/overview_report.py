@@ -27,7 +27,7 @@ CONDITION_FIELDS = ('transport', 'transfer_mode', 'method', 'payload_bytes', 're
                     'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables',
                     'idle_poll_min_ns', 'idle_poll_max_ns', 'shared_poll_timer',
                     'callback_batch_writes', 'tcp_tx_pool_slots', 'tcp_tx_pool_bytes',
-                    'convergence_point', 'convergence_arm', 'send_gather_parts', 'yield_after_rx')
+                    'convergence_point', 'convergence_arm', 'send_gather_parts', 'yield_after_rx', 'active_spin_ns', 'min_spin_ns')
 
 
 def canonical(value):

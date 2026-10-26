@@ -258,7 +258,8 @@ class Observer final : public apache::thrift::server::TServerObserver {
         {timestampNs(timestamps.readEnd), timestampNs(timestamps.processBegin),
          timestampNs(timestamps.processEnd), timestampNs(timestamps.writeBegin),
          timestampNs(timestamps.writeEnd)},
-        stages_.needsRecord() ? folly::getOSThreadID() : 0);
+        stages_.needsRecord() ? folly::getOSThreadID() : 0,
+        stages_.needsRecord() ? timestampNs(timestamps.replyReady.load()) : 0);
   }
 
   void write(std::ostream& out, uint64_t begin, uint64_t end,
@@ -271,6 +272,7 @@ class Observer final : public apache::thrift::server::TServerObserver {
           << ",\"read_end_ns\":" << sample.times[0]
           << ",\"process_begin_ns\":" << sample.times[1]
           << ",\"process_end_ns\":" << sample.times[2]
+          << ",\"reply_ready_ns\":" << sample.replyReady
           << ",\"write_begin_ns\":" << sample.times[3]
           << ",\"write_end_ns\":" << sample.times[4]
           << ",\"ordered_complete\":"

@@ -210,6 +210,13 @@ void HandlerCallbackBase::sendReply(SerializedResponse response) {
   if (!preCompressed) {
     payload = transform(std::move(payload));
   }
+  // Sample only ordinary unary responses here. The timestamp follows payload
+  // preparation and precedes either direct IO or reply-queue publication.
+  // Other send/exception/compression-dispatch paths leave it unobserved.
+  auto& timestamps = reqCtx_->getTimestamps();
+  if (timestamps.getSamplingStatus().isEnabled()) {
+    timestamps.replyReady.store(std::chrono::steady_clock::now());
+  }
   if (getEventBase() && getEventBase()->inRunningEventBaseThread()) {
     QueueReplyInfo(std::move(req_), std::move(payload), crc32c)();
   } else {

@@ -179,6 +179,31 @@ class AnalysisTests(unittest.TestCase):
         self.assertEqual(validate_urma_features([old], [record, coverage], 'urma', required)['status'], 'unverified')
 
 
+    def test_active_window_requires_integer_configuration_on_both_endpoints(self):
+        record = {'record_type': 'transport_summary', 'transport': 'urma',
+                  'active_spin_ns': 50000, 'min_spin_ns': 8000,
+                  'uncertain_posts': 0, 'protocol_errors': 0, 'write_errors': 0}
+        coverage = {'record_type': 'transport_coverage', 'complete': True}
+        required = {'active_spin_ns': '50000', 'min_spin_ns': 8000}
+        check = lambda client, server, req=required: validate_urma_features(
+            [client], [server, coverage], 'urma', req)['status']
+        self.assertEqual(check(record, record), 'valid')
+        low = dict(record, active_spin_ns=8000)
+        self.assertEqual(check(low, low, dict(required, active_spin_ns=8000)), 'valid')
+        for field in required:
+            for endpoint in ('client', 'server'):
+                old = dict(record)
+                del old[field]
+                args = (old, record) if endpoint == 'client' else (record, old)
+                self.assertEqual(check(*args), 'unverified')
+                for value in (True, 1.5, str(record[field]), 1):
+                    bad = dict(record, **{field: value})
+                    args = (bad, record) if endpoint == 'client' else (record, bad)
+                    self.assertNotEqual(check(*args), 'valid')
+            for value in (0, -1, True, 1.5, '1.5', '-1'):
+                self.assertEqual(check(record, record, dict(required, **{field: value})), 'invalid')
+        self.assertEqual(validate_urma_features([record], [record, coverage], 'tcp', required)['status'], 'not_requested')
+
     def test_rx_yield_requires_configuration_and_counter_but_not_a_nonzero_hit(self):
         record = {'record_type': 'transport_summary', 'transport': 'urma',
                   'yield_after_rx': True, 'rx_progress_yields': 0,

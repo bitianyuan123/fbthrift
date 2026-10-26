@@ -1,0 +1,58 @@
+{
+  "schema_version": 1,
+  "scope": "local software validation; target replyReady instrumentation pending",
+  "sources": {
+    "thrift/lib/cpp/server/TServerObserver.h": "27b4a6be0b6f7ca8bedd83196dbcb6232b8e78556db58d6c8c7687c446af5605",
+    "thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp": "debaa254946cb6b0e30ce478c3ecc8aa60ba2f133c958a4f6b44414000913301",
+    "thrift/benchmark/transport_lab/CMakeLists.txt": "0388a8b602b63824f4b5e5dc04d8dbb369fba40de2a614ae119d70451d47e032",
+    "thrift/benchmark/transport_lab/ServerStageProfile.h": "a8609275b9079185ab181cc133cf187e6071263bb068b504daa054012ec294b3",
+    "thrift/benchmark/transport_lab/server.cpp": "1e063dc4d9ac718329e3cddf19f9c61e33aa79f96bcdb662184f0745ce65db0e",
+    "thrift/benchmark/transport_lab/smoke_test.py": "87556ff0d7b116a77b193fb3c0e7fb890e349dcf0e22dc5444e93154285032bf",
+    "thrift/benchmark/transport_lab/client_stage_profile_test.cpp": "5d9c23311dab57846c3cd5e8f7f92ecd6cf39283a124a2fcdd608c1fe5b14026",
+    "thrift/benchmark/transport_lab/reply_timestamp_test.cpp": "5999fdd4d6a3c42b2647c8272f3c3586f84308e58ffd308d9c7d633c1f691090",
+    "tools/fbthrift-lab/stage_evidence.py": "d75ad7d2e06f16c14b42f379251af244c9ab6c0bd78d8f0822a4c8377f60f62c",
+    "tools/fbthrift-lab/tests/test_stage_evidence.py": "4a0b6b8c83d0192739438b565f7b56ba26c014c7457ec25c8244b165c7415260"
+  },
+  "validation": {
+    "atomic_timestamp_normal": {
+      "build": 0,
+      "run": 0
+    },
+    "atomic_timestamp_thread_sanitizer": {
+      "build": 0,
+      "run": 0,
+      "scope": "100000 CPU-side stores versus IO-snapshot copies/assignments; immutable other timestamp fields"
+    },
+    "cpp_stage_helper": "passed standalone c++17 -O2",
+    "python_focused_tests_passed": 50,
+    "python_files": [
+      "test_stage_evidence.py:9",
+      "test_baseline_terminal.py:29",
+      "test_system_terminal.py:12"
+    ],
+    "full_framework_build": "passed unified fulltree, bothRPC applications and timestamp test rebuilt; see20261026-r-integration.json",
+    "real_tcp_smoke": "15checks passed, including8retained replyReady bounds and same-subset partition sum; deliberate sample-cap omission remains visible",
+    "independent_review": "p_measurement: timestamp lifetime, atomic copy, sample coverage and legacy missing semantics reviewed; no blocking issue found"
+  },
+  "logs": {
+    "20261026-r-reply-ready/fbthrift-reply-timestamp-normal.log": "12448f4d8a3bc2c68e446b83e5e0746604356f4609c69c61bab221521eef6a64",
+    "20261026-r-reply-ready/fbthrift-reply-timestamp-tsan.log": "12448f4d8a3bc2c68e446b83e5e0746604356f4609c69c61bab221521eef6a64",
+    "20261026-r-reply-ready/fbthrift-reply-ready-python-tests.log": "5105d41da6ae27f066e61e353833843a3516b49dec45a82b26d26bc17dc0aa81"
+  },
+  "observability": {
+    "raw_field": "server_stage_sample.reply_ready_ns",
+    "coverage": "server_summary.stage_samples.reply_ready",
+    "analysis": "server_local.process_split",
+    "supported": "ordinary unary HandlerCallbackBase::sendReply after payload transform, before direct/queued IO handoff",
+    "unobserved_paths": [
+      "CPU compression dispatch",
+      "stream",
+      "sink",
+      "exception paths not using ordinary unary sendReply"
+    ],
+    "thread_safety": "relaxed atomic wrapper with atomic snapshot copy; successful reply queue retains publication synchronization",
+    "scope": "same retained ordered server samples only; second interval includes direct/queued handoff and IO consumption, not exclusive queue wait; legacy absent field reported missing; original five timestamps/four stages unchanged",
+    "unsampled": "sendReply adds no clock/store when existing samplingStatus.isEnabled is false; observer loads only while retaining records; per-request timestamp storage/initialization still exists"
+  },
+  "base_commit": "233ab94b43"
+}

@@ -43,20 +43,25 @@ class EntryTests(unittest.TestCase):
     def tearDown(self):
         self.temporary.cleanup()
 
-    def test_tcp_pool_is_built_and_executed_by_one_click_software_gate(self):
+    def test_tcp_pool_and_timing_tests_run_in_one_click_software_gate(self):
         check_node = next(node for node in TREE.body
                           if isinstance(node, ast.FunctionDef) and node.name == "check_binaries")
         names = next(ast.literal_eval(node.value) for node in ast.walk(check_node)
                      if isinstance(node, ast.Assign)
                      and any(isinstance(target, ast.Name) and target.id == "names"
                              for target in node.targets))
-        name = "fbthrift_tcp_tx_buffer_pool_test"
-        self.assertIn(name, names)
+        required = (
+            "fbthrift_tcp_tx_buffer_pool_test",
+            "fbthrift_transport_lab_client_stage_test",
+            "fbthrift_transport_lab_reply_timestamp_test",
+        )
         targets = [ast.literal_eval(node.value) for node in ast.walk(TREE)
                    if isinstance(node, ast.Assign) and isinstance(node.value, ast.List)
                    and any(isinstance(target, ast.Name) and target.id == "targets"
                            for target in node.targets)]
-        self.assertTrue(any(name in target for target in targets))
+        for name in required:
+            self.assertIn(name, names)
+            self.assertTrue(any(name in target for target in targets))
         directory = self.root / "bin"
         directory.mkdir()
         for binary in names:
@@ -64,8 +69,9 @@ class EntryTests(unittest.TestCase):
         runner = mock.Mock(return_value="linked")
         with mock.patch.dict(NAMESPACE, run=runner):
             actual = NAMESPACE["check_binaries"](directory, self.root)
-        self.assertIn(name, actual)
-        runner.assert_any_call([directory / name], log=self.root / f"{name}.log")
+        for name in required:
+            self.assertIn(name, actual)
+            runner.assert_any_call([directory / name], log=self.root / f"{name}.log")
 
     def test_hugepage_inventory_separates_base_page_default_and_numa_pool(self):
         proc = self.root / 'proc'

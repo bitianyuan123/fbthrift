@@ -3,6 +3,7 @@ import copy
 import hashlib
 import io
 import json
+import re
 from pathlib import Path
 import subprocess
 import sys
@@ -99,6 +100,63 @@ class ConvergenceTests(unittest.TestCase):
         index['capture_status'] = 'completed'
         (output/'workflow-index.json').write_text(json.dumps(index))
         return output, plan, index
+
+    def test_explicit_app_supplement_is_readonly_and_does_not_redirect_control(self):
+        calls = []
+        def printer(path, **kwargs):
+            calls.append((Path(path), kwargs['section']))
+            kwargs['output'](json.dumps({'event': 'end', 'next_offset': None, 'error_count': 0, 'stop_reason': None}))
+        app = self.root/'saved-app'
+        with mock.patch.object(supplement, 'print_system', side_effect=printer), contextlib.redirect_stdout(io.StringIO()):
+            result = supplement.main([str(self.root), '--app-directory', str(app),
+                '--section', 'app', '--section', 'app-threads', '--section', 'app-cpu', '--section', 'control-cpu'])
+        self.assertEqual(result, 0)
+        self.assertEqual(calls, [(app, 'app'), (app, 'threads'), (app, 'cpu'), (self.root/'control', 'cpu')])
+        self.assertFalse(app.exists())
+        self.assertEqual(len(supplement.DEFAULT_SECTIONS), 5)
+
+    def test_cpu_candidates_change_one_variable_and_keep_yield_disabled(self):
+        output = self.root/'cpu-candidates'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'cpu-candidates', self.gate)
+        self.assertEqual([p['process_pair_runs'] for p in index['plans']], [8, 24])
+        self.assertAlmostEqual(index['workload_seconds_lower_bound'], 413.6)
+        # Compare generated options to the benchmark's actual gflags definitions.
+        definitions = (Path(__file__).resolve().parents[3] / 'thrift/benchmark/transport_lab/TransportConfig.h').read_text()
+        declared = set(re.findall(r'DEFINE_\w+\(\s*(urma_\w+)\s*,', definitions))
+        for role in ('client', 'server'):
+            for arg in argv_for(plan, role, plan['cases'][0]):
+                if arg.startswith('--urma_'):
+                    self.assertIn(arg[2:].split('=')[0], declared)
+        for point in workflow.POINTS:
+            cases = {c['convergence_arm']: c for c in plan['cases'] if c['convergence_point'] == point}
+            self.assertEqual(set(cases), {'tcp', 'gather8', 'gather12', 'gather8-spin8us'})
+            self.assertEqual({k for k in cases['gather8'] if cases['gather8'][k] != cases['gather8-spin8us'][k]}, {'convergence_arm', 'active_spin_ns'})
+            left, right = cases['gather8'], cases['gather12']
+            self.assertEqual({k for k in left if left[k] != right[k]}, {'convergence_arm', 'send_gather_parts'})
+            for case in cases.values():
+                for role in ('client', 'server'):
+                    self.assertIn('--urma_yield_after_rx=0', argv_for(plan, role, case))
+                    self.assertIn('--urma_spin_ns=' + str(case['active_spin_ns']), argv_for(plan, role, case))
+                    self.assertIn('--urma_min_spin_ns=8000', argv_for(plan, role, case))
+                    self.assertIn('--urma_send_gather_parts=' + str(case['send_gather_parts']), argv_for(plan, role, case))
+        functional = workflow.load(output/'cpu-candidates-functional.json')
+        for case in functional['cases']:
+            self.assertIn('--verify_request=true', argv_for(functional, 'server', case))
+            self.assertIn('--verify_payload=true', argv_for(functional, 'client', case))
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output/entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output/'workflow-index.json').write_text(json.dumps(index))
+        for phase in ('app', 'perf-record'):
+            diagnostic, gate = workflow.profile_plan(output, phase, 'multi', ['gather8', 'gather12'])
+            self.assertEqual([c['send_gather_parts'] for c in diagnostic['cases']], [8, 12])
+            self.assertEqual(gate['binary_requirements'], self.hashes)
+        index['plans'][0]['status'] = 'failed'
+        (output/'workflow-index.json').write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'functional evidence missing'):
+            workflow.profile_plan(output, 'app', 'multi', ['tcp', 'gather12'])
 
     def test_gate_requires_all_suites_originals_analysis_and_same_binary(self):
         gate = workflow.functional_gate(self.gate)
@@ -402,7 +460,7 @@ class ConvergenceTests(unittest.TestCase):
         self.assertEqual(rows[-1]['event'], 'supplement_end')
         self.assertEqual(rows[-1]['status'], 'complete')
         self.assertEqual(next(r for r in rows if r['event'] == 'baseline_end')['printed_runs'], 3)
-        self.assertEqual([r['section'] for r in rows if r['event'] == 'supplement_section'], list(supplement.SECTIONS))
+        self.assertEqual([r['section'] for r in rows if r['event'] == 'supplement_section'], list(supplement.DEFAULT_SECTIONS))
         self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
         popen.assert_not_called()
 

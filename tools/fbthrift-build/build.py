@@ -19,6 +19,8 @@ LAB_TARGETS = [
     "fbthrift_transport_lab_server", "fbthrift_transport_lab_client",
     "fbthrift_transport_lab_histogram_test", "fbthrift_response_factory_test",
     "fbthrift_tcp_tx_buffer_pool_test",
+    "fbthrift_transport_lab_client_stage_test",
+    "fbthrift_transport_lab_reply_timestamp_test",
 ]
 
 def digest(path):

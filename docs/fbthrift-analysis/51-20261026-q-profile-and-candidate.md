@@ -99,6 +99,8 @@ processor记录2849/2042，executor2850/2045，各自覆盖无丢弃。
 // IO: ThriftRocketServerHandler::handleRequestCommon
 call.processBegin = steady_clock::now();
 // -> resource pool/executor -> CPU worker
+// CPU: AsyncProcessorHelper::executeRequest重设processBegin（R审阅补齐）
+call.processBegin = steady_clock::now();
 // CPU: generated decode -> handler -> encode
 HandlerCallbackBase::sendReply(response);
 // CPU: putMessageInReplyQueue -> EventBaseAtomicNotificationQueue
@@ -113,6 +115,8 @@ request->sendReply(...); // ThriftRequestCore::sendReply中才写processEnd
 [回复队列](../../thrift/lib/cpp2/server/IOWorkerContext.h)、[QueueReplyInfo](../../thrift/lib/cpp2/async/ReplyInfo.h)、
 [ThriftRequestCore](../../thrift/lib/cpp2/transport/core/ThriftRequest.cpp)、
 [WriteBatcher与完成回调](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.cpp)。
+R审阅补充：[AsyncProcessorHelper::executeRequest](../../thrift/lib/cpp2/async/AsyncProcessorHelper.cpp)在CPU实际执行入口重设processBegin；
+上述IO赋值是初值，入CPU前的排队属于readEnd→processBegin，不能再次计入process段。原始阶段数值不变。
 写段包含批次等待和传输完成回调，不能只解释为设备发送耗时。
 因此CPU→IO返回及EventBase推进是需要实验验证的等待来源，不能仅凭函数名把process段当业务执行时间。
 新版本app会导出上一轮已实现的Rocket channel计时；仍注明响应抢先时可合成写完成。

@@ -1,0 +1,17 @@
+[
+  {
+    "target": "fbthrift_transport_lab_client_stage_test",
+    "exit_code": 0,
+    "log": "/tmp/fbthrift-r-fbthrift_transport_lab_client_stage_test.log"
+  },
+  {
+    "target": "fbthrift_transport_lab_reply_timestamp_test",
+    "exit_code": 0,
+    "log": "/tmp/fbthrift-r-fbthrift_transport_lab_reply_timestamp_test.log"
+  },
+  {
+    "target": "urmalab_transport_test",
+    "exit_code": 0,
+    "log": "/tmp/fbthrift-r-urmalab_transport_test.log"
+  }
+]

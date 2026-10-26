@@ -8,7 +8,25 @@
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
-## 2026-10-26 定点优化开关
+## 2026-10-26 R：当前证据与新增观测
+
+[1750结果52](../../../docs/fbthrift-analysis/52-20261026-r-candidate-costs-and-reply-handoff.md)对应
+`e2a0fd296e`制品：31项标准功能、6项候选功能、18项control及2项app均完成。
+64B/C64/K4下SG8吞吐中位177.66k RPC/s、TCP166.81k RPC/s，但client CPU/RPC约为TCP的1.89倍。
+`--urma_yield_after_rx=1`已实际命中，仍未消除CPU差距；不把它当作已接受的默认优化。
+末尾打印的record属于旧制品，只能作为有版本边界的热点参考。
+
+本轮源码在私有TX成功完成后按64槽位图word合并归还，并直接移动构造Lease；不等满批、不改变DMA安全释放条件，
+进程池继续原归还/隔离路径。它们不是新的负载开关，也不改变RPC、post或CQE统计分母。
+实现与本地验证见[14.15](../../../docs/fbthrift-analysis/14-v2-transport-and-validation.md#1415-r成功tx按位图word归还与lease移动)。
+1750没有这些修改，目标性能收益待同制品TCP/URMA定点复测。
+
+普通unary回复新增采样`replyReady`，下文说明如何分开回复准备与交接区间。
+它改变fbthrift内部C++时间戳结构布局，需要完整重编框架和benchmark；独立URMA Core SDK ABI未变。
+软件测试、目标功能和目标性能分别记录；本轮不因新增仪表而重跑历史全矩阵，执行范围以
+[当前采集指南](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)为准。
+
+## 2026-10-26 M历史：定点优化开关
 
 `--urma_callback_batch_writes=1`显式启用，当前默认关闭：Core同步CQ回调产生的写请求在本回调批结束时一起pump，
 没有等满批或跨轮次等待。0恢复逐write即时pump，两臂均需同一新制品。实际配置输出
@@ -325,6 +343,52 @@ control关闭采样后不再读取旧requestSent时钟；这改变benchmark制�
 连接、SEND/WRITE_IMM/READ、轮询与容量说明见 [测量参考](measurement-reference.md)
 和 [进程池设计](../../../docs/fbthrift-analysis/15-process-pool-and-short-connections.md)。
 配对 FakeProvider 测试证明软件路径，不能代替真实 UB 功能或性能实测。
+
+### R新增server回复准备与交接拆分
+
+原`processBegin→processEnd`跨CPU工作和回复交接，不能解释为纯handler耗时。
+[HandlerCallbackBase::sendReply](../../lib/cpp2/async/processor/HandlerCallbackBase.cpp)在普通unary响应
+payload已提取/变换、尚未直接交给所属IO或发布reply queue时记录`replyReady`：
+
+```cpp
+if (reqCtx_->getTimestamps().getSamplingStatus().isEnabled()) {
+  timestamps.replyReady.store(steady_clock::now());
+}
+// 随后执行原直接调用或reply queue发布；不新增调度阶段。
+```
+
+`--sample_every`仍控制原observer请求采样，`--observer_records=4096`仍预分配有界存储。
+默认未采样时这个分支不读钟、不store；observer仅在还有保留容量时load新字段。
+每请求内部结构多一个时间戳及初始化，不能称绝对零成本。CPU准备与IO超时复制可能并发，
+[ReplyReadyTimestamp](../../lib/cpp/server/TServerObserver.h)使用relaxed原子load/store及可复制快照；
+成功队列仍承担原发布同步，没有新全局锁，也没有取消既有线程交接。
+
+新增输出保持原五个时间点和原四段含义：
+
+| 输出 | 含义 |
+|---|---|
+| `server_stage_sample.reply_ready_ns` | 新时间点；0或旧记录无字段均为未观察到 |
+| `server_summary.stage_samples.reply_ready` | `valid_samples / missing / invalid / excluded_invalid_base`，作用于实际保留样本 |
+| compact `server_local.process_split` | 同一有效子集的三段统计、覆盖核验及`partition_sum_check`；未采到数据的数值为null |
+
+```text
+process_begin_to_reply_ready + reply_ready_to_process_end
+    = process_begin_to_process_end  // 每个有效样本、同一server时钟
+```
+
+第一段包含解码、handler、编码、payload准备及抢占；第二段包含直接调用或投递、队列等待与IO消费到
+原`processEnd`的处理。它不是精确队列独占时间，两段也不是CPU用时。三段必须来自同一成功校验时间顺序的子集；
+这里的时间顺序有效不保证RPC成功，observer仍可能包含写失败。不能把不同总体的均值或P99拼成总RTT。
+
+支持范围是普通unary `sendReply`，包括该路径内同步payload变换；异步CPU压缩分派、stream/sink或其他异常回复
+未覆盖时明确记missing。`sample_id`仅为server进程内编号，不用于和client或processor的root ID直接关联。
+原`stage_samples.complete`仍只验证原五点覆盖；新拆分必须另查`process_split.status/counts/coverage_check`，
+不能仅看到旧complete为true就接受新测量。旧1750数据不可能通过重新打印产生replyReady值。
+
+[ServerStageProfile](ServerStageProfile.h)与[stage_evidence.py](../../../tools/fbthrift-lab/stage_evidence.py)
+分别完成有界保存和离线同样本汇总；[本地验证记录](../../../docs/fbthrift-analysis/validation/20261026-r-reply-ready.json)
+包含正常/并发原子快照、ThreadSanitizer、阶段守恒和旧字段缺失回归。
+真实TCP接线检查随根任务完整构建验证，目标URMA新阶段结果仍待采集。
 
 ### 公平比较时固定什么、报告什么
 

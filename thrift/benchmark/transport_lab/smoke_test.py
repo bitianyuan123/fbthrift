@@ -417,12 +417,17 @@ def main():
     assert stage_coverage["records_dropped"] == stage_coverage["sampled_calls"] - len(server_samples) > 0
     assert stage_coverage["invalid_retained_timestamps"] == 0 and not stage_coverage["complete"]
     assert [row["sample_id"] for row in server_samples] == list(range(1, 9))
+    assert stage_coverage["reply_ready"] == {
+        "valid_samples": 8, "missing": 0, "invalid": 0, "excluded_invalid_base": 0}
     for row in server_samples:
         values = [row[key] for key in ("read_end_ns", "process_begin_ns", "process_end_ns",
                                      "write_begin_ns", "write_end_ns")]
         assert row["completed_tid"] > 0 and row["ordered_complete"]
         assert all(0 < a <= b for a, b in zip(values, values[1:])), row
         assert sum(b-a for a, b in zip(values, values[1:])) == values[-1] - values[0]
+        assert values[1] <= row["reply_ready_ns"] <= values[2], row
+        assert ((row["reply_ready_ns"] - values[1]) +
+                (values[2] - row["reply_ready_ns"])) == values[2] - values[1]
     profile_summary = next(
         row for row in server_rows if row["record_type"] == "processor_summary"
     )

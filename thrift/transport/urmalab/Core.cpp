@@ -220,9 +220,12 @@ struct Resources {
 };
 Lease::Lease(std::shared_ptr<Resources> r, uint32_t s, bool rx, size_t n)
     : resources_(std::move(r)), slot_(s), receive_(rx), length_(n) {}
-Lease::Lease(Lease&& o) noexcept {
-  *this = std::move(o);
-}
+Lease::Lease(Lease&& o) noexcept
+    : resources_(std::move(o.resources_)),
+      slot_(o.slot_),
+      receive_(o.receive_),
+      length_(o.length_),
+      offset_(o.offset_) {}
 Lease& Lease::operator=(Lease&& o) noexcept {
   if (this != &o) {
     reset();
@@ -1599,9 +1602,38 @@ void Core::finish() noexcept {
     auto cb = op.callback;
     auto ctx = op.context;
     auto bytes = op.bytes;
-    for (size_t i = 0; i < op.count; ++i) {
-      resources_->txSafe[op.parts[i].lease.slot_].store(true, std::memory_order_release);
-      op.parts[i].lease.reset();
+    if (resources_->pool) {
+      // Global pool slots have a separate allocation and DMA quarantine
+      // contract. Preserve Lease::reset's full release path for them.
+      for (size_t i = 0; i < op.count; ++i) {
+        resources_->txSafe[op.parts[i].lease.slot_].store(true, std::memory_order_release);
+        op.parts[i].lease.reset();
+      }
+    } else {
+      // These Parts are all successfully complete and use this connection's
+      // private TX arena. Return adjacent same-word slots with one bitmap RMW
+      // instead of one per Part. No allocation, callback, or deferred publish.
+      size_t word = FreeSlotBitmap::npos;
+      uint64_t mask = 0;
+      for (size_t i = 0; i < op.count; ++i) {
+        auto& lease = op.parts[i].lease;
+        const auto slot = lease.slot_;
+        const size_t nextWord = slot / 64;
+        if (mask && nextWord != word) {
+          resources_->freeTx.releaseMask(word, mask);
+          mask = 0;
+        }
+        word = nextWord;
+        assert(lease.resources_.get() == resources_.get() && !lease.receive_);
+        resources_->tx[slot].store(kFree, std::memory_order_release);
+        lease.resources_.reset();
+        lease.length_ = lease.offset_ = 0;
+        mask |= uint64_t{1} << (slot % 64);
+      }
+      // Publish only after the lease/state cleanup, and before writeDone may
+      // synchronously reacquire every slot. Other CPU workers may acquire the
+      // published words while this owner finishes the remaining ones.
+      if (mask) resources_->freeTx.releaseMask(word, mask);
     }
     assert(retainedWriteSlots_ >= op.count);
     retainedWriteSlots_ -= op.count;

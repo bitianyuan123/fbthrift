@@ -78,6 +78,8 @@ struct UrmaMetrics {
         << ",\"poll_timer_wake_count\":" << timerWakes
         << ",\"poll_timer_wake_late_ns\":" << timerLateNs
         << ",\"shared_poll_timer\":" << (polling.sharedPollTimer ? "true" : "false")
+        << ",\"active_spin_ns\":" << polling.activeSpinNs
+        << ",\"min_spin_ns\":" << polling.minSpinNs
         << ",\"yield_after_rx\":" << (yieldAfterRx ? "true" : "false")
         << ",\"rx_progress_yields\":" << rxProgressYields
         << ",\"poll_timer_settime_calls\":" << timer.settimeCalls

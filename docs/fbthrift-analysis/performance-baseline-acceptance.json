@@ -11,27 +11,27 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261026/1700-010",
-  "new_target_executions_this_revision": 2,
+  "latest_target_source": "../../tmp_log/20261026/1750-011",
+  "new_target_executions_this_revision": 57,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "P_target_31_standard_plus4_gather_passed_latest_local_changes_target_pending",
-    "same_artifact_tcp_urma_comparison_complete": "P_small_multi_all42_control_metrics_complete_Q2record_complete_final_scope_pending",
+    "functional_and_resource_lifetime_passed": "R_e2a0fd31standard_plus6candidate_passed_latest_local_changes_target_pending",
+    "same_artifact_tcp_urma_comparison_complete": "R18interleaved_control_and2app_complete_final_scope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "P_gather1_processor_executor_local_CallTimestamps_available_current_SG8_channel_and_IO_wait_pending",
-    "cpu_memory_scheduling_network_costs_accounted": "42_control_endpoint_lifetime_CPU_and_Q4_endpoint_hotspots_available_aligned_server_CPU_capacity_device_cost_pending",
+    "request_and_local_stage_latency_accounted": "R_current_SG8_channel_and_four_server_stages_available_same_request_replyReady_pending",
+    "cpu_memory_scheduling_network_costs_accounted": "R18control_dual_endpoint_lifetime_CPU_complete_oldQ_hotspots_available_aligned_server_CPU_capacity_device_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
-    "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
-    "P2 is gather1 and independent processor/executor sampling: long process interval spans CPU-to-IO reply; exact same-request queue delay and current SG8 stages pending",
-    "Q target binaries are33bb despite417ed checkout; empty-progress, clock and lease savings plus opt-in RX yield have no target performance result",
+    "R multi same-artifact interleaved control TCP/SG8 client CPU/RPC2.044868/3.865754us (+89.05percent); QPS+6.51percent and meanRTT-9.81percent do not close CPU cost or maxRTT regression",
+    "R small URMA both arms remain approximately0.997 client CPU cores; multi empty provider poll approximately98.66percent client/98.29percent server",
+    "RX yield hits but multi CPU/RPC median improves only0.2405percent and per-repeat directions differ; new TX batch release/SG12/spin8us candidates target pending",
+    "R SG8 server process97.862us and write69.717us; TCP104.660/41.867us; current same-request reply-ready handoff split not yet target measured; write interval includes batcher and completion scheduling",
     "SDK SEND64 historical10.71x variance and device capacity remain unexplained; O diagnosis pending",
-    "Dual-endpoint aligned resource costs, network/device scope and saturation curves incomplete; final candidate and workload retest pending"
+    "Dual-endpoint aligned resource costs, network/device scope and saturation curves incomplete; final candidate full-workload retest pending"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -44,14 +44,15 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "runtime": "33bb72fd60e4f21e503e1d05ff75081d7a6c3db8",
-    "arm": "SEND64 multi shared fixed10us gather8",
+    "runtime": "e2a0fd296e582baedba16d1383d77f8f50c4e332",
+    "runtime_scope": "server source identified; both binary SHAs recorded; client source checkout not printed",
+    "arm": "SEND64 multi shared fixed10us gather8 yield0",
     "role": "measured_convergence_candidate_not_final",
-    "qps": 182263.6,
-    "client_cpu_ns_per_rpc": 4071.4062187,
-    "scope": "3 repeats; TCP is same-binary P0, not interleaved P1; latest source changes still local only"
+    "qps": 177659.93333333332,
+    "client_cpu_ns_per_rpc": 3865.754415,
+    "scope": "3 same-artifact interleaved repeats with TCP; R local optimization not yet target validated"
   },
-  "latest_analysis": "51-20261026-q-profile-and-candidate.md",
+  "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md",
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
     "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
@@ -68,5 +69,13 @@
     "cpu_per_rpc_change_percent": 93.78152,
     "scope": "one profiled run per arm; not repeatability or tail acceptance",
     "source": "evidence/20261026-q-results.json"
-  }
+  },
+  "historical_blocking_findings_before_R_results": [
+    "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
+    "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
+    "P2 is gather1 and independent processor/executor sampling: long process interval spans CPU-to-IO reply; exact same-request queue delay and current SG8 stages pending",
+    "Q target binaries are33bb despite417ed checkout; empty-progress, clock and lease savings plus opt-in RX yield have no target performance result",
+    "SDK SEND64 historical10.71x variance and device capacity remain unexplained; O diagnosis pending",
+    "Dual-endpoint aligned resource costs, network/device scope and saturation curves incomplete; final candidate and workload retest pending"
+  ]
 }

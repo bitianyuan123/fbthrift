@@ -30,11 +30,12 @@ from v2_plans import set_flag
 
 HERE = Path(__file__).resolve().parent
 ARMS = ('tcp', 'timer', 'fixed', 'shared', 'busy')
-PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield')
+PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield', 'gather12', 'gather8-spin8us')
 POINTS = {'small': (1, 1), 'multi': (64, 4)}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-CONTROL_PHASES = ('control', 'gather', 'candidate')
+CANDIDATE_PHASES = ('candidate', 'cpu-candidates')
+CONTROL_PHASES = ('control', 'gather', *CANDIDATE_PHASES)
 PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
 
@@ -239,7 +240,7 @@ def validated_reference(reference):
         raise ValueError('reference requires exactly one control plan')
     verify_saved_entry(reference, entries[0], index['functional_gate']['binary_requirements'])
     plan = load(local_path(reference, entries[0]['result_relative']) / 'plan.json')
-    if index['convergence_phase'] in ('gather', 'candidate'):
+    if index['convergence_phase'] in ('gather', *CANDIDATE_PHASES):
         functional = [e for e in index['plans'] if e.get('selected') and e['suite'] == 'functional']
         if len(functional) != 1 or functional[0].get('status') != 'completed':
             raise ValueError('reference candidate-specific functional evidence missing')
@@ -264,7 +265,7 @@ def byte_verification_plan(plan):
     return functional
 
 
-def candidate_plan(base):
+def candidate_plan(base, *, cpu_candidates=False):
     """Retest the selected small-RPC candidate on a newly validated executable."""
     plan = control_plan(base)
     cases = []
@@ -272,14 +273,24 @@ def candidate_plan(base):
         if case['convergence_arm'] == 'tcp':
             cases.append(dict(case, yield_after_rx=0))
         elif case['convergence_arm'] == 'shared':
-            cases.extend(dict(case, convergence_arm=arm, send_gather_parts=8, yield_after_rx=enabled)
-                         for arm, enabled in (('gather8', 0), ('gather8-rx-yield', 1)))
+            choices = (('gather8', 8, 0), ('gather12', 12, 0), ('gather8-spin8us', 8, 0)) if cpu_candidates else (
+                ('gather8', 8, 0), ('gather8-rx-yield', 8, 1))
+            cases.extend(dict(case, convergence_arm=arm, send_gather_parts=parts, yield_after_rx=enabled)
+                         for arm, parts, enabled in choices)
+    if cpu_candidates:
+        for case in cases:
+            case.update(active_spin_ns=8000 if case['convergence_arm'] == 'gather8-spin8us' else 50000, min_spin_ns=8000)
+        for role in ('server', 'client'):
+            for name, flag in (('active_spin_ns', 'urma_spin_ns'), ('min_spin_ns', 'urma_min_spin_ns')):
+                set_flag(plan, role, flag, '{' + name + '}')
+        plan['urma_requirements'].update(active_spin_ns='{active_spin_ns}', min_spin_ns='{min_spin_ns}')
     plan['cases'] = cases
     for role in ('server', 'client'):
         set_flag(plan, role, 'urma_yield_after_rx', '{yield_after_rx}')
     plan['urma_requirements']['yield_after_rx'] = '{yield_after_rx}'
-    plan['purpose'] = ('TCP versus SEND gather8/shared10us with RX-yield off/on; two loads and '
-                       'three interleaved repeats, not final performance acceptance')
+    plan['purpose'] = (('TCP versus SEND gather8/12 plus gather8 fixed8us active window, shared10us and RX-yield off' if cpu_candidates else
+                        'TCP versus SEND gather8/shared10us with RX-yield off/on') +
+                       '; two loads and three interleaved repeats, not final performance acceptance')
     return plan, byte_verification_plan(plan)
 
 
@@ -369,12 +380,12 @@ def profile_plan(reference, phase, point, arms):
 
 def prepare(source, output, phase, gate_root=None, reference=None, point=None, arms=None):
     functional = None
-    if phase in ('control', 'candidate'):
+    if phase in ('control', *CANDIDATE_PHASES):
         if gate_root is None or source is None or reference is not None or point is not None or arms:
             raise ValueError('control/candidate requires source plan and functional gate, no profile selection')
         gate = functional_gate(gate_root)
-        if phase == 'candidate':
-            plan, functional = candidate_plan(load(source))
+        if phase in CANDIDATE_PHASES:
+            plan, functional = candidate_plan(load(source), cpu_candidates=phase == 'cpu-candidates')
         else:
             plan = control_plan(load(source))
     elif phase == 'gather':
@@ -411,7 +422,8 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
         entries.insert(0, dict(id='convergence-' + functional_name, suite='functional', selected=True,
             status='not_executed', plan_relative=functional_name + '.json',
             result_relative='results/convergence-' + functional_name, process_pair_runs=len(run.matrix(functional)),
-            analysis_status='not_executed', scope=('explicit TCP/gather8/gather8-rx-yield' if phase == 'candidate' else 'explicit gather1/8') +
+            analysis_status='not_executed', scope=({'candidate': 'explicit TCP/gather8/gather8-rx-yield',
+                    'cpu-candidates': 'explicit TCP/gather8/gather12/gather8-spin8us'}.get(phase, 'explicit gather1/8')) +
                 ' byte verification on both small and multi points'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',
@@ -457,7 +469,7 @@ def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profi
     phase = index['convergence_phase']
     suite = 'diagnostic-control' if phase in CONTROL_PHASES else phase
     cursor, metrics_complete, profile_complete = start_condition, False, phase != 'perf-record'
-    cpu_complete = phase != 'candidate'
+    cpu_complete = phase not in CANDIDATE_PHASES
     ends = []
     def capture(line):
         print(line)
@@ -488,7 +500,7 @@ def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profi
             if next_cursor == cursor or end.get('read_errors'):
                 break
             cursor = next_cursor
-    if phase == 'candidate':
+    if phase in CANDIDATE_PHASES:
         cursor = 0
         emit('convergence_cpu_section', workflow=str(output), max_bytes_per_page=min(max_bytes, 32768),
              max_pages=max_pages, scope='saved client/server process evidence; no new collection')

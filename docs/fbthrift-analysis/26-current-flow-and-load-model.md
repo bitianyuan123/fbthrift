@@ -1,6 +1,12 @@
 # 当前处理流程、线程交接与负载模型
 
-最新热点与时延审计见[51章Q](51-20261026-q-profile-and-candidate.md)；
+最新实测为[52章R](52-20261026-r-candidate-costs-and-reply-handoff.md)：1750日志的`e2a0fd296e`完成
+31项标准功能、6项候选功能、18项control和2项app。64B/C64/K4下SG8吞吐中位177.66k RPC/s、
+TCP166.81k RPC/s，但client CPU/RPC为3.866µs与2.045µs，约1.89倍差距尚未关闭。
+接收后让出已实际命中，CPU/RPC约3.856µs，没有解决该成本问题。新私有TX按word归还、Lease直接移动
+和`replyReady`观测仅本地验证，不能混入这组目标结果；设计见本章3.1、5和[14.15](14-v2-transport-and-validation.md#1415-r成功tx按位图word归还与lease移动)。
+
+2026-10-26 Q历史：热点与时延审计见[51章Q](51-20261026-q-profile-and-candidate.md)；
 [50章P](50-20261026-p-results-and-convergence.md)已验证同链SG8在SEND64/C64/K4的收益，
 但约1.94倍TCP的client CPU/RPC差距仍未关闭。33bb目标尚不含Core空progress轻入口，
 本轮另省去空lease回收并增加默认关闭的接收后让出候选，见下文4.1、5及[14.14](14-v2-transport-and-validation.md#1414-q热点后的空lease回收与接收后让出候选)。
@@ -115,6 +121,56 @@ EVB 方法选 `defaultSync()` 并在当前线程执行；CPU 方法经 request p
 
 响应 factory 随请求上下文传到生成 processor，CPU worker 可直接编码到注册 TX。阶段 `read_tid/write_tid` 用于确认实际线程。回复已在所属 EventBase 时直接处理，否则入 reply queue。[响应编码](../../thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h#L265)、[回复交接](../../thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp#L213)
 
+### 3.1 R新增回复准备完成观测
+
+1750的server同请求原始样本中，SG8的`processBegin→processEnd`均值97.862µs、TCP104.660µs。
+这个区间跨越回复交接，不能把它叫作handler CPU耗时。新增时间点位于
+[普通unary sendReply](../../thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp)的payload提取/变换之后、
+直接交给IO或发布reply queue之前；目标1750没有此字段，需要新制品app轮才能测得下列拆分。
+
+```cpp
+CPU_worker_or_current_EventBase:
+  processBegin = existing_processor_timestamp;
+  decode_request(); handler(); encode_response(); prepare_payload();
+  if (timestamps.getSamplingStatus().isEnabled()) {
+    timestamps.replyReady.store(steady_clock::now()); // 新点，relaxed atomic
+  }
+  if (already_on_owner_EventBase) QueueReplyInfo(... )();
+  else putMessageInReplyQueue(...);                  // 既有异步交接
+
+owner_EventBase:
+  consume_QueueReplyInfo();
+  processEnd = existing_reply_timestamp;
+  send_reply();                                     // 后续仍有writeBegin/writeEnd
+
+// 只对同一份有效、有序且观察到replyReady的server样本计算。
+preparation = replyReady - processBegin;
+handoff = processEnd - replyReady;
+original_process_interval = processEnd - processBegin;
+assert(preparation + handoff == original_process_interval);
+```
+
+前段含解码、handler、编码、payload准备以及这段时间内的抢占；后段含直接调用或投递、排队和IO消费至
+既有`processEnd`记录点。后段不是精确的队列独占等待，两段都是墙钟而非CPU时间。
+不把它们与独立采样的processor/executor区间再次相加，也不与client跨机时间戳相减。
+`sample_id`仍只是server进程内序号，不是client request ID或processor root ID。
+
+[PreHandlerTimestamps](../../thrift/lib/cpp/server/TServerObserver.h)使用可复制的原子时间戳包装类：
+CPU回复准备可能与IO超时取得`CallTimestamps`副本并发，复制构造/赋值对新字段作relaxed原子快照，
+副本不会随后跟随原对象变化。成功路径仍由原reply queue发布请求状态；该字段没有替代队列同步，
+也没有宣称修复其他既有字段的同步合同。未开启原有采样时`sendReply`不新增读钟或时间戳store；
+observer只在仍需保留样本时load，没有新增锁。
+每请求结构仍新增一个时间戳存储及初始化成本，因此不称“完全零开销”。此C++结构布局变化要求完整重编fbthrift及benchmark，
+不改变独立URMA Core SDK ABI。
+
+当前只覆盖普通unary `sendReply`。异步CPU压缩分派、stream/sink、未经过该路径的异常回复均可能缺失；
+不能把所有成功请求都视为已覆盖。`--observer_records`仍控制预分配容量，超过容量计drop，不热扩容。
+原始`server_stage_sample.reply_ready_ns`缺失或0表示未观察到，`stage_samples.reply_ready`区分
+有效、缺失、无序和原五点无效的样本。[分析器](../../tools/fbthrift-lab/stage_evidence.py)在
+`server_local.process_split`保留同一有效子集的count/sum/mean/P99与覆盖核验；无有效样本时数值为null。
+原五点四段及其`complete`含义不变，旧日志不能补零或倒推出新时间点。P99不能相加。
+本地正常/并发复制、ThreadSanitizer及汇总校验见[验证记录](validation/20261026-r-reply-ready.json)。
+
 ## 4. SEND、WRITE_IMM、READ：提交与完成条件不同
 
 ![三种数据面时序](diagrams/26-03-transfer-modes.svg)
@@ -169,7 +225,9 @@ Core::progress(64)
 
 只完成TX CQE、不交付RX数据时不触发；不会跳过Core内部排空或最后事件重查。
 `rx_progress_yields`与策略`poll_policy.yields`分别计数，配置开启且命中为0不能解释成收益。
-Q中SDK poll/锁热点是提出候选的依据；新增EventBase轮次的代价需同制品开关对照验证，当前没有目标收益证据。
+Q中SDK poll/锁热点是提出候选的依据。R的同制品开关对照已证明机制命中；multi吞吐中位约提高2.61%，
+各轮范围重叠且client CPU/RPC基本不变，small仍接近占满一个核。不能仅凭让出计数或该吞吐中位接受CPU优化，
+逐轮和边界见[52章](52-20261026-r-candidate-costs-and-reply-handoff.md)。
 
 ## 5. 内存寿命、零拷贝与关闭
 
@@ -199,6 +257,12 @@ Core在成功和拒绝路径都先消费全部lease，再调用可能同步重�
 `MetadataPool::release`也仅在lease仍存在时调用`reset`，避免注册TX经`take()`移走后再作空回收。
 两项都保留真实DMA完成、RX最后引用和IOBuf元数据的寿命；不以Q的`Lease::reset`全函数self百分比推算收益。
 [源码与验证](validation/20261026-q-transport.json)
+
+R新增修改进一步作用于**成功完成后**的私有TX归还：相邻且属于同一64槽位图word的Part先清理状态/所有权，
+再用一次release `fetch_or`发布掩码；换word或operation结束立即发布，回调之前全部可再次借用。
+它不等更多完成、不延迟回调，不改变进程池隔离路径。Lease移动构造改为直接移动成员，移动赋值仍释放原目标。
+具体伪代码、并发发布边界和本地验证见[14.15](14-v2-transport-and-validation.md#1415-r成功tx按位图word归还与lease移动)；
+这两项尚没有目标CPU/时延收益数据。
 
 “零拷贝”消除的是上述 staging；string 解码物化、响应 `assign`、编码写入和元数据成本仍在。复制计数为零不证明整个 RPC 零复制/分配。严格模式拒绝需 staging 的外部/shared IOBuf；非严格模式及 ReleaseIOBuf callback 路径允许 staging。[factory](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L219)、[Lease::reset](../../thrift/transport/urmalab/Core.cpp#L203)、[string 构造](../../thrift/benchmark/transport_lab/server.cpp#L186)
 
@@ -231,6 +295,8 @@ Core在成功和拒绝路径都先消费全部lease，再调用可能同步重�
 | `pre_write→post_write` | 响应协议编码回调 | 不是 post WR→CQE |
 | `read_end→process_begin` | Rocket 请求接收标记 → processor 实际启动 | 框架入队/调度区间，不等于任一单 executor 队列指标 |
 | `process_begin→process_end` | processor 启动 → 回复路径记录 processEnd | 可跨线程/异步队列；不是 handler 独占 CPU 时间 |
+| `process_begin→reply_ready`（R新增） | processor 启动 → 普通unary payload准备完成、交给IO之前 | 含解码/handler/编码/变换与抢占；仅已观察到该点的同请求子集 |
+| `reply_ready→process_end`（R新增） | 准备完成 → 原回复路径processEnd | 含直接调用或投递/队列/IO消费，不是精确队列独占等待；旧数据缺失 |
 | `write_begin→write_end` | `sendQueued` → `messageSent/messageSendError` | 含回压、分批、credit/CQE 或 READ ACK；不是纯链路延迟 |
 | executor `wait/run_wall` | Folly 任务排队/运行墙钟 | 任务总体，不一定每个 RPC 恰好一个任务；run_wall 可含抢占 |
 | EventBase `busy/idle` | 一次事件循环的忙/闲墙钟 | 包含多个连接、回调和 poll；不是逐 RPC latency |

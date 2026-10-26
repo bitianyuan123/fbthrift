@@ -1,0 +1,8 @@
+[ 50%] Built target urmalab_arena_test
+[ 50%] Built target fbthrift_urmalab_core
+[ 55%] Building CXX object CMakeFiles/urmalab_core_test.dir/tests/CoreTest.cpp.o
+[ 70%] Built target urmalab_polling_test
+[ 75%] Built target urmalab_free_slots_test
+[ 90%] Built target urmalab_process_pool_test
+[ 95%] Linking CXX executable urmalab_core_test
+[100%] Built target urmalab_core_test

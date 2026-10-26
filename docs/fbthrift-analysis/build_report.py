@@ -82,6 +82,7 @@ DOCS = [
     "49-performance-baseline-acceptance.md",
     "50-20261026-p-results-and-convergence.md",
     "51-20261026-q-profile-and-candidate.md",
+    "52-20261026-r-candidate-costs-and-reply-handoff.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

@@ -129,6 +129,19 @@ int main() {
   std::ostringstream completeOut;
   complete.writeCoverage(completeOut);
   assert(completeOut.str().find("\"complete\":true") != std::string::npos);
+  ServerStageProfile split(5);
+  split.add({100, 110, 120, 130, 150}, 42, 115);
+  split.add({200, 210, 220, 230, 250}, 42, 210); // Zero first interval.
+  split.add({300, 310, 320, 330, 350}, 42); // Unsupported/unobserved path.
+  split.add({400, 410, 420, 430, 450}, 42, 421); // Outside process interval.
+  split.add({500, 520, 510, 530, 550}, 42, 515); // Invalid base timestamps.
+  assert(split.records()[0].replyReady == 115);
+  const auto& sample = split.records()[0];
+  assert((sample.replyReady - sample.times[1]) +
+      (sample.times[2] - sample.replyReady) == sample.times[2] - sample.times[1]);
+  std::ostringstream splitOut;
+  split.writeCoverage(splitOut);
+  assert(splitOut.str().find("\"reply_ready\":{\"valid_samples\":2,\"missing\":1,\"invalid\":1,\"excluded_invalid_base\":1}") != std::string::npos);
   ServerStageProfile backwards(1);
   backwards.add({100, 120, 110, 130, 150}, 42);
   assert(!backwards.records()[0].orderedComplete);

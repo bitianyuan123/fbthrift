@@ -1,0 +1,93 @@
+[
+  {
+    "path": "/tmp/urma-r-tcp-smoke/server.jsonl",
+    "analysis": {
+      "status": "incomplete",
+      "coverage": [
+        {
+          "requested": true,
+          "capacity": 8,
+          "sampled_calls": 91975,
+          "retained": 8,
+          "records_dropped": 91967,
+          "invalid_retained_timestamps": 0,
+          "complete": false
+        }
+      ],
+      "omitted_coverage_records": 0,
+      "raw_samples": 8,
+      "valid_ordered_samples": 8,
+      "invalid_timestamps": 0,
+      "duplicate_or_invalid_ids": 0,
+      "stages": {
+        "read_end_to_process_begin": {
+          "count": 8,
+          "mean_ns": 46106.75,
+          "p99_ns": 164617,
+          "max_ns": 164617
+        },
+        "process_begin_to_process_end": {
+          "count": 8,
+          "mean_ns": 8990.875,
+          "p99_ns": 31328,
+          "max_ns": 31328
+        },
+        "process_end_to_write_begin": {
+          "count": 8,
+          "mean_ns": 7212.375,
+          "p99_ns": 26309,
+          "max_ns": 26309
+        },
+        "write_begin_to_write_end": {
+          "count": 8,
+          "mean_ns": 47676.625,
+          "p99_ns": 59729,
+          "max_ns": 59729
+        },
+        "read_end_to_write_end": {
+          "count": 8,
+          "mean_ns": 109986.625,
+          "p99_ns": 275754,
+          "max_ns": 275754
+        }
+      },
+      "process_split": {
+        "status": "incomplete",
+        "retained_samples": 8,
+        "counts": {
+          "valid_samples": 8,
+          "missing": 0,
+          "invalid": 0,
+          "excluded_invalid_base": 0
+        },
+        "coverage_check": "valid",
+        "stages": {
+          "process_begin_to_reply_ready": {
+            "count": 8,
+            "sum_ns": 69328,
+            "mean_ns": 8666.0,
+            "p99_ns": 30999,
+            "max_ns": 30999
+          },
+          "reply_ready_to_process_end": {
+            "count": 8,
+            "sum_ns": 2599,
+            "mean_ns": 324.875,
+            "p99_ns": 1040,
+            "max_ns": 1040
+          },
+          "process_begin_to_process_end": {
+            "count": 8,
+            "sum_ns": 71927,
+            "mean_ns": 8990.875,
+            "p99_ns": 31328,
+            "max_ns": 31328
+          }
+        },
+        "partition_sum_check": "valid",
+        "scope": "Same retained ordered server samples with observed reply_ready_ns. Ordinary unary HandlerCallbackBase::sendReply only; other reply paths are unobserved. The first two intervals partition process_begin_to_process_end for this subset. reply_ready_to_process_end includes direct/queued handoff and IO consumption, not exclusive queue wait. Wall time, not CPU; no cross-host join and do not add percentiles."
+      },
+      "scope": "one server-local CallTimestamps sample per retained record; first four intervals partition read_end_to_write_end. Includes queue/codec/framework waiting; wall time, not CPU. local sample_id is not client request_id or processor root_id. No cross-host or independent-observer causal join."
+    }
+  }
+]

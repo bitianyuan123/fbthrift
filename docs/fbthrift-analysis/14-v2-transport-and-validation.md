@@ -1,5 +1,12 @@
 # 14. URMA v2：大块传输、完成与资源寿命
 
+2026-10-26 R更新：[1750结果52](52-20261026-r-candidate-costs-and-reply-handoff.md)已验证`e2a0fd296e`制品的
+31项标准功能、6项候选功能、18项control与2项app。SG8小包多并发仍有约1.89倍TCP的client CPU/RPC，
+接收后让出已命中但没有消除这一差距。本轮在成功TX回收处增加按位图word合并归还，并直接移动构造Lease，
+见14.15；两项仅有本地软件验证，1750不是其性能结果。普通unary回复增加采样`replyReady`，用于拆开原
+`processBegin→processEnd`，见[流程26](26-current-flow-and-load-model.md#31-r新增回复准备完成观测)。
+以下带日期的段落保留各轮实现和验证状态。
+
 2026-10-26 M新增：[Core](../../thrift/transport/urmalab/Core.cpp)在`progressWithCompletions()`的`finish()/deliver()`
 同步回调范围内暂存写请求，退出范围即沿用原pump提交；独立write及显式递归progress仍立即推进，
 peer FIN前先flush已接受的响应。`Config::callbackBatchWrites`当前默认false，benchmark可0/1消融；
@@ -575,3 +582,55 @@ client CPU/RPC、双端生命周期CPU和poll/timer调用一起评价，不能�
 `transport_summary.yield_after_rx`记录实际配置；`rx_progress_yields`只统计该候选额外让出，
 不包含原策略预算让出，零值表示未观测到命中。测试覆盖和当前执行状态见
 [Q传输验证](validation/20261026-q-transport.json)；新修改尚无目标性能收益证据。
+
+## 14.15 R：成功TX按位图word归还与Lease移动
+
+[Core::finish](../../thrift/transport/urmalab/Core.cpp)只有在队首operation的所有Part均为
+`completed && successful`时才进入归还路径。本轮把连接私有TX arena的逐Part位图原子更新合并为
+同word的连续Part掩码更新；一个word含64个槽。这里的批量是**已完成槽的归还**，与post批量、SGE数量和CQ通知无关。
+
+```cpp
+// Core::finish，伪代码；不排序、不等待更多完成、不申请临时容器。
+if (resources->pool) {
+  for (Part& part : operation.parts) {
+    txSafe[part.slot].store(true, release);
+    part.lease.reset(); // 保留进程池归还/隔离合同
+  }
+} else {
+  word = invalid;
+  mask = 0;
+  for (Part& part : operation.parts) {
+    nextWord = part.slot / 64;
+    if (mask && nextWord != word) {
+      freeTx.releaseMask(word, mask); // fetch_or(mask, release)
+      mask = 0;
+    }
+    word = nextWord;
+    tx[part.slot].store(kFree, release);
+    part.lease.clearOwnership(); // 实际代码清除resources、length和offset
+    mask |= uint64_t{1} << (part.slot % 64);
+  }
+  if (mask) freeTx.releaseMask(word, mask);
+}
+update_operation_and_retained_counters();
+writeDone(Status::Ok); // 此时所有槽已发布，可同步重入并再次借出
+```
+
+[FreeSlotBitmap::releaseMask](../../thrift/transport/urmalab/FreeSlotBitmap.h)检查范围与重复归还，
+使用一次release `fetch_or`发布掩码。借槽沿用acquire CAS；发布前完成该掩码内的状态/Lease清理。
+其他CPU worker可借用已发布word，owner随后继续清理剩余word。若Part顺序重新访问同一word，
+会发布新的、不重叠的掩码；收益取决于实际槽分布，不保证每operation只做一次原子更新。
+每个Part的状态和所有权清理仍在；末尾非满word立即发布，没有延迟回调或满批等待。
+
+未完成、失败、取消及不确定DMA访问不走这个成功回收分支。进程池继续逐槽设置`txSafe`并使用完整
+`Lease::reset`，RX最后引用归还、MPSC队列、eventfd、CQE顺序和READ远端完成证明保持原合同。
+私有arena不再作仅被进程池分支读取的`txSafe`写入。这些修改不增加通信、注册、拷贝或热路径分配，
+也不提前释放设备可能访问的内存。
+
+`Lease(Lease&&)`改为直接初始化`resources_ / slot_ / receive_ / length_ / offset_`，
+避免先构造空对象再进入移动赋值的`reset()`。源对象的资源所有权为空；移动赋值仍须归还目标原有Lease，
+trim后的长度/偏移和最后引用释放语义不变。独立URMA SDK仍为0.2.0/ABI2，本轮这两项不改变公共布局或配置。
+
+[本地验证](validation/20261026-r-tx-batch.json)包含65个Core场景、跨/重访word、部分末word、
+逆序CQE、回调中重借、并发借槽及进程池隔离；Release、Native和ASAN/UBSAN检查通过。
+目标机尚未运行这两项修改，不能用旧`Lease::reset`热点百分比或1750结果估算已获得的CPU收益。

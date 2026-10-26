@@ -21,6 +21,8 @@ class BuildConfigurationTests(unittest.TestCase):
                     mock.patch.object(build, "check_toolchain", return_value=checked), \
                     mock.patch.object(build, "linker_flags", return_value=""), \
                     mock.patch.object(build, "sources", return_value={}), \
+                    mock.patch.object(build, "urma_include", return_value=root), \
+                    mock.patch.object(build, "sdk_headers", return_value={}), \
                     mock.patch.object(build, "revision", return_value="a" * 40), \
                     mock.patch.object(build, "source_identity", return_value={}), \
                     mock.patch.object(build.shutil, "which", return_value="/toolchain/tool"), \
@@ -35,11 +37,21 @@ class BuildConfigurationTests(unittest.TestCase):
         command, manifest = self.configure("--lab")
         self.assertIn("-DTHRIFT_TRANSPORT_LAB=ON", command)
         self.assertIn("-DTHRIFT_BENCHMARKS=OFF", command)
+        self.assertIn("-DTHRIFT_URMA=OFF", command)
         self.assertFalse(manifest["benchmarks_enabled"])
         self.assertIn("fbthrift_transport_lab_server", manifest["targets"])
         self.assertIn("fbthrift_transport_lab_client", manifest["targets"])
         self.assertIn("fbthrift_tcp_tx_buffer_pool_test", manifest["targets"])
+        self.assertIn("fbthrift_transport_lab_client_stage_test", manifest["targets"])
+        self.assertIn("fbthrift_transport_lab_reply_timestamp_test", manifest["targets"])
         self.assertNotIn("ProtocolBench", manifest["targets"])
+
+    def test_native_lab_keeps_timing_tests_in_default_targets(self):
+        command, manifest = self.configure("--lab", "--urma")
+        self.assertIn("-DTHRIFT_URMA=ON", command)
+        self.assertIn("-DTHRIFT_BENCHMARKS=OFF", command)
+        self.assertIn("fbthrift_transport_lab_client_stage_test", manifest["targets"])
+        self.assertIn("fbthrift_transport_lab_reply_timestamp_test", manifest["targets"])
 
     def test_explicit_application_targets_disable_unrelated_microbenchmark(self):
         command, _ = self.configure("--lab", "--target", "fbthrift_transport_lab_server",

@@ -2,6 +2,7 @@
 #include "Core.h"
 #include <poll.h>
 #include <atomic>
+#include <algorithm>
 #include <cassert>
 #include <cstdlib>
 #define REQUIRE(expr)                                              \
@@ -1888,6 +1889,112 @@ void gatheredSendCloseRetainsEverySourceUntilRetirement() {
   REQUIRE(pair.left.retire());
   REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
 }
+void movedLeasePreservesTrimmedOwnership() {
+  Pair pair;
+  auto original = pair.left.acquireTx();
+  std::memcpy(original.mutableData(), "abcd", 4);
+  REQUIRE(original.resize(4) && original.trimStart(1));
+  const auto* data = original.data();
+  Lease moved(std::move(original));
+  REQUIRE(!original && moved && moved.data() == data && moved.size() == 3);
+  REQUIRE(std::memcmp(moved.data(), "bcd", 3) == 0);
+  auto replacement = pair.left.acquireTx();
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 2);
+  replacement = std::move(moved); // Assignment must still release a live target.
+  REQUIRE(!moved && replacement.data() == data && replacement.size() == 3);
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 1);
+  replacement.reset();
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+}
+
+void completedPrivateTxPublishesEveryWordBeforeCallback() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config config{129, 129, 64, 8};
+    config.transferMode = mode;
+    config.maxParts = 129;
+    config.sendGatherParts = mode == TransferMode::Send ? 8 : 1;
+    Pair pair(config);
+    std::string expected, received;
+    pair.right.setReadCallback(readString, noError, &received);
+    auto parts = gatheredInput(pair.left, std::vector<size_t>(129, 1), expected);
+    // Revisit word 0 after publishing word 1, then reach the partial word 2.
+    std::rotate(parts.begin() + 1, parts.begin() + 64, parts.begin() + 65);
+    expected.clear();
+    for (const auto& lease : parts)
+      expected.append(reinterpret_cast<const char*>(lease.data()), lease.size());
+    struct Reacquire {
+      Core* core;
+      unsigned calls{0};
+      static void done(void* pointer, WriteResult result) noexcept {
+        auto& self = *static_cast<Reacquire*>(pointer);
+        REQUIRE(result.status == Status::Ok && result.bytes == 129);
+        REQUIRE(self.core->snapshotCounters().txHeldSlots == 0);
+        std::vector<Lease> leases;
+        for (unsigned i = 0; i < 129; ++i) {
+          auto lease = self.core->acquireTx();
+          REQUIRE(lease);
+          leases.push_back(std::move(lease));
+        }
+        REQUIRE(self.core->snapshotCounters().txHeldSlots == 129);
+        ++self.calls;
+      }
+    } callback{&pair.left};
+    pair.leftProvider->reverseCq = pair.rightProvider->reverseCq = true;
+    REQUIRE(pair.left.write(parts.data(), parts.size(), Reacquire::done, &callback) == Status::Ok);
+    for (unsigned i = 0; i < 1024 && !callback.calls; ++i) {
+      pair.left.progress(1); pair.right.progress(1);
+    }
+    pair.right.progress(256);
+    REQUIRE(callback.calls == 1 && received == expected);
+    REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+    pair.leftProvider->reverseCq = pair.rightProvider->reverseCq = false;
+    // Drain the deliberately large control/credit population before the
+    // fixture's bounded shutdown; completion reentry has already been checked.
+    for (unsigned i = 0; i < 256; ++i) {
+      pair.left.progress(); pair.right.progress();
+    }
+  }
+}
+
+void completedTxWordsAllowConcurrentFactoryAcquisition() {
+  Config config{129, 129, 64, 8};
+  config.maxParts = 129;
+  config.sendGatherParts = 8;
+  Pair pair(config);
+  std::string expected, received;
+  auto parts = gatheredInput(pair.left, std::vector<size_t>(129, 1), expected);
+  pair.right.setReadCallback(readString, noError, &received);
+  std::atomic<bool> started{false};
+  std::atomic<unsigned> acquired{0};
+  std::thread producer([&] {
+    std::vector<Lease> held;
+    auto resources = pair.left.resources();
+    started.store(true, std::memory_order_release);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (held.size() != 129 && std::chrono::steady_clock::now() < deadline) {
+      auto lease = Core::acquireTx(resources);
+      if (!lease) { std::this_thread::yield(); continue; }
+      for (const auto& previous : held) REQUIRE(previous.data() != lease.data());
+      std::memset(lease.mutableData(), 'z', lease.capacity());
+      held.push_back(std::move(lease));
+      acquired.fetch_add(1, std::memory_order_release);
+    }
+    REQUIRE(held.size() == 129);
+  });
+  while (!started.load(std::memory_order_acquire)) std::this_thread::yield();
+  Result result;
+  REQUIRE(pair.left.write(parts.data(), parts.size(), written, &result) == Status::Ok);
+  pair.leftProvider->reverseCq = true;
+  pair.left.progress(1); // Later CQ first: not all Parts are complete yet.
+  REQUIRE(result.called == 0 && acquired.load(std::memory_order_acquire) == 0);
+  pair.left.progress();
+  producer.join();
+  pair.right.progress(256);
+  REQUIRE(result.called == 1 && result.result.status == Status::Ok);
+  REQUIRE(received == expected && acquired.load() == 129);
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+}
+
 void gatheredSendCompletionReentryReusesAllSources() {
   Pair pair(sendGatherConfig(8));
   struct Context {
@@ -2066,6 +2173,9 @@ int main(int argc, char** argv) {
   gatheredSendRespectsPartByteLimitsAndReversedCompletions();
   gatheredSendRollsBackUnpostedAndRetainsUncertainSources();
   gatheredSendCloseRetainsEverySourceUntilRetirement();
+  movedLeasePreservesTrimmedOwnership();
+  completedPrivateTxPublishesEveryWordBeforeCallback();
+  completedTxWordsAllowConcurrentFactoryAcquisition();
   gatheredSendCompletionReentryReusesAllSources();
   gatheredSendAcceptedPrefixSurvivesLaterUnpostedBatch();
   gatheredSendPeerFinWaitsForEverySourceCompletion();
@@ -2120,5 +2230,5 @@ int main(int argc, char** argv) {
   retirementProgressHintNeverAuthorizesRelease();
   retirementProgressIsFairAndNoProgressBacksOff();
   std::cout
-      << "62 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "65 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

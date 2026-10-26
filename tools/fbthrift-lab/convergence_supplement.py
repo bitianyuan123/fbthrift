@@ -22,7 +22,9 @@ SECTIONS = {
     'gather-cpu': ('gather-shared', 'cpu'),
     'app': ('app-multi-tcp-shared', 'app'),
     'app-threads': ('app-multi-tcp-shared', 'threads'),
+    'app-cpu': ('app-multi-tcp-shared', 'cpu'),
 }
+DEFAULT_SECTIONS = tuple(k for k in SECTIONS if k != 'app-cpu')
 
 
 def emit(event, **data):
@@ -30,9 +32,9 @@ def emit(event, **data):
 
 
 def print_supplement(root, sections=None, offset=None, control_start_condition=9,
-                     max_bytes=32768, max_pages=2, thread_limit=8):
+                     max_bytes=32768, max_pages=2, thread_limit=8, app_directory=None):
     root = Path(root).resolve()
-    sections = list(SECTIONS) if sections is None else sections
+    sections = list(DEFAULT_SECTIONS) if sections is None else sections
     if (not sections or len(set(sections)) != len(sections) or any(s not in SECTIONS for s in sections)
             or offset is not None and (len(sections) != 1 or offset < 0)
             or control_start_condition < 0 or not 4096 <= max_bytes <= 1048576
@@ -41,8 +43,9 @@ def print_supplement(root, sections=None, offset=None, control_start_condition=9
     results = []
     for section in sections:
         directory, kind = SECTIONS[section]
+        source = Path(app_directory).resolve() if app_directory is not None and section.startswith('app') else root / directory
         cursor = offset if offset is not None else control_start_condition if kind == 'metrics' else 0
-        emit('supplement_section', section=section, directory=str(root / directory), offset=cursor,
+        emit('supplement_section', section=section, directory=str(source), offset=cursor,
              max_bytes_per_page=max_bytes, max_pages=max_pages)
         complete, pages, last = False, 0, {}
         for _ in range(max_pages):
@@ -53,9 +56,9 @@ def print_supplement(root, sections=None, offset=None, control_start_condition=9
                 if row.get('event') in ('baseline_end', 'end'):
                     endings.append(row)
             if kind == 'metrics':
-                print_metrics(root / directory, max_bytes, output=output, start_condition=cursor)
+                print_metrics(source, max_bytes, output=output, start_condition=cursor)
             else:
-                print_system(root / directory, section=kind, offset=cursor, limit=100,
+                print_system(source, section=kind, offset=cursor, limit=100,
                              max_bytes=max_bytes, thread_limit=thread_limit, output=output)
             pages += 1
             last = endings[-1]
@@ -86,6 +89,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
     parser.add_argument('--section', action='append', choices=tuple(SECTIONS))
+    parser.add_argument('--app-directory', type=Path, help='explicit saved app workflow; affects only app/app-threads/app-cpu sections')
     parser.add_argument('--offset', type=int, help='continue one selected section at its emitted cursor')
     parser.add_argument('--control-start-condition', type=int, default=9,
                         help='P 1621 log already contains conditions0..8; adjust for another capture')
@@ -95,7 +99,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         return print_supplement(args.directory, args.section, args.offset, args.control_start_condition,
-                                args.max_bytes, args.max_pages, args.thread_limit)
+                                args.max_bytes, args.max_pages, args.thread_limit, args.app_directory)
     except (ValueError, OSError, TypeError, KeyError, AttributeError) as error:
         emit('supplement_error', error=type(error).__name__ + ': ' + str(error)[:300])
         return 2

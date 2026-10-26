@@ -28,13 +28,28 @@ int main() {
       slots.release(i);
   }
 
+  // Full and partial words, disjoint masks in one word, and a revisited word.
+  FreeSlotBitmap masks(129);
+  for (size_t i = 0; i < 129; ++i) REQUIRE(masks.acquire() == i);
+  masks.releaseMask(0, 0x5555555555555555ULL);
+  masks.releaseMask(2, 1);
+  masks.releaseMask(1, ~uint64_t{0});
+  masks.releaseMask(0, 0xaaaaaaaaaaaaaaaaULL);
+  std::vector<bool> maskSeen(129);
+  for (size_t i = 0; i < 129; ++i) {
+    auto slot = masks.acquire();
+    REQUIRE(slot < 129 && !maskSeen[slot]);
+    maskSeen[slot] = true;
+  }
+  REQUIRE(masks.acquire() == FreeSlotBitmap::npos);
+
   constexpr size_t capacity = 131;
   FreeSlotBitmap slots(capacity);
   std::vector<std::atomic<bool>> occupied(capacity);
   std::vector<uint64_t> payload(capacity, 0);
   std::vector<std::thread> workers;
   for (unsigned worker = 0; worker < 8; ++worker) {
-    workers.emplace_back([&] {
+    workers.emplace_back([&, worker] {
       for (unsigned round = 0; round < 10000; ++round) {
         std::vector<size_t> owned;
         // Concurrent exhaustion must not produce duplicate/out-of-range slots.
@@ -46,10 +61,21 @@ int main() {
           ++payload[slot]; // Publication is protected by bitmap acquire/release.
           owned.push_back(slot);
         }
+        size_t word = FreeSlotBitmap::npos;
+        uint64_t mask = 0;
         for (auto slot : owned) {
+          if (mask && word != slot / 64) {
+            slots.releaseMask(word, mask);
+            mask = 0;
+          }
           REQUIRE(occupied[slot].exchange(false));
-          slots.release(slot);
+          if (worker % 2) slots.release(slot);
+          else {
+            word = slot / 64;
+            mask |= uint64_t{1} << (slot % 64);
+          }
         }
+        if (mask) slots.releaseMask(word, mask);
       }
     });
   }
@@ -62,5 +88,5 @@ int main() {
     operations += payload[slot];
   }
   REQUIRE(slots.acquire() == FreeSlotBitmap::npos && operations > 0);
-  std::cout << "FreeSlotBitmap boundary, exhaustion, reuse and MPMC tests passed\n";
+  std::cout << "FreeSlotBitmap boundary, masked publication, reuse and mixed MPMC tests passed\n";
 }

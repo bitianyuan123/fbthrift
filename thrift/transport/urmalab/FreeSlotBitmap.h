@@ -59,8 +59,17 @@ class FreeSlotBitmap {
   void release(size_t index) noexcept {
     assert(index < count_);
     const uint64_t mask = uint64_t{1} << (index % 64);
-    const auto previous = words_[index / 64].fetch_or(mask, std::memory_order_release);
-    assert(!(previous & mask)); // A slot must have exactly one owner.
+    releaseMask(index / 64, mask);
+  }
+
+  // Publish several owned slots in one word after all payload/state updates.
+  // Callers must retain exclusive ownership until this release operation.
+  // No wait for a full word: a partial mask is published immediately.
+  void releaseMask(size_t word, uint64_t mask) noexcept {
+    assert(word < words_.size() && mask);
+    assert(count_ - word * 64 >= 64 || !(mask >> (count_ - word * 64)));
+    const auto previous = words_[word].fetch_or(mask, std::memory_order_release);
+    assert(!(previous & mask)); // Every published slot has exactly one owner.
     (void)previous;
   }
 

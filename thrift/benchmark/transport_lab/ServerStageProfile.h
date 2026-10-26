@@ -16,6 +16,7 @@ class ServerStageProfile {
     uint64_t id, completedTid;
     std::array<uint64_t, 5> times;
     bool orderedComplete;
+    uint64_t replyReady;
   };
 
   explicit ServerStageProfile(size_t capacity) : capacity_(capacity) {
@@ -25,7 +26,8 @@ class ServerStageProfile {
 
   bool needsRecord() const { return records_.size() < capacity_; }
 
-  void add(std::array<uint64_t, 5> times, uint64_t completedTid) {
+  void add(std::array<uint64_t, 5> times, uint64_t completedTid,
+           uint64_t replyReady = 0) {
     ++sampledCalls_;
     if (!capacity_) {
       return;
@@ -39,7 +41,16 @@ class ServerStageProfile {
       ordered &= times[i] != 0 && times[i] >= times[i - 1];
     }
     invalid_ += !ordered;
-    records_.push_back({sampledCalls_, completedTid, times, ordered});
+    if (!ordered) {
+      ++replyExcludedInvalidBase_;
+    } else if (!replyReady) {
+      ++replyMissing_;
+    } else if (replyReady < times[1] || replyReady > times[2]) {
+      ++replyInvalid_;
+    } else {
+      ++replyValid_;
+    }
+    records_.push_back({sampledCalls_, completedTid, times, ordered, replyReady});
   }
 
   const std::vector<Sample>& records() const { return records_; }
@@ -53,12 +64,17 @@ class ServerStageProfile {
         << ",\"invalid_retained_timestamps\":" << invalid_
         << ",\"complete\":"
         << (capacity_ && sampledCalls_ && !dropped_ && !invalid_ ? "true" : "false")
+        << ",\"reply_ready\":{\"valid_samples\":" << replyValid_
+        << ",\"missing\":" << replyMissing_
+        << ",\"invalid\":" << replyInvalid_
+        << ",\"excluded_invalid_base\":" << replyExcludedInvalidBase_ << "}"
         << ",\"scope\":\"server lifetime sampled calls; sample_id is process-local, not client request_id or processor root_id; write failures may be included; completed_tid is callback thread only\"}";
   }
 
  private:
   size_t capacity_;
   uint64_t sampledCalls_{0}, dropped_{0}, invalid_{0};
+  uint64_t replyValid_{0}, replyMissing_{0}, replyInvalid_{0}, replyExcludedInvalidBase_{0};
   std::vector<Sample> records_;
 };
 

@@ -6,6 +6,8 @@ CLIENT_STAGES = ('start_to_request_sent', 'request_sent_to_reply_received',
 CLIENT_COUNTS = ('retained_samples', 'successful_samples', 'valid_samples',
                  'excluded_unsuccessful', 'missing_request_sent', 'missing_reply_received', 'invalid_order')
 SERVER_TIMES = ('read_end_ns', 'process_begin_ns', 'process_end_ns', 'write_begin_ns', 'write_end_ns')
+SERVER_PROCESS_SPLIT = ('process_begin_to_reply_ready', 'reply_ready_to_process_end',
+                        'process_begin_to_process_end')
 SERVER_STAGES = ('read_end_to_process_begin', 'process_begin_to_process_end',
                  'process_end_to_write_begin', 'write_begin_to_write_end', 'read_end_to_write_end')
 CHANNEL_STAGES = ('request_write', 'response_round_trip', 'first_response_payload_frame')
@@ -84,18 +86,30 @@ def server_summary(records):
     if not raw and len(coverage) == 1 and coverage[0].get('requested') is False:
         return {'status': 'not_requested', 'coverage': coverage}
     seen, values, invalid, duplicates = set(), [], 0, 0
+    reply_values = []
+    reply_counts = dict.fromkeys(('valid_samples', 'missing', 'invalid', 'excluded_invalid_base'), 0)
     for record in raw:
         ident = record.get('sample_id')
         if not integer(ident) or ident == 0 or ident in seen:
             duplicates += 1
+            reply_counts['excluded_invalid_base'] += 1
             continue
         seen.add(ident)
         times = [record.get(k) for k in SERVER_TIMES]
         if (not all(integer(v) and v > 0 for v in times) or times != sorted(times)
                 or record.get('ordered_complete') is not True):
             invalid += 1
+            reply_counts['excluded_invalid_base'] += 1
             continue
         values.append([times[i + 1] - times[i] for i in range(4)] + [times[-1] - times[0]])
+        ready = record.get('reply_ready_ns')
+        if 'reply_ready_ns' not in record or type(ready) is int and ready == 0:
+            reply_counts['missing'] += 1
+        elif not integer(ready) or not times[1] <= ready <= times[2]:
+            reply_counts['invalid'] += 1
+        else:
+            reply_counts['valid_samples'] += 1
+            reply_values.append([ready - times[1], times[2] - ready, times[2] - times[1]])
     stages = {}
     for i, name in enumerate(SERVER_STAGES):
         column = sorted(row[i] for row in values)
@@ -111,8 +125,34 @@ def server_summary(records):
         and coverage[0]['sampled_calls'] == coverage[0]['retained'] + coverage[0]['records_dropped']
         and coverage[0]['records_dropped'] == 0 and coverage[0]['invalid_retained_timestamps'] == invalid
         and not invalid and not duplicates and bool(values))
+    reply_stages = {}
+    for i, name in enumerate(SERVER_PROCESS_SPLIT):
+        column = sorted(row[i] for row in reply_values)
+        reply_stages[name] = {'count': len(column), 'sum_ns': sum(column) if column else None,
+            'mean_ns': sum(column) / len(column) if column else None,
+            'p99_ns': column[math.ceil(.99 * len(column)) - 1] if column else None,
+            'max_ns': column[-1] if column else None}
+    reply_coverage = coverage[0].get('reply_ready') if len(coverage) == 1 else None
+    reply_coverage_valid = (isinstance(reply_coverage, dict)
+        and all(integer(reply_coverage.get(key)) and reply_coverage[key] == value
+                for key, value in reply_counts.items()))
+    reply_missing = not reply_values and reply_counts['missing'] and not reply_counts['invalid']
+    reply_complete = (complete and reply_coverage_valid and bool(reply_values)
+                      and reply_counts['valid_samples'] == len(raw))
+    split = {'status': 'valid' if reply_complete else 'missing' if complete and reply_missing else 'incomplete',
+        'retained_samples': len(raw), 'counts': reply_counts,
+        'coverage_check': 'valid' if reply_coverage_valid else 'not_available' if reply_coverage is None else 'mismatch',
+        'stages': reply_stages,
+        'partition_sum_check': 'valid' if reply_values and
+            sum(reply_stages[key]['sum_ns'] for key in SERVER_PROCESS_SPLIT[:2]) ==
+            reply_stages[SERVER_PROCESS_SPLIT[2]]['sum_ns'] else 'not_available',
+        'scope': 'Same retained ordered server samples with observed reply_ready_ns. '
+            'Ordinary unary HandlerCallbackBase::sendReply only; other reply paths are unobserved. '
+            'The first two intervals partition process_begin_to_process_end for this subset. '
+            'reply_ready_to_process_end includes direct/queued handoff and IO consumption, not exclusive queue wait. '
+            'Wall time, not CPU; no cross-host join and do not add percentiles.'}
     return {'status': 'valid' if complete else 'incomplete', 'coverage': bounded_coverage,
         'omitted_coverage_records': max(0, len(coverage) - 4), 'raw_samples': len(raw),
         'valid_ordered_samples': len(values), 'invalid_timestamps': invalid, 'duplicate_or_invalid_ids': duplicates,
-        'stages': stages,
+        'stages': stages, 'process_split': split,
         'scope': 'one server-local CallTimestamps sample per retained record; first four intervals partition read_end_to_write_end. Includes queue/codec/framework waiting; wall time, not CPU. local sample_id is not client request_id or processor root_id. No cross-host or independent-observer causal join.'}

@@ -473,6 +473,16 @@ def validate_urma_features(client_records, server_records, expected, requirement
                     missing.append(label + ": " + field)
                 elif record[field] != requirements[requirement]:
                     errors.append(label + ": " + field + " differs from requested mode")
+            for field in ('active_spin_ns', 'min_spin_ns'):
+                if field not in requirements:
+                    continue
+                expected_spin = requirements[field]
+                if type(expected_spin) not in (int, str) or not str(expected_spin).isdigit() or int(expected_spin) <= 0:
+                    errors.append(label + ': invalid requested ' + field)
+                elif type(record.get(field)) is not int:
+                    missing.append(label + ': ' + field)
+                elif record[field] != int(expected_spin):
+                    errors.append(label + ': ' + field + ' differs from requested mode')
             for field in ('shared_poll_timer', 'callback_batch_writes', 'yield_after_rx'):
                 if field not in requirements:
                     continue

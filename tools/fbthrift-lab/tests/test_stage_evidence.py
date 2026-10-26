@@ -91,6 +91,54 @@ class StageEvidenceTests(unittest.TestCase):
         self.assertEqual(sum(means[:4]), means[4])
         self.assertIn('not client request_id', value['scope'])
 
+    def test_reply_ready_preserves_old_stages_and_marks_legacy_missing(self):
+        legacy = stages.server_summary(server())
+        self.assertEqual(legacy['status'], 'valid')
+        split = legacy['process_split']
+        self.assertEqual(split['status'], 'missing')
+        self.assertEqual(split['counts']['missing'], 1)
+        self.assertIsNone(split['stages']['reply_ready_to_process_end']['mean_ns'])
+        self.assertIsNone(split['stages']['reply_ready_to_process_end']['sum_ns'])
+        self.assertEqual(split['coverage_check'], 'not_available')
+        for ready, expected in ((110, (0, 20, 20)), (120, (10, 10, 20)), (130, (20, 0, 20))):
+            raw = server()
+            raw[0]['reply_ready_ns'] = ready
+            raw[1]['stage_samples']['reply_ready'] = dict(valid_samples=1, missing=0, invalid=0, excluded_invalid_base=0)
+            value = stages.server_summary(raw)
+            self.assertEqual(value['stages'], legacy['stages'])
+            split = value['process_split']
+            self.assertEqual(split['status'], 'valid')
+            self.assertEqual(split['partition_sum_check'], 'valid')
+            self.assertEqual([split['stages'][key]['sum_ns'] for key in stages.SERVER_PROCESS_SPLIT], list(expected))
+            self.assertIn('not exclusive queue wait', split['scope'])
+
+    def test_reply_ready_invalid_missing_and_subset_coverage_remain_explicit(self):
+        for ready in (109, 131, True, None, '120', -1):
+            raw = server()
+            raw[0]['reply_ready_ns'] = ready
+            raw[1]['stage_samples']['reply_ready'] = dict(valid_samples=0, missing=0, invalid=1, excluded_invalid_base=0)
+            value = stages.server_summary(raw)
+            self.assertEqual(value['status'], 'valid')  # Original four-stage semantics retained.
+            self.assertEqual(value['process_split']['status'], 'incomplete')
+            self.assertEqual(value['process_split']['counts']['invalid'], 1)
+        raw = server()
+        raw[0]['reply_ready_ns'] = 0
+        raw[1]['stage_samples']['reply_ready'] = dict(valid_samples=0, missing=1, invalid=0, excluded_invalid_base=0)
+        self.assertEqual(stages.server_summary(raw)['process_split']['status'], 'missing')
+        raw[0]['reply_ready_ns'] = 120
+        second = copy.deepcopy(raw[0])
+        second.update(sample_id=2, reply_ready_ns=0)
+        raw.insert(1, second)
+        raw[-1]['stage_samples'].update(sampled_calls=2, retained=2,
+            reply_ready=dict(valid_samples=1, missing=1, invalid=0, excluded_invalid_base=0))
+        split = stages.server_summary(raw)['process_split']
+        self.assertEqual(split['status'], 'incomplete')
+        self.assertEqual(split['coverage_check'], 'valid')
+        self.assertEqual(split['stages']['process_begin_to_process_end']['count'], 1)
+        self.assertEqual(split['stages']['process_begin_to_process_end']['mean_ns'], 20)
+        raw[-1]['stage_samples']['reply_ready']['missing'] = 0
+        self.assertEqual(stages.server_summary(raw)['process_split']['coverage_check'], 'mismatch')
+
     def test_server_checks_raw_coverage_not_only_complete_claim(self):
         for key, value in (('requested', False), ('capacity', 0), ('sampled_calls', 2),
                            ('retained', 2), ('records_dropped', 1), ('invalid_retained_timestamps', 1),

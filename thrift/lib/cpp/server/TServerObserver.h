@@ -19,6 +19,7 @@
 
 #include <stdint.h>
 
+#include <atomic>
 #include <chrono>
 #include <memory>
 #include <string>
@@ -83,8 +84,38 @@ class TServerObserver {
       return clock::time_point() + us(usec);
     }
 
+    // CPU-side reply preparation can race an IO timeout taking a snapshot of
+    // CallTimestamps. This field's copy operation takes an atomic snapshot
+    // without copying an atomic object or changing the other timestamp fields.
+    // The successful reply queue still publishes the request's other state.
+    class ReplyReadyTimestamp {
+     public:
+      ReplyReadyTimestamp() = default;
+      ReplyReadyTimestamp(const ReplyReadyTimestamp& other) noexcept
+          : ticks_(other.ticks_.load(std::memory_order_relaxed)) {}
+      ReplyReadyTimestamp& operator=(const ReplyReadyTimestamp& other) noexcept {
+        ticks_.store(
+            other.ticks_.load(std::memory_order_relaxed),
+            std::memory_order_relaxed);
+        return *this;
+      }
+      void store(clock::time_point value) noexcept {
+        ticks_.store(value.time_since_epoch().count(), std::memory_order_relaxed);
+      }
+      clock::time_point load() const noexcept {
+        return clock::time_point(
+            clock::duration(ticks_.load(std::memory_order_relaxed)));
+      }
+
+     private:
+      std::atomic<clock::duration::rep> ticks_{0};
+    };
+
     clock::time_point readEnd;
     clock::time_point processBegin;
+    // Ordinary unary sendReply: payload prepared, before direct/queued IO
+    // handoff. Zero means unobserved (including uninstrumented reply paths).
+    ReplyReadyTimestamp replyReady;
 
     folly::Optional<uint64_t> processDelayLatencyUsec() const {
       if (processBegin != clock::time_point()) {
