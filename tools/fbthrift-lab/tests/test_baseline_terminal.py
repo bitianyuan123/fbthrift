@@ -125,6 +125,31 @@ class BaselineTerminalTests(unittest.TestCase):
                       next(r for r in rows if r['event'] == 'run')['issues'])
         self.assertEqual(next(r for r in rows if r['event'] == 'summary')['eligible_runs'], 0)
 
+    def test_actual_accepted_batching_counters_and_histograms_preserve_coverage(self):
+        raw = {'available': True, 'accepted_batch_wrs': 12, 'accepted_batch_posts': 3,
+               'accepted_write_parts': 8, 'accepted_write_operations': 2,
+               'send_wrs': 99, 'post_calls': 20, 'send_gather_parts': 8,
+               'gathered_send_wrs': 2, 'gathered_send_parts': 6, 'gathered_send_bytes': 384,
+               'batch_histogram_upper_bounds': [1, 2, 4, 8, 16, 32, None],
+               'write_parts_histogram': [0, 0, 2, 0, 0, 0, 0],
+               'accepted_post_wrs_histogram': [0, 0, 3, 0, 0, 0, 0]}
+        role = {'application_profiles': {'transport': [{'raw_summary': dict(raw)}, {'raw_summary': dict(raw)}]}}
+        batch = baseline.transport_values(role, True)['batching']
+        self.assertEqual(batch['accepted_WR_per_post'], 4)
+        self.assertEqual(batch['parts_per_accepted_write'], 4)
+        self.assertEqual(batch['accepted_post_wrs_histogram']['sum'], [0, 0, 6, 0, 0, 0, 0])
+        self.assertEqual(batch['accepted_post_wrs_histogram']['status'], 'complete')
+        self.assertEqual(batch['counters']['gathered_send_parts'], {'sum': 12, 'records': 2})
+        self.assertEqual(batch['send_gather_parts'], {'8': 2})
+        del role['application_profiles']['transport'][1]['raw_summary']['accepted_batch_posts']
+        del role['application_profiles']['transport'][1]['raw_summary']['accepted_post_wrs_histogram']
+        partial = baseline.transport_values(role, True)['batching']
+        self.assertIsNone(partial['accepted_WR_per_post'])
+        self.assertEqual(partial['accepted_post_wrs_histogram']['status'], 'missing_or_partial')
+        self.assertEqual(partial['accepted_post_wrs_histogram']['records'], 1)
+        old = {'application_profiles': {'transport': [{'raw_summary': {'available': True, 'send_wrs': 99, 'post_calls': 20}}]}}
+        self.assertNotIn('batching', baseline.transport_values(old, True))
+
     def test_different_profile_settings_never_become_repeats(self):
         values = [self.sample(name=str(hz), transport='tcp') for hz in (99, 199)]
         for hz, value in zip((99, 199), values):

@@ -1,18 +1,158 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26：1421补打印已齐，首版RPC参考基线已冻结。**
-[结果48](48-20261026-baseline-v1-and-bottlenecks.md)综合L/K/M/N的性能、线程、时延和热点。
-TCP剩余CPU主要落在内核复制/检查/收发路径，TX池没有稳定业务收益；SDK SEND三次配置已一致，吞吐波动尚未归因。
-当前O只校验基线并选做三次SDK SEND资源诊断，不重复N补打印、RPC功能、L48或全景；不追加TCP BPF。
+**首版性能基线未验收；当前按P继续收敛。** 用户要求性能/时延/系统/瓶颈分析完成，
+主要问题收敛，相对TCP没有显著URMA引入瓶颈。验收见[49章](49-performance-baseline-acceptance.md)。
+L48是历史参考归档；1421补打印完整不等于主要性能差距关闭。O的SDK诊断是独立调查线，
+不能代替下面的RPC控制对照、局部时延、实际提交聚集和候选优化验收。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
+<a id="p-convergence"></a>
+## P. 当前操作：新制品功能、URMA小包收敛与SEND gather候选
+
+本轮改变Core/Native的C++接口布局并增加benchmark采样字段，需要重建并部署两端。
+默认gather=1、callback合批关闭；显式gather=8才合并同一已就绪链的注册Part，
+不等待、不复制、不增加通信往返。单测或本地TCP通过不是目标URMA功能/性能通过。
+本节各phase独立，不自动运行SDK、全景或最终全负载验收；最后一个phase成功也不自动标记基线完成。
+
+### P.0 一次构建、31功能与30次小包控制对照
+
+在server1、现有采集结束且资源空闲后执行。依赖沿用既有离线构建树和本机SDK；
+`run-server1.sh`完成增量编译、双端部署与功能检查。完整构建输出留在新目录，终端只给功能概要或失败尾部。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_P_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目采集仍在执行，等结束且测试资源空闲后更新')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行，等结束后更新')
+PY_P_IDLE
+  git pull --ff-only
+  LAB_P_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-p-convergence-XXXXXXXX)
+  printf '%s\n' "$LAB_P_ROOT" > .fbthrift-lab-results/latest-urma-p-root.txt
+  printf 'URMA_P_ROOT=%s\n' "$LAB_P_ROOT"
+  LAB_P_SOURCE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc/plans/focus-diagnostic-control.json
+  test -f "$LAB_P_SOURCE"
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_P_ROOT/functional" >"$LAB_P_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_P_ROOT/functional"
+  else
+    tail -n 80 "$LAB_P_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/convergence_workflow.py "$LAB_P_SOURCE" \
+    --gate-workflow "$LAB_P_ROOT/functional" \
+    --output "$LAB_P_ROOT/control" --execute
+)
+```
+
+负载沿用`serialize_cpu`、64B、client1 IO/server1 IO+3 CPU，分别C1/K1和C64/K4。
+每个工作点五个策略、各三次，重复间交错比较；均关闭额外app/record。
+
+| arm | 含义 | 单变量比较 |
+|---|---|---|
+| tcp | TCP，TX池关闭 | 相同负载/CPU预算的框架对照 |
+| timer | SEND，默认adaptive，10µs–1ms，shared0 | 保留默认策略的实际代价 |
+| fixed | SEND，adaptive，固定10µs，shared0 | timer→fixed仅改变退避上限 |
+| shared | SEND，adaptive，固定10µs，shared1 | fixed→shared仅改变共享timer |
+| busy | SEND，busy，shared0 | 与fixed比较轮询模式；实际CPU消耗仍须计量 |
+
+工具核对功能原件/analysis及两端二进制SHA，并在每次新进程启动前重新核验SHA；
+这证明可执行文件一致，不代替动态库/SDK身份的完整证明。若门禁失败，不开始性能轮。
+原始记录保留参数、错误、时延、CPU、实际Part/成功post分布；不把原先混合postCalls比值当纯数据批量。
+
+### P.1 独立验证真实SEND gather优化
+
+P.0完成并回传后，可以按实际结果选取一个策略做同版gather=1/8。
+以下明确选择`shared`，它已有历史K对照依据，但仍需本轮验证；不是自动选择最快一次。
+两工作点先做4次字节校验功能，全部通过后才做4条件×3次control。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_P_ROOT=$(cat .fbthrift-lab-results/latest-urma-p-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase gather --reference-control "$LAB_P_ROOT/control" --arm shared \
+    --output "$LAB_P_ROOT/gather-shared" --execute
+)
+```
+
+检查实际`send_gather_parts`、`gathered_send_wrs/parts/bytes`、成功WR/post、CQE、CPU/RPC和尾部。
+C1也必须比较，防止聚集优化增加低并发时延。没有命中不能声称有效；创建能力不足或不确定post
+必须失败并保留证据，不临时复制回退。它优化已经注册的输出链，不是任意业务字段零拷贝或免反序列化。
+
+### P.2 只对具体差距补app或record
+
+以下是C64/K4的TCP与shared单次app示例；只有决定分析该差距时才执行。
+新app输出客户端同一成功样本的三个区间、服务端同一CallTimestamps的四个区间，以及覆盖/丢弃。
+它们各自在本机可加，不能跨端拼接成纯网络时延。processor和executor独立采样，不能假设同采样率就能一一关联。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_P_ROOT=$(cat .fbthrift-lab-results/latest-urma-p-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase app --reference-control "$LAB_P_ROOT/control" \
+    --point multi --arm tcp --arm shared \
+    --output "$LAB_P_ROOT/app-multi-tcp-shared" --execute
+)
+```
+
+需要CPU热点时，把phase改为`perf-record`并使用新output目录；两端99Hz、10秒、DWARF8192，
+summary解码、不展开inline，单端解码期限60秒。若分析gather候选，reference改为P.1目录，
+arm改为`gather1`与`gather8`。每次只选一个工作点、两个已有策略，不自动追加BPF或其他工作点。
+
+### P.3 寿命、回传与中断
+
+每phase前台串行运行，默认runner+analysis墙钟预算7200秒，可显式设置30–14400秒；
+超时仅停止本次拥有的runner并给30秒清理时间，若仍活动会报告`possibly_active`，不要启动下一项。
+每对仍沿用计划的就绪、执行及停止期限；identity/分析计入phase墙钟预算，打印另计，不能把名义业务时间当整脚本时限。
+本指南源计划为2秒预热+15秒测量：P.0控制轮510秒，P.1约206.8秒，P.2约34秒，
+均不含构建、31功能、建链、排空、元数据、解码或打印；构建阶段不受phase7200秒预算约束。
+
+终端每15秒输出一条进度，runner长日志留机。默认指标最多两页，每页64KiB；record再最多两页热点，
+每页64KiB，Top8/Top4线程并保留省略量。这是上限，不是承诺每次用满；不输出全部原始时延样本。
+`capture_status`与`reporting_status`分开：负载完成而打印未全时不要重跑。
+读取结束记录中的`next_condition`或`next_offset`，只读续页，例如已打印前4条件而提示next_condition=4：
+
+```bash
+cd /home/bty/dev_fbthrift
+LAB_P_ROOT=$(cat .fbthrift-lab-results/latest-urma-p-root.txt)
+python3 -B tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_P_ROOT/control" --start-condition 4
+```
+
+实际游标以本次输出为准；热点续页用`--profile-offset`。输出目录已存在时拒绝重跑，不自动覆盖/续跑未知半成品。
+所有phase的`performance_acceptance`保持待审阅；阶段完成、局部收益或本地测试通过均不直接改成首版验收通过。
+
 <a id="o-baseline-v1"></a>
-## O. 当前操作：基线校验与三次SEND定点诊断
+## O. 独立SDK调查：三次SEND定点诊断
 
 [RPC v1](baselines/fbthrift-urma-rpc-v1.json)已包含L完整48次、合同、制品、窗口、范围与同批TCP比较，
 K调优与SDK N参考独立保存。它是6dec制品的已测参考，不是最新源码的性能验收。
-三次SDK诊断用于解释小包原语波动，不阻挡使用RPC v1。没有新RPC负载、编译或部署需求。
+三次SDK诊断只解释小包原语波动；该步骤自身无需RPC重建。首版性能收敛仍须执行上面的P流程，
+不能把历史归档校验或O完成当作整个目标完成。
 
 以下在server1执行；仅准备阶段更新工具，采集阶段使用已有SDK和相同参数。
 如果当前不安排SDK诊断，只执行`python3 -B tools/fbthrift-lab/baseline_v1.py --check`即可离线校验。
@@ -70,7 +210,7 @@ post16/signal16与默认order。没有固定单核或新批量参数，也不启
 
 后续按结果分流：CPU调度等待或实际落核明显不同，则只验证该因素；字段缺失则修复该字段；
 CPU证据不能解释差异时，再选一个低/高吞吐条件补设备侧或post/CQ证据，不连续盲跑完整矩阵。
-RPC前沿方向可同时以v1作为版本化参考，真正评估新实现时另做同版单变量对照。
+原始参考可以复算；当前优先完成主要性能差距的收敛，不能以进入前沿研究代替首版验收。
 
 <a id="n-next"></a>
 <a id="n-readout"></a>

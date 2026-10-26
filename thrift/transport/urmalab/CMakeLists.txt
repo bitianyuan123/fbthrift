@@ -1,6 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.24)
-project(fbthrift_urmalab VERSION 0.1.0 LANGUAGES CXX)
+project(fbthrift_urmalab VERSION 0.2.0 LANGUAGES CXX)
+set(URMALAB_ABI_GENERATION 2)
 option(URMALAB_NATIVE "Build the real liburma provider (dlopen runtime)" OFF)
 option(URMALAB_FOLLY "Build the Folly AsyncTransport adapter" OFF)
 option(URMALAB_TESTS "Build deterministic state-machine tests" ON)
@@ -50,11 +51,15 @@ if(URMALAB_INSTALL)
   include(CMakePackageConfigHelpers)
   set(urmalab_install_targets fbthrift_urmalab_core)
   set_target_properties(fbthrift_urmalab_core PROPERTIES
-    EXPORT_NAME core OUTPUT_NAME urmalab_core POSITION_INDEPENDENT_CODE ON)
+    EXPORT_NAME core OUTPUT_NAME urmalab_core_v${URMALAB_ABI_GENERATION}
+    VERSION ${PROJECT_VERSION} SOVERSION ${URMALAB_ABI_GENERATION}
+    POSITION_INDEPENDENT_CODE ON)
   if(URMALAB_NATIVE)
     list(APPEND urmalab_install_targets fbthrift_urmalab_native)
     set_target_properties(fbthrift_urmalab_native PROPERTIES
-      EXPORT_NAME native OUTPUT_NAME urmalab_native POSITION_INDEPENDENT_CODE ON)
+      EXPORT_NAME native OUTPUT_NAME urmalab_native_v${URMALAB_ABI_GENERATION}
+      VERSION ${PROJECT_VERSION} SOVERSION ${URMALAB_ABI_GENERATION}
+      POSITION_INDEPENDENT_CODE ON)
     install(FILES NativeProvider.h DESTINATION ${CMAKE_INSTALL_INCLUDEDIR}/urmalab)
   endif()
   install(TARGETS ${urmalab_install_targets} EXPORT UrmaLabTargets

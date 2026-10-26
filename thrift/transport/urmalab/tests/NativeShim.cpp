@@ -41,6 +41,7 @@ int32_t registerErrno = 0, cleanupErrno = 0;
 uint32_t extensionAt = 0, extensionFlags = 0, extensionLength = 0;
 uint64_t maxMessage = 65536;
 uint32_t maxRead = 268435456, maxWrite = 268435456;
+uint32_t maxSge = 2, createdSge = 2;
 urma_jfc_t* notificationJfc = nullptr;
 uint32_t pendingNotifications = 0;
 uint32_t notificationBatchLimit = UINT32_MAX;
@@ -83,7 +84,7 @@ bool within(const urma_sge_t& sge, urma_target_seg_t* target) {
                sge.len <= target->seg.len - (sge.addr - base));
 }
 uint64_t validateSg(const urma_sg_t& sg, urma_context_t* context, bool remote) {
-  if (!check(sg.sge && sg.num_sge > 0 && sg.num_sge <= 2))
+  if (!check(sg.sge && sg.num_sge > 0 && sg.num_sge <= maxSge))
     return 0;
   uint64_t bytes = 0;
   for (uint32_t i = 0; i < sg.num_sge; ++i) {
@@ -131,6 +132,7 @@ void urmalab_shim_reset() {
   registerErrno = cleanupErrno = 0;
   extensionAt = extensionFlags = extensionLength = 0;
   maxMessage = 65536;
+  maxSge = createdSge = 2;
   maxRead = maxWrite = 268435456;
   notificationJfc = nullptr; pendingNotifications = 0;
   notificationBatchLimit = UINT32_MAX;
@@ -145,6 +147,11 @@ void urmalab_shim_expect(
   expectedCount = count;
   expectedSignal = signal_mask;
   expectedFence = fence;
+}
+void urmalab_shim_sge_limits(uint32_t device_limit, uint32_t created_limit) {
+  std::lock_guard guard(mutex);
+  maxSge = device_limit;
+  createdSge = created_limit;
 }
 uint64_t urmalab_shim_stat(uint32_t key) {
   std::lock_guard guard(mutex);
@@ -237,7 +244,7 @@ urma_status_t urma_query_device(urma_device_t* dev, urma_device_attr_t* attr) {
   c.max_write_size = maxWrite;
   c.max_jfs_depth = c.max_jfr_depth = 8192;
   c.max_jfc_depth = 16384;
-  c.max_jfs_sge = 2;
+  c.max_jfs_sge = maxSge;
   c.max_jfr_sge = c.max_jfs_rsge = 1;
   c.rc_order_cap.bs.ol = 1;
   c.rc_tp_cap.bs.ctp = c.rc_tp_cap.bs.rtp = 1;
@@ -346,11 +353,14 @@ urma_status_t urma_delete_jfr(urma_jfr_t* j) {
 urma_jetty_t* urma_create_jetty(urma_context_t* c, urma_jetty_cfg_t* config) {
   std::lock_guard guard(mutex);
   ++stats[SHIM_JETTY_CREATE_CALLS];
-  if (!check(c && config && config->shared.jfr && config->jfs_cfg.max_sge == 2))
+  if (!check(c && config && config->shared.jfr &&
+             config->jfs_cfg.max_sge >= 2 && config->jfs_cfg.max_sge <= maxSge))
     return nullptr;
   auto* j = create<urma_jetty_t>();
   j->urma_ctx = c;
   j->jetty_cfg = *config;
+  j->jetty_cfg.jfs_cfg.max_sge = std::min<uint32_t>(config->jfs_cfg.max_sge, createdSge);
+  stats[SHIM_LAST_JFS_MAX_SGE] = j->jetty_cfg.jfs_cfg.max_sge;
   j->jetty_id = {c->eid, c->uasid, nextId++};
   for (auto*& entry : jetties) if (!entry) { entry = j; return j; }
   check(false);
@@ -549,6 +559,7 @@ urma_status_t urma_post_jetty_send_wr(
       check(wr->flag.bs.fence == expectedFence);
     }
     if (wr->opcode == URMA_OPC_SEND) {
+      check(wr->send.src.num_sge <= j->jetty_cfg.jfs_cfg.max_sge);
       validateSg(wr->send.src, j->urma_ctx, false);
       stats[SHIM_LAST_SRC_COUNT] = wr->send.src.num_sge;
       stats[SHIM_LAST_DST_COUNT] = 0;

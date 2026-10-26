@@ -1,0 +1,24 @@
+Start testing: Oct 26 15:39 CST
+----------------------------------------------------------
+1/1 Testing: installed_core_gather_contract
+1/1 Test: installed_core_gather_contract
+Command: "/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/installed-core-tests-build/installed_core_contract"
+Directory: /root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/installed-core-tests-build
+"installed_core_gather_contract" start time: Oct 26 15:39 CST
+Output:
+----------------------------------------------------------
+{"event":"fake_callback_batch","callback_batch_writes":false,"ready_read_callbacks":8,"post_calls":8,"send_wrs":8,"signaled_wrs":8,"send_cqes":8,"callback_batched_writes":0}
+{"event":"fake_callback_batch","callback_batch_writes":true,"ready_read_callbacks":8,"post_calls":1,"send_wrs":8,"signaled_wrs":1,"send_cqes":1,"callback_batched_writes":8}
+RX index visits mode=0 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=1 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=2 slots=64/4096: 256/256 for 64 writes
+62 core scenarios passed (deterministic fake; not URMA hardware validation)
+<end of output>
+Test time =   0.11 sec
+----------------------------------------------------------
+Test Passed.
+"installed_core_gather_contract" end time: Oct 26 15:39 CST
+"installed_core_gather_contract" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Oct 26 15:39 CST

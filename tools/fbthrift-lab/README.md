@@ -2,13 +2,17 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-1421补打印已齐，RPC v1固定L48次及其制品/负载合同。
-[当前19.O](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#o-baseline-v1)
-只做离线校验并选做SDK SEND64三次资源诊断，不重建RPC、不重跑N或全景。
-SDK相同配置吞吐仍波动10.71倍；TCP定点热点已足够判断TX池未改善主要内核收发成本。
+当前按[19.P](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#p-convergence)
+构建新制品，通过31项双机功能检查，再做30次小包TCP/URMA控制对照。
+L48次是历史制品及负载合同的参考归档，不能代替首版性能验收。SDK SEND64三次资源诊断是独立调查，
+不阻塞RPC控制实验。P保留实际CPU、时延、错误和URMA机制计数，不自动宣布性能问题已收敛。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
+| `convergence_workflow.py CONTROL_PLAN --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 验证31项标准功能覆盖/原件/analysis/制品；64B两工作点×TCP/timer/fixed/shared/busy五策略×3次交错重复 | 默认仅准备；`--execute`运行30对，新进程启动前核验两端可执行文件SHA |
+| 同一工具`--phase gather --reference-control CONTROL --arm shared --output NEW_DIR` | 独立gather=1/8候选；先4次字节校验，再两工作点×两策略×3次control | `--execute`运行16对；功能失败不启动后续control，无复制回退 |
+| 同一工具`--phase app`或`--phase perf-record --reference-control CONTROL --point multi --arm tcp --arm shared --output NEW_DIR` | 明确一个工作点、两个已有策略；app本机同请求阶段及覆盖，record热点/线程及省略量 | `--execute`只运行2对；不自动追加其他采集层 |
+| 同一工具`--print-existing WORKFLOW --start-condition N` | 只读打印已存结果，完整条件块分页；record另有`--profile-offset N` | 否；默认指标最多两页、每页64KiB；record热点另最多两页、每页64KiB |
 | `baseline_v1.py --check` | 离线复算L48次，核验原件/负载/制品并比较冻结JSON；`--write`显式重新生成 | 否 |
 | `saved_supplement.py WORKFLOW` | 原workflow中54池实验的数值、首control双端IRQ原因；终端输出，原件不改 | 否 |
 | `focused_workflow.py WORKFLOW --print-existing --layers perf-record` | 选定hotpath/large/iobuf条件，展开已存Top符号、标明省略 | 否 |
@@ -23,6 +27,20 @@ SDK相同配置吞吐仍波动10.71倍；TCP定点热点已足够判断TX池未�
 | 同一工具加`--suite perf-record` | 显式选择采样运行的业务读数；profile配置参与分组 | 否；默认control不变，两者不混算 |
 | `campaign_terminal_analysis.py EXEC_LOG PRINT_LOG --output NEW_JSON` | 从回传终端文本重建覆盖/性能/热点证据，原输入只读 | 否 |
 | [`syscall_focus.py PID`](syscall_focus.md) | 指定诊断进程身份、SDK日志变量白名单、fd/socket；加`--capture`采10秒sendto栈 | 不启动/停止目标；仅显式capture启动BPF |
+
+P控制对照要求源计划2秒预热、15秒测量、5秒排空上限，沿用线程、绑核、NUMA和环境。
+control30、gather16、app/record2的名义预热+测量时间分别为510、206.8、34秒，
+不含构建、31项功能检查、建链、排空、元数据、解码、分析和打印。
+每phase的runner+analysis默认墙钟预算7200秒（可设30–14400秒），
+超时对本次拥有的runner发中断并给30秒清理；清理不确定时报告`possibly_active`。
+构建与打印不在该预算内。原始长日志留在新目录，终端每15秒给进度；失败最多打印两段各4096字节的日志尾部。
+
+`capture_status`表示采集，`reporting_status`表示当前打印是否完整，两者独立；
+`performance_acceptance`始终待审阅。超出页数返回2并保留`next_condition`/`next_offset`，
+按游标只读续页，不能因打印未全重跑负载。每次打印保留实际二进制SHA、工作负载、每轮指标与失败信息。
+URMA成功批量使用`accepted_batch_wrs/accepted_batch_posts`，Part与post直方图按端、按连接生命周期求和；
+旧制品缺字段不能当零。gather配置与实际`gathered_send_wrs/parts/bytes`分别输出，没有命中不能声称收益。
+app仅汇总本机同样本阶段，另给保留/缺失/无序/丢弃计数；不把独立observer或跨主机时间戳拼成网络时延。
 
 `focused`默认hotpath12条件：64B/C1/K1、64B/C64/K4、64KiB/C4/K1 × 四传输。
 `--group hotpath --group large --layers diagnostic-control --repeats 3 --print-section baseline`

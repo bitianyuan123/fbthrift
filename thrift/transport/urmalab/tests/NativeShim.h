@@ -59,6 +59,7 @@ enum UrmalabShimStat {
   SHIM_LAST_WAIT_CAPACITY,
   SHIM_ACKED_EVENTS,
   SHIM_LIVE_OBJECTS,
+  SHIM_LAST_JFS_MAX_SGE,
   SHIM_STAT_COUNT
 };
 enum UrmalabShimRetireFault {
@@ -83,6 +84,7 @@ void urmalab_shim_fail_after(int32_t prefix);
 void urmalab_shim_fail_moderation(int32_t enabled);
 void urmalab_shim_limits(
     uint64_t max_msg, uint32_t max_read, uint32_t max_write);
+void urmalab_shim_sge_limits(uint32_t device_limit, uint32_t created_limit);
 // Inject one SDK async record for a created Jetty; jetty_id identifies its
 // context even for a context-wide event. No completion or DMA is generated.
 int32_t urmalab_shim_emit_async(uint32_t event_type, uint32_t jetty_id);

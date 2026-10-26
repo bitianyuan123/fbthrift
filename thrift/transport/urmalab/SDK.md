@@ -1,8 +1,14 @@
-# UrmaLab core/native SDK 0.1.0
+# UrmaLab core/native SDK 0.2.0
 
 Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，保留
 `apache::thrift::urmalab` 命名空间以兼容现有代码；core/native 没有 Thrift、Folly 或 Redis 链接依赖。
 当前交付是 C++ 接口原型，要求匹配编译器/标准库 ABI；不承诺跨版本二进制兼容、C ABI 或与 Redis 线上协议互通。
+
+本次`Config`、`WorkRequest`、`Counters`布局变化，包升级为0.2.0，ABI代号2。
+安装库改用`liburmalab_core_v2`和`liburmalab_native_v2`名称，共享库SONAME后缀`.so.2`；
+不提供旧`liburmalab_core.so`/`liburmalab_native.so`别名。旧0.1.0的CMake EXACT请求明确失败，
+旧无版本动态依赖也不会误绑定新库。所有消费者须使用本版本头文件重新编译；
+导出目标仍为`UrmaLab::core/native`，业务不应硬编码库文件名。
 
 2026-10-26：`Config::callbackBatchWrites`当前默认false；显式true可开启。在一次已poll CQ前缀触发的同步完成/接收回调内，
 `write`先排入有序队列，回调范围结束立即pump；独立write、递归progress和peer FIN前需要的flush仍即时推进。
@@ -10,6 +16,61 @@ Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，�
 `Counters::callbackBatchedWrites`记录被合并即时pump的写次数，不能代替实际WR/post。
 1200 RPC对照未命中该范围，默认已恢复false；初次84c交付曾默认true。
 初次增加字段时Config/Counters内存布局改变，安装库与C++消费者必须同时重新编译，0.1.0不提供跨提交ABI保证。
+
+### 批量来源的计数
+
+Rocket的异步`writeChain`在client的`FlushManager`和server的`WriteBatcher`合链之后调用；
+一条chain可能包含多个RPC的注册Part。Core一次`write`会立即按`batchSize`提交这些Part，
+不需要再等待一个轮次或批满；同步CQ回调合批不覆盖这一调用位置。
+
+`Counters`增加以下连接生命周期计数，输出时固定大小，不采集逐请求日志：
+
+- `acceptedWriteOperations`、`acceptedWriteParts`和`writePartsHistogram`：进入Core的有效写及Part数量；
+  拒绝写不计数。一条write不是一条RPC，Part也不是WR；大Part可拆成多个SEND WR。
+- `acceptedBatchPosts`、`acceptedBatchWrs`和`acceptedPostWrsHistogram`：provider明确接受整批后的次数和WR数。
+  `attemptedBatchWrs`包含重试，`unpostedBatchPosts`和`uncertainBatchPosts`单独记录失败类型；
+  不确定提交即便有一部分实际进入设备，也不能记为明确成功。
+- 两个直方图均为七桶，上界`1,2,4,8,16,32,overflow`。计数包括预热和排空；
+  成功post计数包括WRITE/READ的批内控制WR，排除SEND独立FIN，不等于业务窗操作数。
+
+实际成功批量应使用`acceptedBatchWrs / acceptedBatchPosts`；旧`sendWrs / postCalls`还混入
+Unposted重试及SEND独立FIN。先用输入Part分布区分上游交付的小chain与传输拆批，再决定优化，
+不能仅凭平均值低于`batchSize`认定发生了适配器缺陷。此变更增加`Counters`字段，库和消费者须一起重编译。
+
+### 同一写操作内的多源 SEND
+
+`Config::sendGatherParts`默认1；显式2–12开启多源SEND。benchmark对应
+`--urma_send_gather_parts=N`。只取本次`Core::write`已经交付的连续注册Part，
+每WR仍有一个24字节流头，后接至多N个payload SGE，总payload不超过
+`min(sendChunkBytes, slotBytes)`；默认CTP最多4072字节。不跨写操作、不跨连接，
+不等待新Part或批满，不复制payload，不新增协议消息。WRITE_IMM/READ必须保持N=1。
+
+```cpp
+// Owner线程；所有descriptor在冷构造期预备。
+for (auto& already_ready_operation : submissions) {
+  frame = gather_consecutive_parts(already_ready_operation,
+      /*parts=*/N, /*bytes=*/min(sendChunkBytes, slotBytes));
+  post(header(frame.offset, frame.bytes), frame.registered_spans);
+  // Completion: 同一个Flight的每个Part累计自己的completedBytes。
+  // Unposted: 按Flight保存的Part/bytes逐项回滚postedBytes。
+  // Uncertain: 整批失败，不重放；源Lease保留至安全退役。
+}
+```
+
+Native需要JFS的设备上限和创建Jetty后实际上限均达到`1+N`；JFR仍为1，
+不与独立perftest的收发SGE参数耦合。不支持时建链失败，无隐式复制或降级；
+diagnostic包含`send_gather_parts`、`advertised_max_send_sge`和`actual_jetty_send_sge`。
+接收端线格式、片段顺序和单连续RX缓冲保持兼容，无需额外SG描述交换。
+
+`gatheredSendWrs/Parts/Bytes`只记录明确接受且合并至少两个Part的SEND；单Part没有假命中。
+这些统计不能直接换算RPC：一个Part可跨多帧，Rocket一条chain可包含多个请求。
+效果要同时比较实际WR、post、CQE、CPU/RPC、QPS及尾延迟；SG减少WR时WR/post也可能下降，
+不能把较低WR/post本身当回退。聚合帧的RX Lease可能被其中多个请求共同持有，仍按最后引用归还。
+本地fake/shim验证的是字节、寿命和SDK参数合同，目标CPU/NIC收益与同制品非回退尚待验收。
+
+启用时额外冷分配`txSlots * N`个`(Part*, bytes)`完成映射；默认1不分配该表。
+`WorkRequest`最多13个span，Native使用固定扁平SGE scratch，只初始化有效前缀，热路径不申请描述符。
+`Config`、`Counters`、`WorkRequest`布局均已变化，所有库及C++消费者必须一起重新编译。
 
 ## 离线构建与安装
 
@@ -31,7 +92,7 @@ native 增加 `-DURMALAB_NATIVE=ON -DURMA_INCLUDE_DIR=/path/to/deployed-sdk/incl
 ## 消费者只依赖安装目录
 
 ```cmake
-find_package(UrmaLab 0.1.0 EXACT CONFIG REQUIRED COMPONENTS core native)
+find_package(UrmaLab 0.2.0 EXACT CONFIG REQUIRED COMPONENTS core native)
 target_link_libraries(my_app PRIVATE UrmaLab::native) # 传递依赖 core、Threads 和 dl
 ```
 
@@ -59,7 +120,7 @@ Redis 是 C 的 ConnectionType/ae 接口，后续接本 SDK 需要 C ABI wrapper
 ## 产物与验收范围
 
 - `include/urmalab/`：core/pool/policy 与可选 native 头。
-- `lib*/liburmalab_core.{a,so}`、可选 `liburmalab_native.{a,so}`。
+- `lib*/liburmalab_core_v2.a`或`liburmalab_core_v2.so.0.2.0`（SONAME `.so.2`），可选native同规则。
 - `lib*/cmake/UrmaLab/`：可迁移安装目录的 CMake package/targets。
 - `share/urmalab/`：本文、Apache-2.0 license、外部消费者例子。
 - 源码归档、制品归档及 SHA256/构建配置；并非独立仓库发布或稳定 ABI 版本。

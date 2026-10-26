@@ -1,0 +1,125 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "local_software_passed_target_validation_pending",
+  "target_hardware_tested": false,
+  "target_performance_benefit_claimed": false,
+  "candidate": {
+    "flag": "urma_send_gather_parts",
+    "default": 1,
+    "range": [
+      1,
+      12
+    ],
+    "transport": "SEND",
+    "scope": "already-ready consecutive registered Parts within one Core write operation",
+    "wire_format_changed": false,
+    "additional_wait_copy_roundtrip": false
+  },
+  "verification": {
+    "release_core_targets": 5,
+    "debug_native_targets": 7,
+    "asan_ubsan_native_targets": 7,
+    "core_named_scenarios": 62,
+    "folly_async_transport_scenarios": 29,
+    "asan_environment": "LD_PRELOAD=/lib/x86_64-linux-gnu/libasan.so.8 ASAN_OPTIONS=detect_leaks=1; existing system preload retained",
+    "mechanism": "Eight ready registered 7-byte Parts: 8 SEND WRs at default1 vs1 gathered WR; one-Part write still submits immediately. Fake mechanism assertions only."
+  },
+  "coverage": [
+    "write/Part distribution and accepted/unposted/uncertain post counters",
+    "same-chain asynchronous registered IOBuf write under strict zero-copy",
+    "single ready Part immediate progress",
+    "mixed lengths split across frame and multiple Flights",
+    "reverse CQ order and selective completion prefix",
+    "earlier accepted batch followed by Unposted batch",
+    "Unposted rollback without loss/duplication",
+    "partial uncertain batch retains every source until retirement",
+    "close before completion retains all sources",
+    "12 source Parts and peer FIN before local CQE",
+    "100 completion-reentrant writes and source reuse",
+    "invalid gather/mode configuration",
+    "Native JFS capability13 and createdJetty downgrade12 rejection; JFR remains1",
+    "Native13-SGE source bounds and partial-post failure"
+  ],
+  "source_sha256": {
+    "thrift/transport/urmalab/Core.h": "fc08072f043c73d88f699266efbaf0030342688001bea4a1e79a9c24b916826f",
+    "thrift/transport/urmalab/Core.cpp": "b22d63faf4fd2d3ab1be6fe76e207ba4f2aeb98cd4a9975d3b3a02377c88e7de",
+    "thrift/transport/urmalab/NativeProvider.cpp": "188df6d74a9b2a89cd6a8073b93666f8e607e0d0dd313c8b266e84bc3f22f0a5",
+    "thrift/transport/urmalab/tests/CoreTest.cpp": "ada7c095d7f230fc4f5ea0b3fb14c79af46af8272bfd9367a7c526772c4e0b01",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "163f612374e32fd426f47259933bfc8d646009ae5df85a93603b47b35b52e079",
+    "thrift/transport/urmalab/tests/NativeShim.cpp": "73f726c8c4a58cd508628efada61881d8cde8e7957f9b7fd6296fea263ad3bbc",
+    "thrift/transport/urmalab/tests/NativeShim.h": "003d92fbfcf412b9421b68cb4707a4a55f076a5eb43364fae7dd0aedf48d070d",
+    "thrift/transport/urmalab/tests/NativeLoadTest.cpp": "f4ed091f4e48883f55ae3b4ee1f8044017fe421a3c31327c35c1dae91dbaa715",
+    "thrift/transport/urmalab/SDK.md": "28db9d89da4fd77831ef345d141512d3c6348e4f7d74f170fda9bab22cc398d7",
+    "thrift/benchmark/transport_lab/TransportConfig.h": "b741922015ff44b317f6a18d0c58490fef2d0bd21a8e1104592ae5baa83b08cb",
+    "thrift/benchmark/transport_lab/UrmaMetrics.h": "3fbeb23de7bf0d99e462d25c538024cc71b50add8b44d9fb809136acece0977c",
+    "thrift/transport/urmalab/CMakeLists.txt": "237664c43e904ed9de7f5204f4b4d89d03aa1c5a32a624583f41b5ee9c1eb8ad",
+    "thrift/transport/urmalab/examples/consumer/CMakeLists.txt": "e82d0a2f437f8861872c0074d258596d4fad92c005df28fc998aac33e38be537",
+    "thrift/transport/urmalab/examples/stream_consumer/CMakeLists.txt": "86ae0e60c13e261866cc9a52843abce7d856777e660c53f0d6e35bafefed3c96",
+    "tools/urma-package/package.py": "1b9fb217ead9a4fe0d3a545f16fba176d51b88bdc215585a61a55f9e4cb8cd88",
+    "tools/urma-package/README.md": "0a0d6299e9bb3c7c4c5ee2fe536ac17a3458ef91eba5b4b2e314796e3520a957"
+  },
+  "log_sha256": {
+    "release-ctest.txt": "ffdd7f51abacbd1d201dc312b3ecede3f140cfdc54c36e634eb86c9d68f02735",
+    "native-debug-ctest.txt": "4c9a5e0d39350d0672a243d2b06563d2b87f92d548b6de9fb904934d27b8c26a",
+    "native-sanitize-ctest.txt": "423aeab1cb5e22625200347dd6eb701e164804d39494ac8952c02ed3196d0ef6",
+    "async-transport-test.txt": "c0cab280d7573175c4743db4a31bdab77773d0753d9691b3c26ed16f74ea610d",
+    "sdk-package-manifest.json": "7db463ba10684896bf74aaddc72308dcdb8dc4c85383cfbae84d466919c4ab83",
+    "sdk-ctest.txt": "f34ebd42fa11a8b278e2cf48cfba778e516269fa373782e4b00395856e783070",
+    "sdk-consumer-ctest.txt": "070bf09a98d0d668d78b5f571ec3378aca5f2bd65b5d8f14e3f02d06a864efc8",
+    "sdk-stream-consumer-ctest.txt": "22c495e6607a167509a4eeead4f7c7f9cd9af6ad59c2491a4bcabba7fd6a87c5",
+    "sdk-embedded-consumer-ctest.txt": "437ba6eb06dfc4d62c3c87fb65e3b315b912a06095623cc59f24fbe8d617bf83",
+    "sdk-legacy-rejected.txt": "b04bd2907f69f3aa7614a2d460daee830e73b1fb269546d9b4ea5b1c7961dc26",
+    "sdk-core-elf-dynamic.txt": "9af09ff282fe29dd5a311fd4c6c374618f45fc6f9424501e92a1cb7c5ada945f",
+    "sdk-native-elf-dynamic.txt": "8c9c2109fea5fe606f7e75a4b5e804fdb9b3a77f6ddd884beba73300fb79b8fc",
+    "sdk-consumer-elf-dynamic.txt": "19c101fb46970fd0d9c8dbb1241e0c0d6ffb6b5688691977a51423f2986f931e",
+    "sdk-installed-core-scenarios.txt": "dc1dd6ec0047f5204be02dc33377e62cd6c5481ed6b45d13a11cd89813d500ff",
+    "sdk-installed-core-CMakeLists.txt": "45f2654713761f1ae1e6be316a1f4e677ff6cd0550c4470968849c7902285c26",
+    "sdk-installed-core-elf-dynamic.txt": "39ce4a3f896c03989785c54c872fb012fa21f943508bcbc599a12768538aafe5"
+  },
+  "sdk_package": {
+    "version": "0.2.0",
+    "cxx_abi_generation": 2,
+    "status": "local_build_tests_and_relocated_consumer_passed",
+    "native": true,
+    "library_type": "shared",
+    "source_worktree_dirty": true,
+    "source_hashes_verified": 29,
+    "abi_checks": {
+      "generation": 2,
+      "legacy_exact_0_1_0_rejected": true,
+      "old_unversioned_basenames_absent": true,
+      "shared_elf": {
+        "core": {
+          "soname": "liburmalab_core_v2.so.2"
+        },
+        "native": {
+          "soname": "liburmalab_native_v2.so.2"
+        },
+        "consumer": {
+          "core_needed": "liburmalab_core_v2.so.2"
+        },
+        "stream-consumer": {
+          "core_needed": "liburmalab_core_v2.so.2"
+        }
+      }
+    },
+    "relocated_external_core_scenarios": 62,
+    "relocated_external_core_link": "liburmalab_core_v2.so.2",
+    "embedding_install_off_preserves_internal_library_name": "libfbthrift_urmalab_core.a",
+    "static_packaging_retested": false,
+    "target_hardware_tested": false,
+    "archives": [
+      {
+        "file": "/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/urmalab-source.tar.gz",
+        "sha256": "a0da06c537f0767b6044a7c540237005f324b278bb51d7dba40f6e3527b23ba0",
+        "bytes": 114125
+      },
+      {
+        "file": "/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/urmalab-sdk.tar.gz",
+        "sha256": "dfe7f0f92b3ed768d998804df2f243c6545dcfc9b2e8e54e4012fef38eabe0b0",
+        "bytes": 924619
+      }
+    ]
+  }
+}

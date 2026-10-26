@@ -8,6 +8,13 @@
     "purpose": {"type": "string"},
     "expected_transport": {"type": "string", "description": "tcp, urma, or a variable template; verify observed server and client transports"},
     "variables": {"type": "object"},
+    "binary_requirements": {
+      "type": "object", "required": ["server", "client"], "additionalProperties": false,
+      "properties": {
+        "server": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}},
+        "client": {"type": "object", "minProperties": 1, "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}}
+      }
+    },
     "cases": {"type": "array", "minItems": 1, "items": {"type": "object"}},
     "matrix": {
       "type": "object",

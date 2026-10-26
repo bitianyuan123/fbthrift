@@ -1662,11 +1662,16 @@ void callbackBatchUnpostedRetriesAndUncertainDoesNotReplay() {
     pair.right.progress();
     REQUIRE(echo.submitted == 3 && pair.right.counters().callbackBatchedWrites == 3);
     REQUIRE(pair.right.counters().postCalls == 1);
+    REQUIRE(pair.right.counters().attemptedBatchWrs == 3);
+    REQUIRE(pair.right.counters().acceptedBatchPosts == 0);
+    REQUIRE(pair.right.counters().acceptedBatchWrs == 0);
     REQUIRE(pair.right.snapshotCounters().txHeldSlots == 3);
     if (uncertain) {
       REQUIRE(pair.right.state() == State::Failed);
       REQUIRE(echo.errors == 1 && echo.lastError == Status::ProviderError);
       REQUIRE(pair.right.counters().uncertainPosts == 1);
+      REQUIRE(pair.right.counters().uncertainBatchPosts == 1);
+      REQUIRE(pair.right.counters().unpostedBatchPosts == 0);
       for (unsigned i = 0; i < 3; ++i)
         REQUIRE(echo.writes[i].called == 1 && echo.writes[i].result.status == Status::ProviderError);
       pair.right.progress();
@@ -1682,11 +1687,285 @@ void callbackBatchUnpostedRetriesAndUncertainDoesNotReplay() {
       pair.left.progress();
       REQUIRE(response == "abc" && echo.errors == 0);
       REQUIRE(pair.right.counters().postCalls == 2 && pair.right.counters().sendWrs == 3);
+      REQUIRE(pair.right.counters().attemptedBatchWrs == 6);
+      REQUIRE(pair.right.counters().acceptedBatchPosts == 1);
+      REQUIRE(pair.right.counters().acceptedBatchWrs == 3);
+      REQUIRE(pair.right.counters().acceptedPostWrsHistogram[2] == 1);
+      REQUIRE(pair.right.counters().unpostedBatchPosts == 1);
+      REQUIRE(pair.right.counters().uncertainBatchPosts == 0);
       REQUIRE(pair.right.counters().signaledWrs == 1);
       for (unsigned i = 0; i < 3; ++i)
         REQUIRE(echo.writes[i].called == 1 && echo.writes[i].result.status == Status::Ok);
     }
     for (auto& request : requests) REQUIRE(request.called == 1);
+  }
+}
+
+void batchCountersSeparateInputFragmentationAndFin() {
+  Config config{64, 128, 128, 64};
+  config.batchSize = config.signalEvery = 16;
+  config.sendChunkBytes = 64;
+  Pair pair(config);
+  std::string received;
+  pair.right.setReadCallback(readString, noError, &received);
+  const size_t sizes[]{1, 2, 3, 5, 9, 17, 33};
+  for (auto count : sizes) {
+    std::vector<Lease> parts(count);
+    Result result;
+    for (auto& part : parts) {
+      part = pair.left.acquireTx();
+      REQUIRE(part && part.resize(1));
+      part.mutableData()[0] = std::byte{'x'};
+    }
+    REQUIRE(pair.left.write(parts.data(), parts.size(), written, &result) == Status::Ok);
+    pair.left.progress();
+    pair.right.progress();
+    REQUIRE(result.called == 1 && result.result.status == Status::Ok);
+  }
+  REQUIRE(received == std::string(70, 'x'));
+  const auto input = pair.left.counters();
+  REQUIRE(input.acceptedWriteOperations == 7 && input.acceptedWriteParts == 70);
+  REQUIRE((input.writePartsHistogram == std::array<uint64_t, 7>{1, 1, 1, 1, 1, 1, 1}));
+  REQUIRE(input.acceptedBatchPosts == 10 && input.acceptedBatchWrs == 70);
+  REQUIRE((input.acceptedPostWrsHistogram == std::array<uint64_t, 7>{3, 1, 1, 1, 4, 0, 0}));
+  auto part = pair.left.acquireTx();
+  REQUIRE(part && part.resize(128));
+  std::memset(part.mutableData(), 'y', 128);
+  Result fragmented;
+  REQUIRE(pair.left.write(&part, 1, written, &fragmented) == Status::Ok);
+  pair.left.progress();
+  pair.right.progress();
+  REQUIRE(fragmented.called == 1 && fragmented.result.status == Status::Ok);
+  REQUIRE(received == std::string(70, 'x') + std::string(128, 'y'));
+  REQUIRE(pair.left.counters().acceptedWriteOperations == 8);
+  REQUIRE(pair.left.counters().acceptedWriteParts == 71);
+  REQUIRE(pair.left.counters().acceptedBatchWrs == 72);
+  REQUIRE(pair.left.counters().writePartsHistogram[0] == 2);
+  REQUIRE(pair.left.counters().acceptedPostWrsHistogram[1] == 2);
+  Result invalid;
+  REQUIRE(pair.left.write(nullptr, 0, written, &invalid) == Status::Invalid);
+  REQUIRE(invalid.called == 1);
+  REQUIRE(pair.left.counters().acceptedWriteOperations == 8);
+  pair.left.drain();
+  pair.left.progress();
+  REQUIRE(pair.left.state() == State::Closed);
+  REQUIRE(pair.left.counters().sendWrs == 73);
+  REQUIRE(pair.left.counters().postCalls == 12);
+  REQUIRE(pair.left.counters().acceptedBatchPosts == 11);
+  REQUIRE(pair.left.counters().acceptedBatchWrs == 72);
+}
+
+Config sendGatherConfig(uint32_t gather) {
+  Config config{32, 32, 128, 32};
+  config.sendGatherParts = gather;
+  config.sendChunkBytes = 64;
+  return config;
+}
+std::vector<Lease> gatheredInput(Core& core, const std::vector<size_t>& sizes,
+                                 std::string& expected) {
+  std::vector<Lease> parts(sizes.size());
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    parts[i] = core.acquireTx();
+    REQUIRE(parts[i] && parts[i].resize(sizes[i]));
+    std::memset(parts[i].mutableData(), int('a' + i % 26), sizes[i]);
+    expected.append(sizes[i], char('a' + i % 26));
+  }
+  return parts;
+}
+void gatheredSendUsesReadyPartsWithoutWaitingOrCopy() {
+  for (uint32_t gather : {1u, 8u, 12u}) {
+    Pair pair(sendGatherConfig(gather));
+    Result result;
+    std::string expected, received;
+    pair.right.setReadCallback(readString, noError, &received);
+    auto parts = gatheredInput(pair.left, std::vector<size_t>(8, 7), expected);
+    REQUIRE(pair.left.write(parts.data(), parts.size(), written, &result) == Status::Ok);
+    auto counters = pair.left.counters();
+    REQUIRE(counters.acceptedWriteParts == 8 && counters.acceptedWriteOperations == 1);
+    REQUIRE(counters.sendWrs == (gather == 1 ? 8 : 1));
+    REQUIRE(counters.acceptedBatchPosts == 1 && counters.signaledWrs == 1);
+    REQUIRE(counters.gatheredSendWrs == (gather == 1 ? 0 : 1));
+    REQUIRE(counters.gatheredSendParts == (gather == 1 ? 0 : 8));
+    REQUIRE(counters.gatheredSendBytes == (gather == 1 ? 0 : 56));
+    REQUIRE(result.called == 0 && pair.left.snapshotCounters().txHeldSlots == 8);
+    pair.left.progress();
+    pair.right.progress();
+    REQUIRE(result.called == 1 && result.result.status == Status::Ok && received == expected);
+    REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+    REQUIRE(pair.left.counters().copiedTxBytes == 0 && pair.right.counters().copiedRxBytes == 0);
+    // A single ready Part goes out immediately even with room for 11 more.
+    Result single;
+    std::string extra;
+    auto one = gatheredInput(pair.left, {1}, extra);
+    REQUIRE(pair.left.write(one.data(), one.size(), written, &single) == Status::Ok);
+    REQUIRE(pair.left.counters().sendWrs == counters.sendWrs + 1);
+    pair.left.progress(); pair.right.progress();
+    REQUIRE(single.called == 1 && single.result.status == Status::Ok);
+    REQUIRE(received == expected + extra);
+  }
+}
+void gatheredSendRespectsPartByteLimitsAndReversedCompletions() {
+  auto config = sendGatherConfig(3);
+  config.batchSize = config.signalEvery = 2;
+  Pair pair(config);
+  Result result;
+  std::string expected, received;
+  pair.right.setReadCallback(readString, noError, &received);
+  pair.leftProvider->reverseCq = pair.rightProvider->reverseCq = true;
+  auto parts = gatheredInput(pair.left, {40, 40, 1, 1, 1, 70, 2}, expected);
+  REQUIRE(pair.left.write(parts.data(), parts.size(), written, &result) == Status::Ok);
+  REQUIRE(pair.left.counters().sendWrs == 4 && pair.left.counters().acceptedBatchPosts == 2);
+  REQUIRE(pair.left.counters().gatheredSendWrs == 4 && pair.left.counters().gatheredSendParts == 9);
+  pair.left.progress(1); // Last CQ arrives first; no early operation callback.
+  REQUIRE(result.called == 0 && pair.left.snapshotCounters().txHeldSlots == 7);
+  pair.left.progress(); pair.right.progress();
+  REQUIRE(result.called == 1 && result.result.status == Status::Ok && received == expected);
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+}
+void gatheredSendRollsBackUnpostedAndRetainsUncertainSources() {
+  for (bool uncertain : {false, true}) {
+    Pair pair(sendGatherConfig(3));
+    Result result;
+    std::string expected, received;
+    pair.right.setReadCallback(readString, noError, &received);
+    pair.leftProvider->blockSend = !uncertain;
+    pair.leftProvider->uncertainAfter = uncertain ? 1 : SIZE_MAX;
+    auto parts = gatheredInput(pair.left, std::vector<size_t>(12, 1), expected);
+    REQUIRE(pair.left.write(parts.data(), parts.size(), written, &result) == Status::Ok);
+    REQUIRE(pair.left.counters().attemptedBatchWrs == 4);
+    REQUIRE(pair.left.counters().acceptedBatchPosts == 0);
+    REQUIRE(pair.left.counters().gatheredSendWrs == 0);
+    REQUIRE(pair.left.snapshotCounters().txHeldSlots == 12);
+    if (uncertain) {
+      REQUIRE(pair.left.state() == State::Failed && result.called == 1);
+      REQUIRE(result.result.status == Status::ProviderError);
+      pair.left.progress(); pair.right.progress();
+      REQUIRE(pair.left.counters().postCalls == 1 && received == expected.substr(0, 3));
+      REQUIRE(pair.left.snapshotCounters().txHeldSlots == 12);
+      REQUIRE(pair.left.retire() && pair.left.snapshotCounters().txHeldSlots == 0);
+    } else {
+      REQUIRE(result.called == 0);
+      pair.leftProvider->blockSend = false;
+      pair.left.progress(); pair.right.progress();
+      REQUIRE(result.called == 1 && result.result.status == Status::Ok && received == expected);
+      REQUIRE(pair.left.counters().attemptedBatchWrs == 8);
+      REQUIRE(pair.left.counters().unpostedBatchPosts == 1);
+      REQUIRE(pair.left.counters().gatheredSendWrs == 4);
+      REQUIRE(pair.left.counters().gatheredSendParts == 12);
+      REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+    }
+  }
+}
+void gatheredSendCloseRetainsEverySourceUntilRetirement() {
+  Pair pair(sendGatherConfig(8));
+  Result result;
+  std::string expected;
+  auto parts = gatheredInput(pair.left, std::vector<size_t>(8, 1), expected);
+  REQUIRE(pair.left.write(parts.data(), parts.size(), written, &result) == Status::Ok);
+  REQUIRE(pair.left.counters().gatheredSendWrs == 1);
+  pair.left.close();
+  REQUIRE(result.called == 1 && result.result.status == Status::Cancelled);
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 8);
+  pair.left.progress();
+  REQUIRE(result.called == 1 && pair.left.counters().postCalls == 1);
+  REQUIRE(pair.left.retire());
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+}
+void gatheredSendCompletionReentryReusesAllSources() {
+  Pair pair(sendGatherConfig(8));
+  struct Context {
+    Core* core;
+    unsigned completed{0};
+    static void done(void* p, WriteResult result) noexcept {
+      auto& self = *static_cast<Context*>(p);
+      REQUIRE(result.status == Status::Ok && result.bytes == 3);
+      if (++self.completed == 100) return;
+      self.submit();
+    }
+    void submit() {
+      std::string ignored;
+      auto parts = gatheredInput(*core, {1, 1, 1}, ignored);
+      REQUIRE(core->write(parts.data(), parts.size(), done, this) == Status::Ok);
+    }
+  } context{&pair.left};
+  std::string received;
+  pair.right.setReadCallback(readString, noError, &received);
+  context.submit();
+  for (unsigned i = 0; i < 200 && context.completed < 100; ++i) {
+    pair.left.progress(1); pair.right.progress();
+  }
+  REQUIRE(context.completed == 100 && received.size() == 300);
+  REQUIRE(pair.left.counters().gatheredSendWrs == 100);
+  REQUIRE(pair.left.counters().gatheredSendParts == 300);
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+}
+void gatheredSendAcceptedPrefixSurvivesLaterUnpostedBatch() {
+  auto config = sendGatherConfig(3);
+  config.rxSlots = 2;
+  config.batchSize = config.signalEvery = 2;
+  Pair pair(config);
+  Result result;
+  std::string expected, received;
+  pair.right.setReadCallback(readString, noError, &received);
+  auto parts = gatheredInput(pair.left, {40, 40, 1, 1, 1, 70, 2}, expected);
+  REQUIRE(pair.left.write(parts.data(), parts.size(), written, &result) == Status::Ok);
+  REQUIRE(pair.left.counters().acceptedBatchWrs == 2);
+  REQUIRE(pair.left.counters().unpostedBatchPosts == 1);
+  pair.leftProvider->reverseCq = pair.rightProvider->reverseCq = true;
+  for (unsigned i = 0; i < 20 && result.called == 0; ++i) {
+    pair.right.progress(); pair.left.progress();
+  }
+  pair.right.progress();
+  REQUIRE(result.called == 1 && result.result.status == Status::Ok && received == expected);
+  REQUIRE(pair.left.counters().acceptedBatchWrs == 4);
+  REQUIRE(pair.left.counters().gatheredSendParts == 9);
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+}
+void gatheredSendPeerFinWaitsForEverySourceCompletion() {
+  Pair pair(sendGatherConfig(12));
+  SendCloseResult result;
+  std::string expected, received;
+  pair.left.setReadCallback(readString, noError, &received);
+  pair.right.setReadCallback([](void*, Lease&&) noexcept {},
+      [](void* ptr, Status status) noexcept {
+        auto& result = *static_cast<SendCloseResult*>(ptr);
+        ++result.errors;
+        result.error = status;
+        result.order += 'e';
+      }, &result);
+  auto parts = gatheredInput(pair.right, std::vector<size_t>(12, 1), expected);
+  REQUIRE(pair.right.write(parts.data(), parts.size(),
+      [](void* ptr, WriteResult status) noexcept {
+        auto& result = *static_cast<SendCloseResult*>(ptr);
+        written(&result.write, status);
+        result.order += 'w';
+      }, &result) == Status::Ok);
+  REQUIRE(pair.right.counters().gatheredSendWrs == 1);
+  REQUIRE(pair.right.counters().gatheredSendParts == 12);
+  pair.left.progress();
+  REQUIRE(received == expected);
+  receivePeerFinFirst(pair);
+  REQUIRE(result.write.called == 0 && result.errors == 0);
+  REQUIRE(pair.right.snapshotCounters().txHeldSlots == 12);
+  pair.right.progress();
+  REQUIRE(result.write.called == 1 && result.write.result.status == Status::Ok);
+  REQUIRE(result.errors == 1 && result.error == Status::Closed && result.order == "we");
+  REQUIRE(pair.right.snapshotCounters().txHeldSlots == 0);
+}
+void invalidGatherConfigurationFailsBeforeProviderPreparation() {
+  for (unsigned invalid : {0u, 13u, 100u}) {
+    bool rejected = false;
+    try { Core core(sendGatherConfig(invalid), std::make_unique<FakeProvider>()); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    REQUIRE(rejected);
+  }
+  for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+    bool rejected = false;
+    auto config = sendGatherConfig(2);
+    config.transferMode = mode;
+    try { Core core(config, std::make_unique<FakeProvider>()); }
+    catch (const std::invalid_argument&) { rejected = true; }
+    REQUIRE(rejected);
   }
 }
 void callbackBatchCloseCancelsExactlyOnceBeforePosting() {
@@ -1765,6 +2044,15 @@ int main(int argc, char** argv) {
   writeCompletionCallbacksShareCurrentBatch();
   nestedProgressFlushesCallbackWritesAndRestoresOuterBatch();
   callbackBatchUnpostedRetriesAndUncertainDoesNotReplay();
+  batchCountersSeparateInputFragmentationAndFin();
+  gatheredSendUsesReadyPartsWithoutWaitingOrCopy();
+  gatheredSendRespectsPartByteLimitsAndReversedCompletions();
+  gatheredSendRollsBackUnpostedAndRetainsUncertainSources();
+  gatheredSendCloseRetainsEverySourceUntilRetirement();
+  gatheredSendCompletionReentryReusesAllSources();
+  gatheredSendAcceptedPrefixSurvivesLaterUnpostedBatch();
+  gatheredSendPeerFinWaitsForEverySourceCompletion();
+  invalidGatherConfigurationFailsBeforeProviderPreparation();
   callbackBatchCloseCancelsExactlyOnceBeforePosting();
   callbackResponsesArePostedBeforeFollowingSendFin();
   nestedProgressPreservesOuterCompletions();
@@ -1815,5 +2103,5 @@ int main(int argc, char** argv) {
   retirementProgressHintNeverAuthorizesRelease();
   retirementProgressIsFairAndNoProgressBacksOff();
   std::cout
-      << "53 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "62 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

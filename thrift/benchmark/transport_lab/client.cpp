@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "Common.h"
+#include "ClientStageProfile.h"
 #include "RetirementWait.h"
 #include "TcpTxBufferPool.h"
 #include "TransportConfig.h"
@@ -175,6 +176,7 @@ struct Sample {
   uint64_t scheduled;
   uint64_t start;
   uint64_t sent;
+  uint64_t replyReceived;
   uint64_t end;
   Status status;
 };
@@ -435,6 +437,7 @@ class Worker : public folly::EventBase::LoopCallback {
     uint64_t scheduled{0};
     uint64_t start{0};
     uint64_t sent{0};
+    uint64_t replyReceived{0};
     bool sampled{false};
     bool active{false};
   };
@@ -469,9 +472,14 @@ class Worker : public folly::EventBase::LoopCallback {
       if (!current()) {
         return;
       }
+      // Keep control runs unchanged: this clock read is only for requests
+      // whose raw client stages were explicitly requested.
+      auto& slot = owner_.slots_[slot_];
+      if (slot.sampled) {
+        slot.replyReceived = nowNs();
+      }
       auto status = Status::Success;
       try {
-        auto& slot = owner_.slots_[slot_];
         switch (owner_.method_) {
           case Method::NoopEvb:
             Client::recv_noopEvb(state);
@@ -761,6 +769,7 @@ class Worker : public folly::EventBase::LoopCallback {
     }
     slot.scheduled = scheduled;
     slot.sent = 0;
+    slot.replyReceived = 0;
     slot.sampled = FLAGS_sample_every && sequence_ % FLAGS_sample_every == 0;
     const auto populationTime = scheduled ? scheduled : slot.start;
     if (populationTime >= timeline_.measureBegin &&
@@ -835,6 +844,7 @@ class Worker : public folly::EventBase::LoopCallback {
                slot.scheduled,
                slot.start,
                slot.sent,
+               slot.replyReceived,
                end,
                status});
         } else {
@@ -946,11 +956,15 @@ void writeResults(
     uint32_t round,
     const std::string& processInstance) {
   out << std::setprecision(20);
+  ClientStageProfile clientStages;
   for (const auto& worker : workers) {
     for (const auto& record : worker->stats.transportRecords) {
       out << record << '\n';
     }
     for (const auto& sample : worker->stats.samples) {
+      clientStages.add(
+          sample.status == Status::Success, sample.start, sample.sent,
+          sample.replyReceived, sample.end);
       out << "{\"schema_version\":1,\"record_type\":\"request\",\"run_id\":"
           << quote(FLAGS_run_id) << ",\"transport\":" << quote(FLAGS_transport)
           << ",\"round_index\":" << round
@@ -962,7 +976,8 @@ void writeResults(
       if (sample.scheduled) {
         out << ",\"scheduled_ns\":" << sample.scheduled;
       }
-      out << ",\"request_sent_ns\":" << sample.sent << "}\n";
+      out << ",\"request_sent_ns\":" << sample.sent
+          << ",\"reply_received_ns\":" << sample.replyReceived << "}\n";
     }
   }
   const uint64_t elapsed = timeline.measureEnd - timeline.measureBegin;
@@ -1045,6 +1060,8 @@ void writeResults(
   stats.scheduledLatency.writeJson(out);
   out << ",\"generator_lag_ns\":";
   stats.generatorLag.writeJson(out);
+  out << ",\"client_stages\":";
+  clientStages.writeJson(out);
   out << ",\"sample_every\":" << FLAGS_sample_every
       << ",\"samples_dropped\":" << stats.samplesDropped
       << ",\"first_error\":" << quote(stats.firstError);

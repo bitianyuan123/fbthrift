@@ -1,5 +1,9 @@
 # 当前处理流程、线程交接与负载模型
 
+2026-10-26目标纠正：历史参考归档不表示首版性能基线完成。
+[49章](49-performance-baseline-acceptance.md)明确继续关闭URMA小包吞吐/CPU差距和定量时延/系统缺口；
+局部测量必须同请求、同端时间域，不用TCP热点或跨轮旧span替代当前URMA归因。
+
 2026-10-26 1421更新：[48章](48-20261026-baseline-v1-and-bottlenecks.md)汇总RPC v1、N热点及源码处理路径。
 TCP64KiB的client系统态CPU占82.82%–83.97%，采样主要落在IO线程内核复制/收发；
 TX池消除大量minor fault却无稳定CPU/QPS收益。URMA仍以注册lease、CQE及异步交接解释，

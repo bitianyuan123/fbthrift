@@ -41,7 +41,7 @@ PRINT_SECTIONS = ('all', 'baseline', 'identity', 'cpu', 'transport', 'threads', 
                   'record', 'record-new', 'bpf-syscalls', 'bpf-offcpu')
 SAMPLING_FLAGS = {
     'server': {'enable_observer', 'noenable_observer', 'sample_every', 'profile_every',
-               'scheduler_sample_every', 'profile_contexts', 'profile_records'},
+               'scheduler_sample_every', 'profile_contexts', 'profile_records', 'observer_records'},
     'client': {'sample_every', 'max_samples'},
 }
 

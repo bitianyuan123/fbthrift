@@ -24,6 +24,9 @@ constexpr uint8_t kFree = 0, kHeld = 1, kPosted = 2, kReady = 3, kReleased = 4;
 constexpr uint8_t kRetained = 5;
 Config checkedConfig(Config c, bool processPool = false) {
   if (!c.maxParts) c.maxParts = c.txSlots;
+  if (!c.sendGatherParts || c.sendGatherParts > kMaxSendGatherParts ||
+      (c.transferMode != TransferMode::Send && c.sendGatherParts != 1))
+    throw std::invalid_argument("SEND gather Parts must be 1..12; non-SEND requires 1");
   if (!c.sendChunkBytes || c.sendChunkBytes > 16 * 1024 * 1024 || !c.batchSize || c.batchSize > kPostBatch || !c.signalEvery ||
       c.signalEvery > kPostBatch || c.maxParts > c.txSlots ||
       static_cast<unsigned>(c.transferMode) > 2 ||
@@ -321,6 +324,8 @@ Core::Core(Config c, std::unique_ptr<Provider> p,
       readOffers_(c.rxSlots),
       owner_(std::this_thread::get_id()) {
   config_ = resources_->config;
+  if (config_.sendGatherParts > 1)
+    sendGather_.resize(size_t(config_.txSlots) * config_.sendGatherParts);
   residentRx_.reserve(config_.rxSlots);
   pendingReposts_.reserve(config_.rxSlots);
   freeFlights_.reserve(config_.txSlots);
@@ -512,6 +517,9 @@ Status Core::write(
   }
   tail_ = (tail_ + 1) % operations_.size();
   ++count_;
+  ++counters_.acceptedWriteOperations;
+  counters_.acceptedWriteParts += n;
+  ++counters_.writePartsHistogram[std::min<size_t>(6, std::bit_width(n - 1))];
   retainedWriteSlots_ += n;
   ++unsubmittedOperations_;
   buffered_ += bytes;
@@ -594,6 +602,19 @@ void Core::advanceSubmission() noexcept {
     --unsubmittedOperations_;
   }
 }
+void Core::recordBatchResult(size_t count, PostResult result) noexcept {
+  counters_.attemptedBatchWrs += count;
+  if (result == PostResult::Accepted) {
+    ++counters_.acceptedBatchPosts;
+    counters_.acceptedBatchWrs += count;
+    ++counters_.acceptedPostWrsHistogram[
+        std::min<size_t>(6, std::bit_width(count - 1))];
+  } else if (result == PostResult::Unposted) {
+    ++counters_.unpostedBatchPosts;
+  } else {
+    ++counters_.uncertainBatchPosts;
+  }
+}
 void Core::pump() noexcept {
   callbackWritePumpPending_ = false;
   if (config_.transferMode != TransferMode::Send) { pumpBulk(); return; }
@@ -628,9 +649,18 @@ void Core::pump() noexcept {
     ++counters_.postCalls;
     ++counters_.batchPosts;
     auto result = resources_->provider->postBatch(requests, n);
+    recordBatchResult(n, result);
     if (result == PostResult::Unposted) {
       for (size_t i = 0; i < n; ++i) {
-        selected[i]->part->postedBytes -= selected[i]->bytes;
+        auto& flight = *selected[i];
+        if (flight.gatherCount) {
+          auto* gathered = sendGather_.data() +
+              size_t(selected[i] - flights_.data()) * config_.sendGatherParts;
+          for (size_t j = 0; j < flight.gatherCount; ++j)
+            gathered[j].part->postedBytes -= gathered[j].bytes;
+        } else {
+          flight.part->postedBytes -= flight.bytes;
+        }
         selected[i]->active = false;
         freeFlights_.push_back(uint32_t(selected[i] - flights_.data()));
       }
@@ -643,8 +673,14 @@ void Core::pump() noexcept {
     }
     counters_.sendWrs += n;
     for (size_t i = 0; i < n; ++i) counters_.signaledWrs += requests[i].signaled;
-    for (size_t i = 0; i < n; ++i)
+    for (size_t i = 0; i < n; ++i) {
       counters_.wireTxBytes += selected[i]->bytes + kWireHeader;
+      if (selected[i]->gatherCount > 1) {
+        ++counters_.gatheredSendWrs;
+        counters_.gatheredSendParts += selected[i]->gatherCount;
+        counters_.gatheredSendBytes += selected[i]->bytes;
+      }
+    }
     advanceSubmission();
     n = 0;
     return true;
@@ -660,24 +696,49 @@ void Core::pump() noexcept {
         const auto index = freeFlights_.back();
         freeFlights_.pop_back();
         auto& f = flights_[index];
-        size_t bytes = std::min<size_t>(config_.sendChunkBytes,
-                                      part.lease.size() - part.postedBytes);
         auto* header = resources_->control(index, false);
-        put32(header, kDataMagic);
-        put32(header + 4, uint32_t(bytes));
-        put64(header + 8, part.streamOffset + part.postedBytes);
-        put64(header + 16, 0);
+        const auto offset = part.streamOffset + part.postedBytes;
         f = {};
         f.active = true;
         f.part = &part;
-        f.bytes = bytes;
         f.id = (nextWrId_++ << 16) | index;
-        requests[n] = {};
-        requests[n].id = f.id;
-        requests[n].spans = {{{header, kWireHeader},
-                              {part.lease.data() + part.postedBytes, bytes}}};
-        requests[n].count = 2;
-        part.postedBytes += bytes;
+        auto& request = requests[n];
+        // Only the used span prefix is read. Do not clear thirteen span slots
+        // on the default one-Part path or every small-message submission.
+        request.id = f.id;
+        request.kind = WorkKind::Send;
+        request.remoteOffset = request.immediate = 0;
+        request.signaled = true;
+        request.count = 1;
+        request.spans[0] = {header, kWireHeader};
+        const auto capacity = std::min(config_.sendChunkBytes, config_.slotBytes);
+        if (config_.sendGatherParts == 1) {
+          const auto bytes = std::min<size_t>(capacity,
+              part.lease.size() - part.postedBytes);
+          request.spans[1] = {part.lease.data() + part.postedBytes, bytes};
+          request.count = 2;
+          f.bytes = bytes;
+          part.postedBytes += bytes;
+        } else {
+          auto* gathered = sendGather_.data() + size_t(index) * config_.sendGatherParts;
+          for (size_t q = p; q < op.count &&
+               f.gatherCount < config_.sendGatherParts && f.bytes < capacity; ++q) {
+            auto& source = op.parts[q];
+            assert(source.streamOffset + source.postedBytes == offset + f.bytes);
+            const auto bytes = std::min<size_t>(capacity - f.bytes,
+                source.lease.size() - source.postedBytes);
+            assert(bytes);
+            request.spans[request.count++] =
+                {source.lease.data() + source.postedBytes, bytes};
+            gathered[f.gatherCount++] = {&source, bytes};
+            source.postedBytes += bytes;
+            f.bytes += bytes;
+          }
+        }
+        put32(header, kDataMagic);
+        put32(header + 4, uint32_t(f.bytes));
+        put64(header + 8, offset);
+        put64(header + 16, 0);
         selected[n++] = &f;
         if (n == batchLimit && !post()) return;
       }
@@ -815,6 +876,7 @@ void Core::pumpBulk() noexcept {
     ++counters_.postCalls;
     ++counters_.batchPosts;
     auto result = resources_->provider->postBatch(requests, n);
+    recordBatchResult(n, result);
     if (result == PostResult::Unposted) {
       for (size_t i = 0; i < n; ++i) {
         auto& f = *selected[i];
@@ -869,8 +931,12 @@ void Core::pumpBulk() noexcept {
     assert(!freeFlights_.empty() && freeFlights_.back() == index);
     freeFlights_.pop_back();
     f.id = (nextWrId_++ << 16) | index;
-    requests[n] = {};
-    requests[n].id = f.id;
+    auto& request = requests[n];
+    request.id = f.id;
+    request.kind = WorkKind::Send;
+    request.remoteOffset = request.immediate = 0;
+    request.count = 0;
+    request.signaled = true;
     selected[n] = &f;
     return f;
   };
@@ -949,7 +1015,8 @@ void Core::pumpBulk() noexcept {
         requests[n].remoteOffset = (bulkSequence_ % peerRxSlots_) * peerStride_;
         requests[n].immediate = bulkSequence_ & ((uint64_t{1} << 20) - 1);
         ++bulkSequence_;
-        requests[n].spans = {{{h, kWireHeader}, {part.lease.data(), f.bytes}}};
+        requests[n].spans[0] = {h, kWireHeader};
+        requests[n].spans[1] = {part.lease.data(), f.bytes};
         requests[n].count = 2;
       } else {
         f.controlType = 3;
@@ -1428,10 +1495,18 @@ void Core::complete(const Completion& raw) noexcept {
       auto& flight = flights_[index];
       assert(flight.active);
       const auto next = flight.groupNext;
-      auto& part = *flight.part;
-      part.completedBytes += flight.bytes;
-      part.completed = part.completedBytes == part.lease.size();
-      part.successful = part.completed;
+      auto finishPart = [](Part& part, size_t bytes) {
+        part.completedBytes += bytes;
+        part.completed = part.completedBytes == part.lease.size();
+        part.successful = part.completed;
+      };
+      if (flight.gatherCount) {
+        auto* gathered = sendGather_.data() + size_t(index) * config_.sendGatherParts;
+        for (size_t j = 0; j < flight.gatherCount; ++j)
+          finishPart(*gathered[j].part, gathered[j].bytes);
+      } else {
+        finishPart(*flight.part, flight.bytes);
+      }
       flight.active = false;
       freeFlights_.push_back(index);
       index = next;

@@ -1,0 +1,338 @@
+import contextlib
+import copy
+import hashlib
+import io
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import convergence_workflow as workflow
+import binary_identity
+import baseline_terminal
+import run
+import v2_plans
+import connection_pool_lab
+from test_v2_plans import fixture, argv_for
+from test_overview_report import run as analyzed_run
+
+
+class ConvergenceTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.base = v2_plans.generate(fixture(), 'converge', diagnostic_points='overview')['diagnostic-control']
+        self.source = self.root / 'source.json'
+        self.source.write_text(json.dumps(self.base))
+        self.hashes = {role: {'/test/bin/fbthrift_transport_lab_' + role: char * 64}
+                       for role, char in (('server', 'a'), ('client', 'b'))}
+        self.gate = self.root / 'functional'
+        self.gate.mkdir()
+        entries = []
+        v2 = v2_plans.generate(fixture(), 'functional')
+        v3 = connection_pool_lab.generate_plans(fixture(), 'pool-functional')
+        for name in workflow.GATES:
+            plan = v3['functional'] if name == 'v3-functional' else v2[name[3:]]
+            entry = dict(id=name, suite='functional', selected=True, status='passed',
+                process_pair_runs=len(run.matrix(plan)), result_relative='results/' + name, analysis_status='completed')
+            self.save_runs(self.gate, entry, plan)
+            entries.append(entry)
+        (self.gate / 'workflow-index.json').write_text(json.dumps({'schema_version': 1, 'plans': entries}))
+
+    def save_runs(self, root, entry, plan):
+        directory = root / entry['result_relative']
+        directory.mkdir(parents=True, exist_ok=True)
+        (directory / 'plan.json').write_text(json.dumps(plan))
+        runs = []
+        layer = 'app' if entry['suite'] == 'app' else plan.get('profile', {}).get('mode', 'none')
+        layer = 'baseline' if layer == 'none' else layer
+        for index, (repeat, case) in enumerate(run.matrix(plan)):
+            ident = f'{index:04}-fixture'
+            folder = directory / ident
+            folder.mkdir()
+            analyzed = analyzed_run(layer=layer, name=ident, transport=case['transport'])
+            analyzed['parameters'] = case
+            analyzed['comparison_parameters'].update(case)
+            analyzed['roles']['client']['summaries'][0]['window'].update(error=0, timeout=0, cancelled=0)
+            analyzed['roles']['server'] = {'parse_errors': []}
+            original = dict(schema_version=1, run_id=ident, repeat_index=repeat, parameters=case,
+                effective_plan=plan, status='completed', transport_validation={'status': 'valid'},
+                urma_feature_validation={'status': 'valid' if case['transport'] == 'urma' else 'not_requested'})
+            (folder / 'run.json').write_text(json.dumps(original))
+            for role in ('server', 'client'):
+                (folder / (role + '-host.json')).write_text(json.dumps({'metadata': {
+                    'hostname': role, 'kernel': 'test-kernel', 'machine': 'aarch64',
+                    'binaries': {p: {'status': 'valid', 'sha256': sha} for p, sha in self.hashes[role].items()}}}))
+            runs.append(analyzed)
+        (root / 'analysis').mkdir(exist_ok=True)
+        (root / 'analysis' / (entry['id'] + '.json')).write_text(json.dumps({'schema_version': 1, 'runs': runs}))
+
+    def prepare(self, **kwargs):
+        output = kwargs.pop('output', self.root / 'control')
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'control', self.gate, **kwargs)
+        return output, plan, index
+
+    def complete_control(self):
+        output, plan, index = self.prepare()
+        entry = index['plans'][0]
+        self.save_runs(output, entry, plan)
+        entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output / 'workflow-index.json').write_text(json.dumps(index))
+        return output, plan, index
+
+    def test_gate_requires_all_suites_originals_analysis_and_same_binary(self):
+        gate = workflow.functional_gate(self.gate)
+        self.assertEqual(gate['runs'], 31)
+        self.assertEqual(gate['binary_requirements'], self.hashes)
+        path = next((self.gate/'results/v3-functional').glob('*/client-host.json'))
+        original = path.read_text()
+        path.write_text(original.replace('b' * 64, 'c' * 64))
+        with self.assertRaisesRegex(ValueError, 'executable differs'):
+            workflow.functional_gate(self.gate)
+        path.write_text(original)
+        with self.assertRaisesRegex(ValueError, 'changed'):
+            damaged = copy.deepcopy(gate)
+            damaged['source_sha256']['workflow-index.json'] = '0' * 64
+            workflow.assert_gate_unchanged(damaged)
+        raw = next((self.gate/'results/v3-functional').glob('*/run.json'))
+        raw.unlink()
+        with self.assertRaisesRegex(ValueError, 'population mismatch'):
+            workflow.functional_gate(self.gate)
+
+    def test_thirty_interleaved_controls_keep_threads_placement_and_single_variable_chain(self):
+        before = copy.deepcopy(self.base)
+        _, plan, index = self.prepare()
+        self.assertEqual(len(run.matrix(plan)), 30)
+        self.assertEqual(index['workload_seconds_lower_bound'], 510)
+        self.assertEqual(plan['binary_requirements'], self.hashes)
+        self.assertEqual(self.base, before)
+        for repeat in range(3):
+            points = [case for n, case in run.matrix(plan) if n == repeat]
+            self.assertEqual([c['convergence_arm'] for c in points], list(workflow.ARMS) * 2)
+        for role in ('server', 'client'):
+            for key in ('cpu_set', 'numa_node', 'env'):
+                self.assertEqual(plan[role][key], self.base[role][key])
+        for point in workflow.POINTS:
+            cases = {c['convergence_arm']: c for c in plan['cases'] if c['convergence_point'] == point}
+            for a, b, changed in (('timer', 'fixed', 'idle_poll_max_ns'),
+                                  ('fixed', 'shared', 'shared_poll_timer'), ('fixed', 'busy', 'poll_mode')):
+                self.assertEqual({k for k in cases[a] if cases[a][k] != cases[b][k]}, {'convergence_arm', changed})
+            for case in cases.values():
+                self.assertEqual(case['send_gather_parts'], 1)
+                self.assertEqual(case['callback_batch_writes'], 0)
+                self.assertEqual(case['tcp_tx_pool_slots'], 0)
+                self.assertIn('--observer_records=0', argv_for(plan, 'server', case))
+                self.assertEqual(workflow.measurement_signature({'effective_plan': plan, 'parameters': case})['layer'], 'baseline')
+
+    def test_diagnostics_require_two_arms_and_completed_same_binary_reference(self):
+        reference, _, _ = self.complete_control()
+        for phase in ('app', 'perf-record'):
+            plan, gate = workflow.profile_plan(reference, phase, 'multi', ['tcp', 'shared'])
+            self.assertEqual(len(run.matrix(plan)), 2)
+            self.assertEqual(gate['binary_requirements'], self.hashes)
+            if phase == 'app':
+                self.assertIn('--observer_records=4096', argv_for(plan, 'server', plan['cases'][0]))
+                self.assertIn('--sample_every=1000', argv_for(plan, 'client', plan['cases'][0]))
+            else:
+                self.assertEqual(plan['profile']['decode_timeout_seconds'], 60)
+        for point, arms in ((None, ['tcp', 'shared']), ('multi', None), ('multi', ['tcp']), ('multi', ['tcp', 'tcp'])):
+            with self.assertRaises(ValueError):
+                workflow.profile_plan(reference, 'app', point, arms)
+        path = next((reference/'results/convergence-diagnostic-control').glob('*/server-host.json'))
+        path.write_text(path.read_text().replace('a' * 64, 'c' * 64))
+        with self.assertRaisesRegex(ValueError, 'executable differs'):
+            workflow.profile_plan(reference, 'app', 'multi', ['tcp', 'shared'])
+
+    def test_gather_requires_own_four_functional_runs_before_twelve_controls(self):
+        reference, _, _ = self.complete_control()
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, self.root/'gather', 'gather', reference=reference, arms=['shared'])
+        self.assertEqual([p['process_pair_runs'] for p in index['plans']], [4, 12])
+        self.assertEqual(index['plans'][0]['suite'], 'functional')
+        self.assertEqual({(c['convergence_point'], c['send_gather_parts']) for c in plan['cases']},
+                         {(p, n) for p in workflow.POINTS for n in (1, 8)})
+        for point in workflow.POINTS:
+            left, right = [c for c in plan['cases'] if c['convergence_point'] == point]
+            self.assertEqual({k for k in left if left[k] != right[k]}, {'convergence_arm', 'send_gather_parts'})
+        functional = workflow.load(self.root/'gather/gather-functional.json')
+        for case in functional['cases']:
+            self.assertIn('--verify_payload=true', argv_for(functional, 'client', case))
+            self.assertIn('--verify_request=true', argv_for(functional, 'server', case))
+        self.assertAlmostEqual(index['workload_seconds_lower_bound'], 206.8)
+
+    def test_generate_only_and_readonly_print_never_start_processes(self):
+        with mock.patch.object(workflow, 'execute') as execute, contextlib.redirect_stdout(io.StringIO()):
+            result = workflow.main([str(self.source), '--gate-workflow', str(self.gate),
+                                    '--output', str(self.root/'generated')])
+        self.assertEqual(result, 0)
+        execute.assert_not_called()
+        reference, _, _ = self.complete_control()
+        before = {str(p): p.read_bytes() for p in reference.rglob('*') if p.is_file()}
+        with mock.patch.object(workflow.subprocess, 'Popen') as start, contextlib.redirect_stdout(io.StringIO()):
+            workflow.main(['--print-existing', str(reference), '--max-bytes', '65536'])
+        start.assert_not_called()
+        self.assertEqual(before, {str(p): p.read_bytes() for p in reference.rglob('*') if p.is_file()})
+
+    def test_execution_validates_and_keeps_performance_acceptance_pending(self):
+        output, plan, index = self.prepare()
+        calls = []
+        def command(argv, timeout, log):
+            calls.append(argv)
+            if any(arg.endswith('/run.py') for arg in argv):
+                self.save_runs(output, index['plans'][0], plan)
+            return 0
+        with mock.patch.object(workflow, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+            code = workflow.execute(output, plan, index, command_runner=command)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual(index['capture_status'], 'completed')
+        self.assertTrue(index['performance_acceptance'].startswith('pending'))
+        self.assertEqual(index['reporting_status'], 'complete')
+
+    def test_failed_candidate_functional_blocks_control_without_retry(self):
+        reference, _, _ = self.complete_control()
+        output = self.root/'gather'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, output, 'gather', reference=reference, arms=['shared'])
+        calls = []
+        def command(argv, timeout, log):
+            calls.append(argv)
+            return 2
+        with mock.patch.object(workflow, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+            code = workflow.execute(output, plan, index, command_runner=command)
+        self.assertEqual(code, 2)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(index['plans'][1]['status'], 'blocked')
+        self.assertNotEqual(index['capture_status'], 'completed')
+
+    def test_binary_requirements_reject_unknown_or_mismatched_hashes(self):
+        for role in ('server', 'client'):
+            good = {'binaries': {p: {'status': 'valid', 'sha256': sha} for p, sha in self.hashes[role].items()}}
+            self.assertEqual(binary_identity.verify(self.hashes, role, good)['status'], 'valid')
+            bad = copy.deepcopy(good)
+            next(iter(bad['binaries'].values()))['sha256'] = 'f' * 64
+            with self.assertRaises(ValueError): binary_identity.verify(self.hashes, role, bad)
+        for malformed in ({}, {'server': {}}, {'server': {'x': 'a' * 64}, 'client': {'/x': 'b' * 64}}):
+            with self.assertRaises(ValueError): binary_identity.validate_requirements(malformed)
+
+    def test_gate_rejects_shrunken_plan_and_control_requires_known_window(self):
+        path = self.gate / 'results/v2-functional/plan.json'
+        plan = workflow.load(path)
+        plan['cases'] = plan['cases'][:1]
+        path.write_text(json.dumps(plan))
+        with self.assertRaises(ValueError):
+            workflow.functional_gate(self.gate)
+        for field, value in (('warmup_ms', 0), ('duration_ms', 11000), ('drain_ms', 0)):
+            bad = copy.deepcopy(self.base)
+            bad[field] = value
+            with self.assertRaises(ValueError):
+                workflow.control_plan(bad)
+
+    def test_expired_owned_command_is_interrupted_and_not_silently_left_active(self):
+        process = mock.Mock()
+        process.wait.side_effect = subprocess.TimeoutExpired(['runner'], 15)
+        with mock.patch.object(workflow.subprocess, 'Popen', return_value=process), \
+             mock.patch.object(workflow.time, 'monotonic', side_effect=[0, 0, 0, 1, 2]), \
+             mock.patch.object(workflow, 'cleanup_owned_runner', return_value={'status': 'possibly_active'}) as cleanup, \
+             contextlib.redirect_stdout(io.StringIO()):
+            with self.assertRaises(TimeoutError) as raised:
+                workflow.bounded_command([sys.executable, 'run.py'], 1, self.root/'timeout.log')
+        cleanup.assert_called_once_with(process)
+        self.assertEqual(raised.exception.owned_runner_cleanup, {'status': 'possibly_active'})
+
+    def test_mismatched_binary_is_rejected_before_either_endpoint_starts(self):
+        endpoint = self.root / 'endpoint.py'
+        marker = self.root / 'was-started'
+        endpoint.write_text('from pathlib import Path\nPath(' + repr(str(marker)) + ').touch()\n')
+        binary = str(Path(sys.executable).resolve())
+        sha = hashlib.sha256(Path(binary).read_bytes()).hexdigest()
+        plan = {'collector': {'enabled': False}, 'timeout_seconds': 1,
+                'binary_requirements': {'server': {binary: sha}, 'client': {binary: '0' * 64}}}
+        for role in ('server', 'client'):
+            plan[role] = {'argv': [binary, str(endpoint)]}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            result = run.execute(plan, self.root, 0, {}, 0)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('executable differs', result['error'])
+        self.assertEqual(result['binary_identity_validation']['server']['status'], 'valid')
+        self.assertFalse(marker.exists())
+        self.assertNotIn('server_process', result)
+
+    def test_reference_uses_verified_execution_plan_and_checks_each_effective_contract(self):
+        reference, original, index = self.complete_control()
+        edited = workflow.load(reference/'plan.json')
+        edited['server']['argv'].append('--cpu_threads=99')
+        edited['server']['cpu_set'] = '99'
+        (reference/'plan.json').write_text(json.dumps(edited))
+        diagnostic, _ = workflow.profile_plan(reference, 'app', 'multi', ['tcp', 'shared'])
+        self.assertEqual(diagnostic['server']['cpu_set'], original['server']['cpu_set'])
+        self.assertNotIn('--cpu_threads=99', diagnostic['server']['argv'])
+        saved = next((reference/'results/convergence-diagnostic-control').glob('*/run.json'))
+        changed = workflow.load(saved)
+        changed['effective_plan']['server']['cpu_set'] = '99'
+        saved.write_text(json.dumps(changed))
+        with self.assertRaisesRegex(ValueError, 'effective workload differs'):
+            workflow.profile_plan(reference, 'app', 'multi', ['tcp', 'shared'])
+
+    def test_hashing_old_binary_cannot_authorize_a_different_executable(self):
+        endpoint = self.root / 'different-binary'
+        marker = self.root / 'different-was-started'
+        endpoint.write_text('#!/bin/sh\ntouch ' + str(marker) + '\n')
+        endpoint.chmod(0o755)
+        hashed_binary = str(Path(sys.executable).resolve())
+        sha = hashlib.sha256(Path(hashed_binary).read_bytes()).hexdigest()
+        plan = {'collector': {'enabled': False}, 'timeout_seconds': 1,
+                'binary_requirements': {role: {hashed_binary: sha} for role in ('server', 'client')}}
+        for role in ('server', 'client'):
+            plan[role] = {'argv': [str(endpoint)], 'binaries': [hashed_binary]}
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            result = run.execute(plan, self.root, 0, {}, 0)
+        self.assertEqual(result['status'], 'failed')
+        self.assertIn('argv[0]', result['error'])
+        self.assertFalse(marker.exists())
+        self.assertNotIn('server_process', result)
+
+    def test_new_counter_pages_are_bounded_and_resume_whole_conditions(self):
+        reference, _, _ = self.complete_control()
+        path = reference/'analysis/convergence-diagnostic-control.json'
+        analysis = workflow.load(path)
+        raw = {k: 123456 for k in (*baseline_terminal.METRICS, *baseline_terminal.BATCH_COUNTERS)}
+        raw.update(available=True, send_gather_parts=1,
+            batch_histogram_upper_bounds=[1, 2, 4, 8, 16, 32, None],
+            write_parts_histogram=[12000, 300, 40, 5, 0, 0, 0],
+            accepted_post_wrs_histogram=[10000, 3000, 40, 5, 0, 0, 0])
+        for row in analysis['runs']:
+            for side in ('server', 'client'):
+                row['roles'][side]['application_profiles'] = {'transport': [{'raw_summary': raw}]}
+        path.write_text(json.dumps(analysis))
+        cursor, identifiers, pages = 0, [], 0
+        with mock.patch.object(workflow.subprocess, 'Popen') as start:
+            while True:
+                with contextlib.redirect_stdout(io.StringIO()) as output:
+                    code = workflow.print_results(reference, max_bytes=32768, max_pages=1,
+                                                  start_condition=cursor)
+                lines = output.getvalue().splitlines(keepends=True)
+                rows = [json.loads(line) for line in lines]
+                self.assertLessEqual(sum(len(line.encode()) for line in lines[:-1]), 32768)
+                identifiers.extend(row['run_id'] for row in rows if row['event'] == 'run')
+                end = rows[-1]
+                pages += 1
+                if code == 0: break
+                self.assertGreater(end['next_condition'], cursor)
+                cursor = end['next_condition']
+                self.assertLess(pages, 11)
+        start.assert_not_called()
+        self.assertGreater(pages, 1)
+        self.assertEqual(len(identifiers), 30)
+        self.assertEqual(len(set(identifiers)), 30)
+
+
+if __name__ == '__main__':
+    unittest.main()

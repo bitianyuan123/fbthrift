@@ -1,0 +1,134 @@
+{
+  "schema_version": 1,
+  "package": "UrmaLab",
+  "version": "0.2.0",
+  "cxx_abi_generation": 2,
+  "library_basenames": [
+    "urmalab_core_v2",
+    "urmalab_native_v2"
+  ],
+  "source_commit": "b098c63c899d04929d5225e74c1fa40093f8df11",
+  "source_worktree_dirty": true,
+  "source_sha256": {
+    "CMakeLists.txt": "237664c43e904ed9de7f5204f4b4d89d03aa1c5a32a624583f41b5ee9c1eb8ad",
+    "LICENSE": "47b7f797a5cfd6b599f71e9757a434a7a0860f37229b8e59edb1de18527adaa2",
+    "SDK.md": "28db9d89da4fd77831ef345d141512d3c6348e4f7d74f170fda9bab22cc398d7",
+    "cmake/UrmaLabConfig.cmake.in": "b7b77eb112c59bdfdf0cb2f2e1100af262029b5b3bb377cbcb253fe58132bf04",
+    "ArenaMemory.cpp": "4cacbf49e823cacca530ddefadb4b101bcce99d6f4bfa47991f5f7d3c9dda59c",
+    "ArenaMemory.h": "90953a7ab2b43d29e1b50c9d48e22b1e18e667fa0b94ed127061e0638a9b36ff",
+    "Core.cpp": "b22d63faf4fd2d3ab1be6fe76e207ba4f2aeb98cd4a9975d3b3a02377c88e7de",
+    "Core.h": "fc08072f043c73d88f699266efbaf0030342688001bea4a1e79a9c24b916826f",
+    "ProcessMemoryPool.cpp": "25a9b70b91d11183a3f5cd15777d5a6655f82a9a7cf78b2363ce623111e591d8",
+    "ProcessMemoryPool.h": "69a4132e42a72e6e79282c16e7ca264fab99af4bac0fbb9b10b51bb2f15a4b43",
+    "PollingPolicy.h": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+    "FreeSlotBitmap.h": "c738604d8f72b433eda2160e2ce822f12e1f1f8df1bfb30cd2a5c51fab69b696",
+    "MemoryLayout.h": "1e77585f99cc762de62e18947de25248143e198516389df5c2937f29cb888ea6",
+    "NativeProvider.cpp": "188df6d74a9b2a89cd6a8073b93666f8e607e0d0dd313c8b266e84bc3f22f0a5",
+    "NativeProvider.h": "9dfc437c03f3a0e7c8f82388d4766efe7b8c61b224a7c01b1d4cb51984804e6c",
+    "examples/consumer/CMakeLists.txt": "e82d0a2f437f8861872c0074d258596d4fad92c005df28fc998aac33e38be537",
+    "examples/consumer/main.cpp": "553055d336721e4af59908bdd28b8adb977a6257cca5058c58bf6a4d634d3fe1",
+    "examples/stream_consumer/CMakeLists.txt": "86ae0e60c13e261866cc9a52843abce7d856777e660c53f0d6e35bafefed3c96",
+    "examples/stream_consumer/main.cpp": "878e740e9fb04a3e91baaa231c69664882197ecd4b67201e52df9505983898d2",
+    "tests/ArenaMemoryTest.cpp": "d501201a25ca564766d00e6bfbebf3702e6f97f2558a04db76488e4bdd1f8ce8",
+    "tests/FreeSlotBitmapTest.cpp": "fa3474c28164fa0b7291231a250b5b573896d9dd6f6571e3b69dd7efbe126ed3",
+    "tests/CoreTest.cpp": "ada7c095d7f230fc4f5ea0b3fb14c79af46af8272bfd9367a7c526772c4e0b01",
+    "tests/ProcessPoolTest.cpp": "c4b073c1bb7648c3b9f90ffb91c7f2e34d2f6c3521372b299abb7d3b45176168",
+    "tests/PollingPolicyTest.cpp": "e1bf8efb481b4acb65cb25f05edcde52d9d0db50f20e23855ed6216fa35278c5",
+    "tests/FakeProvider.cpp": "7d77fe7217bfe98e0aa8eda64ce3c0609c9b442b5eb97bfb617ce85078c7dd5e",
+    "tests/FakeProvider.h": "2a9c6eb04b87b8b4bedfdbaa644b02117f3d8950f21a924a1f2d274601075e3e",
+    "tests/NativeLoadTest.cpp": "f4ed091f4e48883f55ae3b4ee1f8044017fe421a3c31327c35c1dae91dbaa715",
+    "tests/NativeShim.cpp": "73f726c8c4a58cd508628efada61881d8cde8e7957f9b7fd6296fea263ad3bbc",
+    "tests/NativeShim.h": "003d92fbfcf412b9421b68cb4707a4a55f076a5eb43364fae7dd0aedf48d070d"
+  },
+  "source_scope": "curated core/native sources and tests; no SDK vendor code, Thrift or Folly adapter",
+  "platform": "Linux-6.12.95+deb13-amd64-x86_64-with-glibc2.41",
+  "machine": "x86_64",
+  "cxx_abi": "same toolchain/standard-library ABI required; no stable C ABI",
+  "hardware_validated": false,
+  "status": "local_build_tests_and_relocated_consumer_passed",
+  "native": true,
+  "library_type": "shared",
+  "abi_checks": {
+    "generation": 2,
+    "legacy_exact_0_1_0_rejected": true,
+    "old_unversioned_basenames_absent": true,
+    "shared_elf": {
+      "core": {
+        "soname": "liburmalab_core_v2.so.2"
+      },
+      "native": {
+        "soname": "liburmalab_native_v2.so.2"
+      },
+      "consumer": {
+        "core_needed": "liburmalab_core_v2.so.2"
+      },
+      "stream-consumer": {
+        "core_needed": "liburmalab_core_v2.so.2"
+      }
+    }
+  },
+  "configure_argv": [
+    "cmake",
+    "-S",
+    "/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/urmalab-source",
+    "-B",
+    "/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/build",
+    "-DCMAKE_BUILD_TYPE=RelWithDebInfo",
+    "-DURMALAB_INSTALL=ON",
+    "-DURMALAB_FOLLY=OFF",
+    "-DURMALAB_TESTS=ON",
+    "-DURMALAB_NATIVE=ON",
+    "-DBUILD_SHARED_LIBS=ON",
+    "-DCMAKE_INSTALL_PREFIX=/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/install",
+    "-DURMA_INCLUDE_DIR=/root/redis_dev/umdk/src/urma/lib/urma/core/include"
+  ],
+  "installed_sha256": {
+    "include/urmalab/ArenaMemory.h": "90953a7ab2b43d29e1b50c9d48e22b1e18e667fa0b94ed127061e0638a9b36ff",
+    "include/urmalab/Core.h": "fc08072f043c73d88f699266efbaf0030342688001bea4a1e79a9c24b916826f",
+    "include/urmalab/FreeSlotBitmap.h": "c738604d8f72b433eda2160e2ce822f12e1f1f8df1bfb30cd2a5c51fab69b696",
+    "include/urmalab/MemoryLayout.h": "1e77585f99cc762de62e18947de25248143e198516389df5c2937f29cb888ea6",
+    "include/urmalab/NativeProvider.h": "9dfc437c03f3a0e7c8f82388d4766efe7b8c61b224a7c01b1d4cb51984804e6c",
+    "include/urmalab/PollingPolicy.h": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+    "include/urmalab/ProcessMemoryPool.h": "69a4132e42a72e6e79282c16e7ca264fab99af4bac0fbb9b10b51bb2f15a4b43",
+    "lib/cmake/UrmaLab/UrmaLabConfig.cmake": "a9403e0155a2cabbda3ffcee855f0568a3214d4e53eb696a6587702681d95031",
+    "lib/cmake/UrmaLab/UrmaLabConfigVersion.cmake": "42a607e9ca9a617e22b883fcb58c36aff53d3523c7bf7eeac855283c20d75201",
+    "lib/cmake/UrmaLab/UrmaLabTargets-relwithdebinfo.cmake": "a258710514ce447a25c5190eee5b91485a6ea60d03934bba88509f81c1ab3869",
+    "lib/cmake/UrmaLab/UrmaLabTargets.cmake": "70135684708a8e189979318be62f9812bb9e61ff3cc79079459539bbacad2e03",
+    "lib/liburmalab_core_v2.so": "31042f2a8cfaecfa252cd21eeaf9e43f505311d10bb686c796d335904bfd7f4f",
+    "lib/liburmalab_core_v2.so.0.2.0": "31042f2a8cfaecfa252cd21eeaf9e43f505311d10bb686c796d335904bfd7f4f",
+    "lib/liburmalab_core_v2.so.2": "31042f2a8cfaecfa252cd21eeaf9e43f505311d10bb686c796d335904bfd7f4f",
+    "lib/liburmalab_native_v2.so": "84887286c2bff1246db23d00c121159e1510d1072a415a1ed271624176671c44",
+    "lib/liburmalab_native_v2.so.0.2.0": "84887286c2bff1246db23d00c121159e1510d1072a415a1ed271624176671c44",
+    "lib/liburmalab_native_v2.so.2": "84887286c2bff1246db23d00c121159e1510d1072a415a1ed271624176671c44",
+    "share/urmalab/LICENSE": "47b7f797a5cfd6b599f71e9757a434a7a0860f37229b8e59edb1de18527adaa2",
+    "share/urmalab/SDK.md": "28db9d89da4fd77831ef345d141512d3c6348e4f7d74f170fda9bab22cc398d7",
+    "share/urmalab/examples/consumer/CMakeLists.txt": "e82d0a2f437f8861872c0074d258596d4fad92c005df28fc998aac33e38be537",
+    "share/urmalab/examples/consumer/main.cpp": "553055d336721e4af59908bdd28b8adb977a6257cca5058c58bf6a4d634d3fe1",
+    "share/urmalab/examples/stream_consumer/CMakeLists.txt": "86ae0e60c13e261866cc9a52843abce7d856777e660c53f0d6e35bafefed3c96",
+    "share/urmalab/examples/stream_consumer/main.cpp": "878e740e9fb04a3e91baaa231c69664882197ecd4b67201e52df9505983898d2"
+  },
+  "cxx_compiler": "/usr/bin/c++",
+  "cxx_compiler_version": "c++ (Debian 14.2.0-19) 14.2.0\nCopyright (C) 2024 Free Software Foundation, Inc.\nThis is free software; see the source for copying conditions.  There is NO\nwarranty; not even for MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.\n\n",
+  "sdk_header_sha256": {
+    "urma_api.h": "c334280559eb312982c8a8a3e6250e9413161878a6245be96e928b239bd23d54",
+    "urma_cmd.h": "9032a8eb7b052a1e6ccfe4dac1c20dbf8693933b180ebdf6f4d66bc0a9f7d35b",
+    "urma_opcode.h": "d4f4dfb0e3766ccb52f9d3c0cbf55538598712d09f5ced62ac0760e735bdcd22",
+    "urma_perf.h": "7f5f2909d45ceee1347a267c5d06f8fc901986ac2e6da3af98d4047f59ba1909",
+    "urma_provider.h": "bd8270b7fde06d8ada3f853f231cc238b3789657ac5501cd3fbb69a260996011",
+    "urma_types.h": "ce8a972792969f2c8f952720879f47f0617cbd1ae3a587cc9ea0b36f73eef10f",
+    "urma_types_str.h": "b2e478e44385de5bdb4ecd0435dd843681daff9d1e4ea7a1701938ff665f8a7f"
+  },
+  "test_scope": "deterministic core tests, optional native ABI shim, build-tree and installed external consumers including RESP-shaped SEND, Unposted retry, cross-thread RX release and retained-window close; no Redis integration/device/ARM performance claim",
+  "archives": [
+    {
+      "file": "/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/urmalab-source.tar.gz",
+      "sha256": "a0da06c537f0767b6044a7c540237005f324b278bb51d7dba40f6e3527b23ba0",
+      "bytes": 114125
+    },
+    {
+      "file": "/root/redis_dev/.build-fbthrift-lab/p-gather-sdk-abi2-20261026/urmalab-sdk.tar.gz",
+      "sha256": "dfe7f0f92b3ed768d998804df2f243c6545dcfc9b2e8e54e4012fef38eabe0b0",
+      "bytes": 924619
+    }
+  ]
+}

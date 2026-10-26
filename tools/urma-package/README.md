@@ -1,5 +1,9 @@
 # 独立 core/native 交付
 
+当前包0.2.0、C++ ABI代号2。安装库名带`_v2`，共享库SONAME后缀`.so.2`；
+导出目标仍为`UrmaLab::core/native`。不提供旧无版本库名，消费者必须用本版本头重编。
+打包检查旧`0.1.0 EXACT`请求被拒绝；共享构建另用`readelf`核验SONAME与消费者NEEDED依赖。
+
 [边界与接口](../../thrift/transport/urmalab/SDK.md)。从仓库根执行，输出必须是仓库外的新目录：
 
 ```bash

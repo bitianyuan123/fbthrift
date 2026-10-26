@@ -2,6 +2,7 @@
 #include "Common.h"
 #include "SchedulingProfile.h"
 #include "ServerConfig.h"
+#include "ServerStageProfile.h"
 #include "ServerTransportProfile.h"
 #include "StageProfile.h"
 #include "TransportConfig.h"
@@ -17,6 +18,7 @@
 #include <folly/SocketAddress.h>
 #include <folly/init/Init.h>
 #include <folly/io/async/AsyncSocketTransport.h>
+#include <folly/system/ThreadId.h>
 #include <thrift/benchmark/transport_lab/gen-cpp2/TransportLab.h>
 #include <thrift/lib/cpp/server/TServerEventHandler.h>
 #include <thrift/lib/cpp/server/TServerObserver.h>
@@ -46,6 +48,9 @@ DEFINE_bool(
     enable_observer, true, "Enable health counters and sampled stage timing");
 DEFINE_uint32(
     sample_every, 1000, "Server observer interval N, 0 disables timing");
+DEFINE_uint32(
+    observer_records, 0,
+    "Preallocated retained same-call server stage timestamps; 0 disables");
 DEFINE_uint32(
     profile_every, 0, "Processor decode/encode sampling interval, 0 disables");
 DEFINE_uint32(
@@ -227,7 +232,9 @@ class Handler final : public apache::thrift::ServiceHandler<TransportLab> {
 class Observer final : public apache::thrift::server::TServerObserver {
  public:
   Observer(uint32_t sampleEvery, std::shared_ptr<ConnectionCounts> connections)
-      : TServerObserver(sampleEvery), connections_(std::move(connections)) {}
+      : TServerObserver(sampleEvery),
+        stages_(FLAGS_enable_observer && sampleEvery ? FLAGS_observer_records : 0),
+        connections_(std::move(connections)) {}
 
   void receivedRequest(const std::string*) override { ++received_; }
   void admittedRequest(const std::string*) override { ++admitted_; }
@@ -247,10 +254,28 @@ class Observer final : public apache::thrift::server::TServerObserver {
     add(replyToWrite_, timestamps.processEnd, timestamps.writeBegin);
     add(write_, timestamps.writeBegin, timestamps.writeEnd);
     add(total_, timestamps.readEnd, timestamps.writeEnd);
+    stages_.add(
+        {timestampNs(timestamps.readEnd), timestampNs(timestamps.processBegin),
+         timestampNs(timestamps.processEnd), timestampNs(timestamps.writeBegin),
+         timestampNs(timestamps.writeEnd)},
+        stages_.needsRecord() ? folly::getOSThreadID() : 0);
   }
 
   void write(std::ostream& out, uint64_t begin, uint64_t end,
              const apache::thrift::ThriftServer& server) {
+    for (const auto& sample : stages_.records()) {
+      out << "{\"schema_version\":1,\"record_type\":\"server_stage_sample\""
+          << ",\"run_id\":" << quote(FLAGS_run_id)
+          << ",\"phase\":\"server_lifetime\",\"sample_id\":" << sample.id
+          << ",\"completed_tid\":" << sample.completedTid
+          << ",\"read_end_ns\":" << sample.times[0]
+          << ",\"process_begin_ns\":" << sample.times[1]
+          << ",\"process_end_ns\":" << sample.times[2]
+          << ",\"write_begin_ns\":" << sample.times[3]
+          << ",\"write_end_ns\":" << sample.times[4]
+          << ",\"ordered_complete\":"
+          << (sample.orderedComplete ? "true" : "false") << "}\n";
+    }
     out << std::setprecision(20)
         << "{\"schema_version\":1,\"record_type\":\"server_summary\",\"run_id\":"
         << quote(FLAGS_run_id)
@@ -289,7 +314,9 @@ class Observer final : public apache::thrift::server::TServerObserver {
         << ",\"protocol_error\":" << protocolError_.load()
         << ",\"invalid_stage_timestamps\":" << invalid_
         << ",\"stage_population\":\"sampled requests that started processing; write errors may be included\""
-        << ",\"stages_ns\":{\"read_end_to_process_begin\":";
+        << ",\"stage_samples\":";
+    stages_.writeCoverage(out);
+    out << ",\"stages_ns\":{\"read_end_to_process_begin\":";
     queue_.writeJson(out);
     out << ",\"process_begin_to_process_end\":";
     process_.writeJson(out);
@@ -303,6 +330,12 @@ class Observer final : public apache::thrift::server::TServerObserver {
   }
 
  private:
+  static uint64_t timestampNs(Clock::time_point time) {
+    return time == Clock::time_point{} ? 0 :
+        std::chrono::duration_cast<std::chrono::nanoseconds>(time.time_since_epoch())
+            .count();
+  }
+
   void add(
       Histogram& histogram, Clock::time_point begin, Clock::time_point end) {
     if (begin == Clock::time_point{} || end == Clock::time_point{} ||
@@ -328,6 +361,7 @@ class Observer final : public apache::thrift::server::TServerObserver {
   Histogram replyToWrite_;
   Histogram write_;
   Histogram total_;
+  ServerStageProfile stages_;
   uint64_t invalid_{0};
   std::shared_ptr<ConnectionCounts> connections_;
 };

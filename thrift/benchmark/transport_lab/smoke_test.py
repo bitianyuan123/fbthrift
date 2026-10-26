@@ -119,6 +119,8 @@ def check_timeout_and_drain(client, output):
     assert cohort["timeout"] == cohort["attempt"], summary
     assert cohort["success"] == cohort["error"] == cohort["cancelled"] == 0, summary
     assert summary["window"]["inflight_at_end"] == 1 and cohort["drain_ns"] > 0, summary
+    assert all(row["reply_received_ns"] == 0 for row in records(path)
+               if row["record_type"] == "request"), summary
 
 
 def records(path):
@@ -166,6 +168,38 @@ def validate(path, open_loop=False):
             assert row["start_ns"] <= row["end_ns"]
             if open_loop:
                 assert row["scheduled_ns"] <= row["start_ns"]
+    sampled = [row for row in rows if row["record_type"] == "request"]
+    stages = summary["client_stages"]
+    expected = {key: 0 for key in ("retained_samples", "successful_samples", "valid_samples",
+                "excluded_unsuccessful", "missing_request_sent", "missing_reply_received", "invalid_order")}
+    durations = {key: [] for key in ("start_to_request_sent", "request_sent_to_reply_received",
+                                    "reply_received_to_complete", "start_to_complete")}
+    for row in sampled:
+        expected["retained_samples"] += 1
+        if row["status"] != "success":
+            expected["excluded_unsuccessful"] += 1
+            continue
+        expected["successful_samples"] += 1
+        start, sent, reply, end = (row[k] for k in (
+            "start_ns", "request_sent_ns", "reply_received_ns", "end_ns"))
+        if not sent:
+            expected["missing_request_sent"] += 1
+        elif not reply:
+            expected["missing_reply_received"] += 1
+        elif not (0 < start <= sent <= reply <= end):
+            expected["invalid_order"] += 1
+        else:
+            expected["valid_samples"] += 1
+            for key, value in zip(durations, (sent-start, reply-sent, end-reply, end-start)):
+                durations[key].append(value)
+    assert all(stages[key] == value for key, value in expected.items()), (stages, expected)
+    for key, values in durations.items():
+        hist = stages["stages_ns"][key]
+        assert hist["count"] == len(values) and hist["sum"] == sum(values), (key, hist, values)
+    # Real TCP wiring must record the callback entry, not only pass the helper's
+    # synthetic timestamp tests. Other transports may have different TX lifetimes.
+    assert expected["missing_request_sent"] == expected["missing_reply_received"] == expected["invalid_order"] == 0
+    assert sum(sum(durations[key]) for key in list(durations)[:3]) == sum(durations["start_to_complete"])
     return summary
 
 
@@ -225,6 +259,12 @@ def check_transport_record_limit(server, client, output):
     coverage = validate_server_transports(
         records(output / "bounded-transport.jsonl"), expect_complete=False)
     assert coverage["records"] == 1 and coverage["records_dropped"] == 1, coverage
+    server_rows = records(output / "bounded-transport.jsonl")
+    summary = next(row for row in server_rows if row["record_type"] == "server_summary")
+    assert not summary["stage_samples"]["requested"]
+    assert not summary["stage_samples"]["complete"]
+    assert not any(row["record_type"] == "server_stage_sample" for row in server_rows)
+    assert validate(output / "bounded-transport-client.jsonl")["client_stages"]["retained_samples"] == 0
 
 
 def main():
@@ -245,7 +285,7 @@ def main():
     process = subprocess.Popen(
         [
             str(server), f"--port={port}", "--io_threads=2", "--cpu_threads=2",
-            "--sample_every=1", "--max_response_bytes=2097152",
+            "--sample_every=1", "--observer_records=8", "--max_response_bytes=2097152",
             "--max_request_bytes=2097152",
             "--profile_every=1", "--profile_records=10000",
             "--scheduler_sample_every=100",
@@ -357,6 +397,19 @@ def main():
     assert server_summary["record_type"] == "server_summary"
     assert server_summary["received"] > 0
     assert server_summary["stages_ns"]["read_end_to_write_end"]["count"] > 0
+    server_samples = [row for row in server_rows if row["record_type"] == "server_stage_sample"]
+    stage_coverage = server_summary["stage_samples"]
+    assert stage_coverage["requested"] and stage_coverage["capacity"] == 8
+    assert stage_coverage["retained"] == len(server_samples) == 8
+    assert stage_coverage["records_dropped"] == stage_coverage["sampled_calls"] - len(server_samples) > 0
+    assert stage_coverage["invalid_retained_timestamps"] == 0 and not stage_coverage["complete"]
+    assert [row["sample_id"] for row in server_samples] == list(range(1, 9))
+    for row in server_samples:
+        values = [row[key] for key in ("read_end_ns", "process_begin_ns", "process_end_ns",
+                                     "write_begin_ns", "write_end_ns")]
+        assert row["completed_tid"] > 0 and row["ordered_complete"]
+        assert all(0 < a <= b for a, b in zip(values, values[1:])), row
+        assert sum(b-a for a, b in zip(values, values[1:])) == values[-1] - values[0]
     profile_summary = next(
         row for row in server_rows if row["record_type"] == "processor_summary"
     )

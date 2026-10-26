@@ -1,0 +1,138 @@
+{
+  "schema_version": 1,
+  "scope": "Local application-stage instrumentation validation; no target URMA test or performance claim",
+  "standalone_stage_test": {
+    "status": "passed",
+    "compile": "c++ -std=c++17 -O2 -Wall -Wextra -Werror",
+    "covers": [
+      "same-population client stage sums",
+      "unsuccessful, missing and nonmonotonic timestamps",
+      "server bounded retention and invalid timestamp coverage",
+      "disabled sampling"
+    ]
+  },
+  "sanitizers": {
+    "status": "passed",
+    "flags": "address,undefined; detect_leaks=1",
+    "environment": "ASan library explicitly preloaded for this child, retaining system preload; initial invocation rejected before tests because system preload preceded ASan"
+  },
+  "full_build": {
+    "status": "passed",
+    "build_tree": "/root/redis_dev/.build-fbthrift-lab/build",
+    "targets": [
+      "fbthrift_transport_lab_client",
+      "fbthrift_transport_lab_server",
+      "fbthrift_transport_lab_client_stage_test",
+      "urmalab_transport_test"
+    ],
+    "ctest_registered": false,
+    "note": "Tests executed directly; build tree has BUILD_TESTING disabled. Rebuilt with SEND gather candidate and repeated TCP instrumentation smoke successfully."
+  },
+  "tcp_smoke": {
+    "status": "passed",
+    "scenarios": 15,
+    "results": [
+      {
+        "case": 0,
+        "method": "noop_evb",
+        "status": "passed"
+      },
+      {
+        "case": 1,
+        "method": "noop_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 2,
+        "method": "echo_evb",
+        "status": "passed"
+      },
+      {
+        "case": 3,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 4,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 5,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 6,
+        "method": "echo_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 7,
+        "method": "serialize_evb",
+        "status": "passed"
+      },
+      {
+        "case": 8,
+        "method": "serialize_cpu",
+        "status": "passed"
+      },
+      {
+        "case": 9,
+        "method": "serialize_cpu",
+        "status": "passed"
+      },
+      {
+        "case": "same_process_connection_rounds",
+        "status": "passed"
+      },
+      {
+        "case": "overload",
+        "status": "passed"
+      },
+      {
+        "case": "timeout_and_drain",
+        "status": "passed"
+      },
+      {
+        "case": "connection_refused",
+        "status": "passed"
+      },
+      {
+        "case": "bounded_server_transport_records",
+        "status": "passed"
+      }
+    ],
+    "new_assertions": [
+      "raw client callback timestamp and histogram reconstruction",
+      "timeout has no reply callback",
+      "server local timestamps and four-interval sum",
+      "bounded server retention and overflow",
+      "disabled observer and disabled client sampling"
+    ]
+  },
+  "local_root_correlation_probe": {
+    "processor_retained": 768,
+    "task_retained": 770,
+    "matched_tasks": 10,
+    "distinct_task_roots": 770,
+    "scope": "localhost diagnostic, periodic sampling independently applied"
+  },
+  "source_sha256": {
+    "thrift/benchmark/transport_lab/ClientStageProfile.h": "fec4bcd85618d9ebdc5d9665b4b87b03f522f497e2df973fb6d1683e7bf7e71f",
+    "thrift/benchmark/transport_lab/ServerStageProfile.h": "1d659482c778193c49034b58e13a721b692db0a912e1e2cc2b2374770fd6036e",
+    "thrift/benchmark/transport_lab/client_stage_profile_test.cpp": "ecf3fe89b105a9330c81c82678636863925282df2bf90407ab7dab8ff48f0b25",
+    "thrift/benchmark/transport_lab/client.cpp": "d2747dfcb46187da22210113b7f39d24bf623672eec3cbf74356bb6f813cb1fb",
+    "thrift/benchmark/transport_lab/server.cpp": "8f7293d94ace23fea4bfd16187954afa9b542dd4b165a393e54b1ca663a78fe0",
+    "thrift/benchmark/transport_lab/CMakeLists.txt": "577faa4ba4bc54b1ee8d74305344069b400e20fa04f9214a039b12271bcfc31b",
+    "thrift/benchmark/transport_lab/smoke_test.py": "b785b2d727806f1538cd52b6c0665721d9b0a8cbdd4d29484c93f1f51be97cbc",
+    "thrift/benchmark/transport_lab/measurement-reference.md": "99a4698cebb4476ba9c58cbff55fa35d8a6f5faf34ea44196a1ed242e6ecd397",
+    "thrift/benchmark/transport_lab/README.md": "5d5170653835191ee93719f71a6546a289a9cc5144987ca089dc78974de06b63"
+  },
+  "integrated_async_transport": {
+    "status": "passed",
+    "scenarios": 29,
+    "provider": "fake",
+    "includes": "same-chain gather 1/8 and asynchronous owner turn; no hardware claim"
+  }
+}

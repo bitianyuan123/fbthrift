@@ -299,6 +299,14 @@ URMA 注册内存可在两端设置 `--urma_memory_mode=prefer_hugetlb`：显式
 基线关闭采样；应用、perf-stat、perf-record、BPF 各跑独立轮次。
 `sample_every`、`profile_every`、`scheduler_sample_every` 分别观察请求/粗阶段、
 处理器编码解码、执行器/EventBase，区间可能重叠，不能简单相加。
+客户端采样增加 `reply_received_ns`，用于区分响应回调前和回调内的解码、校验及 IOBuf 释放；
+`summary.client_stages` 在负载结束后汇总同一组成功、有序样本的三个连续区间与总 RTT。
+服务端可显式加 `--observer_records=4096`，预分配保留同一请求的五个粗阶段时间。
+默认 0 不保留原始阶段；超出容量计数，不扩容。`server_summary.stage_samples` 保存覆盖情况，
+不能把独立采样的 processor、executor 和 client 记录按序号拼成同一次 RPC。
+同样本连续区间可以相加，P99 不可相加；发送回调不是 NIC 发出时间，回调间隔不能直接命名为网络时延。
+两项仪表的缺失/无序/超限处理由无依赖 `client_stage_profile_test.cpp` 验证，
+`smoke_test.py` 另在真实 TCP RPC、失败及超时路径重算原始样本与汇总。
 [测量参考](measurement-reference.md) 给出调用点、覆盖缺失和字段解释；
 [采集工具](../../../tools/fbthrift-lab/README.md) 给出两端执行与分析操作。
 

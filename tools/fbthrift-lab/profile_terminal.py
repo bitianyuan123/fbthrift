@@ -27,7 +27,8 @@ PARAMETERS = (
     'client_io_threads', 'server_io_threads', 'polls_per_turn', 'allocator_policy',
     'malloc_mmap_threshold', 'malloc_trim_threshold', 'allocator_tunables',
     'idle_poll_min_ns', 'idle_poll_max_ns', 'shared_poll_timer',
-    'callback_batch_writes', 'tcp_tx_pool_slots', 'tcp_tx_pool_bytes')
+    'callback_batch_writes', 'tcp_tx_pool_slots', 'tcp_tx_pool_bytes',
+    'convergence_point', 'convergence_arm', 'send_gather_parts')
 
 
 def scalar_fields(value, keys):

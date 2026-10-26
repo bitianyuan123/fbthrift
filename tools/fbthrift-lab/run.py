@@ -24,6 +24,7 @@ from collections import deque
 from analyze import analyze_matrix
 from collect import dump_json
 from profile_decode_summary import decode_summary
+import binary_identity
 
 HERE = Path(__file__).resolve().parent
 MAX_AGENT_RESPONSE_BYTES = 16 * 1024 * 1024
@@ -226,6 +227,8 @@ def validate_plan(plan):
         if name in plan and plan[name] <= 0:
             raise ValueError(name + " must be positive")
     profile = plan.get("profile", {})
+    if 'binary_requirements' in plan:
+        binary_identity.validate_requirements(plan['binary_requirements'])
     if profile.get("mode", "none") not in ("none", "perf-stat", "perf-record", "bpf-syscalls", "bpf-offcpu"):
         raise ValueError("unknown profile.mode")
     if profile.get("mode", "none") != "none":
@@ -569,6 +572,9 @@ def execute(plan, output, repeat, parameters, index):
             data = host.initialize(artifact_dir, config.get("repositories", []), binaries, mode != "none",
                                    expand(config.get("metadata_files", []), v))
             dump_json(directory / (role + "-host.json"), data)
+            if 'binary_requirements' in plan:
+                run.setdefault('binary_identity_validation', {})[role] = binary_identity.verify(
+                    plan['binary_requirements'], role, data.get('metadata'), expand(endpoint['argv'][0], v))
         server_started = hosts["server"].rpc("start", **start_spec(plan["server"], role_vars["server"], "server"))
         run["server_process"] = server_started
         run["server_ready"] = wait_ready(hosts["server"], plan["server"], plan.get("ready_timeout_seconds", 30))

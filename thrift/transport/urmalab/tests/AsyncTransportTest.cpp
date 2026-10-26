@@ -157,6 +157,63 @@ void registeredFactoryAndCrossThreadRelease() {
     std::this_thread::yield();
   REQUIRE(pair.retirement->quarantined() == 0);
 }
+
+void asynchronousRegisteredChainAlreadyPostsAsOneBatch() {
+  // Model the actual Rocket boundary: serialization created separate
+  // registered nodes; FlushManager/WriteBatcher later calls writeChain once
+  // from an EventBase loop callback, outside Core::progress's callback scope.
+  // This is an adapter contract test, not a substitute for Rocket/device runs.
+  for (uint32_t gather : {1u, 8u}) {
+    for (bool callbackBatch : {false, true}) {
+      for (size_t count : {size_t(1), size_t(16)}) {
+        Config config{32, 32, 1024, 32};
+        config.callbackBatchWrites = callbackBatch;
+        config.sendGatherParts = gather;
+        Pair pair(config);
+        REQUIRE(pair.left->setZeroCopy(true));
+        Reader reader;
+        Writer writer;
+        pair.right->setReadCB(&reader);
+        auto factory = pair.left->makeIOBufFactory();
+        std::unique_ptr<folly::IOBuf> chain;
+        for (size_t i = 0; i < count; ++i) {
+          auto buffer = (*factory)(1);
+          buffer->writableData()[0] = uint8_t('a' + i);
+          buffer->append(1);
+          if (chain) chain->appendToChain(std::move(buffer));
+          else chain = std::move(buffer);
+        }
+        bool flushed = false;
+        pair.evb.runInLoop([&] {
+          REQUIRE(pair.left->counters().postCalls == 0);
+          pair.left->writeChain(&writer, std::move(chain));
+          const auto counters = pair.left->counters();
+          REQUIRE(counters.acceptedWriteOperations == 1);
+          REQUIRE(counters.acceptedWriteParts == count);
+          REQUIRE(counters.acceptedBatchPosts == 1);
+          REQUIRE(counters.acceptedBatchWrs == (count + gather - 1) / gather);
+          REQUIRE(counters.gatheredSendParts == (gather > 1 && count > 1 ? count : 0));
+          REQUIRE(counters.signaledWrs == 1);
+          REQUIRE(counters.callbackBatchedWrites == 0);
+          REQUIRE(counters.copiedTxBytes == 0);
+          REQUIRE(writer.success == 0 && writer.errors == 0);
+          // C1 has already been posted before this callback returns, with no
+          // waiting for the remaining configured batch capacity to fill.
+          flushed = true;
+        });
+        pair.tick();
+        REQUIRE(flushed && writer.success == 1 && writer.errors == 0);
+        REQUIRE(reader.bytes.size() == count);
+        for (size_t i = 0; i < count; ++i)
+          REQUIRE(reader.bytes[i] == char('a' + i));
+        REQUIRE(pair.left->counters().txHeldSlots == 0);
+        pair.left->closeNow();
+        pair.right->closeNow();
+      }
+    }
+  }
+}
+
 void concurrentMetadataReuse() {
   Pair pair(Config{256, 256, 1024, 256});
   auto factory = pair.left->makeIOBufFactory();
@@ -1110,6 +1167,7 @@ void sharedTimerMigratesBetweenEventBases() {
 int main(int argc, char** argv) {
   folly::Init init(&argc, &argv);
   registeredFactoryAndCrossThreadRelease();
+  asynchronousRegisteredChainAlreadyPostsAsOneBatch();
   concurrentMetadataReuse();
   metadataWaitsForNodeAfterPayloadRelease();
   metadataWaitsForSharedPayloadAfterNodeRelease();
@@ -1137,5 +1195,5 @@ int main(int argc, char** argv) {
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "28 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "29 AsyncTransport scenarios passed (fake provider)\n";
 }

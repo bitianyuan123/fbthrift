@@ -1,0 +1,38 @@
+{
+  "schema_version": 1,
+  "updated_date": "2026-10-26",
+  "objective": "Deliver an optimized fbthrift on URMA performance baseline: performance, latency, system and bottleneck analysis complete; major issues converged; no significant URMA-induced bottleneck relative to TCP within the accepted workload/resource scope.",
+  "status": "not_accepted",
+  "accepted": false,
+  "historical_reference": {
+    "path": "baselines/fbthrift-urma-rpc-v1.json",
+    "role": "archived_measurement_reference_only",
+    "runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
+    "runs": 48,
+    "constitutes_performance_acceptance": false
+  },
+  "latest_target_source": "../../tmp_log/20261026/1421-008",
+  "new_target_executions_this_revision": 0,
+  "final_candidate": null,
+  "gates": {
+    "final_artifact_and_runtime_identified": "pending_final_candidate",
+    "functional_and_resource_lifetime_passed": "historical_only_new_candidate_pending",
+    "same_artifact_tcp_urma_comparison_complete": "historical_L_complete_final_candidate_pending",
+    "repeatability_and_capacity_boundary_explained": "not_met",
+    "request_and_local_stage_latency_accounted": "partial",
+    "cpu_memory_scheduling_network_costs_accounted": "partial",
+    "material_urma_regressions_closed": "not_met",
+    "material_optimization_candidates_tested": "not_met",
+    "final_candidate_retested": "not_met"
+  },
+  "blocking_findings": [
+    "L default SEND64 C64 K4 achieves44.9percent of same-run TCP QPS with higher RTT and client CPU/RPC",
+    "C1 SEND lower RTT costs2.94x TCP client CPU/RPC; avoidable portion unresolved",
+    "K timer improvement changes actual WR/post and completion workload; causal breakdown incomplete",
+    "M callback batching not hit by Rocket asynchronous writes; actual chain/post work still needs attribution",
+    "N SDK SEND64 throughput varies10.71x with matching actual configuration",
+    "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
+  ],
+  "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
+  "report": "49-performance-baseline-acceptance.md"
+}

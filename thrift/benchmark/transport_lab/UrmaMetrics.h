@@ -69,6 +69,7 @@ struct UrmaMetrics {
         << ",\"signal_every\":" << config.signalEvery
         << ",\"callback_batch_writes\":" << (config.callbackBatchWrites ? "true" : "false")
         << ",\"send_chunk_bytes\":" << config.sendChunkBytes
+        << ",\"send_gather_parts\":" << config.sendGatherParts
         << ",\"allocation_slot_bytes\":" << config.slotBytes
         << ",\"max_parts\":" << config.maxParts
         << ",\"registered_arena_bytes\":" << arenaBytes
@@ -110,6 +111,30 @@ struct UrmaMetrics {
     out << ",\"peak_buffered_bytes\":" << counters.peakBufferedBytes;
     out << ",\"batch_posts\":" << counters.batchPosts;
     out << ",\"callback_batched_writes\":" << counters.callbackBatchedWrites;
+    out << ",\"accepted_write_operations\":" << counters.acceptedWriteOperations;
+    out << ",\"accepted_write_parts\":" << counters.acceptedWriteParts;
+    out << ",\"attempted_batch_wrs\":" << counters.attemptedBatchWrs;
+    out << ",\"accepted_batch_posts\":" << counters.acceptedBatchPosts;
+    out << ",\"accepted_batch_wrs\":" << counters.acceptedBatchWrs;
+    out << ",\"unposted_batch_posts\":" << counters.unpostedBatchPosts;
+    out << ",\"uncertain_batch_posts\":" << counters.uncertainBatchPosts;
+    // Fixed-sized output, regardless of run length or connection traffic.
+    out << ",\"batch_histogram_upper_bounds\":[1,2,4,8,16,32,null]";
+    auto histogram = [&](const auto& values) {
+      out << '[';
+      for (size_t i = 0; i < values.size(); ++i) {
+        if (i) out << ',';
+        out << values[i];
+      }
+      out << ']';
+    };
+    out << ",\"write_parts_histogram\":";
+    histogram(counters.writePartsHistogram);
+    out << ",\"accepted_post_wrs_histogram\":";
+    histogram(counters.acceptedPostWrsHistogram);
+    out << ",\"gathered_send_wrs\":" << counters.gatheredSendWrs;
+    out << ",\"gathered_send_parts\":" << counters.gatheredSendParts;
+    out << ",\"gathered_send_bytes\":" << counters.gatheredSendBytes;
     out << ",\"receive_batch_posts\":" << counters.receiveBatchPosts;
     out << ",\"signaled_wrs\":" << counters.signaledWrs;
     out << ",\"write_wrs\":" << counters.writeImmWrs;

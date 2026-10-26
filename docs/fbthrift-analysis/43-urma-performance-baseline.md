@@ -2,13 +2,11 @@
 
 核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002及1040-003终端；1040只是读取原件后完整打印，没有另行启动负载。
 
-**1421已补齐N，RPC v1冻结完成。** [综合分析48](48-20261026-baseline-v1-and-bottlenecks.md)与
-[冻结文件](baselines/fbthrift-urma-rpc-v1.json)固定L完整48次；K调优、M/N诊断及SDK分别记账。
-N的tool-default原语18项完成，SEND64 t_avg中位1.80µs，READ/WRITE64KiB为3.67/2.87µs；
-大块带宽重复性较好。SEND64三次argv/实际配置一致，吞吐仍相差10.71倍，不能冻结为稳定小包容量。
-当前[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)只选做原参数SEND三次资源诊断；
-不重跑SDK18项、RPC48项或TCP record。1250显式order3的bind故障仍保留；实际默认order未知。
-Core规范双机benchmark尚未交付，RPC v1不是三层全部完成的声明。
+**首版性能基线未验收；L48仅作为历史参考归档。** 用户目标及完成条件见
+[49章](49-performance-baseline-acceptance.md)。1421已补齐N的TCP热点和SDK配置，但这些证据
+没有关闭小包URMA差距，也没有完成时延、系统成本和容量限制的定量归因。
+N的18项原语已完成，SEND吞吐仍波动10.71倍；O处理其稳定性，RPC按[19.P](19-performance-diagnostics-workflow.md#p-convergence)
+独立继续收敛。Core独立测量或等价隔离证据需要能解释剩余传输成本，不以软件示例充当设备性能证据。
 
 ## 1. 能直接复用什么
 

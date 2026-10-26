@@ -54,9 +54,31 @@ WRITE_IMM/READ 等待双方 STOP/QUIESCED 与相关完成事件后，才释放�
 上界；分析器可以合并同方案桶，不能平均各轮 P99。
 
 `--sample_every=N` 导出请求样本的 `request_id`、`start_ns`、`end_ns`、
-`request_sent_ns`；开环增加 `scheduled_ns`。采样按每线程递增序列间隔取样，
+`request_sent_ns`、`reply_received_ns`；开环增加 `scheduled_ns`。采样按每线程递增序列间隔取样，
 不是独立随机抽样。最多保存 `max_samples` 条/线程；超过时增加
-`samples_dropped`。`request_sent_ns=0` 表示没有观测到发送回调。
+`samples_dropped`。`request_sent_ns=0` 表示没有观测到发送回调；
+`reply_received_ns=0` 表示没有观测到响应回调，例如超时。新增响应回调时间仅在被采样请求读取，
+`sample_every=0` 的 control 不增加该时钟读取。
+
+```cpp
+// ClientStageProfile.h：负载结束后聚合已保留样本，不在请求路径更新直方图。
+// t0: generated method 提交前；t1: requestSent；t2: replyReceived 入口；t3: complete。
+if (success && t0 > 0 && t0 <= t1 && t1 <= t2 && t2 <= t3) {
+  submit_to_sent = t1 - t0;
+  sent_to_reply_callback = t2 - t1;
+  reply_callback_to_complete = t3 - t2;
+  total = t3 - t0;
+  assert(submit_to_sent + sent_to_reply_callback + reply_callback_to_complete == total);
+}
+```
+
+`summary.client_stages` 的四个直方图只使用上述同一组成功、有序样本。最后一段包含
+`recv_*` 响应解码、校验与响应 IOBuf 释放；不包含更早的 Rocket 收帧、帧解析及回调安排。
+`requestSent` 是传输写回调，不是 NIC 发出时间；传输的源内存寿命和完成语义会影响它。
+因此第一段不等同纯编码，第二段不等同网络时间。`valid_samples` 之外依次互斥计入
+`excluded_unsuccessful`、`missing_request_sent`、`missing_reply_received`、`invalid_order`。
+原始记录保留失败和无序时间，不通过排序或补零制造可加阶段。
+同样本的均值可相加，分位数不可相加；这些样本也不等于全请求 `latency_ns` 的总体。
 
 `resource_window` 保存两次 `getrusage(RUSAGE_SELF)` 的 CPU、context switch、
 minor/major fault 差，以及两次读操作前后的单调时钟。它包含客户端所有线程。
@@ -125,6 +147,21 @@ read_end_to_write_end = writeEnd - readEnd;
 `callCompleted` 覆盖被抽样且开始处理的请求，不覆盖所有拒绝和队列超时。
 健康事件另行计数。
 
+应用诊断可加 `--observer_records=4096`，在启动时预分配保留上述五个原始时间。
+默认 0 不保留记录；只有 observer 和阶段采样都启用才分配。每条
+`server_stage_sample` 来自同一个 `CallTimestamps`，用 `sample_id` 标识本进程采样序号，
+`ordered_complete` 检查全部时间存在且单调。对于有效记录，四个连续差严格加为
+`write_end_ns-read_end_ns`；它仍是服务端本地处理区间，不是完整 RPC RTT。
+`completed_tid` 只是完成回调线程，不能据此把所有阶段归给此线程。
+`server_summary.stage_samples` 输出容量、采样次数、保留数、超限数和无效时间数；
+`complete` 只有采样存在且无缺失时为真。达到容量后不扩容，原有阶段直方图仍继续累计。
+
+原始阶段直接复制已有时间，不增加时钟读取。`TServerObserver::callCompleted` 没有原请求
+`root_id`，故不读取回调现场的 `RequestContext` 冒充原请求。`sample_id` 不能与客户端
+`request_id` 或 `processor_sample.context_id` 连接；后两者序号相同也不是关联证据。
+同主机 `processor_sample` 与 `executor_sample` 的 `request_context_root_id` 可以按实际匹配
+研究 CPU 任务与 codec 的关系，但必须报告匹配数、一对多和未匹配样本。
+
 服务器输出的 `phase=server_lifetime` 包含 warmup、measurement 和 drain；
 当前没有跨进程请求 ID 配对。**不可用客户端 P99 减服务端 P99 得到网络 P99，
 也不可把服务端生命周期分布写成客户端 measurement 窗口的分布。**
@@ -132,6 +169,15 @@ read_end_to_write_end = writeEnd - readEnd;
 [`ThriftRequest.cpp`](../../lib/cpp2/transport/core/ThriftRequest.cpp)。
 解码、编码、Rocket 发送批次和传输完成之间的细分仍需实例事件 handler、
 Rocket observer 或外部 USDT/perf/BPF 采集；本 collector 不伪造这些分项。
+
+当前最小 app 采集参数为客户端 `--sample_every=1000 --max_samples=4096`，服务端
+`--enable_observer=true --sample_every=1000 --observer_records=4096`
+`--profile_every=1000 --profile_records=4096 --scheduler_sample_every=1000`。
+这些采样包含额外时钟、现有 observer 锁和存储开销，必须与相同负载、制品、放置的
+无采样 control 对比；不能把 app 运行吞吐直接当最终性能基线。终端打印阶段分布、
+覆盖、同样本求和校验及最慢少量原始样本即可，不必回传所有 4096 条。
+Core/provider 的 post/poll 调用 wall 耗时、IO 队列逐请求交接、双端同业务窗 CPU 和设备
+带宽仍需独立测量；现有调用次数、生命周期计数和不同主机的时钟不能补出这些结果。
 
 `SIGTERM/SIGINT` 只设置 signal 标志，控制线程调用 `server.stop()`；
 `serve()` 返回后导出 observer 结果。`ready_file` 在 `preServe()` 中写出，

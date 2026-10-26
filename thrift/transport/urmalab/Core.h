@@ -16,6 +16,7 @@ constexpr size_t kWireHeader = 24;
 constexpr size_t kMaxParts = 16;
 constexpr size_t kPollBatch = 16;
 constexpr size_t kPostBatch = 32;
+constexpr size_t kMaxSendGatherParts = 12; // plus one wire-header SGE
 constexpr size_t kControlBytes = 64;
 constexpr uint64_t kWatermarkLimit = (uint64_t{1} << 56) - 1;
 enum class TransferMode : uint8_t { Send, WriteImm, Read };
@@ -63,6 +64,9 @@ struct Config {
   MemoryMode memoryMode{MemoryMode::System};
   uint64_t hugePageBytes{0}; // zero selects /proc/meminfo Hugepagesize
   bool callbackBatchWrites{false}; // opt in to flush at the end of this synchronous CQ callback batch
+  // Gather only already-present consecutive Parts in one SEND operation.
+  // 1 preserves one Part per WR; no extra waiting or staging copy.
+  uint32_t sendGatherParts{1};
 };
 struct Span {
   const std::byte* data;
@@ -78,11 +82,12 @@ struct Completion {
 };
 struct WorkRequest {
   uint64_t id{0};
-  std::array<Span, 2> spans{};
   size_t count{0};
   WorkKind kind{WorkKind::Send};
   uint64_t remoteOffset{0}, immediate{0};
   bool signaled{true};
+  // Keep metadata next to the first two spans used by the default path.
+  std::array<Span, 1 + kMaxSendGatherParts> spans{};
 };
 struct ReceiveRequest {
   uint64_t id;
@@ -162,6 +167,18 @@ struct Counters {
   // was combined with the existing pump at the end of that synchronous batch.
   // Not a WR/post ratio: backpressure, nested progress and FIN may split posts.
   uint64_t callbackBatchedWrites{0};
+  // Core input operations are not RPCs: Rocket can combine several requests
+  // into one write, and each registered Part can be fragmented into many WRs.
+  uint64_t acceptedWriteOperations{0}, acceptedWriteParts{0};
+  // Provider postBatch only: excludes SEND's standalone FIN. Includes bulk
+  // control WRs. Attempted WRs include retried Unposted and uncertain batches;
+  // accepted counts contain only the provider's all-accepted result.
+  uint64_t attemptedBatchWrs{0}, acceptedBatchPosts{0}, acceptedBatchWrs{0},
+      unpostedBatchPosts{0}, uncertainBatchPosts{0};
+  // Fixed upper-bound buckets: 1, 2, 4, 8, 16, 32, overflow (33+).
+  std::array<uint64_t, 7> writePartsHistogram{};
+  std::array<uint64_t, 7> acceptedPostWrsHistogram{};
+  uint64_t gatheredSendWrs{0}, gatheredSendParts{0}, gatheredSendBytes{0};
 };
 struct Resources;
 
@@ -295,6 +312,11 @@ class Core {
     WorkKind kind{WorkKind::Send};
     uint32_t controlType{0}, targetSlot{0};
     uint64_t sourceId{0};
+    uint8_t gatherCount{0}; // SEND only; 0 uses the original single-Part path
+  };
+  struct SendGatherPart {
+    Part* part{nullptr};
+    size_t bytes{0};
   };
   struct Operation {
     std::vector<Part> parts;
@@ -314,6 +336,7 @@ class Core {
   size_t progressReentrant(size_t) noexcept;
   void pump() noexcept;
   void pumpBulk() noexcept;
+  void recordBatchResult(size_t, PostResult) noexcept;
   void advanceSubmission() noexcept;
   void completeBulk(const Completion&) noexcept;
   void applyWatermark(uint64_t) noexcept;
@@ -348,6 +371,9 @@ class Core {
   size_t progressBatchDepth_{0};
   std::vector<Lease> copyScratch_;
   std::vector<Flight> flights_;
+  // Allocated only when SEND gather is explicitly enabled. Each Flight owns
+  // config.sendGatherParts entries until completion, rollback or retirement.
+  std::vector<SendGatherPart> sendGather_;
   std::vector<uint32_t> freeFlights_, freeReadRx_, pendingReadOffers_;
   std::vector<uint64_t> rxOffsets_;
   std::vector<uint32_t> rxLengths_;

@@ -1,12 +1,12 @@
 {
-  "schema_version": 19,
+  "schema_version": 20,
   "updated_date": "2026-10-26",
   "timezone": "Asia/Shanghai",
-  "status": "RPC_v1_frozen_L48_N_readout_complete_SDK_SEND64_variance_unresolved_focused3_available",
+  "status": "performance_baseline_not_accepted_material_URMA_gaps_open_convergence_in_progress",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261026-o-integration.json",
+  "validation": "validation/20261026-p-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "1421 operator readonly readout complete; no direct target access this turn; update tools only after existing captures finish and resources are idle"
+    "current_availability": "No direct target access this turn; operator terminal evidence only; latest1421readonly. New engineering changes require later target execution."
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -103,7 +103,13 @@
     "callback_scope_write_batching": true,
     "callback_scope_write_batching_default": false,
     "callback_scope_write_batching_target_validated": false,
-    "callback_scope_write_batching_default_scope": "Current Core and benchmark source false since2363d10; target84c prior default true; M explicit0/1 tested, hit0"
+    "callback_scope_write_batching_default_scope": "Current Core and benchmark source false since2363d10; target84c prior default true; M explicit0/1 tested, hit0",
+    "send_ready_part_scatter_gather": true,
+    "send_gather_parts_default": 1,
+    "send_gather_parts_maximum": 12,
+    "send_gather_hardware_validated": false,
+    "send_gather_scope": "Consecutive registered Parts already available in one SEND Core write; no waiting, payload staging or new protocol messages; WRITE/READ require1",
+    "accepted_post_and_input_part_accounting": true
   },
   "workflow": {
     "default_stages": [
@@ -132,13 +138,14 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "manifest": "validation/20261026-o-integration.json",
-    "status": "passed_local_pending_target_SDK_resource_diagnostic",
-    "scope": "Frozen measured RPC reference, reproducible N readout analysis, focused SDK SEND64 resource sampler and guide",
+    "status": "passed_local_target_function_and_performance_pending",
+    "manifest": "validation/20261026-p-integration.json",
     "target_access": false,
-    "cpp": "No C++ changes, runtime rebuild or deployment; prior runtime validation retained",
-    "python": "589 lab tests; 13 O evidence tests; baseline and evidence reproducibility checks",
-    "documents": "56 bash blocks,19 Python heredocs;1298 local links,42 diagrams,browser passed"
+    "new_target_runs": 0,
+    "scope": "Acceptance correction, request-local latency instrumentation, actual batch accounting, focused convergence workflow and optional SEND gather candidate",
+    "cpp": "Core62 scenarios; Release5/5, NativeDebug7/7 and ASan+UBSan7/7; AsyncTransport29; full client/server build; TCP smoke15; SDK0.2.0 ABI2 installed shared-library consumer62 and relocated/source consumers passed",
+    "python": "610 lab tests passed, including execution identity, saved-plan contract, bounded printing and same-sample stage coverage",
+    "documents": "61 bash blocks and20 Python heredocs syntax;1321 local links,42diagrams and browser passed"
   },
   "hardware_execution": {
     "performed": true,
@@ -150,19 +157,18 @@
     "acceptance": "N18SDK and2TCP record complete;1421 returns actual SDK configurations, TCP metrics/identity and bounded self/children hotspots",
     "runtime_identity": "Per-run server/client binary SHAs match M84c; server checkout2363d10 differs from compiled runtime",
     "new_changes_hardware_tested": false,
-    "new_changes_scope": "RPC v1 archival/verification and SDK resource sampler locally validated; no new C++ edit; no target sampler result",
+    "new_changes_scope": "P changes Core/Native ABI, SEND gather candidate, precise batch counters, request-local stage sampling and convergence workflow; local validation only, no target deployment or execution",
     "direct_target_action_this_turn": false,
     "new_executions_in_latest_source": 0
   },
   "next_steps": [
-    "RPC v1 is available now: baseline_v1.py --check verifies original evidence,16conditions x3, binary hashes and contracts offline",
-    "Optional19.O: same original SEND64 bandwidth3 with --case send_bw --sample-resources --order-policy tool-default; no parameter scan or CPU affinity change",
-    "Update both endpoints Python tools only while idle; original SDK binary/queues/inline/order retained; no RPC rebuild, profile, BPF or fullpanorama",
-    "Print bounded per-run SDK config and resources; max12snapshots/endpoint,1s interval,5s snapshot deadline within original90s pair deadline",
-    "resource_status valid covers core CPU observation interval only; optional scheduler/frequency/NUMA can be missing; no CPU/operation conversion",
-    "Choose next targeted factor from actual observed scheduling/placement/device evidence; SDK variance does not block RPC reference",
-    "New RPC/SG candidate uses same-binary focused comparison first; complete new baseline requires original16conditions x3, identity/correctness/windows and all repeat ranges",
-    "Core standardized benchmark and true multi-source SG remain separately scoped undelivered features, not v1 RPC blockers"
+    "Build/deploy candidate after current target work finishes; validate new binary identities and functional/lifetime behavior",
+    "P small-message same-artifact TCP versus URMA strategy controls, then at most two selected app/record arms; no automatic fullpanorama",
+    "Observe same-sample client and server-local stages with coverage and instrumentation impact; do not claim cross-host additive RTT",
+    "Separate accepted chain/Part, WR/post, unposted retries, control traffic and completion work before identifying batching causes",
+    "Validate same-ready-chain SEND gather candidate with explicit off/on, hardware functional gate, actual hit and zero staging; no waiting for batch or extra round trips",
+    "O SDK SEND3 resources remains necessary independent stability investigation; does not block unrelated RPC optimization",
+    "Close material gaps, add capacity and dual-endpoint system evidence, then retest final artifact; no performance accepted status without evidence"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -390,7 +396,7 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "48-20261026-baseline-v1-and-bottlenecks.md",
+  "latest_results_report": "49-performance-baseline-acceptance.md",
   "latest_hardware_validation": {
     "status": "operator_reported_M_functional_and_controls_complete",
     "evidence": "evidence/20261026-m-runtime-results.json",
@@ -597,16 +603,17 @@
   },
   "current_context": {
     "entry": "CURRENT_STATE.md",
-    "current_report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "current_report": "49-performance-baseline-acceptance.md",
     "module_redis_review": "33-generic-sdk-redis-review.md",
     "source": "../../tmp_log/20261026/1421-008",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
     "source_new_executions": 0,
     "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
     "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
-    "baseline_report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "baseline_report": "49-performance-baseline-acceptance.md",
     "supplemental_source": "../../tmp_log/20261026/1421-008",
-    "latest_performance_source": "../../tmp_log/20261026/1403-007"
+    "latest_performance_source": "../../tmp_log/20261026/1403-007",
+    "objective_correction": "User explicitly requires major performance issues converged and no significant URMA-induced bottleneck versus TCP; historical archive alone is not completion"
   },
   "knowledge_review": {
     "updated": "2026-10-26 L1030 plus1040 print recovery review",
@@ -3487,7 +3494,7 @@
   },
   "urma_baseline_20261026": {
     "report": "43-urma-performance-baseline.md",
-    "status": "RPC_v1_frozen_L48_SDK18_reference_SEND64BW_unstable_Corebench_not_implemented",
+    "status": "historical_L48_archive_only_performance_baseline_not_accepted",
     "target_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
     "rpc_conditions": 16,
     "rpc_repeats": 3,
@@ -3551,7 +3558,7 @@
     "sdk_effective_default_order": "unknown",
     "sdk_small_send_bandwidth_stable": false,
     "sdk_big_transfer_bandwidth_three_repeat_reference": true,
-    "next_sdk_step": "Optional19.O same original SEND_BW3 with bounded owned-child resource snapshots; no18matrix",
+    "next_sdk_step": "O SEND3 stability diagnosis independent from mandatory P RPC convergence",
     "artifact": "baselines/fbthrift-urma-rpc-v1.json",
     "artifact_sha256": "c62c628f5d881cc1cc73fcf3b40cb585045a68c4730e4f5ea3fa058215670318",
     "validator": "../../tools/fbthrift-lab/baseline_v1.py",
@@ -3562,7 +3569,9 @@
     "focused_sdk_resource_sampler_hardware_validated": false,
     "focused_sdk_runs": 3,
     "rpc_v1_frozen": true,
-    "latest_source_is_tested_baseline": false
+    "latest_source_is_tested_baseline": false,
+    "performance_baseline_accepted": false,
+    "rpc_v1_role": "archived_reference_not_performance_acceptance"
   },
   "historical_status_before_L_20261026": "K_31functional_6control_hardware_validated_runtime_frozen_L_layered_baseline_pending",
   "historical_validation_before_L_20261026": "validation/20261026-k-integration.json",
@@ -4568,5 +4577,168 @@
       "urma_runtime": "no newly established URMA data-plane defect from TCP-only record",
       "sdk_variance": "three focused same-parameter runs with bounded resources; not RPC v1 gate"
     }
+  },
+  "historical_status_before_P_20261026": "RPC_v1_frozen_L48_N_readout_complete_SDK_SEND64_variance_unresolved_focused3_available",
+  "historical_latest_validation_before_P_20261026": {
+    "manifest": "validation/20261026-o-integration.json",
+    "status": "passed_local_pending_target_SDK_resource_diagnostic",
+    "scope": "Frozen measured RPC reference, reproducible N readout analysis, focused SDK SEND64 resource sampler and guide",
+    "target_access": false,
+    "cpp": "No C++ changes, runtime rebuild or deployment; prior runtime validation retained",
+    "python": "589 lab tests; 13 O evidence tests; baseline and evidence reproducibility checks",
+    "documents": "56 bash blocks,19 Python heredocs;1298 local links,42 diagrams,browser passed"
+  },
+  "historical_next_steps_before_P_20261026": [
+    "RPC v1 is available now: baseline_v1.py --check verifies original evidence,16conditions x3, binary hashes and contracts offline",
+    "Optional19.O: same original SEND64 bandwidth3 with --case send_bw --sample-resources --order-policy tool-default; no parameter scan or CPU affinity change",
+    "Update both endpoints Python tools only while idle; original SDK binary/queues/inline/order retained; no RPC rebuild, profile, BPF or fullpanorama",
+    "Print bounded per-run SDK config and resources; max12snapshots/endpoint,1s interval,5s snapshot deadline within original90s pair deadline",
+    "resource_status valid covers core CPU observation interval only; optional scheduler/frequency/NUMA can be missing; no CPU/operation conversion",
+    "Choose next targeted factor from actual observed scheduling/placement/device evidence; SDK variance does not block RPC reference",
+    "New RPC/SG candidate uses same-binary focused comparison first; complete new baseline requires original16conditions x3, identity/correctness/windows and all repeat ranges",
+    "Core standardized benchmark and true multi-source SG remain separately scoped undelivered features, not v1 RPC blockers"
+  ],
+  "historical_current_context_before_P_20261026": {
+    "entry": "CURRENT_STATE.md",
+    "current_report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "module_redis_review": "33-generic-sdk-redis-review.md",
+    "source": "../../tmp_log/20261026/1421-008",
+    "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text",
+    "source_new_executions": 0,
+    "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
+    "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
+    "baseline_report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "supplemental_source": "../../tmp_log/20261026/1421-008",
+    "latest_performance_source": "../../tmp_log/20261026/1403-007"
+  },
+  "historical_urma_baseline_20261026_before_P_20261026": {
+    "report": "43-urma-performance-baseline.md",
+    "status": "RPC_v1_frozen_L48_SDK18_reference_SEND64BW_unstable_Corebench_not_implemented",
+    "target_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
+    "rpc_conditions": 16,
+    "rpc_repeats": 3,
+    "rpc_control_runs": 48,
+    "sdk_conditions": 6,
+    "sdk_repeats": 3,
+    "sdk_runs": 18,
+    "sdk_runner_implemented": true,
+    "read_only_capability_probe": "../../tools/fbthrift-lab/urma_baseline_probe.py",
+    "compact_report": "../../tools/fbthrift-lab/baseline_terminal.py",
+    "core_standardized_benchmark_implemented": false,
+    "automatic_profiling": false,
+    "scope": "L defaultadaptive1ms reference; K fixed10us/shared tuning retained separately; device capabilities not measurements",
+    "results_report": "48-20261026-baseline-v1-and-bottlenecks.md",
+    "rpc_capture_completed": 48,
+    "rpc_metric_runs_returned": 48,
+    "rpc_missing_condition": null,
+    "rpc_missing_run_ids": [],
+    "sdk_runs_completed": 18,
+    "probe_status": "1106_complete_subcommand_help_sixcommands19options_version_explicitlyunsupported_unknown",
+    "actual_urma_memory_group": "hugetlb",
+    "sdk_sg_candidate": [
+      1,
+      2,
+      4
+    ],
+    "target_reported_capabilities": {
+      "max_jfs_sge": 13,
+      "max_jfs_rsge": 31,
+      "max_jfr_sge": 4,
+      "max_msg_size": 65536,
+      "max_read_size": 268435456,
+      "max_write_size": 268435456,
+      "ctp_send_implementation_limit": 4096
+    },
+    "rpc_supplement_source": "../../tmp_log/20261026/1040-003",
+    "rpc_supplement_new_executions": 0,
+    "sdk_runner": "../../tools/fbthrift-lab/urma_perftest_workflow.py",
+    "probe_evidence": "evidence/20261026-m-probe.json",
+    "sdk_runs_started": 18,
+    "sdk_runs_unstarted": 0,
+    "sdk_bind_diagnostic_implemented": true,
+    "sdk_bind_diagnostic_max_pairs": 3,
+    "sdk_bind_diagnostic_target_executed": true,
+    "sdk_failure_evidence": "evidence/20261026-m-sdk-bind.json",
+    "sdk_bind_diagnostic_actual_pairs": 2,
+    "sdk_bind_diagnostic_passed": 1,
+    "sdk_bind_diagnostic_failed": 1,
+    "sdk_bind_diagnostic_unstarted": 1,
+    "sdk_bind_diagnostic_evidence": "evidence/20261026-m-order-diagnostic.json",
+    "next_sdk_order_policy": null,
+    "next_sdk_formal_runs": 0,
+    "next_sdk_inline": 0,
+    "next_sdk_first_pair_required": false,
+    "rpc_OL_unchanged": true,
+    "rpc_reference_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
+    "latest_targeted_rpc_runtime": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "sdk_result_evidence": "evidence/20261026-n-sdk-results.json",
+    "sdk_results_report": "47-20261026-n-baseline-and-readout.md",
+    "sdk_order_policy": "tool-default",
+    "sdk_effective_default_order": "unknown",
+    "sdk_small_send_bandwidth_stable": false,
+    "sdk_big_transfer_bandwidth_three_repeat_reference": true,
+    "next_sdk_step": "Optional19.O same original SEND_BW3 with bounded owned-child resource snapshots; no18matrix",
+    "artifact": "baselines/fbthrift-urma-rpc-v1.json",
+    "artifact_sha256": "c62c628f5d881cc1cc73fcf3b40cb585045a68c4730e4f5ea3fa058215670318",
+    "validator": "../../tools/fbthrift-lab/baseline_v1.py",
+    "validation_manifest": "validation/20261026-o-baseline-v1/manifest.json",
+    "sdk_configurations_returned": true,
+    "sdk_configurations_evidence": "evidence/20261026-o-readout-results.json",
+    "focused_sdk_resource_sampler_implemented": true,
+    "focused_sdk_resource_sampler_hardware_validated": false,
+    "focused_sdk_runs": 3,
+    "rpc_v1_frozen": true,
+    "latest_source_is_tested_baseline": false
+  },
+  "performance_baseline_acceptance": "performance-baseline-acceptance.json",
+  "candidate_engineering_20261026_P": {
+    "status": "implemented_local_functional_validation_passed_target_pending",
+    "base_commit": "b098c63c89",
+    "acceptance": "performance-baseline-acceptance.json",
+    "send_gather": {
+      "switch": "--urma_send_gather_parts=1|8",
+      "maximum": 12,
+      "default": 1,
+      "protocol": "unchanged byte stream framing",
+      "local_mechanism_example": "eight registered7B Parts in one write:8WR to1WR; not hardware speedup"
+    },
+    "client_stage": "same ordered successful sample: start->requestSent->replyReceived->complete; no extra timestamp at sample_every0",
+    "server_stage": "bounded preallocated records of one CallTimestamps; default observer_records0; local sample id does not correlate to client id",
+    "workflow": {
+      "entry": "../../tools/fbthrift-lab/convergence_workflow.py",
+      "functional_gate_pairs": 31,
+      "control_pairs": 30,
+      "gather_pairs": 16,
+      "selected_app_or_record_pairs": 2,
+      "automatic_performance_acceptance": false
+    },
+    "remaining_evidence": [
+      "actual device gather acceptance and mechanism hit",
+      "same-binary target CPU/QPS/tail comparison",
+      "provider post/poll and completion cost attribution",
+      "IO handoff and server resource window attribution",
+      "capacity curve and final full-workload candidate validation"
+    ],
+    "target_executions": 0,
+    "sdk": {
+      "version": "0.2.0",
+      "abi": 2,
+      "library_basenames": [
+        "urmalab_core_v2",
+        "urmalab_native_v2"
+      ],
+      "consumer_rebuild_required": true,
+      "wire_changed": false,
+      "exported_targets_unchanged": [
+        "UrmaLab::core",
+        "UrmaLab::native"
+      ],
+      "local_validation": "export/build/install/relocate/source embedding passed; old0.1 EXACT rejected; SONAME and NEEDED/old alias absence verified; installed shared-library Core62 passed"
+    },
+    "related_manifests": [
+      "validation/20261026-p-measurement.json",
+      "validation/20261026-p-python.json",
+      "validation/20261026-p-send-gather/manifest.json"
+    ]
   }
 }

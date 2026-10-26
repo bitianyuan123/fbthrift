@@ -165,6 +165,19 @@ class AnalysisTests(unittest.TestCase):
         result = validate_urma_features([record], server, "urma", requirements)
         self.assertEqual(result["status"], "invalid")
 
+    def test_send_gather_requires_observed_integer_configuration_on_both_endpoints(self):
+        record = {'record_type': 'transport_summary', 'transport': 'urma', 'transfer_mode': 'send',
+                  'send_gather_parts': 8, 'uncertain_posts': 0, 'protocol_errors': 0, 'write_errors': 0}
+        coverage = {'record_type': 'transport_coverage', 'complete': True}
+        required = {'send_gather_parts': '8'}
+        self.assertEqual(validate_urma_features([record], [record, coverage], 'urma', required)['status'], 'valid')
+        for value in (1, 0, 13, True, '8'):
+            bad = dict(record, send_gather_parts=value)
+            self.assertNotEqual(validate_urma_features([record], [bad, coverage], 'urma', required)['status'], 'valid')
+        old = dict(record)
+        del old['send_gather_parts']
+        self.assertEqual(validate_urma_features([old], [record, coverage], 'urma', required)['status'], 'unverified')
+
 
 class ProcessTests(unittest.TestCase):
     def test_ssh_agent_disables_tty_and_separates_protocol_from_diagnostics(self):

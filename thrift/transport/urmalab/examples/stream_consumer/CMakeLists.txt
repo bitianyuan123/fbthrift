@@ -3,7 +3,7 @@ cmake_minimum_required(VERSION 3.24)
 project(urma_stream_consumer LANGUAGES CXX)
 # An embedding build may already supply UrmaLab::core via add_subdirectory.
 if(NOT TARGET UrmaLab::core)
-  find_package(UrmaLab 0.1.0 EXACT CONFIG REQUIRED COMPONENTS core)
+  find_package(UrmaLab 0.2.0 EXACT CONFIG REQUIRED COMPONENTS core)
 endif()
 add_executable(urma_stream_consumer main.cpp)
 target_link_libraries(urma_stream_consumer PRIVATE UrmaLab::core)

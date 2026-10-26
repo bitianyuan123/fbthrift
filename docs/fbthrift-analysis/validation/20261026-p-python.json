@@ -1,0 +1,41 @@
+{
+  "scope": "P convergence Python implementation; local orchestration/readers regression, not real URMA performance acceptance",
+  "test_command": "python3 -B -m unittest discover -s tools/fbthrift-lab/tests",
+  "tests": 610,
+  "status": "passed",
+  "elapsed_seconds": 17.431,
+  "test_log": "/tmp/convergence-full-tests-final.txt",
+  "test_log_sha256": "b3a21dfaf80b4c69c921d03d59d2bab67605b57d013e7df3e841883f16ee7539",
+  "diff_check": "git diff --check -- tools/fbthrift-lab: passed",
+  "independent_review_fixes": [
+    {
+      "finding": "reference top-level plan could be edited after the captured control",
+      "fix": "derive app/gather from verified results plan; validate each original effective workload contract and measurement signature against captured execution plan",
+      "regression": "test_reference_uses_verified_execution_plan_and_checks_each_effective_contract"
+    },
+    {
+      "finding": "metadata could hash executable A while endpoint argv[0] executes B",
+      "fix": "bind expanded benchmark argv[0] to required role binary hashes before either endpoint starts; no guessed wrapper parsing",
+      "regression": "test_hashing_old_binary_cannot_authorize_a_different_executable"
+    }
+  ],
+  "bounded_output_regression": "test_new_counter_pages_are_bounded_and_resume_whole_conditions: 30 runs, actual-counter-shaped records, 32KiB complete-condition pages, unique cursor recovery without subprocess",
+  "files": {
+    "tools/fbthrift-lab/README.md": "ea25b01487f7bdb20c41755be403e8bb7af49b3a1de1cda24948e7c79ca582d6",
+    "tools/fbthrift-lab/analyze.py": "bdc57ead582c11fdd18ec1893b7ee4a6a1e2fce75dda96226d6898f85cb62718",
+    "tools/fbthrift-lab/baseline_terminal.py": "9a0b169a43c41dc0a8262fc366cde088951acd23fe2a0841c90a4db63315d8e4",
+    "tools/fbthrift-lab/binary_identity.py": "e4a5f9ef8d190218b4adc4af8ed6648090c7021ed79308b7789723c87b6d678c",
+    "tools/fbthrift-lab/convergence_workflow.py": "9507fdccbbc7a033224269418f3030d46f0fa6cf5cb3984160432ac21ec3aeba",
+    "tools/fbthrift-lab/focused_workflow.py": "b172ceeb737de65d43f631ef46273476b418cc97749011f8da0eb3effe373898",
+    "tools/fbthrift-lab/overview_report.py": "14b721ec7ea45712d78626f2b1b3c8adb4bf6474e0ae28655cec20a5b4cf8da1",
+    "tools/fbthrift-lab/plan.schema.json": "fa19da2b8989e2e18920297f9077cea66b141ac722dbcd664c626cecc46ac0ad",
+    "tools/fbthrift-lab/profile_terminal.py": "6edc76baa2a98c383c1cdc34f71c9e498f55d2539b2e7bdfca4726636246c61d",
+    "tools/fbthrift-lab/run.py": "9014b28ee52296ba6cf715a9010b28144dda522bb307835b6991deeb3f59f8cf",
+    "tools/fbthrift-lab/stage_evidence.py": "31ebc6895c6d8919d7de5bb412575e918b9527c3ba0e4cb7d23fdbf9d0ad0556",
+    "tools/fbthrift-lab/system_report.py": "e401b6a2caefa3edd8d7c7153b64319640463be0f7632a1764fb3ae79a96bb15",
+    "tools/fbthrift-lab/tests/test_baseline_terminal.py": "d974440885284b32ca8f4184128b763efe01dbddf6e1a9bd3351b678caa0bf45",
+    "tools/fbthrift-lab/tests/test_convergence_workflow.py": "db07a9014dc977f12c9e3cd9f9f50550411d2b2223ef2ef7af9520771d2ca841",
+    "tools/fbthrift-lab/tests/test_lab.py": "5192078bf2bd684c7080863e16f76b9d69b1e1b0d1bbffe93bb36e456781c652",
+    "tools/fbthrift-lab/tests/test_stage_evidence.py": "ccf9372d3f296419bea6d85cb84df7a065ad6daa5740b88156ffff1df2b158ec"
+  }
+}

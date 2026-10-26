@@ -1,0 +1,529 @@
+#!/usr/bin/env python3
+"""Run a bounded, same-binary small-RPC comparison after saved functional gates.
+
+Default prepares files only. Control has two loads, five arms, three interleaved
+repeats. app/record require an explicit control reference and two selected arms.
+No build/deployment, SDK dependency, automatic profiler sweep or speedup verdict.
+"""
+from __future__ import annotations
+import argparse
+from collections import Counter
+import copy
+import hashlib
+import json
+from pathlib import Path
+import subprocess
+import sys
+import time
+import uuid
+
+import binary_identity
+import run
+from analyze import measurement_signature
+from baseline_terminal import print_report as print_metrics, flag_values
+from focused_workflow import select, workload_contract, SAMPLING_FLAGS
+from next_step import active_runners, cleanup_owned_runner, persist
+from overview_report import canonical, local_path
+from profile_terminal import print_report as print_profile
+from v2_plans import set_flag
+
+HERE = Path(__file__).resolve().parent
+ARMS = ('tcp', 'timer', 'fixed', 'shared', 'busy')
+PROFILE_ARMS = (*ARMS, 'gather1', 'gather8')
+POINTS = {'small': (1, 1), 'multi': (64, 4)}
+GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
+GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
+PHASES = ('control', 'gather', 'app', 'perf-record')
+
+
+def emit(event, **values):
+    print(json.dumps({'event': event, **values}, ensure_ascii=False), flush=True)
+
+
+def digest(path):
+    return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+
+
+def load(path):
+    path = Path(path)
+    if path.stat().st_size > 64 * 1024 * 1024:
+        raise ValueError('saved JSON exceeds64MiB limit')
+    result = json.loads(path.read_text())
+    if not isinstance(result, dict):
+        raise ValueError('saved JSON must be an object')
+    return result
+
+
+def valid_analysis(record):
+    if (record.get('status') != 'completed' or record.get('transport_validation', {}).get('status') != 'valid'
+            or record.get('urma_feature_validation', {}).get('status') not in ('valid', 'not_requested')):
+        return False
+    for side in ('client', 'server'):
+        if record.get('roles', {}).get(side, {}).get('parse_errors'):
+            return False
+    summaries = record.get('roles', {}).get('client', {}).get('summaries') or []
+    return bool(summaries) and all(s.get('window', {}).get('status') == 'valid'
+        and type(s['window'].get('success')) is int and s['window']['success'] > 0
+        and all(s['window'].get(k) == 0 for k in ('error', 'timeout', 'cancelled')) for s in summaries)
+
+
+def endpoint_executable(plan, case, role):
+    variables = {**plan.get('variables', {}), **case, 'run_id': 'identity-check',
+                 'repeat_index': 0, 'artifact_dir': '/identity-check',
+                 **{k: plan.get(k) for k in ('warmup_ms', 'duration_ms', 'drain_ms')}}
+    # start_spec adds taskset/numactl itself; the benchmark command is plan.argv[0].
+    return run.expand(plan[role]['argv'][0], variables)
+
+
+def verify_saved_entry(root, entry, requirements=None):
+    """Verify every planned run, its original evidence and capture-time hashes."""
+    folder = local_path(root, entry['result_relative'])
+    plan = load(folder / 'plan.json')
+    expected = Counter((repeat, canonical(case)) for repeat, case in run.matrix(plan))
+    analysis_path = local_path(root, 'analysis/' + entry['id'] + '.json')
+    analyzed = load(analysis_path).get('runs')
+    if not isinstance(analyzed, list) or not analyzed:
+        raise ValueError('analysis runs missing: ' + entry['id'])
+    by_id = {r['run_id']: r for r in analyzed}
+    paths = sorted(folder.glob('*/run.json'))
+    if (len(by_id) != len(analyzed) or len(paths) != sum(expected.values())
+            or entry.get('process_pair_runs') != len(paths)
+            or {p.parent.name for p in paths} != set(by_id)):
+        raise ValueError('planned/original/analyzed population mismatch: ' + entry['id'])
+    found, hashes = Counter(), {str((folder / 'plan.json').relative_to(root)): digest(folder / 'plan.json'),
+        str(analysis_path.relative_to(root)): digest(analysis_path)}
+    observed = None
+    for path in paths:
+        original = load(path)
+        analysis = by_id[path.parent.name]
+        if (original.get('run_id') != path.parent.name or original.get('status') != 'completed'
+                or original.get('parameters') != analysis.get('parameters') or not valid_analysis(analysis)):
+            raise ValueError('saved run not validated: ' + path.parent.name)
+        case = original['parameters']
+        expected_contract = workload_contract(plan, case)
+        actual_contract = workload_contract(original['effective_plan'], case)
+        if (actual_contract != expected_contract or measurement_signature(original) !=
+                measurement_signature({'effective_plan': plan, 'parameters': case})):
+            raise ValueError('saved effective workload differs from execution plan: ' + path.parent.name)
+        found[original.get('repeat_index'), canonical(original.get('parameters'))] += 1
+        role_hashes = {}
+        for role in ('server', 'client'):
+            host_path = path.parent / (role + '-host.json')
+            metadata = load(host_path).get('metadata')
+            role_hashes[role] = binary_identity.observed_binaries(metadata)
+            hashes[str(host_path.relative_to(root))] = digest(host_path)
+            if requirements is not None:
+                binary_identity.verify(requirements, role, metadata,
+                                       endpoint_executable(original['effective_plan'], case, role))
+            elif endpoint_executable(original['effective_plan'], case, role) not in role_hashes[role]:
+                raise ValueError('saved executable argv[0] has no capture-time hash')
+        if observed is None:
+            observed = role_hashes
+        if observed != role_hashes:
+            raise ValueError('executable changed between saved runs')
+        hashes[str(path.relative_to(root))] = digest(path)
+    if found != expected:
+        raise ValueError('planned condition/repeat population mismatch')
+    return observed, hashes
+
+
+def functional_gate(root):
+    root = Path(root).resolve()
+    index = load(root / 'workflow-index.json')
+    entries = {e['id']: e for e in index.get('plans', []) if e.get('selected') and e.get('suite') == 'functional'}
+    if set(entries) != set(GATES):
+        raise ValueError('all three saved functional suites are required')
+    hashes = {'workflow-index.json': digest(root / 'workflow-index.json')}
+    requirements, count = None, 0
+    for name in GATES:
+        entry = entries[name]
+        if entry.get('status') not in ('passed', 'completed'):
+            raise ValueError('functional suite is not passed: ' + name)
+        gate_plan = load(local_path(root, entry['result_relative']) / 'plan.json')
+        validate_gate_plan(name, gate_plan)
+        observed, files = verify_saved_entry(root, entry, requirements)
+        if requirements is None:
+            requirements = observed
+        if requirements != observed:
+            raise ValueError('functional suites use different executables')
+        hashes.update(files)
+        count += entry['process_pair_runs']
+    binary_identity.validate_requirements(requirements)
+    return {'status': 'validated_saved_evidence', 'root': str(root), 'runs': count,
+            'binary_requirements': requirements, 'source_sha256': hashes,
+            'scope': 'saved functional gate; live executable hashes checked again before each new pair starts'}
+
+
+def validate_gate_plan(name, plan):
+    points = run.matrix(plan)
+    if len(points) != GATE_COUNTS[name] or plan.get('repeats') != 1:
+        raise ValueError(name + ': standard functional population required')
+    cases = [case for _, case in points]
+    if name == 'v2-functional':
+        expected = {(t, m, method, size) for method in ('serialize_cpu', 'echo_cpu')
+            for size in (64, 65536, 2097152)
+            for t, m in (('tcp', 'send'), ('urma', 'send'), ('urma', 'write_imm'), ('urma', 'read'))
+            if not (size == 2097152 and t == 'urma' and m == 'send')}
+        actual = {(c['transport'], c['transfer_mode'], c['method'], c['payload_bytes']) for c in cases}
+    elif name == 'v2-functional-send-large':
+        expected = {(t, 'send', 'serialize_cpu', 2097152) for t in ('tcp', 'urma')}
+        actual = {(c['transport'], c['transfer_mode'], c['method'], c['payload_bytes']) for c in cases}
+    else:
+        expected = {('tcp', 'send', 'private')} | {('urma', m, p)
+            for m in ('send', 'write_imm', 'read') for p in ('private', 'process')}
+        actual = {(c['transport'], c['transfer_mode'], c.get('pool_mode')) for c in cases}
+        if any(c.get('connection_rounds') != 3 for c in cases):
+            raise ValueError('functional pool gate requires three connect/load/close rounds')
+    if actual != expected:
+        raise ValueError(name + ': standard functional coverage missing')
+    if plan.get('urma_requirements', {}).get('strict_zero_copy') is not True:
+        raise ValueError(name + ': strict zero-copy gate required')
+    for case in cases:
+        contract = workload_contract(plan, case)
+        for role, flag in (('server', 'verify_request'), ('client', 'verify_payload')):
+            if flag_values(contract[role]['start']['argv'], flag) not in (['true'], ['1']):
+                raise ValueError(name + ': byte verification required on both endpoints')
+
+
+def assert_gate_unchanged(gate):
+    root = Path(gate['root'])
+    if any(digest(local_path(root, relative)) != sha for relative, sha in gate['source_sha256'].items()):
+        raise ValueError('functional gate evidence changed after preparation')
+
+
+def control_plan(base):
+    selected = select(base, ['small', 'multi'], ['tcp', 'send'])
+    if any(measurement_signature({'effective_plan': base, 'parameters': c})['layer'] != 'baseline'
+           for c in selected):
+        raise ValueError('source must be explicitly uninstrumented control')
+    if base.get('urma_requirements', {}).get('strict_zero_copy') is not True:
+        raise ValueError('source requires explicit strict_zero_copy=true')
+    plan = copy.deepcopy(base)
+    plan.update(cases=[], matrix={}, repeats=3, randomize=False,
+                purpose='Small-RPC convergence; per-repeat interleaved arms, no performance acceptance verdict')
+    for point, (inflight, connections) in POINTS.items():
+        sources = {c['transport']: c for c in selected if c['inflight'] == inflight and c['connections'] == connections}
+        for arm in ARMS:
+            case = copy.deepcopy(sources['tcp' if arm == 'tcp' else 'urma'])
+            case.update(convergence_point=point, convergence_arm=arm,
+                poll_mode='busy' if arm == 'busy' else 'adaptive', idle_fallback='timer',
+                idle_poll_min_ns=10000, idle_poll_max_ns=1000000 if arm in ('tcp', 'timer') else 10000,
+                shared_poll_timer=int(arm == 'shared'), callback_batch_writes=0,
+                tcp_tx_pool_slots=0, tcp_tx_pool_bytes=0, send_gather_parts=1)
+            plan['cases'].append(case)
+    for role in ('server', 'client'):
+        for key in ('poll_mode', 'idle_fallback', 'idle_poll_min_ns', 'idle_poll_max_ns',
+                    'shared_poll_timer', 'callback_batch_writes', 'send_gather_parts'):
+            set_flag(plan, role, 'urma_' + key, '{' + key + '}')
+    plan.setdefault('urma_requirements', {}).update(poll_mode='{poll_mode}', idle_fallback='{idle_fallback}',
+        shared_poll_timer='{shared_poll_timer}', callback_batch_writes='{callback_batch_writes}',
+        send_gather_parts='{send_gather_parts}')
+    set_flag(plan, 'server', 'observer_records', 0)
+    set_flag(plan, 'client', 'tcp_tx_pool_slots', '{tcp_tx_pool_slots}')
+    set_flag(plan, 'client', 'tcp_tx_pool_bytes', '{tcp_tx_pool_bytes}')
+    if any(plan.get(k) != v for k, v in (('warmup_ms', 2000), ('duration_ms', 15000), ('drain_ms', 5000))):
+        raise ValueError('control source requires warmup2000/duration15000/drain5000ms')
+    if not 0 < plan.get('timeout_seconds', 0) <= 90:
+        raise ValueError('control source timeout_seconds must be explicit and at most90s')
+    return plan
+
+
+def validated_reference(reference):
+    index = load(reference / 'workflow-index.json')
+    if index.get('convergence_phase') not in ('control', 'gather') or index.get('capture_status') != 'completed':
+        raise ValueError('reference must be completed convergence control/gather')
+    entries = [e for e in index['plans'] if e['suite'] == 'diagnostic-control']
+    if len(entries) != 1:
+        raise ValueError('reference requires exactly one control plan')
+    verify_saved_entry(reference, entries[0], index['functional_gate']['binary_requirements'])
+    return load(local_path(reference, entries[0]['result_relative']) / 'plan.json'), index
+
+
+def gather_plan(reference, arms):
+    if arms is None or len(arms) != 1 or arms[0] not in ('timer', 'fixed', 'shared', 'busy'):
+        raise ValueError('gather requires one explicit existing URMA policy arm')
+    plan, index = validated_reference(reference)
+    if index['convergence_phase'] != 'control':
+        raise ValueError('gather starts from the five-arm control reference')
+    source = [c for c in plan['cases'] if c['convergence_arm'] == arms[0]]
+    if {c['convergence_point'] for c in source} != set(POINTS) or len(source) != 2:
+        raise ValueError('gather requires both small nonregression and multi batching points')
+    plan['cases'] = [dict(c, convergence_arm='gather' + str(parts), send_gather_parts=parts)
+                     for c in source for parts in (1, 8)]
+    plan.update(repeats=3, randomize=False)
+    for role in ('server', 'client'):
+        set_flag(plan, role, 'urma_send_gather_parts', '{send_gather_parts}')
+    plan['urma_requirements']['send_gather_parts'] = '{send_gather_parts}'
+    functional = copy.deepcopy(plan)
+    functional.update(repeats=1, warmup_ms=200, duration_ms=500, profile={'mode': 'none'})
+    set_flag(functional, 'client', 'verify_payload', 'true')
+    set_flag(functional, 'server', 'verify_request', 'true')
+    return plan, functional, index['functional_gate']
+
+
+def profile_plan(reference, phase, point, arms):
+    if point not in POINTS or not arms or len(arms) != 2 or len(set(arms)) != 2 or set(arms) - set(PROFILE_ARMS):
+        raise ValueError('diagnostics require exactly one point and two distinct explicit arms')
+    plan, index = validated_reference(reference)
+    plan['cases'] = [c for c in plan['cases'] if c.get('convergence_point') == point and c.get('convergence_arm') in arms]
+    if len(plan['cases']) != 2:
+        raise ValueError('reference does not contain exactly the requested two conditions')
+    original = copy.deepcopy(plan)
+    plan.update(repeats=1, randomize=False)
+    if phase == 'app':
+        set_flag(plan, 'server', 'enable_observer', 'true')
+        for flag in ('sample_every', 'profile_every', 'scheduler_sample_every'):
+            set_flag(plan, 'server', flag, 1000)
+        set_flag(plan, 'server', 'profile_contexts', 4096)
+        set_flag(plan, 'server', 'profile_records', 200000)
+        set_flag(plan, 'server', 'observer_records', 4096)
+        set_flag(plan, 'client', 'sample_every', 1000)
+        set_flag(plan, 'client', 'max_samples', 200000)
+    else:
+        plan['profile'] = dict(mode='perf-record', roles=['server', 'client'], duration_seconds=10,
+            frequency=99, call_graph='dwarf,8192', decode=True, per_thread=True, detail='summary',
+            inline=False, decode_timeout_seconds=60)
+    for case in plan['cases']:
+        if workload_contract(plan, case) != workload_contract(original, case):
+            raise ValueError('profile changed workload contract')
+        if measurement_signature({'effective_plan': plan, 'parameters': case})['layer'] != phase:
+            raise ValueError('profile layer differs from requested phase')
+    return plan, index['functional_gate']
+
+
+def prepare(source, output, phase, gate_root=None, reference=None, point=None, arms=None):
+    functional = None
+    if phase == 'control':
+        if gate_root is None or source is None or reference is not None or point is not None or arms:
+            raise ValueError('control requires source plan and functional gate, no profile selection')
+        gate = functional_gate(gate_root)
+        plan = control_plan(load(source))
+    elif phase == 'gather':
+        if reference is None or source is not None or gate_root is not None or point is not None:
+            raise ValueError('gather requires reference-control and one policy arm, always both points')
+        reference = Path(reference).resolve()
+        plan, functional, gate = gather_plan(reference, arms)
+        assert_gate_unchanged(gate)
+    else:
+        if reference is None or source is not None or gate_root is not None:
+            raise ValueError('diagnostics require reference-control, not a replacement source/gate')
+        reference = Path(reference).resolve()
+        plan, gate = profile_plan(reference, phase, point, arms)
+        assert_gate_unchanged(gate)
+    plan['binary_requirements'] = gate['binary_requirements']
+    for host in plan['hosts'].values():
+        host['artifact_root'] = str(Path(host['artifact_root']) / ('convergence-' + uuid.uuid4().hex))
+    run.validate_plan(plan)
+    output = Path(output).resolve()
+    output.mkdir(parents=True, exist_ok=False)
+    persist(output / 'plan.json', plan)
+    suite = 'diagnostic-control' if phase in ('control', 'gather') else phase
+    entry = dict(id='convergence-' + suite, suite=suite, selected=True, status='not_executed',
+        plan_relative='plan.json', result_relative='results/convergence-' + suite,
+        process_pair_runs=len(run.matrix(plan)), analysis_status='not_executed')
+    entries = [entry]
+    if functional is not None:
+        functional['binary_requirements'] = gate['binary_requirements']
+        for host in functional['hosts'].values():
+            host['artifact_root'] = str(Path(host['artifact_root']) / ('gather-gate-' + uuid.uuid4().hex))
+        run.validate_plan(functional)
+        persist(output / 'gather-functional.json', functional)
+        entries.insert(0, dict(id='convergence-gather-functional', suite='functional', selected=True,
+            status='not_executed', plan_relative='gather-functional.json',
+            result_relative='results/convergence-gather-functional', process_pair_runs=4,
+            analysis_status='not_executed', scope='explicit gather1/8 byte verification on both small and multi points'))
+    index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
+        performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',
+        functional_gate=gate, source_plan=str(Path(source).resolve()) if source else None,
+        source_plan_sha256=digest(source) if source else None,
+        reference_control=str(reference) if reference else None, plans=entries,
+        workload_seconds_lower_bound=len(run.matrix(plan)) * (plan['warmup_ms'] + plan['duration_ms']) / 1000 +
+            (len(run.matrix(functional)) * (functional['warmup_ms'] + functional['duration_ms']) / 1000 if functional else 0),
+        ordering='repeat outer loop; selected arms interleaved inside each point in every repeat',
+        scope='Same executable hashes, source placement/thread budgets; busy actual CPU consumption is measured, not assumed equal. SDK-independent. Not final all-load acceptance.')
+    persist(output / 'workflow-index.json', index)
+    emit('convergence_prepared', phase=phase, output=str(output), runs=sum(e['process_pair_runs'] for e in entries),
+         workload_seconds_lower_bound=index['workload_seconds_lower_bound'],
+         binary_requirements=gate['binary_requirements'], performance_acceptance=index['performance_acceptance'])
+    return plan, index
+
+
+def bounded_command(argv, timeout, log):
+    with Path(log).open('w') as stream:
+        process = subprocess.Popen(argv, stdout=stream, stderr=subprocess.STDOUT)
+        deadline, started = time.monotonic() + timeout, time.monotonic()
+        try:
+            while True:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    raise TimeoutError('phase command exceeded remaining wall budget')
+                try:
+                    return process.wait(timeout=min(15, remaining))
+                except subprocess.TimeoutExpired:
+                    emit('convergence_progress', command=Path(argv[1]).name,
+                         elapsed_seconds=round(time.monotonic() - started, 1), log=str(log))
+        except BaseException as error:
+            cleanup = cleanup_owned_runner(process)
+            emit('convergence_cleanup', **cleanup)
+            error.owned_runner_cleanup = cleanup
+            raise
+
+
+def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profile_offset=0):
+    """Bounded read-only pages. Missing pages retain cursors, never run workloads."""
+    output = Path(output).resolve()
+    index = load(output / 'workflow-index.json')
+    phase = index['convergence_phase']
+    suite = 'diagnostic-control' if phase in ('control', 'gather') else phase
+    cursor, metrics_complete, profile_complete = start_condition, False, phase != 'perf-record'
+    ends = []
+    def capture(line):
+        print(line)
+        value = json.loads(line)
+        if value.get('event') in ('baseline_end', 'profile_end'):
+            ends.append(value)
+    for _ in range(max_pages):
+        print_metrics(output, max_bytes, suite=suite, start_condition=cursor, output=capture)
+        end = ends[-1]
+        next_cursor = end.get('next_condition')
+        if next_cursor is None:
+            metrics_complete = bool(end.get('complete'))
+            break
+        if next_cursor == cursor or end.get('population_error_count'):
+            break
+        cursor = next_cursor
+    if phase == 'perf-record':
+        result_dir = local_path(output, index['plans'][0]['result_relative'])
+        cursor = profile_offset
+        for _ in range(max_pages):
+            print_profile(result_dir, 'perf-record', offset=cursor, limit=1,
+                max_bytes=max_bytes, top=8, thread_limit=4, symbol_chars=160, compact=True, output=capture)
+            end = ends[-1]
+            next_cursor = end.get('next_offset')
+            if next_cursor is None:
+                profile_complete = end.get('status') == 'page_complete' and not end.get('read_errors')
+                break
+            if next_cursor == cursor or end.get('read_errors'):
+                break
+            cursor = next_cursor
+    complete = metrics_complete and profile_complete
+    emit('convergence_print_end', status='complete' if complete else 'incomplete',
+        phase=phase, metric_pages=sum(e['event'] == 'baseline_end' for e in ends),
+        profile_pages=sum(e['event'] == 'profile_end' for e in ends),
+        next_condition=next((e.get('next_condition') for e in reversed(ends) if e['event'] == 'baseline_end'), None),
+        next_offset=next((e.get('next_offset') for e in reversed(ends) if e['event'] == 'profile_end'), None),
+        performance_acceptance=index['performance_acceptance'], scope='read-only printing; final page is not performance acceptance')
+    return 0 if complete else 2
+
+
+def execute(output, plan, index, wall_budget=7200, max_bytes=65536, command_runner=bounded_command, max_pages=2):
+    if active_runners(HERE):
+        raise ValueError('owned runner active; wait before convergence')
+    assert_gate_unchanged(index['functional_gate'])
+    if not isinstance(index.get('plans'), list) or not index['plans']:
+        raise ValueError('convergence requires a nonempty plan list')
+    deadline = time.monotonic() + wall_budget
+    try:
+        index['capture_status'] = 'running'
+        for entry in index['plans']:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('capture consumed phase wall budget')
+            entry['status'] = 'running'
+            persist(output / 'workflow-index.json', index)
+            result_dir = output / entry['result_relative']
+            entry['runner_returncode'] = command_runner([sys.executable, '-B', str(HERE / 'run.py'),
+                str(output / entry['plan_relative']), '--output', str(result_dir)],
+                remaining, output / (entry['id'] + '-runner.log'))
+            entry['status'] = 'completed' if entry['runner_returncode'] == 0 else 'failed'
+            persist(output / 'workflow-index.json', index)
+            if not (result_dir / 'plan.json').is_file():
+                raise ValueError('runner did not save execution evidence')
+            (output / 'analysis').mkdir(exist_ok=True)
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise TimeoutError('capture consumed phase wall budget; analyze saved evidence separately')
+            entry['analyzer_returncode'] = command_runner([sys.executable, '-B', str(HERE / 'analyze.py'),
+                str(result_dir), '--output', str(output / 'analysis' / (entry['id'] + '.json'))],
+                remaining, output / (entry['id'] + '-analyzer.log'))
+            entry['analysis_status'] = 'completed' if entry['analyzer_returncode'] == 0 else 'failed'
+            if entry['status'] != 'completed' or entry['analysis_status'] != 'completed':
+                raise ValueError('runner or analysis failed; later phases not started')
+            verify_saved_entry(output, entry, plan['binary_requirements'])
+            persist(output / 'workflow-index.json', index)
+        index['capture_status'] = 'completed'
+    except BaseException as error:
+        cleanup = getattr(error, 'owned_runner_cleanup', None)
+        index['capture_status'] = 'possibly_active' if cleanup and cleanup.get('status') == 'possibly_active' else 'interrupted_or_failed'
+        if cleanup:
+            index['runner_cleanup'] = cleanup
+        entry['status'] = 'interrupted_or_failed'
+        entry['error'] = type(error).__name__ + ': ' + str(error)[:300]
+        for later in index['plans']:
+            if later['status'] == 'not_executed':
+                later['status'] = 'blocked'
+        persist(output / 'workflow-index.json', index)
+        logs = []
+        for suffix in ('runner', 'analyzer'):
+            log = output / (entry['id'] + '-' + suffix + '.log')
+            if log.is_file():
+                with log.open('rb') as stream:
+                    size = log.stat().st_size
+                    stream.seek(max(0, size - 4096))
+                    tail = stream.read(4096).decode(errors='replace')
+                logs.append({'source': str(log), 'file_bytes': size,
+                             'omitted_prefix_bytes': max(0, size - 4096), 'tail': tail})
+        emit('convergence_failure', error=entry['error'], capture_status=index['capture_status'], logs=logs)
+        if isinstance(error, (KeyboardInterrupt, SystemExit)):
+            raise
+    persist(output / 'workflow-index.json', index)
+    report_code = print_results(output, max_bytes, max_pages)
+    index['reporting_status'] = 'complete' if report_code == 0 else 'incomplete'
+    persist(output / 'workflow-index.json', index)
+    emit('convergence_end', capture_status=index['capture_status'], reporting_status=index['reporting_status'],
+        performance_acceptance=index['performance_acceptance'], workflow=str(output))
+    return 0 if index['capture_status'] == 'completed' and report_code == 0 else 2
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('control_plan', type=Path, nargs='?')
+    parser.add_argument('--phase', choices=PHASES, default='control')
+    parser.add_argument('--gate-workflow', type=Path)
+    parser.add_argument('--reference-control', type=Path)
+    parser.add_argument('--point', choices=tuple(POINTS))
+    parser.add_argument('--arm', choices=PROFILE_ARMS, action='append')
+    parser.add_argument('--output', type=Path)
+    parser.add_argument('--execute', action='store_true')
+    parser.add_argument('--print-existing', type=Path)
+    parser.add_argument('--start-condition', type=int, default=0)
+    parser.add_argument('--profile-offset', type=int, default=0)
+    parser.add_argument('--max-bytes', type=int, default=65536)
+    parser.add_argument('--max-pages', type=int, default=2)
+    parser.add_argument('--wall-budget-seconds', type=float, default=7200,
+                        help='runner+analysis wall budget; owned-child cleanup allows30s more, printing excluded')
+    args = parser.parse_args(argv)
+    try:
+        if not (4096 <= args.max_bytes <= 1048576 and 1 <= args.max_pages <= 4
+                and args.start_condition >= 0 and args.profile_offset >= 0
+                and 30 <= args.wall_budget_seconds <= 14400):
+            raise ValueError('invalid page limits/cursors or wall budget30..14400s')
+        if args.print_existing:
+            if args.execute or args.output or args.control_plan or args.gate_workflow or args.reference_control:
+                raise ValueError('print-existing is read-only and cannot prepare or execute')
+            return print_results(args.print_existing, args.max_bytes, args.max_pages,
+                                 args.start_condition, args.profile_offset)
+        if args.output is None:
+            raise ValueError('output directory required')
+        plan, index = prepare(args.control_plan, args.output, args.phase,
+            args.gate_workflow, args.reference_control, args.point, args.arm)
+        return execute(args.output.resolve(), plan, index, args.wall_budget_seconds,
+                       args.max_bytes, max_pages=args.max_pages) if args.execute else 0
+    except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
+        emit('convergence_error', error=type(error).__name__ + ': ' + str(error)[:500],
+             performance_acceptance='not_established')
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

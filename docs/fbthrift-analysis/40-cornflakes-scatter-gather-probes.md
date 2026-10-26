@@ -1,5 +1,10 @@
 # Cornflakes scatter-gather 与当前 fbthrift 工程的穿刺方案
 
+2026-10-26 P更新：已推进同一注册输出链的SEND多源gather候选，默认1、显式最多12个payload SGE，
+不等待新write、不复制、不改wire；设计见[14.12](14-v2-transport-and-validation.md#1412-2026-10-26同一已就绪链的send-scatter-gather)。
+目标设备收益尚未验收。下文“固定2SGE/单Part Flight”描述P之前源码；字段级共享注册slice、
+混合复制阈值、任意应用buffer引用等差距仍存在，不能把本候选称完整Cornflakes接入。
+
 核对日期：2026-10-26，Asia/Shanghai。当前工程源码基线 `b0a91a39a65d768f7c4371aee374a4e363465600`；此文是独立的一手资料和源码审查，不声称已取得新增 SG 设备结果，也不把不可见的分享会话内容当成输入。最新性能结论由对应实测报告维护；这里讨论如何验证下一项能力。
 
 **当前工程适合验证 SG 的收益边界，但“IOBuf 链 + 注册输出 + 2 SGE”还不是 Cornflakes。** 最值得先做的是：在保持 Thrift/Rocket 线格式与业务语义相同的前提下，把多个已注册字段收进同一 SEND 的源 SGE，并比较复制、直接引用及混合策略。不能只增加 `max_sge` 数字，也不能拿 `copiedTxBytes=0` 证明字段序列化已经没有复制。

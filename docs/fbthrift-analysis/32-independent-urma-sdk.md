@@ -1,8 +1,13 @@
 # URMA 传输组件的独立交付：现有代码、接口与应用接入
 
+2026-10-26 P更新：Core/Native增加显式SEND gather候选及实际批量计数，Config/WorkRequest/Counters布局改变，
+SDK升级0.2.0/ABI2，C++消费者需同源重建；wire不变，默认gather=1。该候选不新增Folly依赖，也不使Redis可以直接替换库。
+机制与目标验收边界见[14.12](14-v2-transport-and-validation.md#1412-2026-10-26同一已就绪链的send-scatter-gather)
+和[49章](49-performance-baseline-acceptance.md)。
+
 2026-10-24 更新：[32.6 通用应用接入设计](#generic-application-integration)区分现有 core/native SDK、拟提取的连接推进代码，以及各应用需要提供的事件循环、缓冲区和连接接口。以下历史段落与证据保留；当前工程状态见[CURRENT_STATE](CURRENT_STATE.md)。
 
-2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
+2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当时步骤为19.J。
 
 2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
 
@@ -29,7 +34,8 @@
 | 对象直接搬运 API | registered region、对象 descriptor、完成回调 | 对象寻址、权限和已有控制面 | 尚未实现通用 API；现有 Core READ/WRITE 是字节流协议 |
 
 独立部署仍需匹配 Linux 架构、编译器、标准库 ABI、SDK/runtime/provider。
-`find_package(UrmaLab 0.1.0 EXACT ...)` 不代表任何 0.1.x 之间的二进制兼容承诺。
+当前使用`find_package(UrmaLab 0.2.0 EXACT ...)`；库名为`urmalab_core_v2`/`urmalab_native_v2`，共享库SONAME主版本2。
+旧0.1.0包没有版本化SONAME，本次也改变库基名以避免旧消费者通过无版本名静默载入新ABI；不承诺跨版本C++兼容。
 当前 `apache::thrift::urmalab` 名称是兼容既有调用方的历史命名，不产生 Thrift 链接依赖。
 
 ## 32.2 已有 API 怎样接应用
@@ -131,7 +137,7 @@ python3 tools/urma-package/package.py --output /tmp/urma-native-unique --build -
 使用者只需安装目录：
 
 ```cmake
-find_package(UrmaLab 0.1.0 EXACT CONFIG REQUIRED COMPONENTS core native)
+find_package(UrmaLab 0.2.0 EXACT CONFIG REQUIRED COMPONENTS core native)
 target_link_libraries(my_application PRIVATE UrmaLab::native)
 ```
 

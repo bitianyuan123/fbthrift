@@ -1,0 +1,12 @@
+cmake_minimum_required(VERSION 3.24)
+project(urma_installed_gather_contract LANGUAGES CXX)
+find_package(UrmaLab 0.2.0 EXACT CONFIG REQUIRED COMPONENTS core)
+add_executable(installed_core_contract
+  "${URMALAB_TEST_SOURCE}/tests/CoreTest.cpp"
+  "${URMALAB_TEST_SOURCE}/tests/FakeProvider.cpp")
+target_include_directories(installed_core_contract PRIVATE
+  "${URMALAB_INSTALLED}/include/urmalab"
+  "${URMALAB_TEST_SOURCE}/tests")
+target_link_libraries(installed_core_contract PRIVATE UrmaLab::core)
+enable_testing()
+add_test(NAME installed_core_gather_contract COMMAND installed_core_contract)

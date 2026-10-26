@@ -1,5 +1,10 @@
 # 首版RPC基线与N轮热点：性能、处理流程及后续优化
 
+**目标纠正：本章的“RPC v1”仅为历史测量参考，首版性能基线尚未验收。**
+用户要求主要性能问题收敛、相对TCP无显著URMA引入瓶颈；当前未满足。
+执行判定见[49章](49-performance-baseline-acceptance.md)和[验收状态](performance-baseline-acceptance.json)。
+“不重采全量”不等于停止定点分析/优化；O的SDK三次诊断不是全部剩余工作。
+
 2026-10-26。[1421-008](../../tmp_log/20261026/1421-008)是N轮原件补打印，新增负载执行0次。
 SDK三个SEND_BW的argv/配置、TCP两次业务指标与双端Top热点均已返回；
 [复算证据](evidence/20261026-o-readout-results.json)保留行号、身份、原始比例与省略范围。
@@ -165,8 +170,8 @@ Folly的`TCP_ZEROCOPY_RECEIVE`需要页面映射及fallback缓冲，不能由TCP
 布局及resize复制，不能声称仅替换分配器。这里没有把可实现的方向当作“不可能”；它们需要独立合同，
 不在没有目标兼容验证时更改v1的TCP比较对象。
 
-本轮没有新的URMA数据面热点证明需要再修改Core/Provider，不引入未经验证的运行时改动和重建。
-工程推进集中在基线固定、自动校验和SDK定点诊断；指南见[19.O](19-performance-diagnostics-workflow.md#o-baseline-v1)。
+本章当时只推进归档和SDK定点诊断，没有解决主要URMA性能差距。该工作范围不足以满足用户目标；
+后续按49章继续源码分析、局部时延测量、真实Part/WR/post计数及SEND gather候选，不把缺少新profile当作停止研究的理由。
 
 ## 7. 下一版怎样验收
 

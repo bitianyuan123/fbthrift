@@ -777,6 +777,54 @@ void checkRegistrationAlignment(const char* path, void* library) {
   CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
 }
 
+void checkGatherSgeContract(const char* path, void* library) {
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  auto sgeLimits = symbol<decltype(&urmalab_shim_sge_limits)>(library, "urmalab_shim_sge_limits");
+  auto failAfter = symbol<decltype(&urmalab_shim_fail_after)>(library, "urmalab_shim_fail_after");
+  NativeConfig native;
+  native.library = path;
+  native.device = "urmalab-test-only";
+  native.tpType = 1;
+  Config config{8, 8, 128, 8};
+  config.sendGatherParts = 12;
+  AlignedArena arena(65536);
+  for (unsigned failure = 0; failure < 2; ++failure) {
+    reset();
+    sgeLimits(failure == 0 ? 12 : 13, 12);
+    auto provider = makeNativeProvider(native);
+    CHECK(!provider->prepare(arena.data(), arena.size(), config));
+    CHECK(stat(SHIM_JETTY_CREATE_CALLS) == (failure == 0 ? 0 : 1));
+    CHECK(provider->retire());
+    CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  }
+  reset();
+  sgeLimits(13, 13); // JFR stays 1; no coupling to the perftest RX-SGE option.
+  auto provider = makeNativeProvider(native);
+  CHECK(provider->prepare(arena.data(), arena.size(), config));
+  CHECK(provider->connect(provider->endpoint()));
+  CHECK(stat(SHIM_LAST_JFS_MAX_SGE) == 13);
+  WorkRequest requests[2];
+  for (size_t i = 0; i < 2; ++i) {
+    requests[i].id = i + 1;
+    requests[i].count = 13;
+    requests[i].spans[0] = {arena.data() + i * 2048, kWireHeader};
+    for (size_t j = 1; j < 13; ++j)
+      requests[i].spans[j] = {arena.data() + i * 2048 + j * 64, 8};
+  }
+  CHECK(provider->postBatch(requests, 2) == PostResult::Accepted);
+  CHECK(stat(SHIM_LAST_BATCH) == 2 && stat(SHIM_LAST_SRC_COUNT) == 13);
+  failAfter(1);
+  CHECK(provider->postBatch(requests, 2) == PostResult::Uncertain);
+  failAfter(-1);
+  // A bad source must be rejected before another native submission.
+  const auto calls = stat(SHIM_POST_CALLS);
+  requests[0].spans[12] = {arena.data() + arena.size() - 1, 8};
+  CHECK(provider->postBatch(requests, 1) == PostResult::Uncertain);
+  CHECK(stat(SHIM_POST_CALLS) == calls);
+  CHECK(provider->retire());
+  CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+}
 void checkNativeAbi(const char* path) {
   void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   CHECK(library != nullptr);
@@ -908,6 +956,7 @@ void checkNativeAbi(const char* path) {
   checkRegistrationDiagnostics(path, library);
   checkRegistrationAlignment(path, library);
   checkRetirementDiagnostics(path, library);
+  checkGatherSgeContract(path, library);
   checkProcessPoolAbi(path, library);
   dlclose(library); // Native sharedApi retains its process-scoped library ref.
   std::cout << "native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, "

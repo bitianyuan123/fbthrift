@@ -29,7 +29,7 @@ def measurement_signature(execution):
     application = {}
     for role, names in (
             ("server", ("enable_observer", "sample_every", "profile_every", "scheduler_sample_every",
-                        "profile_contexts", "profile_records")),
+                        "profile_contexts", "profile_records", "observer_records")),
             ("client", ("sample_every", "max_samples"))):
         flags = dict.fromkeys(names)
         endpoint = plan.get(role, {})
@@ -307,6 +307,8 @@ def application_profiles(records):
         elif kind == "transport_coverage":
             output["transport_coverage"].append(record)
     output["sample_counts"] = dict(samples)
+    from stage_evidence import server_summary
+    output['server_local_stages'] = server_summary(records)
     output["stage_sum"] = {
         "status": "not_computed",
         "reason": "processor, executor and request observers sample independently; intervals may overlap"}
@@ -455,6 +457,15 @@ def validate_urma_features(client_records, server_records, expected, requirement
             missing.extend(memory_missing)
             if record.get("available") is False:
                 missing.append(label + ": transport unavailable")
+            if 'send_gather_parts' in requirements:
+                requested = requirements['send_gather_parts']
+                observed = record.get('send_gather_parts')
+                if str(requested) not in tuple(map(str, range(1, 13))):
+                    errors.append(label + ': invalid requested send_gather_parts')
+                elif type(observed) is not int:
+                    missing.append(label + ': send_gather_parts')
+                elif observed != int(requested):
+                    errors.append(label + ': send_gather_parts differs from requested mode')
             for requirement, field in expected_fields.items():
                 if requirement not in requirements:
                     continue

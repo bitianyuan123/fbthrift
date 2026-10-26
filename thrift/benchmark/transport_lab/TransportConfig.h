@@ -59,6 +59,9 @@ DEFINE_uint32(
     urma_max_parts, 0, "Preallocated parts per write; 0 selects tx_slots");
 DEFINE_uint32(
     urma_send_chunk_bytes, 4072, "SEND payload limit, excluding wire header");
+DEFINE_uint32(
+    urma_send_gather_parts, 1,
+    "Gather up to N already-ready registered Parts in one SEND WR (1..12); no waiting/copy");
 DEFINE_string(urma_poll_mode, "adaptive", "event|busy|adaptive");
 DEFINE_string(
     urma_idle_fallback, "timer", "Adaptive idle fallback: timer|event");
@@ -178,6 +181,7 @@ inline std::shared_ptr<apache::thrift::urma_rpc::Options> makeUrmaOptions() {
   options->queues.callbackBatchWrites = FLAGS_urma_callback_batch_writes;
   options->queues.maxParts = FLAGS_urma_max_parts;
   options->queues.sendChunkBytes = FLAGS_urma_send_chunk_bytes;
+  options->queues.sendGatherParts = FLAGS_urma_send_gather_parts;
   options->polling.mode = FLAGS_urma_poll_mode == "busy" ? PollingMode::Busy
       : FLAGS_urma_poll_mode == "event"                  ? PollingMode::Event
                                         : PollingMode::Adaptive;

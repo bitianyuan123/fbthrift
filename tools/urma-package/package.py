@@ -70,7 +70,9 @@ def snapshot(output, module=MODULE, repository=ROOT):
         destination = source / name
         destination.parent.mkdir(parents=True, exist_ok=True)
         destination.write_bytes(content)
-    manifest = {'schema_version': 1, 'package': 'UrmaLab', 'version': '0.1.0',
+    manifest = {'schema_version': 1, 'package': 'UrmaLab', 'version': '0.2.0',
+                'cxx_abi_generation': 2,
+                'library_basenames': ['urmalab_core_v2', 'urmalab_native_v2'],
                 'source_commit': commit, 'source_worktree_dirty': dirty,
                 'source_sha256': hashes, 'source_scope': 'curated core/native sources and tests; no SDK vendor code, Thrift or Folly adapter',
                 'platform': platform.platform(), 'machine': platform.machine(),
@@ -136,6 +138,56 @@ def build(output, source, manifest, *, urma_include=None, shared=False, jobs=4, 
     command(embed_args, output / 'build-tree-configure.log')
     command(['cmake', '--build', embedded_build, '--parallel', jobs], output / 'build-tree-build.log')
     command(['ctest', '--test-dir', embedded_build, '--output-on-failure'], output / 'build-tree-ctest.log')
+    # Reject the old layouts through both CMake and dynamic-library names.
+    legacy = output / 'legacy-consumer-project'
+    legacy.mkdir()
+    (legacy / 'CMakeLists.txt').write_text(
+        'cmake_minimum_required(VERSION 3.24)\n'
+        'project(UrmaLabLegacyConsumer LANGUAGES CXX)\n'
+        'find_package(UrmaLab 0.1.0 EXACT CONFIG REQUIRED COMPONENTS core\n'
+        '  PATHS "${URMALAB_PREFIX}" NO_DEFAULT_PATH)\n')
+    legacy_result = subprocess.run(
+        ['cmake', '-S', str(legacy), '-B', str(output / 'legacy-consumer-build'),
+         f'-DURMALAB_PREFIX={relocated}'], capture_output=True, text=True)
+    legacy_log = legacy_result.stdout + legacy_result.stderr
+    (output / 'legacy-consumer-rejected.log').write_text(legacy_log)
+    if legacy_result.returncode == 0 or '0.2.0' not in legacy_log:
+        raise RuntimeError('legacy 0.1.0 EXACT request was not rejected by installed 0.2.0 package')
+    old_names = {'liburmalab_core.so', 'liburmalab_native.so',
+                 'liburmalab_core.a', 'liburmalab_native.a'}
+    if any(path.name in old_names for path in relocated.rglob('*')):
+        raise RuntimeError('installed SDK unexpectedly aliases the old C++ ABI basename')
+    abi_checks = {'generation': 2, 'legacy_exact_0_1_0_rejected': True,
+                  'old_unversioned_basenames_absent': True, 'shared_elf': {}}
+    if shared:
+        readelf = shutil.which('readelf')
+        if not readelf:
+            raise RuntimeError('shared SDK ABI validation requires readelf')
+        for component in ['core'] + (['native'] if native else []):
+            soname = f'liburmalab_{component}_v2.so.2'
+            matches = list(relocated.rglob(soname))
+            if len(matches) != 1:
+                raise RuntimeError(f'missing or duplicate ABI-2 library: {soname}')
+            result = subprocess.run([readelf, '-d', str(matches[0])],
+                                    capture_output=True, text=True, check=True)
+            (output / f'{component}-elf-dynamic.log').write_text(result.stdout)
+            if not any('(SONAME)' in line and f'[{soname}]' in line
+                       for line in result.stdout.splitlines()):
+                raise RuntimeError(f'incorrect SONAME for {soname}')
+            if component == 'native' and not any(
+                    '(NEEDED)' in line and '[liburmalab_core_v2.so.2]' in line
+                    for line in result.stdout.splitlines()):
+                raise RuntimeError('native library does not depend on ABI-2 core')
+            abi_checks['shared_elf'][component] = {'soname': soname}
+        for name, executable in [('consumer', consumer / 'urma_sdk_consumer'),
+                                 ('stream-consumer', stream_consumer / 'urma_stream_consumer')]:
+            result = subprocess.run([readelf, '-d', str(executable)],
+                                    capture_output=True, text=True, check=True)
+            (output / f'{name}-elf-dynamic.log').write_text(result.stdout)
+            if not any('(NEEDED)' in line and '[liburmalab_core_v2.so.2]' in line
+                       for line in result.stdout.splitlines()):
+                raise RuntimeError(f'{name} does not depend on ABI-2 core')
+            abi_checks['shared_elf'][name] = {'core_needed': 'liburmalab_core_v2.so.2'}
     # Exported build paths and proprietary SDK headers must not leak into the
     # package dependency closure. Relative shared-library symlinks are valid.
     for path in relocated.rglob('*.cmake'):
@@ -146,6 +198,7 @@ def build(output, source, manifest, *, urma_include=None, shared=False, jobs=4, 
                  for p in sorted(relocated.rglob('*')) if p.is_file()}
     manifest.update(status='local_build_tests_and_relocated_consumer_passed', native=native,
                     library_type='shared' if shared else 'static',
+                    abi_checks=abi_checks,
                     configure_argv=[str(x) for x in args], installed_sha256=installed,
                     cxx_compiler=compiler, cxx_compiler_version=compiler_version,
                     sdk_header_sha256={str(p.relative_to(urma_include)): digest(p)

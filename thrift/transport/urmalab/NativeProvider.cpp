@@ -42,6 +42,7 @@ std::string requestedCapacityDiagnostic(const Config& config) {
       ? uint64_t(config.slotBytes) + kWireHeader : 0;
   return " transfer_mode=" + std::to_string(unsigned(config.transferMode)) +
       " slot_bytes=" + std::to_string(config.slotBytes) +
+      " send_gather_parts=" + std::to_string(config.sendGatherParts) +
       " required_read_bytes=" + std::to_string(readBytes) +
       " required_write_bytes=" + std::to_string(writeBytes);
 }
@@ -588,6 +589,8 @@ class NativeProvider final : public Provider {
         " advertised_max_msg=" + std::to_string(maxMessage_) +
         " advertised_max_read=" + std::to_string(maxRead_) +
         " advertised_max_write=" + std::to_string(maxWrite_) +
+        " advertised_max_send_sge=" + std::to_string(maxSendSge_) +
+        " actual_jetty_send_sge=" + std::to_string(actualSendSge_) +
         " CTP_SEND_limit=4096" +
         requestedCapacityDiagnostic(requestedConfig_) +
         " cq_moderation_count=" + std::to_string(config_.cqModerationCount) +
@@ -613,6 +616,9 @@ class NativeProvider final : public Provider {
   }
   bool prepare(void* arena, size_t bytes, const Config& config) override {
     requestedConfig_ = config;
+    if (!config.sendGatherParts || config.sendGatherParts > kMaxSendGatherParts ||
+        (config.transferMode != TransferMode::Send && config.sendGatherParts != 1))
+      return false;
     if (context_ || (shared_ && (!view_.owner || shared_->failed.load(std::memory_order_acquire))))
       return false;
     frameBytes_ = config.transferMode == TransferMode::Send
@@ -639,6 +645,7 @@ class NativeProvider final : public Provider {
     else if (api_->query_device(device, &attributes) != URMA_SUCCESS)
       return false;
     auto& cap = attributes.dev_cap;
+    maxSendSge_ = cap.max_jfs_sge;
     maxMessage_ = cap.max_msg_size;
     maxRead_ = cap.max_read_size;
     maxWrite_ = cap.max_write_size;
@@ -682,7 +689,13 @@ class NativeProvider final : public Provider {
         (config.transferMode == TransferMode::Read && maxRead_ < config.slotBytes))
       return false;
 
-    if (cap.max_jfs_sge < 2 || cap.max_jfr_sge < 1 ||
+    const auto requiredSge = config.transferMode == TransferMode::Send
+        ? 1 + config.sendGatherParts : 2;
+    if (cap.max_jfs_sge < requiredSge) {
+      stage_ = "send_sge_device_limit";
+      return false;
+    }
+    if (cap.max_jfr_sge < 1 ||
         config.txSlots > cap.max_jfs_depth ||
         config.rxSlots > cap.max_jfr_depth ||
         uint64_t(config.txSlots) + config.rxSlots > cap.max_jfc_depth)
@@ -778,7 +791,7 @@ class NativeProvider final : public Provider {
     jetty.jfs_cfg.depth = config.txSlots;
     jetty.jfs_cfg.trans_mode = URMA_TM_RC;
     jetty.jfs_cfg.priority = config_.priority;
-    jetty.jfs_cfg.max_sge = 2;
+    jetty.jfs_cfg.max_sge = requiredSge;
     jetty.jfs_cfg.jfc = jfc_;
     jetty.jfs_cfg.rnr_retry = config_.rnrRetry;
     jetty.jfs_cfg.err_timeout = config_.errorTimeout;
@@ -788,8 +801,11 @@ class NativeProvider final : public Provider {
     jetty_ = api_->create_jetty(context_, &jetty);
     if (!jetty_)
       return false;
-    if (jetty_->jetty_cfg.jfs_cfg.max_sge < 2)
+    actualSendSge_ = jetty_->jetty_cfg.jfs_cfg.max_sge;
+    if (jetty_->jetty_cfg.jfs_cfg.max_sge < requiredSge) {
+      stage_ = "send_sge_jetty_limit";
       return false;
+    }
     urma_seg_cfg_t segment{};
     segment.va = reinterpret_cast<uintptr_t>(arena);
     segment.len = bytes;
@@ -954,25 +970,32 @@ class NativeProvider final : public Provider {
     // Initialize only the submitted prefix. Small RPCs commonly post one WR;
     // clearing the maximum batch (including unused union fields) is needless.
     urma_jfs_wr_t wr[kPostBatch];
-    urma_sge_t sge[kPostBatch][2];
+    // Pack the used prefix so the default two-SGE path retains contiguous
+    // cache lines instead of touching thirteen-SGE strides for every WR.
+    urma_sge_t sge[kPostBatch * (1 + kMaxSendGatherParts)];
+    size_t nextSge = 0;
     urma_sge_t remoteSge[kPostBatch];
     for (size_t i = 0; i < n; ++i) {
       const auto& r = requests[i];
-      if (!r.count || r.count > 2)
+      if (!r.count || r.count > r.spans.size() ||
+          r.count > jetty_->jetty_cfg.jfs_cfg.max_sge ||
+          (r.kind != WorkKind::Send && r.count > 2))
         return PostResult::Uncertain;
       if ((r.kind == WorkKind::Read && poolConfig_.transferMode != TransferMode::Read) ||
           (r.kind == WorkKind::WriteImm && poolConfig_.transferMode != TransferMode::WriteImm))
         return PostResult::Uncertain;
+      auto* localSge = sge + nextSge;
+      nextSge += r.count;
       wr[i] = {};
       size_t totalBytes = 0;
       for (size_t j = 0; j < r.count; ++j) {
-        sge[i][j] = {};
+        localSge[j] = {};
         const auto& span = r.spans[j];
         if (!contains(span.data, span.size) || span.size > UINT32_MAX)
           return PostResult::Uncertain;
-        sge[i][j].addr = reinterpret_cast<uintptr_t>(span.data);
-        sge[i][j].len = uint32_t(span.size);
-        sge[i][j].tseg = segment_;
+        localSge[j].addr = reinterpret_cast<uintptr_t>(span.data);
+        localSge[j].len = uint32_t(span.size);
+        localSge[j].tseg = segment_;
         totalBytes += span.size;
       }
       if (r.kind == WorkKind::Send &&
@@ -985,7 +1008,7 @@ class NativeProvider final : public Provider {
       wr[i].flag.bs.comp_order = 1;
       wr[i].flag.bs.complete_enable = r.signaled;
       wr[i].flag.bs.fence = poolConfig_.transferMode == TransferMode::Read;
-      wr[i].send.src.sge = sge[i];
+      wr[i].send.src.sge = localSge;
       wr[i].send.src.num_sge = uint32_t(r.count);
       if (r.kind != WorkKind::Send) {
         const auto bytes = totalBytes;
@@ -999,9 +1022,9 @@ class NativeProvider final : public Provider {
         remoteSge[i].tseg = remoteSegment_;
         wr[i].opcode = r.kind == WorkKind::WriteImm ? URMA_OPC_WRITE_IMM : URMA_OPC_READ;
         wr[i].rw = {};
-        wr[i].rw.src = {r.kind == WorkKind::WriteImm ? sge[i] : &remoteSge[i],
+        wr[i].rw.src = {r.kind == WorkKind::WriteImm ? localSge : &remoteSge[i],
                         uint32_t(r.kind == WorkKind::WriteImm ? r.count : 1)};
-        wr[i].rw.dst = {r.kind == WorkKind::WriteImm ? &remoteSge[i] : sge[i], 1};
+        wr[i].rw.dst = {r.kind == WorkKind::WriteImm ? &remoteSge[i] : localSge, 1};
         wr[i].rw.notify_data = r.immediate;
       }
       wr[i].next = i + 1 < n ? &wr[i + 1] : nullptr;
@@ -1353,6 +1376,7 @@ class NativeProvider final : public Provider {
   MemoryRegion view_;
   Config poolConfig_;
   Config requestedConfig_; // Diagnostic snapshot, including failed preparation.
+  uint32_t maxSendSge_{0}, actualSendSge_{0};
   RegistrationFailure registrationFailure_;
   urma_context_t* context_{nullptr};
   urma_jfce_t* jfce_{nullptr};

@@ -467,3 +467,44 @@ Release与ASan/UBSan均通过，Folly依赖仍不是全库sanitizer构建。
 [微基准](validation/20261023-progress-batch/README.md)显示独立单次API约增加6ns，
 8次/轮的空FakeProvider中位改善不足1ns且有主机噪声；RMW次数减少不等于全场景CPU或RPC性能改善。
 上述为 F.2 前的软件验证记录。F.2 已补 adaptive/timer 下 C1、K4 与大包的组合收益/退化，见[34.2](34-20261023-f2-performance-and-next.md#342-吞吐时延与cpu代价)；独立 idle 恢复、event 策略和各补丁消融不因此视为已验收。
+
+
+## 14.12 2026-10-26：同一已就绪链的SEND scatter-gather
+
+这是待双机性能验收的候选，默认`sendGatherParts=1`保留原行为。
+显式`--urma_send_gather_parts=8`允许同一次`Core::write`的最多8个连续注册Part进入一个SEND WR，
+上限12个payload SGE加一个24字节头。它不跨连接、不等下一次write、不等待满批、不增加控制通信。
+
+```cpp
+// 简化语义，实际实现见Core::pump；全部元数据在启动阶段分配。
+for (already_ready_parts_in_this_write) {
+  spans = {wire_header};
+  while (parts_available && spans.payload_count < sendGatherParts &&
+         payload_bytes < min(sendChunkBytes, slotBytes)) {
+    spans.push(part.next_registered_range(remaining_frame_bytes));
+    flight.record(part, used_bytes); // 一个Flight可覆盖多个Part
+  }
+  post_existing_batch(spans);       // 不合并或复制payload内存
+}
+// CQE确认该Flight时逐一计入各Part.completedBytes；所有Part完成才完成write。
+```
+
+[Core](../../thrift/transport/urmalab/Core.cpp)保留流offset与原wire头，远端仍收到连续帧，
+因此不需要新增segment交换或新往返。payload总长受原SEND chunk与RX容量限制；
+不因SGE增加突破CTP4096字节（含头）的限制。
+
+[NativeProvider](../../thrift/transport/urmalab/NativeProvider.cpp)校验设备JFS能力，
+按`1 + sendGatherParts`申请并核实创建后的Jetty能力；不支持即失败，不隐式拷贝回退。
+接收仍是一个连续范围，不把perftest共用TX/RX参数产生的JFR4限制误用到本实现的TX源列表。
+WRITE/READ要求gather=1，保持原语义。只初始化实际使用的Span/SDK描述符前缀，
+避免扩大WorkRequest容量后给默认SEND或bulk路径增加无用清零。
+
+寿命规则：Unposted必须回退Flight涉及的全部Part；不确定的部分提交使整批失败并保留DMA可能访问的租约，
+直到退役证明安全；不能只保留第一个Part。CQE逆序、选择性完成前缀、C1、跨chunk、关闭和回调重入均需测试。
+新的`gatheredSendWrs/Parts/Bytes`验证命中；`acceptedBatchWrs/acceptedBatchPosts`单独度量成功提交，
+不混入Unposted重试和独立SEND FIN。bulk成功post计数仍含其控制WR，不能叫作纯data-post。
+
+这实现已有注册输出链的设备gather，尚未实现任意共享业务字段的注册slice接口、按字段copy/gather阈值或免反序列化。
+Config/WorkRequest/Counters布局改变，SDK升至0.2.0/ABI2并采用带`_v2`的库名；独立消费者必须一起重编。
+CMake目标名保持`UrmaLab::core/native`，wire兼容不等于C++ ABI兼容。
+目标功能、吞吐/CPU/尾延迟收益与最终基线验收分别记录，见[49章](49-performance-baseline-acceptance.md)。

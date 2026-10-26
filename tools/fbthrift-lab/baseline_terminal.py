@@ -17,12 +17,15 @@ from system_report import grouped_runs, numeric, transport_evidence
 from focused_workflow import workload_contract
 
 SIDES = ('client', 'server')
-SUITES = ('diagnostic-control', 'perf-record', 'bpf-syscalls', 'bpf-offcpu')
+SUITES = ('diagnostic-control', 'app', 'perf-record', 'bpf-syscalls', 'bpf-offcpu')
 METRICS = ('post_calls', 'send_wrs', 'send_cqes', 'poll_calls', 'empty_polls',
            'poll_timer_settime_calls', 'poll_timer_read_events', 'poll_timer_due_continuations',
            'poll_timer_dispatches', 'copied_tx_bytes', 'copied_rx_bytes', 'pool_misses',
            'remote_credit_stalls', 'registration_calls', 'uncertain_posts', 'protocol_errors', 'write_errors',
            'callback_batched_writes')
+BATCH_COUNTERS = ('accepted_write_operations', 'accepted_write_parts', 'attempted_batch_wrs',
+                  'accepted_batch_posts', 'accepted_batch_wrs', 'unposted_batch_posts',
+                  'uncertain_batch_posts', 'gathered_send_wrs', 'gathered_send_parts', 'gathered_send_bytes')
 ZERO_EXPECTED = ('copied_tx_bytes', 'copied_rx_bytes', 'pool_misses', 'remote_credit_stalls',
                  'uncertain_posts', 'protocol_errors', 'write_errors')
 RPC = ('window_status', 'success', 'elapsed_ns', 'qps', 'latency_count', 'mean_us',
@@ -39,7 +42,8 @@ FLAGS = ('io_threads', 'cpu_threads', 'load_model', 'connections', 'inflight',
          'urma_polls_per_turn', 'urma_poll_turn_ns', 'urma_idle_poll_min_ns',
          'urma_idle_poll_max_ns', 'urma_shared_poll_timer', 'urma_batch_size',
          'urma_signal_every', 'urma_cq_moderation_count', 'urma_cq_moderation_period_us',
-         'urma_callback_batch_writes', 'tcp_tx_pool_slots', 'tcp_tx_pool_bytes')
+         'urma_callback_batch_writes', 'urma_send_gather_parts',
+         'tcp_tx_pool_slots', 'tcp_tx_pool_bytes', 'observer_records')
 TCP_POOL_NUMBERS = ('slots_per_worker', 'bytes_per_slot', 'initialized_workers',
                     'acquire_calls', 'successful_buffers', 'returned_slots', 'misses',
                     'oversized_requests', 'metadata_failures', 'live_slots',
@@ -205,10 +209,28 @@ def transport_values(role, is_urma):
                (role.get('application_profiles') or {}).get('transport', [])]
     actual = Counter('true' if r.get('callback_batch_writes') is True else
                      'false' if r.get('callback_batch_writes') is False else 'missing' for r in records)
-    return {'records': value['records'], 'available': value['available_records'], 'v': sums, 'n': counts,
+    histograms = {}
+    expected_bounds = [1, 2, 4, 8, 16, 32, None]
+    for name in ('write_parts_histogram', 'accepted_post_wrs_histogram'):
+        valid = [r[name] for r in records if r.get('batch_histogram_upper_bounds') == expected_bounds
+                 and isinstance(r.get(name), list) and len(r[name]) == len(expected_bounds)
+                 and all(type(n) is int and n >= 0 for n in r[name])]
+        histograms[name] = {'records': len(valid),
+            'status': 'complete' if records and len(valid) == len(records) else 'missing_or_partial',
+            'sum': [sum(v[i] for v in valid) for i in range(len(expected_bounds))] if valid else None}
+    result = {'records': value['records'], 'available': value['available_records'], 'v': sums, 'n': counts,
             **({'callback_batch_writes': dict(actual)} if any('callback_batch_writes' in r for r in records) else {}),
             'ratios': [ratio('send_wrs', 'post_calls'), ratio('send_wrs', 'send_cqes'), ratio('empty_polls', 'poll_calls')],
             'missing_or_partial': missing, 'nonzero_counters': anomalies}
+    if any(key in r for r in records for key in BATCH_COUNTERS):
+        result['batching'] = {
+                'counters': {key: counters.get(key, {'sum': None, 'records': 0}) for key in BATCH_COUNTERS},
+                'accepted_WR_per_post': ratio('accepted_batch_wrs', 'accepted_batch_posts'),
+                'parts_per_accepted_write': ratio('accepted_write_parts', 'accepted_write_operations'),
+                'histogram_upper_bounds': expected_bounds, **histograms,
+                'send_gather_parts': dict(Counter(str(r.get('send_gather_parts', 'missing')) for r in records)),
+                'scope': 'connection lifetime, includes warmup/drain; accepted batch WR includes bulk control and excludes independent SEND FIN; no RPC normalization'}
+    return result
 
 
 def build_rows(root, suite='diagnostic-control'):
@@ -245,7 +267,7 @@ def build_rows(root, suite='diagnostic-control'):
                 raw_status = original.get('status')
                 repeat_index = original.get('repeat_index')
                 actual_mode = (original.get('effective_plan', {}).get('profile') or {}).get('mode', 'none')
-                expected_mode = 'none' if suite == 'diagnostic-control' else suite
+                expected_mode = 'none' if suite in ('diagnostic-control', 'app') else suite
                 if actual_mode != expected_mode:
                     run_errors.append('saved_profile_mode_does_not_match_selected_suite')
             except (OSError, ValueError, TypeError, KeyError) as exc:
@@ -293,6 +315,12 @@ def build_rows(root, suite='diagnostic-control'):
                     'tcp_tx_pool_slots' in run['parameters'] or
                     any('tcp_tx_pool' in (s.get('raw_summary') or {}) for s in summaries)):
                 row['tcp_tx_pool'] = [tcp_pool_values(s) for s in summaries]
+            if suite == 'app':
+                from stage_evidence import client_summary
+                row['application_stages'] = {
+                    'client': [client_summary(s.get('raw_summary') or {}) for s in summaries],
+                    'server_local': (run.get('roles', {}).get('server', {}).get('application_profiles') or {}).get('server_local_stages', {'status': 'not_collected'}),
+                    'independent_observers': 'processor/executor/eventbase populations are separate; no root_id causal join is computed'}
             raw_validation_status = [(original.get(name) or {}).get('status') for name in
                                      ('transport_validation', 'urma_feature_validation')]
             if any(status not in (None, 'completed', 'valid', 'not_requested')
