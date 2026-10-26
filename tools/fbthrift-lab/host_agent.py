@@ -19,6 +19,67 @@ from pathlib import Path
 from collect import capabilities, dump_json, host_snapshot, metadata, process_snapshot, process_start, read
 
 
+def poll_child(item):
+    """Keep the first observed exit time; later artifact reads cannot extend it."""
+    returncode = item['process'].poll()
+    if returncode is not None and 'end_realtime_ns' not in item:
+        item['end_realtime_ns'] = time.time_ns()
+    return returncode
+
+
+def journal_timestamp(nanoseconds):
+    # journald timestamps have microsecond precision. Do not round the query
+    # out to entire seconds, or extend it to the later log-collection time.
+    return '@%d.%06d' % (nanoseconds // 1000000000, (nanoseconds % 1000000000) // 1000)
+
+
+def child_journal(item, directory, role):
+    """Bounded post-exit diagnostics for this agent's retained process only."""
+    process = item['process']
+    if poll_child(item) is None:
+        raise ValueError('stop the owned child before journal collection')
+    since = item.get('start_realtime_ns')
+    if type(since) is not int or since <= 0:
+        return {'status': 'unavailable', 'reason': 'owned_start_realtime_missing'}
+    until = item['end_realtime_ns']
+    if until < since:
+        return {'status': 'unavailable', 'reason': 'realtime_clock_moved_backwards'}
+    argv = ['journalctl', '--no-pager', '--quiet', '-b', '--output=short-iso',
+            '--since=' + journal_timestamp(since),
+            '--until=' + journal_timestamp(until), '--lines=40',
+            '_PID=' + str(process.pid)]
+    result = {'status': 'unavailable', 'pid': process.pid, 'argv': argv,
+              'start_realtime_ns': since, 'end_realtime_ns': until,
+              'scope': 'Current boot, retained child PID and start-to-first-observed-exit realtime window, '
+                       'last40 candidate entries. PID plus time window does not prove process generation; '
+                       'missing entries do not establish absence of provider errors. '
+                       'Not a device-wide kernel log or errno inference.'}
+    paths = {stream: directory / (role + '.journal.' + stream) for stream in ('stdout', 'stderr')}
+    try:
+        with paths['stdout'].open('wb') as stdout, paths['stderr'].open('wb') as stderr:
+            completed = subprocess.run(argv, stdout=stdout, stderr=stderr, timeout=5, check=False)
+        result.update(returncode=completed.returncode,
+                      status='recorded' if completed.returncode == 0 else 'command_failed')
+    except subprocess.TimeoutExpired:
+        result['status'] = 'timeout'
+    except OSError as error:
+        result.update(status='unavailable', reason=type(error).__name__)
+    for stream, path in paths.items():
+        if not path.is_file():
+            result[stream] = {'status': 'missing'}
+            continue
+        limit = 8192 if stream == 'stdout' else 1024
+        with path.open('rb') as source:
+            raw = source.read(limit)
+        size = path.stat().st_size
+        result[stream] = {'status': 'recorded', 'text': raw.decode(errors='replace'),
+                          'bytes': size, 'included_bytes': len(raw),
+                          'omitted_bytes': max(0, size - len(raw))}
+    if result['status'] == 'recorded' and not result['stdout']['bytes']:
+        result['status'] = 'no_entries'
+    return result
+
+
 def _decode_stderr_tail(path, limit=4096):
     if not path.is_file():
         return ""
@@ -326,6 +387,7 @@ class Agent:
                 raise ValueError("argv must be a nonempty string array")
             stdout = self.path(role + ".stdout").open("wb")
             stderr = self.path(role + ".stderr").open("wb")
+            start_realtime_ns = time.time_ns()
             try:
                 process = subprocess.Popen(argv, cwd=request.get("cwd"),
                     env={**os.environ, **request.get("env", {})}, stdout=stdout, stderr=stderr,
@@ -333,13 +395,17 @@ class Agent:
             finally:
                 stdout.close()
                 stderr.close()
-            info = {"process": process, "start_ticks": process_start(process.pid)}
+            info = {"process": process, "start_ticks": process_start(process.pid),
+                    "start_realtime_ns": start_realtime_ns}
             self.children[role] = info
             return {"pid": process.pid, "start_ticks": info["start_ticks"],
                     "monotonic_ns": time.monotonic_ns()}
         if op == "poll":
-            return {role: {"pid": item["process"].pid, "returncode": item["process"].poll(),
+            return {role: {"pid": item["process"].pid, "returncode": poll_child(item),
                            "start_ticks": item["start_ticks"]} for role, item in self.children.items()}
+        if op == "child_journal":
+            role = request['role']
+            return child_journal(self.children[role], self.root, role)
         if op == "listening":
             # Inspect only this retained child's sockets. Connecting to probe a
             # perftest listener would consume its single control connection.
@@ -348,8 +414,9 @@ class Agent:
             if type(port) is not int or not 1 <= port <= 65535:
                 raise ValueError("port must be1..65535")
             process = item["process"]
-            if process.poll() is not None:
-                return {"status": "exited", "returncode": process.returncode}
+            returncode = poll_child(item)
+            if returncode is not None:
+                return {"status": "exited", "returncode": returncode}
             if item["start_ticks"] is None or process_start(process.pid) != item["start_ticks"]:
                 raise RuntimeError("process identity mismatch during readiness")
             inodes = set()
@@ -378,10 +445,10 @@ class Agent:
             for role in selected:
                 item = self.children[role]
                 pid = item["process"].pid
-                if item["process"].poll() is None and process_start(pid) == item["start_ticks"]:
+                if poll_child(item) is None and process_start(pid) == item["start_ticks"]:
                     result[role] = process_snapshot(pid, request.get("with_smaps", False))
                 else:
-                    result[role] = {"status": "process_exited", "returncode": item["process"].poll()}
+                    result[role] = {"status": "process_exited", "returncode": poll_child(item)}
             return {"processes": result, "host": host_snapshot()}
         if op == "stop":
             return self.stop(request["role"], request.get("grace_seconds", 3))
@@ -416,7 +483,7 @@ class Agent:
         started = time.monotonic()
         item = self.children[role]
         process = item["process"]
-        termination = {"was_running": process.poll() is None,
+        termination = {"was_running": poll_child(item) is None,
                        "term_sent": False, "forced_kill": False,
                        "grace_expired": False, "grace_seconds": grace_seconds,
                        "start_ticks": item["start_ticks"]}
@@ -424,11 +491,11 @@ class Agent:
         def owned_running():
             # Only retained children may be signalled, and recheck identity for
             # escalation too. A child exiting during the check needs no signal.
-            if process.poll() is not None:
+            if poll_child(item) is not None:
                 return False
             if (item["start_ticks"] is None or
                     process_start(process.pid) != item["start_ticks"]):
-                if process.poll() is not None:
+                if poll_child(item) is not None:
                     return False
                 raise RuntimeError("process identity mismatch; refusing signal")
             return True
@@ -451,6 +518,7 @@ class Agent:
                     except ProcessLookupError:
                         pass
                 process.wait(timeout=5)
+            poll_child(item)
         termination["elapsed_seconds"] = time.monotonic() - started
         return {"pid": process.pid, "returncode": process.returncode,
                 "termination": termination}
@@ -459,7 +527,7 @@ class Agent:
         role = request["role"]
         item = self.children[role]
         pid = item["process"].pid
-        if item["process"].poll() is not None or process_start(pid) != item["start_ticks"]:
+        if poll_child(item) is not None or process_start(pid) != item["start_ticks"]:
             return {"status": "process_exited"}
         mode = request["mode"]
         duration = float(request["duration_seconds"])

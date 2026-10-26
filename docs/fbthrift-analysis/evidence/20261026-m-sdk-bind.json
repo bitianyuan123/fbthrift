@@ -1,0 +1,547 @@
+{
+  "schema_version": 1,
+  "event": "urma_sdk_first_pair_bind_failure_review",
+  "status": "recorded_bind_failure",
+  "issues": [],
+  "source": {
+    "path": "docs/fbthrift-analysis/evidence/20261026-m-sdk-bind-terminal.txt",
+    "sha256": "0fbdefb5a80a3c7b24b5c3ff960955d8cca39dac73a1489d3865a87b14a5f63e",
+    "bytes": 8155,
+    "lines": 39
+  },
+  "scope": "Read-only review of pasted terminal output; no remote access, workload, or performance estimate.",
+  "execution": {
+    "checkout": "84c0d0c80ecd1a4ac5966e8d05b394dfd42dbb3e",
+    "output": "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/sdk",
+    "planned_pairs": 18,
+    "started_pairs": 1,
+    "completed_pairs": 0,
+    "unstarted_pairs": 17,
+    "first_case": "send_lat",
+    "bytes": 64,
+    "execution_seconds": 0.2645094500039704,
+    "execution_seconds_scope": "Runner execution interval; not SDK operation latency, handshake latency, or total script lifetime.",
+    "server_ready": {
+      "status": "listening",
+      "port": 22115,
+      "pid": 3224810,
+      "start_ticks": 25497682
+    },
+    "endpoints": {
+      "server": {
+        "returncode": 255,
+        "termination": {
+          "was_running": false,
+          "term_sent": false,
+          "forced_kill": false,
+          "grace_expired": false,
+          "grace_seconds": 3.0,
+          "start_ticks": 25497682,
+          "elapsed_seconds": 2.1500163711607456e-06
+        },
+        "binary_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+        "stderr": {
+          "text": "Warning: ctp should set priority to 7.\nSet jetty id 0, actually jetty id 2051\nFailed to bind jetty: 0!\n",
+          "bytes": 103,
+          "omitted_bytes": 0
+        },
+        "stdout": {
+          "text": "---------------------------------------------------------------------------------------\n                           Waiting for client to connect...\nWarning: URMA_TRANSPORT_UB only support share_jfr.\n",
+          "bytes": 199,
+          "omitted_bytes": 0
+        },
+        "table": {
+          "status": "missing_or_ambiguous",
+          "tables": [],
+          "headers": [],
+          "scope": "Original tool columns and units; no RPC RTT or binary-SI conversion inferred"
+        },
+        "version_identity": "unknown",
+        "eid": "4245:4944:0000:0000:0000:0000:0100:0000"
+      },
+      "client": {
+        "returncode": 255,
+        "termination": {
+          "was_running": false,
+          "term_sent": false,
+          "forced_kill": false,
+          "grace_expired": false,
+          "grace_seconds": 3.0,
+          "start_ticks": 25499031,
+          "elapsed_seconds": 2.120010321959853e-06
+        },
+        "binary_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+        "stderr": {
+          "text": "Warning: ctp should set priority to 7.\nSet jetty id 0, actually jetty id 2051\nFailed to bind jetty: 0!\n",
+          "bytes": 103,
+          "omitted_bytes": 0
+        },
+        "stdout": {
+          "text": "Warning: URMA_TRANSPORT_UB only support share_jfr.\n",
+          "bytes": 51,
+          "omitted_bytes": 0
+        },
+        "table": {
+          "status": "missing_or_ambiguous",
+          "tables": [],
+          "headers": [],
+          "scope": "Original tool columns and units; no RPC RTT or binary-SI conversion inferred"
+        },
+        "version_identity": "unknown",
+        "eid": "4245:4944:0000:0000:0000:0000:0200:0000"
+      }
+    }
+  },
+  "performance": {
+    "new_valid_tables": 0,
+    "new_valid_measurements": 0,
+    "qps": null,
+    "latency_us": null,
+    "bandwidth": null,
+    "interpretation": "Binding failed before a result table; no new SDK or RPC performance baseline."
+  },
+  "historical_review": {
+    "status": "verified_from_archived_excerpts",
+    "issues": [],
+    "recorded_binary_hashes": [
+      "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+      "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724"
+    ],
+    "same_executable_sha256_as_current": true,
+    "successful_warning_counterexamples": [
+      {
+        "start_line": 143,
+        "end_line": 169,
+        "warning_presence": {
+          "Warning: ctp should set priority to 7.": true,
+          "Warning: URMA_TRANSPORT_UB only support share_jfr.": true,
+          "Set jetty id 0, actually jetty id": true
+        },
+        "raw_64_byte_table_row": [
+          "64",
+          "10000",
+          "1.58",
+          "6.04",
+          "1.67",
+          "1.68",
+          "0.07",
+          "1.78",
+          "3.08",
+          "6.04",
+          "6.04"
+        ]
+      },
+      {
+        "start_line": 433,
+        "end_line": 457,
+        "warning_presence": {
+          "Warning: ctp should set priority to 7.": true,
+          "Warning: URMA_TRANSPORT_UB only support share_jfr.": true,
+          "Set jetty id 0, actually jetty id": true
+        },
+        "raw_64_byte_table_row": [
+          "64",
+          "10000",
+          "1.59",
+          "6.11",
+          "1.67",
+          "1.68",
+          "0.08",
+          "1.79",
+          "3.06",
+          "6.11",
+          "6.11"
+        ]
+      }
+    ],
+    "reference_bind_message_zero_is_loop_index": true,
+    "reference_source_commit": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+    "target_source_match": "unknown",
+    "limits": [
+      "Historical successful runs are localhost, not current cross-host results.",
+      "An executable hash does not identify dynamically loaded libraries or current device state.",
+      "Historical success and failure change several options; no single option is proven causal.",
+      "The reference print uses array index i, not ret or errno; current log does not expose the bind return value."
+    ],
+    "references": [
+      {
+        "name": "redis_same_binary",
+        "path": "redis/tmp-logs/20261012/2038-011/study.log",
+        "source_sha256": "95d31dd7addee88d50c2e35708b12a37f97a914717df04edbc40d578961272b8",
+        "source_bytes": 57446,
+        "scope": "localhost both endpoints on server1; not current cross-host communication; actual loaded libraries not established",
+        "line_ranges": [
+          [
+            80,
+            94
+          ],
+          [
+            143,
+            169
+          ],
+          [
+            264,
+            276
+          ],
+          [
+            433,
+            457
+          ]
+        ]
+      },
+      {
+        "name": "redis_cq_modes",
+        "path": "redis/tmp-logs/20261013/0859-001/urma_perftest_client.log",
+        "source_sha256": "55ed730fc49520f0867f837b9dd9fa0c89e21d89131de4d84fc32be7af2442c8",
+        "source_bytes": 4121,
+        "scope": "localhost client output; three successful SEND_BW completion modes; not current cross-host performance",
+        "line_ranges": [
+          [
+            2,
+            17
+          ],
+          [
+            18,
+            69
+          ]
+        ]
+      },
+      {
+        "name": "reference_bind_message",
+        "path": "umdk/src/urma/tools/urma_perftest/perftest_resources.c",
+        "source_sha256": "7026836af0260d9b983bedb5fb63a34becaa757db735cbbfe6645d8c809002b5",
+        "source_bytes": 83447,
+        "scope": "reference source adcf6e5c624a633aeff9df423c3458c822a55e28; target source correspondence unknown",
+        "line_ranges": [
+          [
+            1670,
+            1715
+          ],
+          [
+            627,
+            640
+          ],
+          [
+            197,
+            208
+          ]
+        ]
+      }
+    ]
+  },
+  "conclusions": [
+    "Both owned endpoint processes exited 255 before cleanup; no TERM or KILL was needed.",
+    "The remaining 17 pairs were not started; stop-on-failure behaved as designed.",
+    "CLI advertisement and sysfs limits did not prove that this configuration could bind.",
+    "Priority adjustment, shared-JFR, and automatically assigned Jetty-ID notices also occur in historical successful runs.",
+    "Current evidence does not establish order_type, priority, Jetty ID, resource exhaustion, or provider internals as the cause.",
+    "The previous second-context RX EID fault happened after successful binding and is not a diagnosis of this first-pair failure."
+  ],
+  "events": [
+    {
+      "source_line": 29,
+      "data": {
+        "event": "sdk_plan",
+        "output": "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/sdk",
+        "cases": 6,
+        "process_pairs": 18,
+        "execute": true,
+        "probes": {
+          "server": {
+            "binary": {
+              "status": "available",
+              "path": "/usr/local/bin/urma_perftest",
+              "bytes": 133256,
+              "sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+              "executable": true
+            },
+            "hostname": "server1",
+            "kernel": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
+            "device": "bonding_dev_0",
+            "eid_index": 0,
+            "eid": "4245:4944:0000:0000:0000:0000:0100:0000",
+            "capabilities": {
+              "max_jfs_sge": 13,
+              "max_jfs_rsge": 31,
+              "max_jfr_sge": 4,
+              "max_msg_size": 65536,
+              "max_read_size": 268435456,
+              "max_write_size": 268435456,
+              "max_jfs_depth": 8192,
+              "max_jfr_depth": 32768,
+              "max_jfc_depth": 1048576
+            },
+            "version_identity": "unknown",
+            "source_sha256": "76abb437bf3cbcebc4510376a62cefe706b2ed0d4f166d02f9b0e9a8b6926fc6",
+            "source": "/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/readout-Y3d4WCcr/server-probe.json"
+          },
+          "client": {
+            "binary": {
+              "status": "available",
+              "path": "/usr/bin/urma_perftest",
+              "bytes": 133256,
+              "sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+              "executable": true
+            },
+            "hostname": "agent1",
+            "kernel": "6.6.0-666.0.7.138.oe2403sp3.aarch64+",
+            "device": "bonding_dev_0",
+            "eid_index": 0,
+            "eid": "4245:4944:0000:0000:0000:0000:0200:0000",
+            "capabilities": {
+              "max_jfs_sge": 13,
+              "max_jfs_rsge": 31,
+              "max_jfr_sge": 4,
+              "max_msg_size": 65536,
+              "max_read_size": 268435456,
+              "max_write_size": 268435456,
+              "max_jfs_depth": 8192,
+              "max_jfr_depth": 32768,
+              "max_jfc_depth": 1048576
+            },
+            "version_identity": "unknown",
+            "source_sha256": "885515da2f3c4ece17ce134a53fe54cab5c47153ebbe3e9b2f5e6ba3139f195c",
+            "source": "/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/readout-Y3d4WCcr/client-probe.json"
+          }
+        },
+        "scope": "18 SDK process pairs; first send_lat64 is the initial execution gate. No SDK upgrade, bond-mode override, profiler or RPC rerun. Unsupported version retained. CPU sets are affinity sets, not worker counts. Reported table units are not converted; reference SEND/WRITE latency is halfRTT, READ is local completion; target source match unknown.",
+        "lifetime_scope": "90s covers start/readiness/execution after identity collection; initialization, stopping, log retrieval and agent closure have separate limits. Readiness/execution RPCs use at most 5s and the remaining deadline; each log read uses at most 10s after both endpoints have been stopped."
+      }
+    },
+    {
+      "source_line": 30,
+      "data": {
+        "event": "sdk_begin",
+        "index": 0,
+        "case": "send_lat",
+        "repeat": 0,
+        "port": 22115
+      }
+    },
+    {
+      "source_line": 31,
+      "data": {
+        "event": "sdk_run",
+        "index": 0,
+        "repeat": 0,
+        "case": "send_lat",
+        "bytes": 64,
+        "port": 22115,
+        "status": "failed",
+        "scope": "Process completion plus a client result table, not independent data-integrity certification",
+        "server_ready": {
+          "status": "listening",
+          "port": 22115,
+          "pid": 3224810,
+          "start_ticks": 25497682
+        },
+        "error": "RuntimeError: perftest endpoint returned nonzero: {'server': {'pid': 3224810, 'returncode': 255, 'start_ticks': 25497682}, 'client': {'pid': 345978, 'returncode': 255, 'start_ticks': 25499031}}",
+        "execution_seconds": 0.2645094500039704,
+        "endpoints": {
+          "server": {
+            "binary_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+            "exit": {
+              "pid": 3224810,
+              "returncode": 255,
+              "termination": {
+                "was_running": false,
+                "term_sent": false,
+                "forced_kill": false,
+                "grace_expired": false,
+                "grace_seconds": 3.0,
+                "start_ticks": 25497682,
+                "elapsed_seconds": 2.1500163711607456e-06
+              }
+            },
+            "table": {
+              "status": "missing_or_ambiguous",
+              "tables": [],
+              "headers": [],
+              "scope": "Original tool columns and units; no RPC RTT or binary-SI conversion inferred"
+            },
+            "stdout_notices": [
+              "Warning: URMA_TRANSPORT_UB only support share_jfr."
+            ],
+            "omitted_stdout_notices": 0,
+            "stdout_sha256": "e31f7a87b25c5dfe0832420d201ac9edb890ba6717ecac19bd343cacc907b2d3",
+            "stderr": {
+              "text": "Warning: ctp should set priority to 7.\nSet jetty id 0, actually jetty id 2051\nFailed to bind jetty: 0!\n",
+              "bytes": 103,
+              "omitted_bytes": 0
+            },
+            "stdout": {
+              "text": "---------------------------------------------------------------------------------------\n                           Waiting for client to connect...\nWarning: URMA_TRANSPORT_UB only support share_jfr.\n",
+              "bytes": 199,
+              "omitted_bytes": 0
+            }
+          },
+          "client": {
+            "binary_sha256": "3bafd1548899a3e9fc2d8d5de85ef131945811bac3f8f072bc2e7558a8f67724",
+            "exit": {
+              "pid": 345978,
+              "returncode": 255,
+              "termination": {
+                "was_running": false,
+                "term_sent": false,
+                "forced_kill": false,
+                "grace_expired": false,
+                "grace_seconds": 3.0,
+                "start_ticks": 25499031,
+                "elapsed_seconds": 2.120010321959853e-06
+              }
+            },
+            "table": {
+              "status": "missing_or_ambiguous",
+              "tables": [],
+              "headers": [],
+              "scope": "Original tool columns and units; no RPC RTT or binary-SI conversion inferred"
+            },
+            "stdout_notices": [
+              "Warning: URMA_TRANSPORT_UB only support share_jfr."
+            ],
+            "omitted_stdout_notices": 0,
+            "stdout_sha256": "59c1656a9ca644e4cb44edd8ccd6a6d9ae853acd568cc9e2ac7dc6b4327d580f",
+            "stderr": {
+              "text": "Warning: ctp should set priority to 7.\nSet jetty id 0, actually jetty id 2051\nFailed to bind jetty: 0!\n",
+              "bytes": 103,
+              "omitted_bytes": 0
+            },
+            "stdout": {
+              "text": "Warning: URMA_TRANSPORT_UB only support share_jfr.\n",
+              "bytes": 51,
+              "omitted_bytes": 0
+            }
+          }
+        }
+      }
+    },
+    {
+      "source_line": 32,
+      "data": {
+        "event": "sdk_summary",
+        "case": "send_lat",
+        "bytes": 64,
+        "completed": 0,
+        "expected": 3,
+        "status": "incomplete",
+        "observed_headers": [],
+        "header": null,
+        "columns_median_min_max": null,
+        "scope": "Each original column independently summarized; no cross-layer subtraction"
+      }
+    },
+    {
+      "source_line": 33,
+      "data": {
+        "event": "sdk_summary",
+        "case": "send_bw",
+        "bytes": 64,
+        "completed": 0,
+        "expected": 3,
+        "status": "incomplete",
+        "observed_headers": [],
+        "header": null,
+        "columns_median_min_max": null,
+        "scope": "Each original column independently summarized; no cross-layer subtraction"
+      }
+    },
+    {
+      "source_line": 34,
+      "data": {
+        "event": "sdk_summary",
+        "case": "read_lat",
+        "bytes": 65536,
+        "completed": 0,
+        "expected": 3,
+        "status": "incomplete",
+        "observed_headers": [],
+        "header": null,
+        "columns_median_min_max": null,
+        "scope": "Each original column independently summarized; no cross-layer subtraction"
+      }
+    },
+    {
+      "source_line": 35,
+      "data": {
+        "event": "sdk_summary",
+        "case": "write_lat",
+        "bytes": 65536,
+        "completed": 0,
+        "expected": 3,
+        "status": "incomplete",
+        "observed_headers": [],
+        "header": null,
+        "columns_median_min_max": null,
+        "scope": "Each original column independently summarized; no cross-layer subtraction"
+      }
+    },
+    {
+      "source_line": 36,
+      "data": {
+        "event": "sdk_summary",
+        "case": "read_bw",
+        "bytes": 2097152,
+        "completed": 0,
+        "expected": 3,
+        "status": "incomplete",
+        "observed_headers": [],
+        "header": null,
+        "columns_median_min_max": null,
+        "scope": "Each original column independently summarized; no cross-layer subtraction"
+      }
+    },
+    {
+      "source_line": 37,
+      "data": {
+        "event": "sdk_summary",
+        "case": "write_bw",
+        "bytes": 2097152,
+        "completed": 0,
+        "expected": 3,
+        "status": "incomplete",
+        "observed_headers": [],
+        "header": null,
+        "columns_median_min_max": null,
+        "scope": "Each original column independently summarized; no cross-layer subtraction"
+      }
+    },
+    {
+      "source_line": 38,
+      "data": {
+        "event": "sdk_end",
+        "completed": 0,
+        "started": 1,
+        "expected": 18,
+        "output": "/home/bty/fbthrift_diag/urma-m-hpWEAiw7/sdk",
+        "status": "incomplete",
+        "summary_issues": [
+          {
+            "case": "send_lat",
+            "status": "incomplete"
+          },
+          {
+            "case": "send_bw",
+            "status": "incomplete"
+          },
+          {
+            "case": "read_lat",
+            "status": "incomplete"
+          },
+          {
+            "case": "write_lat",
+            "status": "incomplete"
+          },
+          {
+            "case": "read_bw",
+            "status": "incomplete"
+          },
+          {
+            "case": "write_bw",
+            "status": "incomplete"
+          }
+        ],
+        "scope": "No automatic rerun or RPC profiling; remaining cases stay unexecuted after failure"
+      }
+    }
+  ]
+}

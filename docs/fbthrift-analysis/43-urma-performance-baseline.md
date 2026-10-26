@@ -2,12 +2,13 @@
 
 核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002及1040-003终端；1040只是读取原件后完整打印，没有另行启动负载。
 
-**1106已完成两端CLI核对；下一步直接执行SDK18对。** L轮48次RPC数值已齐，无需重采。
-[1106证据](evidence/20261026-m-probe.json)表明六命令与19项必需选项都已声明，
-不支持`send_lat --version`只使版本身份保持unknown。新增[原语runner](../../tools/fbthrift-lab/urma_perftest_workflow.py)
-复用机上两份probe，逐次核对工具哈希、双端生命周期、表头和完整结果。
-执行步骤见[19.M](19-performance-diagnostics-workflow.md#m-next)。SDK18对尚无测量结果；
-Core/adapter规范双机benchmark仍未交付。三层平均值不能相减作为时延拆解。
+**M.0首项已在bind阶段失败；正式18对暂停。** 18对启动1、完成0、未启动17，无性能表。
+[新证据](evidence/20261026-m-sdk-bind.json)与[45章第8节](45-20261026-m-analysis-and-optimizations.md)
+区分已知失败和待定位原因。1106两端CLI核对仍有效，版本查询不支持仍为unknown；不重复帮助。
+当前按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)做最多3对显式绑定诊断，
+逐项成功才继续、失败即停；不自动修改正式基线配置或续跑18对。
+RPC的M.1功能及两组control独立推进，不以perftest通过为前置条件；同一测试资源仍须串行。
+L48次RPC数值已齐；Core规范双机benchmark尚未交付。
 
 ## 1. 能直接复用什么
 
@@ -70,7 +71,7 @@ L轮两端`/sys/class/ubcore/bonding_dev_0`均报告：JFS SGE13、remote SGE31�
 
 ## 4. 最小 SDK 基线：六个条件，各三次
 
-以下18次原语runner已交付，本轮没有其运行结果。1106帮助与静态能力已核对，直接执行[19.M.0](19-performance-diagnostics-workflow.md#m-next)，首个SEND_LAT/64B验证资源创建和通信；1040已经补齐RPC数值，不再追加c15打印或重复负载。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
+以下是原18次计划及复现命令。首个SEND_LAT/64B在bind阶段失败，无成绩；当前暂停，先按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)做有限诊断，再决定正式参数。1106帮助已齐，1040已补齐RPC数值，不重复查询或负载。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
 
 | 条件 | 消息字节 | 关键参数 | 用途 |
 |---|---:|---|---|
@@ -148,10 +149,11 @@ Redis的现成L1可复用**测试合同与runner设计**。其真实源接口`--
 
 当前只读探针、RPC runner/紧凑打印器以及SDK18对自动编排器均已交付；1106选项核对已完成，
 [本轮30项探针与8项证据回归](validation/20261026-m-probe/README.md)保留版本不支持的准确解释。
-SDK负载尚未执行，Core规范双机benchmark尚未交付。L48次及终端已齐，当前按[19.M](19-performance-diagnostics-workflow.md#m-next)
-启动SDK基线，再重建并定点验证两项新运行时优化，不重跑L或全景profile。
+SDK首项已尝试但双端bind失败，Core规范双机benchmark尚未交付。L48次及终端已齐；
+当前按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)做3步诊断，实际执行不超过3对。
+M.1重建、功能与两项优化对照可独立执行；不重跑L或全景profile。
 
-后续完整入口的设计仍为：`inventory → 原语功能与六条件control → 已实现的Core对照 → RPC固定control → summary`。这不是要求将已经完成的L轮从头重跑；各层独立保留身份与执行状态。未实现的层输出`not_implemented`；能力不匹配输出`unsupported/unknown`；失败保存原件并停止依赖步骤，不补零。对每个实验重复记录身份与有效窗口即可，不每轮重印完整help/系统清单。
+后续完整入口的设计仍为：`inventory → 原语功能与六条件control → 已实现的Core对照 → RPC固定control → summary`。这不是要求将已经完成的L轮从头重跑；各层独立保留身份与执行状态。未实现的层输出`not_implemented`；能力不匹配输出`unsupported/unknown`；失败保存原件并停止真正依赖该结果的步骤，不补零；SDK建链失败不应阻断独立RPC功能验证。对每个实验重复记录身份与有效窗口即可，不每轮重印完整help/系统清单。
 
 终端仅需：两端身份/能力各一条；每轮条件、实际参数、退出/错误和原始统计表一条；每条件三次的中位/范围一条；缺失/省略及结束记录。原始stdout/stderr和制品身份留在目标；对版本/警告/异常行完整打印，对正常长日志限量并声明省略。每个数字注明 `perftest half-RTT / local completion / stream RTT / RPC RTT / tool average BW`，不要统一改叫“网络时延”。
 

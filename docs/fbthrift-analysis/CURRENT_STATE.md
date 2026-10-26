@@ -2,10 +2,17 @@
 
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-最新回传[1106-004](../../tmp_log/20261026/1106-004)是两端perftest只读探针，**新增负载0**。
-子命令帮助已齐，六命令/19必需选项声明有效；版本明确不支持查询，保留unknown，旧probe退出2不是通信失败。
-无需再采帮助。两端perftest同SHA，SDK通信与18对性能仍未执行；[证据](evidence/20261026-m-probe.json)、
-[分析45](45-20261026-m-analysis-and-optimizations.md)、[操作19.M](19-performance-diagnostics-workflow.md#m-next)。
+最新回传是[M.0首项SDK执行](evidence/20261026-m-sdk-bind-terminal.txt)：18对计划启动1对，
+双方`Failed to bind jetty: 0!`后自然退出255，完成0、未启动17；无性能表、无超时/强杀。
+[复算证据](evidence/20261026-m-sdk-bind.json)不把runner的0.2645秒当操作时延。
+Redis同SHA的旧localhost记录有“显式参数失败、简化参数成功”，成功时也有同样warning；
+当前根因仍未知，不能把循环下标0当errno，也不能据两个2051认定远端Jetty冲突。
+当前按[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)执行最多3对、首失败即停的绑定诊断；
+原18对暂停。RPC的M.1功能/优化对照可独立推进，两类负载串行使用测试资源。
+
+[1106-004](../../tmp_log/20261026/1106-004)两端原语CLI核对仍有效：六命令/19必需选项声明齐全；
+版本不支持查询，保留unknown；不重复帮助或升级SDK。[分析45](45-20261026-m-analysis-and-optimizations.md)
+第8节记录本次失败、Redis反例、诊断与RPC验证的边界。
 
 最新独立RPC实测仍为L：1030执行16条件×3共48次，1040完整打印48次、没有新增负载；
 [44章](44-20261026-l-baseline-results.md)、[证据](evidence/20261026-l-complete.json)。L checkout为26f85d7，
@@ -24,6 +31,8 @@ TCP64KiB/C4 client minor fault76.7万—82.3万与高system CPU是分配/触页�
   最后引用归还，持有者保活池；修复序列化异常时callback detach与catch重复记账。只覆盖请求编码输出，不覆盖TCP RX或对象物化。
   [本地验证](validation/20261026-tcp-tx-pool.json)。
 - 已交付18对SDK原语runner，直接读取1106机上probe并核对每次哈希、期限、两端退出及原始单位；首次失败停止。
+  首项已在目标bind失败，18对尚无成绩。新增显式`--bind-check`：最小配置、仅加order3、原配置，
+  各1对、首失败停止；附本次已退出PID的有限journal，不自动转18对，不将配置差异平均。
   新增callback/TCP池两个2条件×3定点计划及有限终端打印。计划与软件测试不等同硬件收益。
 
 Core Config/Counters布局改变，C++消费者须重编译。新运行时尚未目标功能/性能验收；本轮未访问、更新或部署测试环境。
@@ -45,7 +54,7 @@ client实际WR/post从15.997降为8.887，post/CQE+92.18%，是下一项定向�
 无法给可加的全RTT拆解或设备/内存带宽归因；`prefer_hugetlb`请求不代替实际页型。
 
 K之后的RPC参考表已由L完成采集；打印缺口和原语能力重查以上述L状态为准。
-SDK原语6条件×3次所需选项已核对，现可显式执行，不自动启动。详见[43章](43-urma-performance-baseline.md)。
+SDK原语6条件×3次所需选项已核对，但首项bind失败；先按M.0R定位，再决定正式参数。详见[43章](43-urma-performance-baseline.md)。
 
 历史1800-019与1719-018的393个JSON相同，新增执行0；J是旧 `3ec3ca2b0f` 制品，
 [38](38-20261023-shared-timer-results.md)/[39](39-20261026-j-review-and-timer-continuation.md)保留。
@@ -155,8 +164,10 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-K/L已完成，1106也完成帮助核对。按19.M.0先执行18对SDK原语，复用原probe，不重跑L或全景采样。
-随后19.M.1增量构建/部署新制品，31功能通过后，做SEND64B/C64/K4 callback0/1（fixed10µs/shared1）共6次，
+K/L与1106帮助核对已完成；M.0首项bind失败。按19.M.0R复用原probe做最多3对诊断，
+失败后打印本次PID的40条以内journal，正文8KiB/错误1KiB；不再盲跑18对。
+19.M.1不依赖SDK18成功：空闲资源下增量构建/部署新制品，31功能通过后，
+做SEND64B/C64/K4 callback0/1（fixed10µs/shared1）共6次，
 以及TCP64KiB/C4/K1 TX池0对16×128KiB共6次。回传有限baseline终端：身份、窗口、CPU/RPC、缺页、
 时延、真实合批与池计数。新旧制品不拼成补丁独立收益，命中为0时不能归因。
 

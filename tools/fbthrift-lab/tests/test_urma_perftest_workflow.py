@@ -37,6 +37,44 @@ class SdkWorkflowTests(unittest.TestCase):
     def plan(self):
         return sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out')
 
+    def bind_plan(self):
+        return sdk.make_plan(*self.paths, 'root@host', '76.53.151.39', self.root / 'out', bind_check=True)
+
+    def test_bind_variants_are_exactly_three_gated_configurations(self):
+        plan = self.bind_plan()
+        self.assertEqual(plan['kind'], 'urma_sdk_bind_check')
+        self.assertEqual(len(plan['cases']), 3)
+        self.assertEqual(len({case['port'] for case in plan['cases']}), 3)
+        first, second, third = plan['cases']
+        for role in ('server', 'client'):
+            a, b, c = [list(case['argv'][role]) for case in plan['cases']]
+            self.assertEqual(a[:4], self.plan()['cases'][0]['argv'][role][:4])
+            self.assertEqual(a[a.index('-I') + 1], '128')
+            self.assertEqual(a[a.index('-n') + 1], '10000')
+            for flag in ('--order_type', '-T', '-R', '-C', '-Q', '-l', '-r', '-J', '--aggr_mode'):
+                self.assertNotIn(flag, a)
+            b[b.index('-P') + 1] = a[a.index('-P') + 1]
+            at = b.index('--order_type')
+            self.assertEqual(b[at + 1], '3')
+            del b[at:at + 2]
+            self.assertEqual(a, b)
+            c[c.index('-P') + 1] = self.plan()['cases'][0]['argv'][role][self.plan()['cases'][0]['argv'][role].index('-P') + 1]
+            self.assertEqual(c, self.plan()['cases'][0]['argv'][role])
+        self.assertIn('combined configuration change', third['comparison'])
+        self.assertTrue(all('repeat' not in case for case in plan['cases']))
+
+    def test_bind_inline_capacity_is_required_without_changing_formal_baseline(self):
+        for change in ({'status': 'missing'}, {'status': 'available', 'value': '127'}):
+            for role in (0, 1):
+                with self.subTest(change=change, role=role):
+                    for i, value in enumerate(probes()):
+                        if i == role:
+                            value['device_inventory']['devices'][0]['attributes']['max_jfs_inline_size'] = change
+                        self.paths[i].write_text(json.dumps(value))
+                    with self.assertRaisesRegex(ValueError, 'max_jfs_inline_size >= 128'):
+                        self.bind_plan()
+                    self.assertEqual(len(self.plan()['cases']), 18)
+
     def test_recorded_help_is_enough_without_supported_version_or_bond_flags(self):
         plan = self.plan()
         self.assertEqual(len(plan['cases']), 18)
@@ -140,9 +178,12 @@ class SdkWorkflowTests(unittest.TestCase):
                     raw = self.read(kw['name'], kw['limit'])
                     return ({'status': 'valid', 'data_b64': base64.b64encode(raw).decode()}
                             if raw is not None else {'status': 'not_found'})
+                if op == 'child_journal':
+                    if failures.get('journal'): raise OSError('journal unavailable')
+                    return {'status': 'empty', 'scope': 'owned stopped child'}
                 raise AssertionError(op)
             def read(self, path, limit):
-                if path.endswith('stderr'): return b''
+                if path.endswith('stderr'): return failures.get('stderr', b'')
                 if failures.get('read'): raise OSError('read failed')
                 if failures.get('table'): return b'no result\n'
                 return b' bytes iterations t_min[us] t_max[us] t_median[us] t_avg[us] t_stdev[us] 99%[us] 99.9%[us] 99.99%[us] 99.999%[us]\n64 10000 1 3 2 2 0.1 2 3 3 3\n'
@@ -156,6 +197,92 @@ class SdkWorkflowTests(unittest.TestCase):
         self.assertTrue(all(h.closed and h.stopped for h in created))
         self.assertEqual(result['endpoints']['client']['table']['status'], 'valid')
         self.assertTrue((self.root/'00-send_lat/run.json').is_file())
+
+    def test_exact_bind_error_is_classified_without_guessing_from_warnings(self):
+        warnings = (b'Warning: ctp should set priority to 7.\n'
+                    b'Set jetty id 0, actually jetty id 2051\n')
+        for suffix, stage in ((b'Failed to bind jetty: 0!\n', 'bind_jetty'),
+                              (b'failed to bind unknown thing\n', 'unknown'), (b'', 'unknown')):
+            with self.subTest(stage=stage, suffix=suffix):
+                output = self.root / ('classification-' + str(len(list(self.root.iterdir())))); output.mkdir()
+                factory, created = self.fake_host({'exit': True, 'stderr': warnings + suffix})
+                plan = self.bind_plan()
+                result = sdk.execute_pair(plan, plan['cases'][0], output, factory)
+                self.assertEqual(result['failure_stage'], stage)
+                self.assertEqual(result['event'], 'sdk_bind_run')
+                self.assertTrue(all(host.stopped and host.closed for host in created))
+                self.assertTrue(all(endpoint['failure_journal']['status'] == 'empty'
+                                    for endpoint in result['endpoints'].values()))
+                if stage == 'bind_jetty':
+                    self.assertEqual(result['endpoints']['server']['failure_evidence']['text'],
+                                     'Failed to bind jetty: 0!')
+
+    def test_recorded_terminal_bind_failure_is_classifiable(self):
+        path = ROOT / 'docs/fbthrift-analysis/evidence/20261026-m-sdk-bind-terminal.txt'
+        records = [json.loads(line) for line in path.read_text().splitlines() if line.startswith('{')]
+        run = next(record for record in records if record.get('event') == 'sdk_run')
+        self.assertEqual(run['status'], 'failed')
+        for role in ('server', 'client'):
+            evidence = sdk.stderr_failure_evidence(run['endpoints'][role]['stderr']['text'])
+            self.assertEqual(evidence['stage'], 'bind_jetty')
+            self.assertIn('index, not return code', evidence['scope'])
+
+    def test_bind_journal_failure_does_not_replace_original_endpoint_failure(self):
+        factory, created = self.fake_host({'exit': True, 'journal': True,
+                                           'stderr': b'Failed to bind jetty: 0!\n'})
+        plan = self.bind_plan()
+        result = sdk.execute_pair(plan, plan['cases'][0], self.root, factory)
+        self.assertIn('perftest endpoint returned nonzero', result['error'])
+        self.assertEqual(result['failure_stage'], 'bind_jetty')
+        self.assertTrue(all(endpoint['failure_journal']['status'] == 'unavailable'
+                            for endpoint in result['endpoints'].values()))
+        self.assertTrue(all(host.closed for host in created))
+
+    def test_bind_journal_is_after_both_stops_and_before_own_close(self):
+        factory, created = self.fake_host({'exit': True})
+        original = factory.rpc
+        observed = []
+        def ordered(host, op, **kwargs):
+            if op == 'child_journal':
+                self.assertTrue(all(item.stopped for item in created))
+                self.assertFalse(host.closed)
+                self.assertEqual(kwargs['role'], host.role)
+                self.assertEqual(kwargs['rpc_timeout'], 10)
+                observed.append(host.role)
+            return original(host, op, **kwargs)
+        factory.rpc = ordered
+        plan = self.bind_plan()
+        sdk.execute_pair(plan, plan['cases'][0], self.root, factory)
+        self.assertEqual(observed, ['server', 'client'])
+
+    def test_formal_baseline_never_requests_failure_journal(self):
+        factory, _ = self.fake_host({'exit': True})
+        original = factory.rpc
+        def no_journal(host, op, **kwargs):
+            self.assertNotEqual(op, 'child_journal')
+            return original(host, op, **kwargs)
+        factory.rpc = no_journal
+        result = sdk.execute_pair(self.plan(), self.plan()['cases'][0], self.root, factory)
+        self.assertTrue(all('failure_journal' not in endpoint for endpoint in result['endpoints'].values()))
+
+    def test_bind_output_retains_each_argv_table_and_complete_short_configuration(self):
+        factory, _ = self.fake_host()
+        original = factory.read
+        configuration = b'URMA_SEND Latency Test\n' + b' Device setting : captured\n' * 100
+        def with_config(host, path, limit):
+            return (configuration if path.endswith('stdout') else b'') + original(host, path, limit)
+        factory.read = with_config
+        plan = self.bind_plan()
+        record = sdk.execute_pair(plan, plan['cases'][1], self.root, factory)
+        compact = sdk.compact_run(record)
+        self.assertEqual(record['failure_stage'], None)
+        self.assertEqual(compact['argv'], plan['cases'][1]['argv'])
+        for endpoint in compact['endpoints'].values():
+            self.assertEqual(endpoint['stdout']['omitted_bytes'], 0)
+            self.assertIn('Device setting : captured', endpoint['stdout']['text'])
+            self.assertEqual(endpoint['table']['status'], 'valid')
+            self.assertNotIn('failure_journal', endpoint)
+            self.assertIn('not proof', endpoint['linked_libraries']['scope'])
 
     def test_failure_stops_only_owned_processes_harvests_and_never_accepts_no_table(self):
         for failure in ('hash', 'ready', 'exit', 'read', 'table'):
@@ -306,6 +433,18 @@ class SdkWorkflowTests(unittest.TestCase):
         self.assertEqual(emit.call_args.args[0]['event'], 'sdk_plan')
         self.assertFalse(emit.call_args.args[0]['execute'])
 
+    def test_bind_main_remains_plan_only_until_execute_is_explicit(self):
+        output = self.root / 'bind-plan-only'
+        args = ['--server-probe', str(self.paths[0]), '--client-probe', str(self.paths[1]),
+                '--peer', 'root@host', '--output', str(output), '--bind-check']
+        with patch.object(sdk, 'execute_plan', side_effect=AssertionError('execution attempted')), \
+             patch.object(sdk, 'execution_lock', side_effect=AssertionError('lock attempted')), \
+             patch.object(sdk, 'emit') as emit:
+            self.assertEqual(sdk.main(args), 0)
+        self.assertEqual(json.loads((output / 'plan.json').read_text())['kind'], 'urma_sdk_bind_check')
+        self.assertEqual(emit.call_args.args[0]['event'], 'sdk_bind_plan')
+        self.assertEqual(emit.call_args.args[0]['process_pairs'], 3)
+
     def finished_record(self, case, unit='MB'):
         header = ('bytes iterations BW peak[' + unit + '/sec] BW average[' + unit +
                   '/sec] MsgRate[Mpps]' if case['case'].endswith('_bw') else
@@ -328,6 +467,46 @@ class SdkWorkflowTests(unittest.TestCase):
         self.assertEqual(saved['end']['status'], 'incomplete')
         self.assertEqual(saved['end']['started'], 1)
         self.assertEqual(saved['end']['completed'], 0)
+
+    def test_bind_plan_stops_on_each_possible_first_failure_and_never_runs_baseline(self):
+        for failed_index in range(3):
+            output = self.root / ('gated-%d' % failed_index); output.mkdir()
+            plan = self.bind_plan()
+            records = [self.finished_record(case) for case in plan['cases']]
+            for record in records:
+                record['event'] = 'sdk_bind_run'
+            records[failed_index].update(status='failed', failure_stage='bind_jetty')
+            with patch('next_step.active_runners', return_value=[]), \
+                 patch.object(sdk, 'execute_pair', side_effect=records) as execute, \
+                 patch.object(sdk, 'summaries', side_effect=AssertionError('baseline aggregation attempted')), \
+                 patch.object(sdk, 'emit') as emit:
+                self.assertEqual(sdk.execute_plan(plan, output), 2)
+            self.assertEqual(execute.call_count, failed_index + 1)
+            saved = json.loads((output / 'summary.json').read_text())
+            self.assertEqual(saved['end']['expected'], 3)
+            self.assertEqual(saved['end']['started'], failed_index + 1)
+            self.assertEqual(saved['end']['completed'], failed_index)
+            self.assertEqual(saved['conditions'][failed_index]['failure_stage'], 'bind_jetty')
+            self.assertTrue(all(row['status'] == 'not_started'
+                                for row in saved['conditions'][failed_index + 1:]))
+            self.assertTrue(all(call.args[0]['event'].startswith('sdk_bind_') for call in emit.call_args_list))
+
+    def test_three_bind_successes_are_not_baseline_repetitions(self):
+        plan = self.bind_plan()
+        records = [self.finished_record(case) for case in plan['cases']]
+        for record in records:
+            record['event'] = 'sdk_bind_run'
+        with patch('next_step.active_runners', return_value=[]), \
+             patch.object(sdk, 'execute_pair', side_effect=records) as execute, \
+             patch.object(sdk, 'summaries', side_effect=AssertionError('baseline aggregation attempted')), \
+             patch.object(sdk, 'emit'):
+            self.assertEqual(sdk.execute_plan(plan, self.root), 0)
+        self.assertEqual(execute.call_count, 3)
+        saved = json.loads((self.root / 'summary.json').read_text())
+        self.assertEqual(saved['end']['event'], 'sdk_bind_end')
+        self.assertEqual(saved['end']['status'], 'completed')
+        self.assertTrue(all('columns_median_min_max' not in row for row in saved['conditions']))
+        self.assertEqual(sdk.summaries(records)[0]['completed'], 0)
 
     def test_execute_plan_refuses_to_certify_mixed_units_as_complete(self):
         plan = self.plan()

@@ -1,12 +1,16 @@
 # M 轮能力核对、历史性能结论与两项源码优化
 
+后续更新：M.0首对SEND64B已执行但双端bind失败，0项完成、17项未启动；没有原语性能结果。
+当前执行[19.M.0R](19-performance-diagnostics-workflow.md#m-bind-recovery)有限诊断，RPC验证M.1独立推进。
+本章前7节保留1106分析及代码交付背景，最新故障解释和流程修正见第8节。
+
 2026-10-26。新证据是[1106-004](../../tmp_log/20261026/1106-004)的两端帮助与设备能力打印，
 没有新增RPC或SDK性能结果。L的48次RPC数据已经完整，K已有共享timer的同制品对照，
 F.2保留较早版本的应用阶段与系统证据。本轮据此实现Core回调内提交合并、可选TCP请求编码池；
 两项修改已做本地功能验证，目标机吞吐、CPU与尾延迟收益仍待测量。
 
-执行入口集中在[19.M](19-performance-diagnostics-workflow.md#m-next)：先复用1106探针运行18对SDK原语，
-再构建新RPC制品、运行31项功能和两组各6次control。不重跑已完成的L表，不重复帮助查询，
+原计划入口[19.M](19-performance-diagnostics-workflow.md#m-next)包含18对SDK原语与新RPC制品的31项功能及两组各6次control；
+首项失败后已改为M.0R有限诊断，M.1独立验证，见第8节。不重跑已完成的L表，不重复帮助查询，
 不自动追加全量app、record或BPF。
 
 ## 1. 本轮新增证据解决了什么
@@ -273,7 +277,7 @@ SG与RPC演进的候选边界见[40章](40-cornflakes-scatter-gather-probes.md)�
 或离线合法性验证写成Cornflakes方案已使能。未实施的工程项保留为明确交付范围，不用“硬件已支持”
 替代数据所有权、错误路径和真实业务验证。
 
-## 7. 下一步只执行能区分候选的有限对照
+## 7. 初次交付的验证计划（首项失败后按第8节修正顺序）
 
 命令、串行顺序、退出及终端预算见[19.M](19-performance-diagnostics-workflow.md#m-next)。
 只需回传终端；原始数据仍保存在目标目录。目标环境空闲且旧runner结束后再执行，避免部署
@@ -300,3 +304,37 @@ TCP池看miss/oversized/metadata failure=0、退出live=0及获取归还一致�
 若TCP fault下降且CPU改善，保留局部收益与固定内存成本；若不变，只补该条件的minor-fault栈、
 映射调用汇总或RX/对象分配证据。任何打印超预算只按`baseline_end`补读原目录，不能重跑负载
 补终端。没有新的差异或失败证据前，不恢复48条件全景采集。
+
+## 8. M.0首项bind失败后的修正
+
+[原始终端](evidence/20261026-m-sdk-bind-terminal.txt)、[结构化证据](evidence/20261026-m-sdk-bind.json)
+和[复算/源码记录](validation/20261026-m-sdk-bind/README.md)保存本轮失败。目标checkout为84c0d0c80e，
+原语程序仍为3bafd154…；本轮没有构建/部署RPC新二进制。server已监听控制端口，client启动后
+双方返回255，stderr为`Failed to bind jetty: 0!`；执行阶段约0.265秒，无timeout/TERM/KILL。
+没有性能表，不能把0/18完成记作吞吐为0；其余17项未执行。
+
+```text
+TCP控制连接/资源准备 → import/bind → 数据面post/poll → 统计结果
+                           ↑ 本次失败
+```
+
+参考源码这行的0是jetty循环下标，实际bind状态/errno未打印。日志只能定位绑定阶段，
+不能确认路由、权限、资源、参数或provider哪一层返回错误。双方自动分配2051属于不同EID，
+没有据此判断ID冲突的依据；本次更未执行到RPC新合批/TCP池或CQE性能路径。
+
+Redis历史文件`tmp-logs/20261012/2038-011/study.log`具有**相同perftest SHA256**，
+复杂配置曾bind失败，随后简化配置成功。成功路径是`-S 127.0.0.1`的localhost，不能替代当前双机。
+成功组也有priority7、share_jfr和自动jetty ID提示，所以这些warning本身不构成故障诊断。
+历史失败同时改变了order、inline、队列和bond参数，无法凭它单独认定order3是根因。
+历史库、provider和当前环境是否一致也没有证明。
+
+本地UMDK参考库将RC默认order0映射OL3；该源码规则不能替代目标未知版本的实际行为。
+诊断从最小64B/10000次/inline128开始；第二步仅加order3，第三步恢复正式首项inline0和显式队列。
+保持独立端口与相同CPU/NUMA、设备/EID、程序哈希，首失败停止，分别保留配置和结果。
+若第一步失败，需要本次PID的provider journal；若仅第二步失败，获得order参数路径敏感证据；
+若仅第三步失败，范围是inline/队列组合，仍需隔离。任何一步成功都不自动修改18项基线定义。
+
+这次指南把原语18项成功设为RPC优化验证的硬门禁不合适，现已删除。SDK原语和RPC有不同的
+建链参数与资源实现；RPC路径由新制品31项功能独立验收，功能通过才进行两组6次control。
+两条实验串行使用设备，各自失败保留，不因perftest失败回滚、禁用或宣称RPC优化失效。
+三步诊断、有限journal和后续命令集中在[19.M.0R/M.1](19-performance-diagnostics-workflow.md#m-bind-recovery)。

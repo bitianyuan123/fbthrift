@@ -1,21 +1,87 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26 M：1106两端帮助核对已完成，无新增性能负载。** 最新完整RPC性能仍是L的48次；
-[分析45](45-20261026-m-analysis-and-optimizations.md)结合K/L与源码，交付Core回调内合批、
-可选TCP请求编码内存池和18对SDK原语runner。本地验证不代替目标收益，按下面M.0/M.1串行验证。
-不再重查帮助、重复打印L或采集全量profile。[基线口径43](43-urma-performance-baseline.md)。
+**2026-10-26 M首个SDK条件在双端bind失败：0/18完成，其余17项未启动。**
+[故障证据](evidence/20261026-m-sdk-bind.json)与[分析45第8节](45-20261026-m-analysis-and-optimizations.md#8-m0首项bind失败后的修正)
+已记录。当前执行下面M.0R最多三对诊断，不重跑18项、帮助或全量profile。
+RPC新运行时验证M.1独立保留，先过31项功能，不再以perftest18项成功为前置门禁。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
 <a id="m-next"></a>
-## M. 复用1106探针，先原语基线，再做两项定点验证
+## M. 原语绑定诊断与RPC优化分别验证
 
 [1106-004](../../tmp_log/20261026/1106-004)的两端子命令帮助完整，六个命令、19个必需选项已声明；
 `send_lat --version`明确不支持，版本保持unknown。旧probe的退出2来自版本分类，不是通信失败。
 本次runner可直接读取这两份旧JSON并复核；不再运行帮助查询。两端工具同SHA，仍不能证明
 与本地UMDK源码同版。当前43章命令没有使用未声明的bond选项，不需要因为缺少这些选项改SDK。
 
-### M.0 一次执行18对SDK原语，终端直接打印结果
+<a id="m-bind-recovery"></a>
+### 当前执行 M.0R：最多三对建链诊断，不重跑18项
+
+[本次终端](evidence/20261026-m-sdk-bind-terminal.txt)已到两端`Failed to bind jetty: 0!`，
+首对255退出，0/18完成、17项未启动；runner记录的执行区间约0.265秒，没有性能表。runner正确停止，
+不是超时或打印预算问题。`0`是参考perftest打印的jetty数组下标，不能读作SDK返回成功；
+实际错误码/errno没有打印。旧目录`/home/bty/fbthrift_diag/urma-m-hpWEAiw7/sdk`保留。
+
+同一perftest SHA在Redis历史上也有复杂配置bind失败、简化配置成功，但成功是**localhost**。
+成功组同样有priority7、share_jfr和自动jetty ID提示，不能根据这些warning改驱动、强制ID或认定网络故障。
+当前默认order如何映射到实际库尚未核对。诊断按以下三步执行，每步成功才继续：
+
+| 步骤 | 参数变化 | 可以判断什么 |
+|---|---|---|
+| 0 minimal-default | 固定64B/10000次、RC/CTP、inline128；order/队列/bond使用工具默认 | 接近历史成功配置能否在当前双机通信；不是原基线，也不证明实际OL |
+| 1 minimal-ol | 相对0仅增加`--order_type 3` | 同工具、相同负载对显式order参数是否敏感；失败仍不等于已知底层errno |
+| 2 configured-ol | 恢复原18项首条件的inline0、显式队列与提交配置 | 整个原配置能否恢复；若仅此步失败，队列/inline组合仍需继续隔离，不能单独归因-I0 |
+
+端口每对不同仅用于隔离，CPU/NUMA、设备/EID、双端哈希保持校验。最多3对、首失败停止；
+不自动启动18项，不把这三组配置合并成性能重复，不静默修改正式基线。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_M_BIND_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目RPC runner仍在执行；先等待结束')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('本项目SDK runner仍在执行；先等待结束')
+PY_M_BIND_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_M_ROOT=$(cat .fbthrift-lab-results/latest-urma-m-root.txt)
+  test -d "$LAB_M_ROOT"
+  LAB_M_BIND_ROOT=$(mktemp -d "$LAB_M_ROOT/bind-check-XXXXXXXX")
+  printf 'SDK_BIND_CHECK_ROOT=%s\n' "$LAB_M_BIND_ROOT"
+  LAB_M_PROBE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/readout-Y3d4WCcr
+  python3 -B tools/fbthrift-lab/urma_perftest_workflow.py \
+    --server-probe "$LAB_M_PROBE/server-probe.json" \
+    --client-probe "$LAB_M_PROBE/client-probe.json" \
+    --peer "$LAB_PEER" --server-address 76.53.151.39 \
+    --output "$LAB_M_BIND_ROOT/run" --bind-check --execute
+)
+```
+
+回传这段终端即可，无需重新打印帮助或旧L表。每对仍有90秒执行预算、其中15秒监听就绪预算，
+初始化/SSH/清理另计；三步都成功也不会自动运行其他负载。失败时先停止双端，再尽力读取
+本次子进程PID、当前boot、当地启动到首次观察退出时间范围内的最近40条journal，每端查询最多5秒，
+终端最多8KiB正文和1KiB诊断。`no_entries/unavailable/timeout`均显式保留，不代表provider没有错误；
+这些是PID与时间窗筛出的候选日志，不能独立证明进程代次或实际errno，也不是全机kernel日志。
+工具缺失不安装，权限不足不提权，原件留机，省略字节数显式打印。
+输出的`ldd`仅说明链接器解析结果，不证明所有实际dlopen provider库或ABI相同。
+
+M.1可以独立推进；perftest参数诊断不是RPC优化测试的先决条件。仍须串行使用测试资源、
+通过新制品31项功能后才跑12项control。两条路径分别记录成功与失败，不借用彼此的验收结果。
+
+
+### M.0 原18对SDK基线入口（当前暂停，保留复现）
 
 测试资源空闲且原采集结束后，在server1执行。只更新脚本，不构建或替换RPC二进制。
 复用已安装perftest，不改变驱动、库、设备配置。18对为六条件×3，首项SEND_LAT/64B先验证
@@ -64,7 +130,8 @@ PY_M_IDLE
 
 ### M.1 新运行时：构建、31功能、两组各6次control
 
-M.0完成并保留终端后，执行本段。新代码改变Core默认回调内提交策略，并新增可选TCP TX池；
+本段与SDK诊断独立，测试环境空闲后可执行。SDK bind失败不证明RPC路径失效；
+新代码改变Core默认回调内提交策略，并新增可选TCP TX池；
 必须重建双端，旧L/K二进制及其成绩不改写。31功能采用默认callback合批开启，shared=1；
 随后对照在同一新制品内切换callback0/1，以及TCP TX池0/16槽。无需再跑旧48条件或全量record/BPF。
 
@@ -74,23 +141,24 @@ M.0完成并保留终端后，执行本段。新代码改变Core默认回调内�
   cd /home/bty/dev_fbthrift
   source .fbthrift-lab-results/host-args.sh
   LAB_M_ROOT=$(cat .fbthrift-lab-results/latest-urma-m-root.txt)
-  test -d "$LAB_M_ROOT/sdk"
-  python3 -B - "$LAB_M_ROOT/sdk/summary.json" <<'PY_M_SDK_DONE'
-import json, sys
-end = json.load(open(sys.argv[1]))['end']
-if end.get('status') != 'completed' or end.get('completed') != 18:
-    raise SystemExit('SDK基线未完整完成；先回传M.0的失败终端，不自动继续部署')
-PY_M_SDK_DONE
+  test -d "$LAB_M_ROOT"
   LAB_M_CONTROL=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc/plans/focus-diagnostic-control.json
   test -f "$LAB_M_CONTROL"
   python3 -B - <<'PY_M_BUILD_IDLE'
 from pathlib import Path
-import sys
+import sys, fcntl
 sys.path.insert(0, 'tools/fbthrift-lab')
 from next_step import active_runners
 if active_runners(Path('tools/fbthrift-lab').resolve()):
     raise SystemExit('本项目runner仍在执行；先等待结束')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('本项目SDK runner仍在执行；先等待结束')
 PY_M_BUILD_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
   unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
   if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
       --stages preflight,build,deploy,run,analyze \
