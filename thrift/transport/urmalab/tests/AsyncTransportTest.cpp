@@ -1159,6 +1159,51 @@ uint64_t dueContinuations(const Pair& pair) {
   return pair.left->pollTimerCounters().dueContinuations +
       pair.right->pollTimerCounters().dueContinuations;
 }
+uint64_t dispatchClockReuses(const Pair& pair) {
+  return pair.left->pollTimerCounters().dispatchClockReuses +
+      pair.right->pollTimerCounters().dispatchClockReuses;
+}
+void sharedTimerOnlyFirstDispatchReusesClock() {
+  Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000));
+  pair.tick();
+  REQUIRE(dispatchClockReuses(pair) == 0); // Scheduling is not a dispatch.
+  struct Observe {
+    Pair* pair;
+    uint64_t firstLate{0}, secondLate{0};
+    unsigned calls{0};
+    static void run(void* context) noexcept {
+      auto& self = *static_cast<Observe*>(context);
+      ++self.calls;
+      const auto late = std::max(
+          self.pair->left->timerWakeLateNs(),
+          self.pair->right->timerWakeLateNs());
+      if (self.calls == 1) {
+        self.firstLate = late;
+        // The following owner must sample after this callback, not reuse the
+        // batch cutoff. This is also longer than the normal25us turn cap.
+        std::this_thread::sleep_for(std::chrono::milliseconds(12));
+      } else {
+        self.secondLate = std::max(
+            self.pair->left->timerWakeLateNs(),
+            self.pair->right->timerWakeLateNs());
+      }
+    }
+  } observe{&pair};
+  pair.leftProvider->emptyPollHook = pair.rightProvider->emptyPollHook = Observe::run;
+  pair.leftProvider->emptyPollContext = pair.rightProvider->emptyPollContext = &observe;
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  pair.evb.loopOnce(EVLOOP_NONBLOCK);
+  REQUIRE(observe.calls == 2 && timerDispatches(pair) == 2);
+  REQUIRE(dispatchClockReuses(pair) == 1);
+  REQUIRE(observe.secondLate >= observe.firstLate + 8000000);
+  REQUIRE(pair.left->pollingCounters().timeBudgetYields +
+      pair.right->pollingCounters().timeBudgetYields == 0);
+  // Adaptive exhausted-spin Timer precedes the count/time Yield decision;
+  // afterPoll still uses a fresh time, so neither owner is left spinning.
+  REQUIRE(pair.left->pollingCounters().timerWaits >= 2 &&
+      pair.right->pollingCounters().timerWaits >= 2);
+  pair.left->closeNow(); pair.right->closeNow();
+}
 void sharedTimerRepeatedScheduleCancelKeepsProgress() {
   const auto initialFds = liveTimerFds();
   Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(1000000000));
@@ -1294,6 +1339,7 @@ void sharedTimersBatchAndReleaseLastFd() {
     pair.evb.loopOnce(EVLOOP_NONBLOCK);
     REQUIRE(physicalReads(pair) == (shared ? 1 : 2));
     REQUIRE(timerDispatches(pair) == 2);
+    REQUIRE(dispatchClockReuses(pair) == (shared ? 1 : 0));
     REQUIRE(pair.left->timerWakeCount() == 1 && pair.right->timerWakeCount() == 1);
     REQUIRE(pair.left->counters().cqArmCalls == 0 &&
         pair.right->counters().cqArmCalls == 0);
@@ -1362,6 +1408,7 @@ void sharedTimerBatchBudgetAndEarlierInsertion() {
   REQUIRE(sum(timerDispatches) == 16);
   REQUIRE(sum(physicalReads) == readsBefore + 1);
   REQUIRE(sum(dueContinuations) == 0);
+  REQUIRE(sum(dispatchClockReuses) == 1);
   struct Observer : folly::EventBase::LoopCallback {
     unsigned calls{0};
     void runLoopCallback() noexcept override { ++calls; }
@@ -1371,6 +1418,7 @@ void sharedTimerBatchBudgetAndEarlierInsertion() {
   REQUIRE(sum(timerDispatches) == 20);
   REQUIRE(sum(physicalReads) == readsBefore + 1); // No elapsed-deadline re-arm.
   REQUIRE(sum(dueContinuations) == 1 && observer.calls == 1);
+  REQUIRE(sum(dispatchClockReuses) == 2);
   pairs.clear();
   REQUIRE(liveTimerFds() == initialFds);
 }
@@ -1545,6 +1593,7 @@ int main(int argc, char** argv) {
   readWriteAndBufferCallbacksCanSubmitWork();
   sharedTimersBatchAndReleaseLastFd();
   sharedTimerRepeatedScheduleCancelKeepsProgress();
+  sharedTimerOnlyFirstDispatchReusesClock();
   sharedTimerArmFailureCanDestroyOwners();
   sharedTimerCancellationDoesNotDispatchEarly();
   sharedTimerBatchBudgetAndEarlierInsertion();
@@ -1553,5 +1602,5 @@ int main(int argc, char** argv) {
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "38 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "39 AsyncTransport scenarios passed (fake provider)\n";
 }

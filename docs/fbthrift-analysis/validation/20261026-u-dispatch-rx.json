@@ -1,0 +1,140 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "status": "passed_local_release_native_shim_ASan_UBSan_target_pending",
+  "base_commit": "affb86ff6d8cb93d87cbf1d98debd7a04e25f9aa",
+  "target_evidence_commit": "271e498dd6",
+  "source_sha256": {
+    "thrift/transport/urmalab/Core.cpp": "2c50143d9dcaa91fa79691a5fed8286a2d397e6a8fba362ed4986532e2ec5f5d",
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "e59217da1d5f281287f008722d59ee8432b97a2f40c71be4b41522a9adf35cb4",
+    "thrift/transport/urmalab/UrmaAsyncTransport.h": "814cfd4570707d129b0e6f195b2b859859862222c14ed7e372299c6453a2e4b6",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "727f9879c5ec5c1458e6509fa9ab2a917f8ffe37ff5c62411fc94e262ca7071e",
+    "thrift/transport/urmalab/tests/CoreTest.cpp": "78bf43528eede1bb7355039da3892dbdd74430ffe758003afa17e50a1835ef90",
+    "thrift/benchmark/transport_lab/UrmaMetrics.h": "c2f06d953039a4ed7114268ad272d81d241d0b92e641cbc60a12b01df194f3cf"
+  },
+  "scope": "Shared timer first-dispatch clock reuse and owner-only RX state relaxed atomics. No target deployment, real URMA device validation or measured performance gain. Native tests use deterministic shim.",
+  "abi": {
+    "standalone_core_sdk": "0.2.0 / ABI2 unchanged; no public SDK layout or signature change",
+    "unchanged_sdk_headers_sha256": {
+      "Core.h": "5e06ef5b62906757bb2baf54413be99e21d3fd727b482ca39dc2943ed633f3a1",
+      "ArenaMemory.h": "90953a7ab2b43d29e1b50c9d48e22b1e18e667fa0b94ed127061e0638a9b36ff",
+      "ProcessMemoryPool.h": "69a4132e42a72e6e79282c16e7ca264fab99af4bac0fbb9b10b51bb2f15a4b43",
+      "PollingPolicy.h": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+      "MemoryLayout.h": "1e77585f99cc762de62e18947de25248143e198516389df5c2937f29cb888ea6",
+      "FreeSlotBitmap.h": "f1ba75f6977b7d2c9cf31427bcfa528d3a1136f51c6acc663ef1a2a4f6f3981e",
+      "NativeProvider.h": "9dfc437c03f3a0e7c8f82388d4766efe7b8c61b224a7c01b1d4cb51984804e6c"
+    },
+    "folly_adapter": "PollTimerCounters gains dispatchClockReuses; Folly adapter C++ object layout changes. Rebuild adapter and all consuming fbthrift binaries together; do not mix old headers/objects."
+  },
+  "changes": [
+    {
+      "name": "shared_timer_first_dispatch_cutoff_reuse",
+      "before": "dispatchDue reads a fresh monotonic cutoff then first owner drive reads monotonic clock again without an intervening owner callback.",
+      "after": "First actually dispatched owner uses that cutoff for its turn-start/wakeup observation. Later owners read fresh clock. afterPoll reads remain fresh for every owner.",
+      "counter": "poll_timer_dispatch_clock_reuses",
+      "counter_scope": "One per nonempty shared timer dispatch batch, charged only to its first owner. Includes kernel handler and due-continuation batches; private timers and empty batches remain zero. Sum endpoint connections; not RPC or kernel-wakeup count.",
+      "time_semantics": "First-owner start/late-wakeup observation is slightly earlier, so turn budget starts earlier rather than later. Fixed cutoff and 16-owner fairness bound retained; later owners cannot reuse a pre-callback timestamp. No deadline postponed, budget widened, mandatory CQ recheck removed or polling default changed."
+    },
+    {
+      "name": "rx_owner_state_relaxed_ordering",
+      "before": "RX state stores used implicit seq_cst or release and reads used implicit seq_cst/acquire although only the Core owner accesses states for control flow.",
+      "after": "RX state loads/stores are explicit relaxed. Atomic type and data layout retained.",
+      "proof": [
+        "Core connect/progress/pumpBulk/completeBulk/repost/complete/deliver/idle/snapshot run under existing single-owner contract. Resources construction precedes publication.",
+        "Foreign RX Lease::reset writes releaseNext and publishes through releaseHead CAS(memory_order_release). It never accesses rx state.",
+        "Owner collectReleased retains releaseHead.exchange(memory_order_acquire), then reads releaseNext and changes rx state. The release sequence of head RMWs publishes each detached node and preceding application writes.",
+        "RX-state values publish neither user data nor DMA completion. Resources destruction/retirement does not consume RX state as a synchronization signal.",
+        "releaseArmed handshake, provider CQ/DMA ordering, TX state, process-pool bitmap publication and retirement ordering remain unchanged."
+      ],
+      "test_scope": "Three transfer modes; 65 held slots; four concurrent release threads; eight recycling rounds. Plain per-slot worker writes are checked after owner consumes all releases but before worker join/done acquire, so success must use releaseHead publication. Tests do not prove all weak-memory executions."
+    }
+  ],
+  "tests": {
+    "adapter_release": {
+      "status": "passed",
+      "scenario_calls": 39,
+      "commands": "20261026-u-dispatch-rx/release-commands.json",
+      "summary": "20261026-u-dispatch-rx/release-build-summary.json",
+      "log": "20261026-u-dispatch-rx/release-test.log"
+    },
+    "adapter_asan_ubsan": {
+      "status": "passed",
+      "scenario_calls": 39,
+      "commands": "20261026-u-dispatch-rx/asan-ubsan-commands.json",
+      "summary": "20261026-u-dispatch-rx/asan-ubsan-build-summary.json",
+      "log": "20261026-u-dispatch-rx/asan-ubsan-test.log"
+    },
+    "core_release": {
+      "status": "passed",
+      "ctest_tests": 5,
+      "core_scenarios": 65,
+      "log": "20261026-u-dispatch-rx/core-release-test-details.log"
+    },
+    "core_native_debug": {
+      "status": "passed",
+      "ctest_tests": 7,
+      "core_scenarios": 65,
+      "log": "20261026-u-dispatch-rx/core-native-debug-test-details.log"
+    },
+    "core_native_asan_ubsan_lsan": {
+      "status": "passed_after_runtime_preload",
+      "ctest_tests": 7,
+      "core_scenarios": 65,
+      "log": "20261026-u-dispatch-rx/core-native-asan-ubsan-test-details.log",
+      "initial_failure": "Existing system libonion preload preceded dynamic GCC libasan and ASan rejected process startup before tests. Failure preserved; rerun prepended compiler libasan via child process LD_PRELOAD. No application defaults changed.",
+      "failed_log": "20261026-u-dispatch-rx/core-native-asan-ubsan-test.log",
+      "successful_log": "20261026-u-dispatch-rx/core-native-asan-ubsan-preloaded-test.log"
+    },
+    "core_commands_configs": [
+      "20261026-u-dispatch-rx/core-commands-results.json",
+      "20261026-u-dispatch-rx/core-configs.json"
+    ]
+  },
+  "added_adapter_coverage": [
+    "Two due shared owners: first provider callback sleeps 12ms; second-owner observed wake lateness must include at least 8ms of this delay, proving it uses a fresh timestamp. First-owner reuse count is exactly one.",
+    "Shared versus private timer dispatch: one reuse versus zero. Scheduling alone does not increment reuse.",
+    "20 due owners: first 16-owner batch and next-turn 4-owner continuation each increment reuse once. Existing fairness observer, physical read, cancellation, error-callback destruction, retirement and arm/recheck assertions retained."
+  ],
+  "sanitizer_limits": [
+    "Clang19 adapter build instruments Core, pool, arena, adapter and fake/tests; linked Folly/system libraries use existing builds. Adapter LSan disabled consistently with inherited uncertain-DMA-retention scenarios; retirement/fd assertions remain explicit.",
+    "GCC Core/Native suite enables ASan, UBSan and LSan, uses NativeShim, and passes with only test-child libasan preload.",
+    "ASan/UBSan are not a C++ memory-order proof. No ThreadSanitizer, target AArch64 instruction count or real device claim."
+  ],
+  "source_note": "Release adapter snapshot predates a comment-only clarification in UrmaAsyncTransport.h; ASan snapshot and current source SHA include the comment. Executable declarations/code are identical. Full framework rebuild is tracked separately by root integration.",
+  "next_target": "Same new binary TCP/URMA selected control/app plus 499Hz x10s record. Verify dispatch_clock_reuses hits on shared timers; compare client CPU/RPC, endpoint lifecycle CPU, QPS/RTT, write stages, and self samples. vDSO remains anonymous until caller attribution; never assign all clock samples to this adapter.",
+  "artifacts_sha256": {
+    "asan-ubsan-ArenaMemory.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-AsyncTransportTest.log": "671cb18b86387f3e23aefb6278884b4a48df1d905d2ddd98c640144acb65b4d3",
+    "asan-ubsan-Core.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-FakeProvider.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-ProcessMemoryPool.log": "4d9130ea45d1188646a34c7438a11c116f0f677d080620aa82c8286d32d2fd02",
+    "asan-ubsan-UrmaAsyncTransport.log": "d57a5e67122fb8a683f43ffd4c9a42e70fd8557dab1933f4a15c167ad7c29bed",
+    "asan-ubsan-build-summary.json": "10078e7a92cc870b3e5c5550d0b2a88ceb7ab638307cb6568f79201ef6885587",
+    "asan-ubsan-commands.json": "a721544d3401edd9574d9b24227b45a94c04a073c6309f4557701727f1da4a70",
+    "asan-ubsan-link.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "asan-ubsan-test.log": "abe1d7777579450c35cf1d131d274791ddad559bfbebd40d66d4b3138c7e3dcb",
+    "core-commands-results.json": "39f661d6e1102bd327dd96937017a48e6fcd80ade310f4d4a6fcb01778173d95",
+    "core-configs.json": "2552a9c40b72f312063018c5a0048f3d91b19811add15747529e2d416e027e72",
+    "core-native-asan-ubsan-build.log": "9ab655126ae993c0f3617cf09528bf2eefd8d0b81fbaa36b410b55b269ebaab4",
+    "core-native-asan-ubsan-preloaded-test.log": "133092c3e858cb6cfa5f5b0e7483e2a6d8019eb30b1923ebe0c18ddf5b82b11a",
+    "core-native-asan-ubsan-test-details.log": "68f57c88849ca01bffb66fe850130f3be077cffabbcce41b2100f5558762d00e",
+    "core-native-asan-ubsan-test.log": "f88905d43fbb0cd3fa80a8b68074b8a9ee79c1646ccd650a409f78af9f13fa89",
+    "core-native-debug-build.log": "7aa896f83a742c7181bacc9ff73039f49cf869a5a6bbb410107f2df392daeb64",
+    "core-native-debug-test-details.log": "4258af85fe912dae3b50fb9e0d86ac50d0aa7cdde6de86f01b98f1b5e830f915",
+    "core-native-debug-test.log": "5622e833a51006869fa3368d641aab73fb496b1e823735a64cfeacc725e1c596",
+    "core-release-build.log": "6fbd46a63a0f8af03bf5060e941467e087259c1a094d5ee7dbd6bd27517de066",
+    "core-release-test-details.log": "2f7bcbfe31ec7ac2a36c775d09878136e7dc2ef633d1b2cb90f229d0ff4da419",
+    "core-release-test.log": "6230cdb54a5f79e7a073a20b1d9383a01267db215e635621855e4525f6e0a5fa",
+    "release-ArenaMemory.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-AsyncTransportTest.log": "671cb18b86387f3e23aefb6278884b4a48df1d905d2ddd98c640144acb65b4d3",
+    "release-Core.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-FakeProvider.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-ProcessMemoryPool.log": "4d9130ea45d1188646a34c7438a11c116f0f677d080620aa82c8286d32d2fd02",
+    "release-UrmaAsyncTransport.log": "d57a5e67122fb8a683f43ffd4c9a42e70fd8557dab1933f4a15c167ad7c29bed",
+    "release-build-summary.json": "e96e3831faa42139c8d8fa073dd2e30d9a6aeb1aa55474a3a1b2e011f1553b41",
+    "release-commands.json": "245ffdac1218cbf8f6c7318ff20205185ad7c5112a57fe559f1f686a26925869",
+    "release-link.log": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+    "release-test.log": "abe1d7777579450c35cf1d131d274791ddad559bfbebd40d66d4b3138c7e3dcb",
+    "replay-adapter.py": "969f9556280a0d61fed0c01e9689018c78cd7c532a38e89a5d9c2e2e2b0b6bec"
+  }
+}

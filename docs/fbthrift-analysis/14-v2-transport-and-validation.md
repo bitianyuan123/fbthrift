@@ -727,3 +727,44 @@ failPending() {
 直接每RPC flush会拆散当前约13Part/write的有效聚集；直接把poll搬到after-loop又不能保证backend不阻塞，
 本轮不以此替代有证据的定点修改。下一步[19.T](19-performance-diagnostics-workflow.md#t-selected-turn)
 只复测选定turn1对TCP，并用两对app验证六段，不重复turn8/SG12全矩阵。
+
+## 14.18 U：owner状态内存序、timer读钟与可复现采样
+
+[2058实测](55-20261026-u-selected-turn-and-cost-attribution.md)在turn1下仍有multi client CPU/RPC高TCP54.28%的差距。
+旧record给出Core、timer、分配和SDK等线索，但它属于旧turn8制品；不能用其百分比换算本轮可回收CPU。
+新修改限于可证明不承担跨线程发布的状态和重复读取，不改传输协议、零拷贝或完成合同。
+
+```cpp
+// Core.cpp：RX状态只有Core owner读写。
+rx[slot].store(kHeld, std::memory_order_relaxed);
+// 异线程Lease销毁仍通过原releaseHead发布归还；这里不弱化release/acquire。
+producer: releaseHead.compare_exchange(..., std::memory_order_release);
+owner:    head = releaseHead.exchange(..., std::memory_order_acquire);
+owner:    rx[slot].store(kReleased, std::memory_order_relaxed);
+```
+
+relaxed用于owner内部状态检查，不作为DMA可见性证明；provider完成顺序、内存租约、TX跨线程同步、
+WRITE_IMM连续credit及READ ack保持原边界。不能从“RX状态只由owner访问”推导整个内存池无须同步。
+
+```cpp
+// SharedPollTimer一次dispatch有一个新cutoff。
+for (due_owner : due_snapshot) {
+  if (first_owner) {
+    ++poll_timer_dispatch_clock_reuses;
+    due_owner.drive(notification, cutoff);
+  } else {
+    due_owner.drive(notification); // 之前的回调可能耗时，必须读新clock。
+  }
+}
+```
+
+首次使用稍早的cutoff开始预算，不延后预算；后续owner不能复用过期时间。命中计数仅说明省去一次读取的路径发生，
+不能乘旧clock百分比估计收益。adapter新增计数改变C++布局，需重编相关消费者；独立Core SDK仍0.2.0/ABI2。
+
+测量侧同时修正client周期采样：N1000与K4导致固定命中同一连接，不能靠指南改成997作为工程修复。
+[RequestSampling](../../thrift/benchmark/transport_lab/RequestSampling.h)以worker/round稳定seed混合sequence，
+阈值选择预计1/N，N0的issue热路无hash，N1全采；不分配、不调用系统随机源。
+完成后的业务cohort与每worker cap不变，输出selected/retained/dropped；cap仍按完成顺序截断，
+hash也不保证短运行严格均匀。旧summary无sample_policy时不补造新策略。
+验证见[采样测试](validation/20261026-u-sampling.json)和[本轮整合](validation/20261026-u-integration.json)。
+下一步只按[19.U](19-performance-diagnostics-workflow.md#u-owner-cost)验证同版两点，不把本地通过记作目标收益。

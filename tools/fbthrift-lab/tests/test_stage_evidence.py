@@ -27,6 +27,50 @@ def server():
 
 
 class StageEvidenceTests(unittest.TestCase):
+    def test_sampling_policy_is_emitted_identity_not_inferred_from_legacy_rate(self):
+        legacy = client()
+        legacy.update(sample_every=1000, samples_dropped=0)
+        self.assertEqual(stages.client_summary(legacy)['sample_policy'], {'status': 'not_available'})
+        legacy['sample_policy'] = {'name': 'splitmix64_threshold_v1', 'enabled': True,
+            'selected_in_cohort': 10, 'retained': 8, 'max_samples_per_worker': 7,
+            'seed_scope': 'fixed_base_worker_and_round', 'selection': 'expected 1/N',
+            'scope': 'completed measurement-cohort attempts'}
+        legacy['samples_dropped'] = 2
+        value = stages.client_summary(legacy)['sample_policy']
+        self.assertEqual(value['status'], 'valid')  # Aggregate can exceed per-worker cap.
+        self.assertEqual(value['selected_in_cohort'], 10)
+        self.assertEqual(value['retained'], 8)
+        self.assertIn('do not prove representative', value['interpretation'])
+        for key, bad_value in (('selected_in_cohort', 11), ('retained', 7), ('enabled', 1)):
+            bad = copy.deepcopy(legacy)
+            bad['sample_policy'][key] = bad_value
+            self.assertEqual(stages.client_summary(bad)['sample_policy']['status'], 'incomplete')
+        legacy['sample_policy']['scope'] = 'x' * 10000
+        self.assertEqual(len(stages.client_summary(legacy)['sample_policy']['scope']), 240)
+
+    def test_sampling_policy_malformed_values_are_bounded_and_unknown_semantics_unclaimed(self):
+        summary = {'sample_every': ['x'] * 10000, 'samples_dropped': 'x' * 10000,
+            'sample_policy': {'name': 'future_policy', 'enabled': ['x'] * 10000,
+                'selected_in_cohort': ['x'] * 10000, 'retained': 'x' * 10000,
+                'max_samples_per_worker': {str(n): n for n in range(1000)}}}
+        value = stages.sampling_summary(summary)
+        self.assertEqual(value['status'], 'incomplete')
+        for key in ('enabled', 'sample_every', 'samples_dropped', 'selected_in_cohort',
+                    'retained', 'max_samples_per_worker'):
+            self.assertIsNone(value[key])
+        self.assertIn('semantics are not validated', value['interpretation'])
+        self.assertLess(len(str(value)), 800)
+
+    def test_sampling_policy_disabled_and_absent_stages_do_not_invent_measurements(self):
+        summary = {'sample_every': 0, 'samples_dropped': 0,
+            'sample_policy': {'name': 'splitmix64_threshold_v1', 'enabled': False,
+                'selected_in_cohort': 0, 'retained': 0, 'max_samples_per_worker': 0}}
+        value = stages.client_summary(summary)
+        self.assertEqual(value['status'], 'not_collected')
+        self.assertEqual(value['sample_policy']['status'], 'valid')
+        summary['sample_policy']['selected_in_cohort'] = 1
+        self.assertEqual(stages.sampling_summary(summary)['status'], 'incomplete')
+
     def test_channel_timing_preserves_population_and_does_not_claim_network_partition(self):
         summary = client()
         summary['client_channel_timing'] = {'population': 'retained sampled requests',

@@ -1,0 +1,113 @@
+[
+  {
+    "name": "core-release",
+    "phase": "build",
+    "argv": [
+      "cmake",
+      "--build",
+      "/root/redis_dev/.build-core-batch-release",
+      "--parallel",
+      "2"
+    ],
+    "returncode": 0,
+    "seconds": 6.194141460000537,
+    "log": "/tmp/fbthrift-u-dispatch-rx-20261026/core-release-build.log",
+    "environment": {}
+  },
+  {
+    "name": "core-release",
+    "phase": "test",
+    "argv": [
+      "ctest",
+      "--test-dir",
+      "/root/redis_dev/.build-core-batch-release",
+      "--output-on-failure"
+    ],
+    "returncode": 0,
+    "seconds": 0.3161390319583006,
+    "log": "/tmp/fbthrift-u-dispatch-rx-20261026/core-release-test.log",
+    "environment": {}
+  },
+  {
+    "name": "core-native-debug",
+    "phase": "build",
+    "argv": [
+      "cmake",
+      "--build",
+      "/root/redis_dev/.build-urmalab-v2",
+      "--parallel",
+      "2"
+    ],
+    "returncode": 0,
+    "seconds": 3.7867055410169996,
+    "log": "/tmp/fbthrift-u-dispatch-rx-20261026/core-native-debug-build.log",
+    "environment": {}
+  },
+  {
+    "name": "core-native-debug",
+    "phase": "test",
+    "argv": [
+      "ctest",
+      "--test-dir",
+      "/root/redis_dev/.build-urmalab-v2",
+      "--output-on-failure"
+    ],
+    "returncode": 0,
+    "seconds": 0.4171460599754937,
+    "log": "/tmp/fbthrift-u-dispatch-rx-20261026/core-native-debug-test.log",
+    "environment": {}
+  },
+  {
+    "name": "core-native-asan-ubsan",
+    "phase": "build",
+    "argv": [
+      "cmake",
+      "--build",
+      "/root/redis_dev/.build-core-wire-sanitize",
+      "--parallel",
+      "2"
+    ],
+    "returncode": 0,
+    "seconds": 7.656142209947575,
+    "log": "/tmp/fbthrift-u-dispatch-rx-20261026/core-native-asan-ubsan-build.log",
+    "environment": {
+      "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+    }
+  },
+  {
+    "name": "core-native-asan-ubsan",
+    "phase": "test",
+    "argv": [
+      "ctest",
+      "--test-dir",
+      "/root/redis_dev/.build-core-wire-sanitize",
+      "--output-on-failure"
+    ],
+    "returncode": 8,
+    "seconds": 0.03695568401599303,
+    "log": "/tmp/fbthrift-u-dispatch-rx-20261026/core-native-asan-ubsan-test.log",
+    "environment": {
+      "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+    }
+  },
+  {
+    "name": "core-native-asan-ubsan",
+    "phase": "test-preload",
+    "argv": [
+      "ctest",
+      "--test-dir",
+      "/root/redis_dev/.build-core-wire-sanitize",
+      "--output-on-failure"
+    ],
+    "returncode": 0,
+    "seconds": 0.9685762589797378,
+    "log": "/tmp/fbthrift-u-dispatch-rx-20261026/core-native-asan-ubsan-preloaded-test.log",
+    "environment": {
+      "LD_PRELOAD": "/usr/lib/gcc/x86_64-linux-gnu/14/libasan.so",
+      "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+    }
+  }
+]

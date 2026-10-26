@@ -1,12 +1,15 @@
 # fbthrift TCP / URMA 测量工具
 
-双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
+当前执行[19.U](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#u-owner-cost)：
+2058的49对及旧record补印已全。新制品47对功能/control、2app、2当前turn1 record，共51对。
+`--phase perf-record --record-frequency 499`显式提高本次采样频率；默认99不变，仅perf-record接受1..999。
+profile工作负载仍从同制品control派生，频率是仪表合同，不是RPC参数；record吞吐不与control混算。
+`perf_self_totals`现在默认给字面成本组，保持全部TID、未过滤Top和原分母，组之间可能重叠；
+`free`可匹配kernel/NIC，`ThrottledLifoSem`可匹配queue模板，不能按组名强作互斥模块归因。
+`poll_timer_dispatch_clock_reuses`表示共享timer第一位实际派发复用已有cutoff的次数，旧缺字段不补零，
+部分覆盖保留数值及贡献数/缺项，不代表全部时钟开销或CPU收益。
 
-2020已完成59对及所需打印；当前按[指南T](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#t-selected-turn)
-先只读展开旧record的Core/provider/clock/timer函数和全self权重，再验证共享timer正常排队的引用计数消除。
-新`selected-turn`沿用small50µs/multi8µs，URMA每次owner回调只允许1次progress；先31标准功能，再4候选字节验证和12control，
-后续2app，共49对。旧turn8/1对照完整，不再重采；保留multi turn1吞吐−1.65%的代价，CPU/RPC仍比TCP高56.26%。
-SDK SEND64稳定性和最终全负载/容量验证独立保留，L归档不是性能验收。
+双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
 `profile_terminal.py`新增`perf_self_totals`：所有解析到的self行先汇总再做Top/TID筛选，保留单事件原百分比、DSO与未解析地址权重。
 字面filter分别汇总且给出去重union，组间可重叠不能相加；Children永远不求和。不重新归一，也不把百分比当业务窗CPU时间。

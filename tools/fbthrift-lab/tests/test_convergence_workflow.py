@@ -285,6 +285,26 @@ class ConvergenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'executable differs'):
             workflow.profile_plan(reference, 'app', 'multi', ['tcp', 'shared'])
 
+    def test_explicit_record_frequency_changes_only_profiler_contract(self):
+        reference, _, _ = self.complete_control()
+        default, _ = workflow.profile_plan(reference, 'perf-record', 'multi', ['tcp', 'shared'])
+        selected, _ = workflow.profile_plan(reference, 'perf-record', 'multi', ['tcp', 'shared'], 499)
+        self.assertEqual(default['profile']['frequency'], 99)
+        self.assertEqual(selected['profile']['frequency'], 499)
+        expected = copy.deepcopy(default)
+        expected['profile']['frequency'] = 499
+        self.assertEqual(selected, expected)
+        for value in (0, 1000, True, 2.5):
+            with self.assertRaises(ValueError):
+                workflow.profile_plan(reference, 'perf-record', 'multi', ['tcp', 'shared'], value)
+        with self.assertRaises(ValueError):
+            workflow.profile_plan(reference, 'app', 'multi', ['tcp', 'shared'], 499)
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual(workflow.main(['--print-existing', str(reference), '--record-frequency', '499']), 2)
+            plan, _ = workflow.prepare(None, self.root/'record499', 'perf-record', reference=reference,
+                                       point='multi', arms=['tcp', 'shared'], record_frequency=499)
+        self.assertEqual(plan['profile']['frequency'], 499)
+
     def test_gather_requires_own_four_functional_runs_before_twelve_controls(self):
         reference, _, _ = self.complete_control()
         with contextlib.redirect_stdout(io.StringIO()):

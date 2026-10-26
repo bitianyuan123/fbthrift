@@ -1,0 +1,113 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "scope": "Independent saved-terminal analysis; no target workload execution or remote access",
+  "validation": [
+    {
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261026-u-results/test_analysis.py",
+      "status": "passed",
+      "tests": 26
+    },
+    {
+      "command": "PYTHONHASHSEED=73 python3 -B docs/fbthrift-analysis/validation/20261026-u-results/analyze.py --check",
+      "status": "passed",
+      "method": "exact text reproduction with hash iteration variation"
+    },
+    {
+      "command": "git diff --check",
+      "status": "passed"
+    }
+  ],
+  "population": {
+    "new_standard_functional_pairs": 31,
+    "new_candidate_functional_pairs": 4,
+    "new_control_pairs": 12,
+    "new_app_pairs": 2,
+    "new_record_pairs": 0,
+    "new_process_pairs": 49,
+    "old_record_pairs_reprinted": 2,
+    "old_record_endpoint_samples": 3460,
+    "control_CPU_endpoints": 24,
+    "app_CPU_endpoints": 4,
+    "same_endpoint_boot_ids_as_T": {
+      "client": true,
+      "server": true
+    },
+    "cross_host_business_window_alignment_verified": false,
+    "server_local_same_request_partition": "validated",
+    "clock_scope": "Server steady-clock request stages are local; server proc CPU cannot be normalized to a client-host window without cross-host alignment.",
+    "performance_acceptance": "not_established"
+  },
+  "identity": {
+    "new_observed_server_head": "271e498dd6e556d5900df1da9e96e2bbba7a1cf3",
+    "dirty": false,
+    "server_sha256": "4b43e861a7a217c87772ff38cd49884da7aeccc46ad68de5b8694e2e945cf155",
+    "client_sha256": "daacab186bff2a5c0101e644cbc3a58e2785d2df0802b39c11cdaea9c19bf8d2",
+    "old_record_server_head": "bb29b00d4d4012701a2ebb61d14460d2338a9964",
+    "old_record_polls_per_turn": 8
+  },
+  "git_source_for_sampling_inference": {
+    "commit": "271e498dd6e556d5900df1da9e96e2bbba7a1cf3",
+    "path": "thrift/benchmark/transport_lab/client.cpp",
+    "bytes": 53247,
+    "sha256": "557f70cc318e8b71ca8904e58813f4566005c720858348da101d39689dd24370",
+    "lines": [
+      {
+        "line": 771,
+        "text": "slot.requestId = (static_cast<uint64_t>(id_) << 48) | ++sequence_;"
+      },
+      {
+        "line": 781,
+        "text": "slot.sampled = FLAGS_sample_every && sequence_ % FLAGS_sample_every == 0;"
+      },
+      {
+        "line": 796,
+        "text": "auto* client = clients_[nextConnection_++ % clients_.size()].get();"
+      }
+    ],
+    "scope": "Read-only git object for measured server-source revision; no claim that client source revision was independently printed"
+  },
+  "files": {
+    "tmp_log/20261026/2058-014": {
+      "bytes": 239480,
+      "sha256": "08f8ca1086abe57cf503ddb659d678a288076d6cce8cf61b2d1d6af90453feb5"
+    },
+    "docs/fbthrift-analysis/evidence/20261026-t-results.json": {
+      "bytes": 702273,
+      "sha256": "08261592068807dcdfe8490e2c25fcde3f68e709b5ada0ca4f0566cdf9ad5486"
+    },
+    "docs/fbthrift-analysis/validation/20261026-t-results/analyze.py": {
+      "bytes": 30146,
+      "sha256": "51ec8067bc5f5ba9af04c7767a6ba655d05f8df4cd9273bcdf7bbd9768756bf3"
+    },
+    "docs/fbthrift-analysis/validation/20261026-s-results/analyze.py": {
+      "bytes": 25337,
+      "sha256": "72bda961fec5234f752870ea371ad1ca11a933d25b699c50e9cc4e791f1563c1"
+    },
+    "docs/fbthrift-analysis/validation/20261026-r-results/analyze.py": {
+      "bytes": 30208,
+      "sha256": "3a275044a977ec3e4e471eab77416d37fb811e7a3a7d6d720be1d10381e50445"
+    },
+    "docs/fbthrift-analysis/validation/20261026-q-results/analyze.py": {
+      "bytes": 34508,
+      "sha256": "9978640f8b1e3385dd35003987c01cf40f2d8028b3b412d2513bd06bb7c87fe0"
+    },
+    "docs/fbthrift-analysis/validation/20261026-u-results/analyze.py": {
+      "bytes": 30650,
+      "sha256": "3d241ecedfe7de1627337648677958c87661ebcfe90d74fd05b0ad41f754940d"
+    },
+    "docs/fbthrift-analysis/validation/20261026-u-results/test_analysis.py": {
+      "bytes": 9360,
+      "sha256": "1e2443e4bca9afc8dccec6d383776634941e9262ea74d25110ef7767a4f279fb"
+    },
+    "docs/fbthrift-analysis/validation/20261026-u-results/README.md": {
+      "bytes": 14235,
+      "sha256": "9336142f8de8ef7bf81db52cbad0f2ed5734653699f83c6619f23e55b519aa46"
+    },
+    "docs/fbthrift-analysis/evidence/20261026-u-results.json": {
+      "bytes": 494330,
+      "sha256": "78b2c6710e62d3cea69a60642b15056b1518a1c8232bc981391df38f473f4f9c"
+    }
+  },
+  "performance_acceptance": "not_established"
+}

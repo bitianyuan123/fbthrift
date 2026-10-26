@@ -53,6 +53,16 @@ class ProfileTerminalTests(unittest.TestCase):
         self.addCleanup(self.temp.cleanup)
         self.root = Path(self.temp.name)
 
+    def test_default_cost_totals_do_not_filter_unmatched_leaf_rows(self):
+        parsed = terminal.parse_perf(SELF + "1.00%\t1\t101:ThriftIO0\tlibc.so\t[.] malloc\n", 'self')
+        result = terminal.self_totals(parsed, {'status': 'read', 'truncated': False})
+        self.assertEqual(result['symbol_group_selection'], 'default_cost_groups_without_row_filtering')
+        self.assertEqual(result['rows_read'], 4)
+        self.assertEqual(result['reported_self_percent_sum'], 51)
+        self.assertEqual(next(g for g in result['symbol_groups'] if g['contains'] == 'malloc')['self_percent'], 1)
+        self.assertEqual(result['symbol_union']['self_percent'], 1)
+        self.assertEqual(result['unresolved_addresses']['self_percent'], 25)
+
     def add_run(self, ident='0000-case', mode='perf-record', parent=None):
         directory = (parent or self.root) / ident
         directory.mkdir(parents=True)

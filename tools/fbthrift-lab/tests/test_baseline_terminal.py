@@ -502,6 +502,25 @@ class BaselineTerminalTests(unittest.TestCase):
         self.assertNotIn('send_wrs', transport['missing_or_partial'])
         self.assertIsNone(transport['ratios'][0])
 
+    def test_dispatch_clock_reuse_preserves_partial_transport_coverage(self):
+        value = self.sample()
+        records = value['roles']['client']['application_profiles']['transport']
+        records[0]['raw_summary']['poll_timer_dispatch_clock_reuses'] = 5
+        records.append({'raw_summary': {}})
+        self.write([value])
+        _, rows, _ = self.report()
+        observed = next(r for r in rows if r['event'] == 'run')['transport']['client']
+        column = baseline.METRICS.index('poll_timer_dispatch_clock_reuses')
+        self.assertEqual(observed['v'][column], 5)
+        self.assertEqual(observed['n'][column], 1)
+        self.assertIn('poll_timer_dispatch_clock_reuses', observed['missing_or_partial'])
+        records[1]['raw_summary']['poll_timer_dispatch_clock_reuses'] = 0
+        self.write([value])
+        _, rows, _ = self.report()
+        observed = next(r for r in rows if r['event'] == 'run')['transport']['client']
+        self.assertEqual(observed['v'][column], 5)
+        self.assertEqual(observed['n'][column], 2)
+
     def test_window_boundaries_resource_scaling_and_failed_run_retention(self):
         good, bad = self.sample('good'), self.sample('bad')
         bad['status'] = 'failed'

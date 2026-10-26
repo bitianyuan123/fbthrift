@@ -16,6 +16,9 @@ from profile_decode_summary import decode_summary
 MODES = ('perf-record', 'bpf-syscalls', 'bpf-offcpu')
 JSON_LIMIT = 4 * 1024 * 1024
 REPORT_LIMIT = 8 * 1024 * 1024
+DEFAULT_COST_GROUPS = ('urmalab::', 'clock_gettime', 'timerfd', 'pthread_spin',
+                       'malloc', 'free', 'WriteBatcher', 'writeChain', 'epoll',
+                       'ThrottledLifoSem', 'CPUThreadPoolExecutor', 'RequestContext')
 PARAMETERS = (
     'transport', 'transfer_mode', 'method', 'payload_bytes', 'request_bytes', 'response_bytes',
     'inflight', 'connections', 'connection_rounds', 'load_model', 'rate_rps', 'io_threads',
@@ -166,8 +169,10 @@ def parse_perf(text, kind):
 
 def self_totals(data, source, symbol_contains=()):
     """Summarize all parsed self rows before top/TID filtering; never children."""
+    terms = symbol_contains or DEFAULT_COST_GROUPS
     event = data['metadata'].get('event')
     common = {'event_name': event, 'rows_read': len(data['rows']),
+              'symbol_group_selection': 'explicit_filters' if symbol_contains else 'default_cost_groups_without_row_filtering',
               'source_complete': source.get('status') == 'read' and not source.get('truncated')
                   and data['status'] == 'parsed',
               'scope': 'Rounded self-table Overhead for one event, across all parsed TIDs before top/filter limits. '
@@ -190,8 +195,8 @@ def self_totals(data, source, symbol_contains=()):
     grouped = sorted((dict(dso=name, **aggregate(items),
                            unresolved_address_self_percent=aggregate([r for r in items if r['unresolved_address']])['self_percent'])
                       for name, items in dsos.items()), key=lambda r: (-r['self_percent'], r['dso']))
-    groups = [dict(contains=term, **aggregate([r for r in rows if term in r['symbol']])) for term in symbol_contains]
-    union = [r for r in rows if any(term in r['symbol'] for term in symbol_contains)]
+    groups = [dict(contains=term, **aggregate([r for r in rows if term in r['symbol']])) for term in terms]
+    union = [r for r in rows if any(term in r['symbol'] for term in terms)]
     total = aggregate(rows)
     return dict(common, status='observed_rows' if common['source_complete'] else 'partial_rows',
                 reported_self_percent_sum=total['self_percent'], samples_column_sum=total['samples_column_sum'],
@@ -200,7 +205,7 @@ def self_totals(data, source, symbol_contains=()):
                 dsos=grouped[:12], omitted_dsos=len(grouped[12:]),
                 omitted_dso_self_percent=sum(r['self_percent'] for r in grouped[12:]),
                 ungrouped_truncated_dso=aggregate([r for r in rows if r.get('dso_truncated')]),
-                symbol_groups=groups, symbol_union=aggregate(union) if symbol_contains else None)
+                symbol_groups=groups, symbol_union=aggregate(union))
 
 
 def parse_bpf(text, mode):

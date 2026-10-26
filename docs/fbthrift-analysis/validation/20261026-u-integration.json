@@ -1,0 +1,110 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "base_commit": "affb86ff6d8cb93d87cbf1d98debd7a04e25f9aa",
+  "status": "passed_local_software_TCP_target_performance_pending",
+  "scope": "Local x86_64 software/TCP; no target deployment or Native hardware performance by agent",
+  "target_evidence": "../evidence/20261026-u-results.json",
+  "tests": {
+    "lab_python": {
+      "status": "passed",
+      "tests": 643,
+      "elapsed_seconds": 20.595,
+      "summary": "20261026-u-integration/python-summary.txt"
+    },
+    "build_config": {
+      "status": "passed",
+      "tests": 7,
+      "summary": "20261026-u-integration/build-config-summary.txt"
+    },
+    "evidence": {
+      "tests": 26,
+      "manifest": "20261026-u-results/manifest.json"
+    },
+    "fulltree": {
+      "status": "passed",
+      "steps": 17,
+      "jobs": 2,
+      "summary": "20261026-u-integration/fullbuild-summary.txt",
+      "note": "BUILD_TESTING=false;standalone executables invoked directly"
+    },
+    "adapter": {
+      "status": "passed",
+      "scenarios": 39,
+      "log": "20261026-u-integration/transport.log"
+    },
+    "TCP": {
+      "status": "passed",
+      "checks": 15,
+      "log": "20261026-u-integration/tcp-smoke.json"
+    },
+    "dispatch_RX_release_and_sanitizers": "20261026-u-dispatch-rx.json",
+    "sampling_unit_and_actual_TCP": "20261026-u-sampling.json",
+    "guide_syntax": "20261026-u-integration/guide-syntax.json",
+    "documentation": {
+      "status": "passed",
+      "local_links_checked": 1472,
+      "diagrams": 43,
+      "summary": "20261026-u-integration/documentation.json"
+    }
+  },
+  "review": {
+    "independent": [
+      "p_measurement: RX owner/releaseHead ordering; tools, profile semantics and51-pairguide",
+      "p_batching: transport ownership/fairness/core andadapter tests",
+      "n_terminal_fix: sampling alias, deterministic issue selection and retainedpopulation"
+    ],
+    "limits": [
+      "No target gain inferred from local instruction or correctness checks",
+      "Server local six-stage clock valid; cross-host server CPU/business-window alignment unverified",
+      "Oldrecord turn8 weight not moved into newturn1CPU attribution",
+      "Same-artifact functional gates andactualcontrol stillrequired;51pairs areconvergence notfinalacceptance"
+    ]
+  },
+  "target_pending": [
+    "NewRXstate relaxed anddispatchclockreuse same-artifactTCP/URMA verification",
+    "Hashsampling app coverage/representativeness",
+    "Currentturn1record requested499Hzactualevent/losssamplecheck",
+    "CPUgap,capacity,SDKvariance,alignedserverresources andfinalwholeworkload baseline"
+  ],
+  "binary_sha256": {
+    "fbthrift_transport_lab_client": "17af977a8ccc10daf564f6d6f9ba794814812e711eec2e0569e4fbea1b4335ab",
+    "fbthrift_transport_lab_server": "3857858daff256f0d572983714e6a4d92a76f7f66ffd8b58fe51c0c260ba1c80",
+    "urmalab_transport_test": "cecfc20cd3652a144d102265713c89490faca6b8010cce1ae059591988ee1fde",
+    "fbthrift_transport_lab_request_sampling_test": "e94c0de4d09418a0b2ce24aed144e73f0c8e4e2327a57ba5665c982f00d32672"
+  },
+  "source_sha256": {
+    "thrift/benchmark/transport_lab/CMakeLists.txt": "817627b49866ab3af8a3cf1a1120eacd133aa16b744e9ca8467d75d1bb3985d3",
+    "thrift/benchmark/transport_lab/RequestSampling.h": "51a8b04389a59ab6db3a89621c5c17b644d40a6fcaa43e70d4af0143895aca82",
+    "thrift/benchmark/transport_lab/UrmaMetrics.h": "c2f06d953039a4ed7114268ad272d81d241d0b92e641cbc60a12b01df194f3cf",
+    "thrift/benchmark/transport_lab/client.cpp": "eddccff28614b4e061d98b1be4a917b1d95aff42bd7b977a4b0d08f6c47c8dd0",
+    "thrift/benchmark/transport_lab/request_sampling_integration_test.py": "f8f5c85d96bd0f566fd5229e99bc418481c19644043ec0cec5e52e33a6632bb1",
+    "thrift/benchmark/transport_lab/request_sampling_test.cpp": "dcfab09d8007772baf41e0b826f20f61e878ec3c2e20c273a745dea515e36216",
+    "thrift/transport/urmalab/Core.cpp": "2c50143d9dcaa91fa79691a5fed8286a2d397e6a8fba362ed4986532e2ec5f5d",
+    "thrift/transport/urmalab/UrmaAsyncTransport.cpp": "e59217da1d5f281287f008722d59ee8432b97a2f40c71be4b41522a9adf35cb4",
+    "thrift/transport/urmalab/UrmaAsyncTransport.h": "814cfd4570707d129b0e6f195b2b859859862222c14ed7e372299c6453a2e4b6",
+    "thrift/transport/urmalab/tests/AsyncTransportTest.cpp": "727f9879c5ec5c1458e6509fa9ab2a917f8ffe37ff5c62411fc94e262ca7071e",
+    "thrift/transport/urmalab/tests/CoreTest.cpp": "78bf43528eede1bb7355039da3892dbdd74430ffe758003afa17e50a1835ef90",
+    "tools/fbthrift-build/build.py": "60df0c34b50d8ded99f05d80fbe1a23c18f27c7a3213e527c1f0fcd209b3362e",
+    "tools/fbthrift-build/build_config_test.py": "1569e94a8b511bed7da2c99b2f0322b5f5a8b851c6a86cb423c30a1107aac05a",
+    "tools/fbthrift-lab/baseline_terminal.py": "e5182f03399126e2403f9a930a4666502a5325feb981bf9ab02e6149b4ab9e10",
+    "tools/fbthrift-lab/convergence_workflow.py": "2010cdcfbf1c93217fe60255582006b966ea2d6794a304f1769c11763fa2b012",
+    "tools/fbthrift-lab/profile_terminal.py": "2eeba2731fb9347997ec05d712074ed0ab0cf6371d2156ea2b52fd4edf45e252",
+    "tools/fbthrift-lab/stage_evidence.py": "ea0fd6024982c8083f92bb07290c9e071ed45fae97773ec5a4b3568d1fdb4aa7",
+    "tools/fbthrift-lab/system_report.py": "826a803800d51466cd073c499b6d2ca62d755e29e8702bac76a6df1393a24bc0",
+    "tools/fbthrift-lab/tests/test_baseline_terminal.py": "a76734dbb59f3cbac4978d63296b5bc4ef7f4b164233cf470c500ab9de988d22",
+    "tools/fbthrift-lab/tests/test_convergence_workflow.py": "24e41fbd8e399d904515ff2347442bf8cfbdf756d909c53e09b1849dc4ec2e12",
+    "tools/fbthrift-lab/tests/test_profile_terminal.py": "7ddab5729a53c78e43495b6204a621acdfbc7972dc1cebe3ec8e448037eef1f2",
+    "tools/fbthrift-lab/tests/test_stage_evidence.py": "dd63269b85caecb017d20e5762698b4382187f966cae3e97ae30b86cdfca1295",
+    "tools/fbthrift-lab/tests/test_system_terminal.py": "64ba8943e25ba048ed6545295723501c8f600e72b484bc2b4213834b7b407eba"
+  },
+  "artifacts_sha256": {
+    "build-config-summary.txt": "7dd8b4a5ada00874b0ba703de0b06c8e0f03338266b940372d095f4b3d9bd43f",
+    "documentation.json": "a7cd8aec5441c477bc26b504f73a8d41f3c1cd345589c354959eb34338a04048",
+    "fullbuild-summary.txt": "6d04090e47eacd970676a1ca1c63f8c73631b7952b7eb2ae7b95066f3003c052",
+    "guide-syntax.json": "bd0204aaf74a03ed49c7f4e3ddcf106b991020caa1846fbeb0964f73ebaba5ac",
+    "python-summary.txt": "3e314820fb2c8aef7c4e58829891153b276fe4a835dafc0bf0ad130b3f0e2f8e",
+    "tcp-smoke.json": "6c1fe9bf961c133edad9ebc1ad32dcdcc7bd1b45ba25c7a1a129ecec98131c97",
+    "transport.log": "abe1d7777579450c35cf1d131d274791ddad559bfbebd40d66d4b3138c7e3dcb"
+  }
+}

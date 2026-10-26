@@ -8,7 +8,29 @@
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
-## 2026-10-26 T：保留选定配置，只补定点证据
+## 2026-10-26 U：当前turn1实测与采样修正
+
+[2058分析](../../../docs/fbthrift-analysis/55-20261026-u-selected-turn-and-cost-attribution.md)的新49对已完成；
+64B/C64/K4的URMA比TCP QPS高9.22%、mean低12.07%，client CPU/RPC仍高54.28%。
+server同请求写段由提交前52.202µs、提交后20.072µs组成，不能命名为纯设备时延。
+终端补印的record仍为旧turn8，不是当前制品热点。下一步
+[19.U](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#u-owner-cost)只做
+31标准功能+4字节验证+12交错control+2app+2当前multi record，共51对；record请求499Hz/10秒独立运行。
+
+client原`sequence%sample_every`会与连接轮转重合，N1000/K4只命中一条连接。
+新[RequestSampling](RequestSampling.h)使用可复现hash，N>1预计约1/N概率，N1全采、N0关闭；
+不保证每N次恰好一个样本。选择在issue时完成、独立于结果；既有cohort和完成顺序cap不变。
+`summary.sample_policy`保存版本、seed范围、selected_in_cohort、retained、每worker cap；
+`samples_dropped`继续计量超限。控制轮issue热路不计算hash，无系统随机调用或新增分配。
+hash消除确定性连接重合，仍需比较样本和完整cohort，不能保证短窗口/截断样本代表性。
+旧文件缺策略字段打印not_available。回归包括[百万序列测试](request_sampling_test.cpp)与
+[实际TCP三场景](request_sampling_integration_test.py)（N1000/K4、N1/cap7、N0）。
+
+本轮Core RX owner状态relaxed、shared timer首次dispatch复用cutoff只完成本地验证。
+新`poll_timer_dispatch_clock_reuses`记录机制命中；不据旧热点换算收益。
+adapter计数改变C++对象布局，需完整重编相关消费者；独立Core SDK仍0.2.0/ABI2。
+
+## 2026-10-26 T历史：保留选定配置，只补定点证据
 
 [2020结果54](../../../docs/fbthrift-analysis/54-20261026-t-turn-budget-and-write-stages.md)的`bb29b00d4d`制品完成
 31标准功能、6候选功能、18control、2app、2record，共59对，所有打印页已续完。
@@ -254,8 +276,8 @@ round_index 区分。建链 ready 不等于首个 Rocket RPC 已完成；连接�
 
 在仓库根目录执行。完整依赖与 prepare/configure 步骤见
 [构建说明](../../../tools/fbthrift-build/README.md)。工程要求 C++20；编译器可显式选择，
-已有目录复用配置中的工具链。更新后的 `build.py --lab` 默认构建两个应用和两个
-回归测试；只有启用 `--benchmarks` 或目标含 `ProtocolBench` 时才要求 Google Benchmark。
+已有目录复用配置中的工具链。更新后的 `build.py --lab` 默认构建两个应用及配套
+回归测试（包含请求采样测试）；只有启用 `--benchmarks` 或目标含 `ProtocolBench` 时才要求 Google Benchmark。
 TCP-only 构建无需 URMA SDK。以下命令**只用于已按构建指南配置好的 TCP 工作目录**，
 不会再次调用旧构建脚本覆盖其中的编译器、Benchmark 或 LibUring 设置：
 
@@ -341,6 +363,8 @@ URMA 注册内存可在两端设置 `--urma_memory_mode=prefer_hugetlb`：显式
 基线关闭采样；应用、perf-stat、perf-record、BPF 各跑独立轮次。
 `sample_every`、`profile_every`、`scheduler_sample_every` 分别观察请求/粗阶段、
 处理器编码解码、执行器/EventBase，区间可能重叠，不能简单相加。
+其中client的`sample_every=N`现为hash预计1/N取样，N1全采/N0关闭；server observer仍由既有机制控制。
+二者同为N不表示同一请求或同一总体，不能按序号配对；有限打印保留实际sample_policy和覆盖计数。
 客户端采样增加 `reply_received_ns`，用于区分响应回调前和回调内的解码、校验及 IOBuf 释放；
 `summary.client_stages` 在负载结束后汇总同一组成功、有序样本的三个连续区间与总 RTT。
 服务端可显式加 `--observer_records=4096`，预分配保留同一请求的五个粗阶段时间。

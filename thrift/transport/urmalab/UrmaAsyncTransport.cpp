@@ -206,7 +206,16 @@ class UrmaAsyncTransport::SharedPollTimer final
       auto* owner = pending_.begin()->owner;
       pending_.erase(pending_.begin());
       ++owner->pollTimerCounters_.dispatches;
-      owner->drive(5);
+      // The first dispatch follows this batch's fresh cutoff without another
+      // owner callback in between. Reuse it as that turn's start observation;
+      // it starts the budget slightly earlier, never later. Later owners need
+      // fresh timestamps because preceding drive callbacks can take time.
+      if (!dispatched) {
+        ++owner->pollTimerCounters_.dispatchClockReuses;
+        owner->drive(5, cutoff);
+      } else {
+        owner->drive(5);
+      }
     }
     dispatching_ = false;
   }
@@ -932,7 +941,7 @@ void UrmaAsyncTransport::scheduleProgress() {
   if (core_->bufferedBytes() && sendTimeout_ && !isScheduled())
     scheduleTimeout(sendTimeout_, {});
 }
-void UrmaAsyncTransport::drive(int notification) noexcept {
+void UrmaAsyncTransport::drive(int notification, uint64_t dispatchNowNs) noexcept {
   DestructorGuard guard(this);
   if (!eventBase_)
     return;
@@ -941,7 +950,7 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
       // Defensive reentry: the shared owner already removed the due node.
       // Retain the wake as next-turn work if this transport is still driving;
       // this does not add support for nested EventBase loops.
-      const auto now = monotonicNs();
+      const auto now = dispatchNowNs ? dispatchNowNs : monotonicNs();
       if (timerDeadlineNs_) {
         ++timerWakeCount_;
         timerWakeLateNs_ += now > timerDeadlineNs_ ? now - timerDeadlineNs_ : 0;
@@ -958,7 +967,7 @@ void UrmaAsyncTransport::drive(int notification) noexcept {
   // This drive consumes that work as well; do not run a second empty turn.
   cancelLoopCallback();
   const auto before = core_->counters().sendCqes;
-  const auto now = monotonicNs();
+  const auto now = dispatchNowNs ? dispatchNowNs : monotonicNs();
   if (notification == 1) {
     core_->consumeEvents();
     polling_.onWakeup(PollingWakeup::CqEvent, now);

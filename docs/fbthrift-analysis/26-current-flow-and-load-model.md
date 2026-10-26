@@ -1,6 +1,16 @@
 # 当前处理流程、线程交接与负载模型
 
-最新实测为[54章T](54-20261026-t-turn-budget-and-write-stages.md)：2020目标`bb29b00d4d`已完成
+最新实测见[55章U](55-20261026-u-selected-turn-and-cost-attribution.md)：2058目标`271e498dd6`的49对新执行全部完成，
+另补齐旧turn8 record全self。64B/C64/K4、turn1下URMA QPS181.80k、mean309.73µs、client CPU/RPC3.190µs；
+相对同制品TCP分别+9.22%、−12.07%、+54.28%。server同请求六段为URMA3.563/1.372/93.966/0.701/52.202/20.072µs，
+TCP4.128/1.129/106.837/0.678/40.808/4.636µs；提交前后都不是硬件独占时间。
+新发现client的`sequence%1000`只命中4连接轮转中的一条，旧client采样不可代表全部连接；内部同样本求和仍有效。
+新源码改为issue-time确定性hash、预计1/N采样，输出策略和保留覆盖；保留cap的完成顺序偏置说明。
+本轮RX owner状态relaxed、共享timer首次dispatch读钟复用及采样修正仅本地验证，目标收益待测。
+下一步[19.U](19-performance-diagnostics-workflow.md#u-owner-cost)为31标准+4字节+12control+2app+2当前turn1 record，共51对；
+新record请求499Hz/10秒，不重复旧热点打印或turn8矩阵。当前总体与测量定义以55章为准。
+
+T历史见[54章](54-20261026-t-turn-budget-and-write-stages.md)：2020目标`bb29b00d4d`已完成
 31标准功能、6候选功能、18control、2app和2新record。每turn的progress次数8→1在small使QPS+6.88%、
 client CPU/RPC−6.47%；multi使CPU/RPC−3.69%、P99−5.66%，同时QPS−1.65%。multi候选CPU/RPC仍高TCP56.26%。
 新app为multi turn8，首次给出同请求六段：URMA写段84.05µs由提交前59.14µs和提交后24.91µs组成，

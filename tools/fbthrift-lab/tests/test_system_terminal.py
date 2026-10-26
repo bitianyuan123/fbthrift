@@ -85,7 +85,7 @@ class SystemTerminalTests(unittest.TestCase):
         values = []
         names = ('poll_timer_settime_calls', 'poll_timer_disarm_calls', 'poll_timer_read_calls',
                  'poll_timer_read_events', 'poll_timer_stale_wakeups', 'poll_timer_dispatches',
-                 'poll_timer_due_continuations')
+                 'poll_timer_due_continuations', 'poll_timer_dispatch_clock_reuses')
         for enabled, qps in ((0, 75), (1, 90)):
             value = run('baseline', name=str(enabled), qps=qps, transport='urma')
             for field in ('parameters', 'comparison_parameters'):
@@ -126,6 +126,7 @@ class SystemTerminalTests(unittest.TestCase):
         self.assertEqual(client['poll_timer_dispatches'], 50)
         self.assertIsNone(client['poll_timer_due_continuations'])
         self.assertIsNone(client_row['n'][column])
+        self.assertIsNone(client['poll_timer_dispatch_clock_reuses'])
         self.assertEqual(server['poll_timer_due_continuations'], 0)
         self.assertEqual(server_row['n'][column], 1)
         self.assertIn('userspace continuation batches', rows[0]['scope'])

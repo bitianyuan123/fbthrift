@@ -34,6 +34,7 @@ endforeach()
 # directly with c++ -std=c++17 histogram_test.cpp.
 add_executable(fbthrift_transport_lab_histogram_test histogram_test.cpp)
 add_executable(fbthrift_transport_lab_client_stage_test client_stage_profile_test.cpp)
+add_executable(fbthrift_transport_lab_request_sampling_test request_sampling_test.cpp)
 add_executable(fbthrift_transport_lab_reply_timestamp_test reply_timestamp_test.cpp)
 target_link_libraries(fbthrift_transport_lab_reply_timestamp_test
   PRIVATE thriftcpp2 Folly::folly)
@@ -56,6 +57,8 @@ if(BUILD_TESTING)
     COMMAND fbthrift_transport_lab_histogram_test)
   add_test(NAME fbthrift_transport_lab_client_stage
     COMMAND fbthrift_transport_lab_client_stage_test)
+  add_test(NAME fbthrift_transport_lab_request_sampling
+    COMMAND fbthrift_transport_lab_request_sampling_test)
   add_test(NAME fbthrift_transport_lab_reply_timestamp
     COMMAND fbthrift_transport_lab_reply_timestamp_test)
   add_test(NAME fbthrift_transport_lab_retirement_wait
@@ -71,5 +74,10 @@ if(BUILD_TESTING)
         "${CMAKE_CURRENT_SOURCE_DIR}/tcp_tx_pool_integration_test.py"
         --bin-dir "$<TARGET_FILE_DIR:fbthrift_transport_lab_client>")
     set_tests_properties(fbthrift_tcp_tx_pool_integration PROPERTIES TIMEOUT 75)
+    add_test(NAME fbthrift_request_sampling_integration
+      COMMAND "${Python3_EXECUTABLE}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/request_sampling_integration_test.py"
+        --bin-dir "$<TARGET_FILE_DIR:fbthrift_transport_lab_client>")
+    set_tests_properties(fbthrift_request_sampling_integration PROPERTIES TIMEOUT 75)
   endif()
 endif()

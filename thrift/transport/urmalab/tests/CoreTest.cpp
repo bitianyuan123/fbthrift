@@ -1167,20 +1167,30 @@ void concurrentReceiveReleaseRecyclesOnce() {
       }
       REQUIRE(holding.count == 65);
       std::atomic<unsigned> done{0};
+      std::array<unsigned, 65> published{};
       std::array<std::thread, 4> workers;
       for (unsigned worker = 0; worker < workers.size(); ++worker) {
         workers[worker] = std::thread([&, worker] {
           for (size_t item = worker; item < holding.leases.size(); item += workers.size()) {
+            // These non-atomic writes must become visible through the RX
+            // release queue, not an acquire load of a worker-done flag or join.
+            published[item] = round + 1;
             holding.leases[item].reset();
             std::this_thread::yield();
           }
           done.fetch_add(1, std::memory_order_release);
         });
       }
-      while (done.load(std::memory_order_acquire) != workers.size()) {
+      const auto deadline =
+          std::chrono::steady_clock::now() + std::chrono::seconds(2);
+      while (p.right.snapshotCounters().rxHeldSlots &&
+             std::chrono::steady_clock::now() < deadline) {
         p.right.progress(); p.left.progress();
       }
+      REQUIRE(p.right.snapshotCounters().rxHeldSlots == 0);
+      for (auto value : published) REQUIRE(value == round + 1);
       for (auto& worker : workers) worker.join();
+      REQUIRE(done.load(std::memory_order_acquire) == workers.size());
       for (unsigned turn = 0; turn < 8; ++turn) {
         p.left.progress(); p.right.progress();
       }

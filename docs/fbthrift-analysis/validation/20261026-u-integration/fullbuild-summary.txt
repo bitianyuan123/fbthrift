@@ -1,0 +1,19 @@
+cmake --build /root/redis_dev/.build-fbthrift-lab/build --target fbthrift_transport_lab_client fbthrift_transport_lab_server urmalab_transport_test fbthrift_transport_lab_request_sampling_test -j2
+returncode=0
+[0/2] Re-checking globbed directories...
+[1/17] Building CXX object thrift/lib/cpp2/CMakeFiles/thriftanyrep.dir/thriftanyrep_stub.cpp.o
+[2/17] Linking CXX static library lib/libthriftanyrep.a
+[3/17] Building CXX object thrift/transport/urmalab/CMakeFiles/fbthrift_urmalab_core.dir/Core.cpp.o
+[4/17] Linking CXX static library lib/libfbthrift_urmalab_core.a
+[5/17] Building CXX object thrift/transport/urmalab/CMakeFiles/fbthrift_urmalab_transport.dir/UrmaAsyncTransport.cpp.o
+[6/17] Linking CXX static library lib/libfbthrift_urmalab_transport.a
+[7/17] Building CXX object thrift/transport/urmalab/CMakeFiles/urmalab_transport_test.dir/tests/AsyncTransportTest.cpp.o
+[8/17] Building CXX object thrift/transport/urma_rpc/CMakeFiles/fbthrift_urma_rpc.dir/TransportFactory.cpp.o
+[9/17] Linking CXX static library lib/libfbthrift_urma_rpc.a
+[10/17] Building CXX object thrift/benchmark/transport_lab/CMakeFiles/fbthrift_transport_lab_server.dir/server.cpp.o
+[11/17] Building CXX object thrift/benchmark/transport_lab/CMakeFiles/fbthrift_transport_lab_request_sampling_test.dir/request_sampling_test.cpp.o
+[12/17] Linking CXX executable bin/urmalab_transport_test
+[13/17] Linking CXX executable bin/fbthrift_transport_lab_server
+[14/17] Linking CXX executable bin/fbthrift_transport_lab_request_sampling_test
+[15/17] Building CXX object thrift/benchmark/transport_lab/CMakeFiles/fbthrift_transport_lab_client.dir/client.cpp.o
+[16/17] Linking CXX executable bin/fbthrift_transport_lab_client

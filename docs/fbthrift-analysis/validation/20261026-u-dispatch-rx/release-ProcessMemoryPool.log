@@ -1,0 +1,5 @@
+In file included from /tmp/fbthrift-u-dispatch-rx-20261026/snapshot/ProcessMemoryPool.cpp:2:
+/tmp/fbthrift-u-dispatch-rx-20261026/snapshot/ProcessMemoryPool.h:62:14: warning: private field 'capacity_' is not used [-Wunused-private-field]
+   62 |     uint32_t capacity_;
+      |              ^
+1 warning generated.

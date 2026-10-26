@@ -1,0 +1,65 @@
+[
+  {
+    "case": "hash",
+    "success": 147360,
+    "sample_policy": {
+      "name": "splitmix64_threshold_v1",
+      "enabled": true,
+      "seed_scope": "fixed_base_worker_and_round",
+      "selection": "issue-time expected 1/N, not periodic or fixed count",
+      "max_samples_per_worker": 100000,
+      "retained": 148,
+      "selected_in_cohort": 148,
+      "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population"
+    },
+    "samples_dropped": 0,
+    "inferred_connection_counts": [
+      38,
+      38,
+      43,
+      29
+    ]
+  },
+  {
+    "case": "capped",
+    "success": 14096,
+    "sample_policy": {
+      "name": "splitmix64_threshold_v1",
+      "enabled": true,
+      "seed_scope": "fixed_base_worker_and_round",
+      "selection": "issue-time expected 1/N, not periodic or fixed count",
+      "max_samples_per_worker": 7,
+      "retained": 7,
+      "selected_in_cohort": 14096,
+      "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population"
+    },
+    "samples_dropped": 14089,
+    "inferred_connection_counts": [
+      7,
+      0,
+      0,
+      0
+    ]
+  },
+  {
+    "case": "disabled",
+    "success": 14073,
+    "sample_policy": {
+      "name": "splitmix64_threshold_v1",
+      "enabled": false,
+      "seed_scope": "fixed_base_worker_and_round",
+      "selection": "issue-time expected 1/N, not periodic or fixed count",
+      "max_samples_per_worker": 0,
+      "retained": 0,
+      "selected_in_cohort": 0,
+      "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population"
+    },
+    "samples_dropped": 0,
+    "inferred_connection_counts": [
+      0,
+      0,
+      0,
+      0
+    ]
+  }
+]

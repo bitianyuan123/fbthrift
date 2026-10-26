@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 #include "Common.h"
 #include "ClientStageProfile.h"
+#include "RequestSampling.h"
 #include "RetirementWait.h"
 #include "TcpTxBufferPool.h"
 #include "TransportConfig.h"
@@ -77,7 +78,8 @@ DEFINE_uint32(timeout_ms, 2000, "Per-request timeout including drain");
 DEFINE_bool(
     verify_payload, false, "Read and verify every response payload byte");
 DEFINE_uint32(
-    sample_every, 0, "Write one raw request record per N attempts; 0 off");
+    sample_every, 0,
+    "Deterministic hash sampling at expected rate 1/N per attempt; 0 off, 1 all");
 DEFINE_uint32(
     max_samples, 100000, "Maximum retained raw samples per IO thread");
 DEFINE_string(run_id, "manual", "Run identifier in JSONL");
@@ -262,7 +264,8 @@ class Worker : public folly::EventBase::LoopCallback {
         method_(method),
         timeline_(timeline),
         round_(round),
-        processInstance_(processInstance)
+        processInstance_(processInstance),
+        sampling_(FLAGS_sample_every, id, round)
 #ifdef TRANSPORT_LAB_HAS_URMA
         ,
         urmaOptions_(std::move(urmaOptions))
@@ -778,7 +781,8 @@ class Worker : public folly::EventBase::LoopCallback {
     slot.scheduled = scheduled;
     slot.sent = 0;
     slot.replyReceived = 0;
-    slot.sampled = FLAGS_sample_every && sequence_ % FLAGS_sample_every == 0;
+    // Control (sample_every=0) retains its short-circuit and does no hash work.
+    slot.sampled = FLAGS_sample_every && sampling_.select(sequence_);
     if (slot.sampled) {
       slot.channelTiming = {};
     }
@@ -895,6 +899,7 @@ class Worker : public folly::EventBase::LoopCallback {
   Timeline& timeline_;
   uint32_t round_;
   const std::string& processInstance_;
+  const RequestSampling sampling_;
   folly::EventBase eventBase_;
   std::shared_ptr<TcpTxBufferPool> tcpTxPool_;
   std::vector<std::unique_ptr<Client>> clients_;
@@ -1083,6 +1088,15 @@ void writeResults(
   out << ",\"client_channel_timing\":";
   clientChannelTiming.writeJson(out);
   out << ",\"sample_every\":" << FLAGS_sample_every
+      << ",\"sample_policy\":{\"name\":\"splitmix64_threshold_v1\""
+      << ",\"enabled\":" << (FLAGS_sample_every ? "true" : "false")
+      << ",\"seed_scope\":\"fixed_base_worker_and_round\""
+      << ",\"selection\":\"issue-time expected 1/N, not periodic or fixed count\""
+      << ",\"max_samples_per_worker\":" << FLAGS_max_samples
+      << ",\"retained\":" << clientStages.retainedSamples
+      << ",\"selected_in_cohort\":"
+      << clientStages.retainedSamples + stats.samplesDropped
+      << ",\"scope\":\"completed measurement-cohort attempts; retention in completion order; cap may bias retained population\"}"
       << ",\"samples_dropped\":" << stats.samplesDropped
       << ",\"first_error\":" << quote(stats.firstError);
   if (resourceBegin.available && resourceEnd.available) {

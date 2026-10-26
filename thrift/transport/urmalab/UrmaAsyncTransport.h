@@ -61,9 +61,12 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   }
   // Physical timerfd operations are charged to one live connection, not copied
   // from a shared owner. Sum these counters across connections on an EventBase.
+  // dispatchClockReuses counts only first-owner cutoff reuse in nonempty
+  // shared batches; it is not a kernel wake or an RPC count.
   struct PollTimerCounters {
     uint64_t settimeCalls{0}, disarmCalls{0}, readCalls{0}, readEvents{0},
-        staleWakeups{0}, dispatches{0}, dueContinuations{0};
+        staleWakeups{0}, dispatches{0}, dueContinuations{0},
+        dispatchClockReuses{0};
   };
   const PollTimerCounters& pollTimerCounters() const noexcept {
     return pollTimerCounters_;
@@ -177,7 +180,7 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   static void coreError(void*, Status) noexcept;
   static folly::AsyncSocketException exception(Status);
   void assertOwner() const;
-  void drive(int notification = 0) noexcept;
+  void drive(int notification = 0, uint64_t dispatchNowNs = 0) noexcept;
   void runLoopCallback() noexcept override;
   void timeoutExpired() noexcept override;
   void scheduleProgress();

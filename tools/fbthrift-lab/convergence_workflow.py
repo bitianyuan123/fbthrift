@@ -360,7 +360,10 @@ def gather_parent_contract(plan, case):
     return contract
 
 
-def profile_plan(reference, phase, point, arms):
+def profile_plan(reference, phase, point, arms, record_frequency=None):
+    if record_frequency is not None and (phase != 'perf-record' or
+            type(record_frequency) is not int or not 1 <= record_frequency <= 999):
+        raise ValueError('record_frequency requires perf-record and an integer in1..999')
     if point not in POINTS or not arms or len(arms) != 2 or len(set(arms)) != 2 or set(arms) - set(PROFILE_ARMS):
         raise ValueError('diagnostics require exactly one point and two distinct explicit arms')
     plan, index = validated_reference(reference)
@@ -402,7 +405,8 @@ def profile_plan(reference, phase, point, arms):
         set_flag(plan, 'client', 'max_samples', 200000)
     else:
         plan['profile'] = dict(mode='perf-record', roles=['server', 'client'], duration_seconds=10,
-            frequency=99, call_graph='dwarf,8192', decode=True, per_thread=True, detail='summary',
+            frequency=99 if record_frequency is None else record_frequency,
+            call_graph='dwarf,8192', decode=True, per_thread=True, detail='summary',
             inline=False, decode_timeout_seconds=60)
     for case in plan['cases']:
         if workload_contract(plan, case) != workload_contract(original, case):
@@ -412,7 +416,10 @@ def profile_plan(reference, phase, point, arms):
     return plan, index['functional_gate']
 
 
-def prepare(source, output, phase, gate_root=None, reference=None, point=None, arms=None):
+def prepare(source, output, phase, gate_root=None, reference=None, point=None, arms=None, record_frequency=None):
+    if record_frequency is not None and (phase != 'perf-record' or
+            type(record_frequency) is not int or not 1 <= record_frequency <= 999):
+        raise ValueError('record_frequency requires perf-record and an integer in1..999')
     functional = None
     if phase in ('control', *CANDIDATE_PHASES):
         if gate_root is None or source is None or reference is not None or point is not None or arms:
@@ -436,7 +443,7 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
         if reference is None or source is not None or gate_root is not None:
             raise ValueError('diagnostics require reference-control, not a replacement source/gate')
         reference = Path(reference).resolve()
-        plan, gate = profile_plan(reference, phase, point, arms)
+        plan, gate = profile_plan(reference, phase, point, arms, record_frequency)
         assert_gate_unchanged(gate)
     plan['binary_requirements'] = gate['binary_requirements']
     for host in plan['hosts'].values():
@@ -652,6 +659,8 @@ def main(argv=None):
     parser.add_argument('--print-existing', type=Path)
     parser.add_argument('--start-condition', type=int, default=0)
     parser.add_argument('--profile-offset', type=int, default=0)
+    parser.add_argument('--record-frequency', type=int,
+                        help='perf-record only: explicit samples/second1..999; default99; separate from control/app')
     parser.add_argument('--max-bytes', type=int, default=65536)
     parser.add_argument('--max-pages', type=int, default=2)
     parser.add_argument('--wall-budget-seconds', type=float, default=7200,
@@ -663,14 +672,14 @@ def main(argv=None):
                 and 30 <= args.wall_budget_seconds <= 14400):
             raise ValueError('invalid page limits/cursors or wall budget30..14400s')
         if args.print_existing:
-            if args.execute or args.output or args.control_plan or args.gate_workflow or args.reference_control:
+            if args.execute or args.output or args.control_plan or args.gate_workflow or args.reference_control or args.record_frequency is not None:
                 raise ValueError('print-existing is read-only and cannot prepare or execute')
             return print_results(args.print_existing, args.max_bytes, args.max_pages,
                                  args.start_condition, args.profile_offset)
         if args.output is None:
             raise ValueError('output directory required')
         plan, index = prepare(args.control_plan, args.output, args.phase,
-            args.gate_workflow, args.reference_control, args.point, args.arm)
+            args.gate_workflow, args.reference_control, args.point, args.arm, args.record_frequency)
         return execute(args.output.resolve(), plan, index, args.wall_budget_seconds,
                        args.max_bytes, max_pages=args.max_pages) if args.execute else 0
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:

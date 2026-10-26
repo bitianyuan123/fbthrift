@@ -2,11 +2,11 @@
   "schema_version": 23,
   "updated_date": "2026-10-26",
   "timezone": "Asia/Shanghai",
-  "status": "performance_baseline_not_accepted_T_turn1_CPU_gap_and_write_wait_unresolved",
+  "status": "performance_baseline_not_accepted_U_54percent_CPU_gap_sampling_fix_target_pending",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261026-t-integration.json",
+  "validation": "validation/20261026-u-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -164,8 +164,8 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "path": "validation/20261026-t-integration.json",
-    "scope": "637 Python tests and7-step fulltree build passed; independent Release andASanUBSan38 AsyncTransport scenarios passed. Root integration manifest records remaining direct C++/TCP/doc results when completed; latest timer change has no target performance result."
+    "path": "validation/20261026-u-integration.json",
+    "scope": "Local643lab Python,7build configuration,17step fulltree,39adapter,15TCP smoke,3actualTCPsampling,26evidence checks passed; independentCore/native-shim andASAN/UBSAN also passed; no target performance claim."
   },
   "hardware_execution": {
     "latest": "../../tmp_log/20261026/2020-013",
@@ -175,11 +175,11 @@
     "scope": "bb29b00 includes prior Native SGE/private txSafe and writeSubmitted; T SharedPollTimer change not deployed"
   },
   "next_steps": [
-    "Read-only supplement existing T turn8 record with selected symbols and complete self-table aggregation; no workload rerun for printing.",
-    "Build and deploy new artifact;31standard+4candidatebyte+12interleavedcontrol=47pairs.",
-    "Small active50us and multi active8us use selected turn1 with same-artifact TCP; all explicit candidate contracts remain checked.",
-    "Collect2multi app pairs TCP versus gather8-spin8us-turn1,49pairs total; no automatic new record/BPF.",
-    "Keep major CPU cost, IO handoff/write wait, resource alignment, SDK variance, saturation and final full-workload retest open."
+    "New artifact31standard+4byte+12control=47pairs; same explicit TCP and turn1 spin policies asU.",
+    "2multi app pairs validate hash sample_policy, sixserverstages and clientrepresentativeness;49pairs throughapp.",
+    "2multi currentartifact turn1 record pairs,499Hz10s, summary noinline;51pairs total,no fullsweep orBPF.",
+    "Read default all-self costs with unfilteredTop and missing/unknown/overlap preserved; do not supplement oldturn8 again.",
+    "Keep CPUcost,IOwaiting,alignedserverresources,capacity,SDKvariance and finalwholeworkload acceptance open."
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -225,26 +225,14 @@
     "scope": "Previous operator execution, not hardware validation of the SSH report fix."
   },
   "latest_smoke_validation": "validation/20261026-t-integration.json",
-  "operation_guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
+  "operation_guide": "19-performance-diagnostics-workflow.md#u-owner-cost",
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "source": "../../tmp_log/20261026/2020-013",
-    "root": "/home/bty/fbthrift_diag/urma-s-io-IDtVBSLA",
-    "server_checkout": "bb29b00d4d4012701a2ebb61d14460d2338a9964",
-    "server_dirty": false,
-    "client_checkout": "not_printed",
-    "server_sha256": "7b990e0e74493f36760c7ee8b4325ad352c3e67fe122b6d765eaf6920e87175f",
-    "client_sha256": "83a41594e7481f7f637da0096752211f30a18c150569fa0988f0553a9ee8a937",
-    "standard_functional_pairs": 31,
-    "candidate_functional_pairs": 6,
-    "control_pairs": 18,
-    "app_pairs": 2,
-    "new_record_pairs": 2,
-    "missing_control_metrics": 0,
-    "status": "59_pairs_completed_business_mechanism_control_CPU_app_and_record_printed",
-    "evidence": "evidence/20261026-t-results.json",
-    "diagnostic_scope": "App andrecord URMA arm usesactive8us/turn8; turn1 measured onlyincontrol. ProfileTop8xTop4 isbounded, notcomplete function-cost attribution."
+    "source": "../../tmp_log/20261026/2058-014",
+    "root": "/home/bty/fbthrift_diag/urma-t-selected-ISmBr7v7",
+    "report": "55-20261026-u-selected-turn-and-cost-attribution.md",
+    "status": "completed"
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -394,13 +382,14 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "54-20261026-t-turn-budget-and-write-stages.md",
+  "latest_results_report": "55-20261026-u-selected-turn-and-cost-attribution.md",
   "latest_hardware_validation": {
-    "functional_pairs": 37,
-    "control_pairs": 18,
+    "functional_pairs": 35,
+    "control_pairs": 12,
     "app_pairs": 2,
-    "record_pairs": 2,
-    "scope": "Tbb29b00; full59new pairs complete, SharedPollTimer follow-up target pending"
+    "record_pairs": 0,
+    "old_record_pairs_reprinted": 2,
+    "scope": "U271e498:49new pairs complete; Tbb29record all-self reprint complete; new RX/clock/sampling targetpending"
   },
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
@@ -443,28 +432,11 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "source": "../../tmp_log/20261026/2020-013",
-    "evidence": "evidence/20261026-t-results.json",
-    "report": "54-20261026-t-turn-budget-and-write-stages.md",
-    "small_turn1_change_percent_vs_turn8": {
-      "qps": 6.8792670271451195,
-      "mean_rtt": -5.213786204834115,
-      "client_cpu_per_rpc": -6.467713969251154
-    },
-    "multi_turn1_change_percent_vs_turn8": {
-      "qps": -1.6547243037884574,
-      "mean_rtt": 0.8970733341424841,
-      "client_cpu_per_rpc": -3.692475739933909
-    },
-    "multi_turn1_change_percent_vs_tcp": {
-      "qps": 8.428871718087994,
-      "mean_rtt": -12.427654967487477,
-      "client_cpu_per_rpc": 56.25502561562299
-    },
-    "remaining_cpu_ratio_to_same_artifact_tcp": 1.5625502561562299,
-    "small_business_cpu_cores": 0.9966409244964505,
-    "small_CPU_interpretation": "CPUperRPC decreases while business-window CPU remains approximately0.997cores; throughput improves, a core has not been removed",
-    "accepted": false
+    "source": "../../tmp_log/20261026/2058-014",
+    "report": "55-20261026-u-selected-turn-and-cost-attribution.md",
+    "evidence": "evidence/20261026-u-results.json",
+    "pairs": 49,
+    "scope": "12control+2app;35functional;no newrecord"
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
@@ -593,40 +565,32 @@
   },
   "current_context": {
     "objective": "performance baseline with major regressions resolved, not archive completion",
-    "latest_source": "2020-013",
-    "report": "54-20261026-t-turn-budget-and-write-stages.md",
-    "finding": "multi turn1 lowersCPUperRPC3.69percent vs turn8 but remains56.26percent aboveTCP;smallturn1 QPS+6.88percent with approximately0.997business cores",
-    "timing_boundary": "Tapp URMA uses8us/turn8:TCP/URMA writebeforeSubmitted40.315/59.142us andafterSubmitted4.706/24.907us; sampled local same-clock intervals, notturn1 stages orpureDMA",
-    "resource_clock_boundary": "Server process-resource timestamps versus RPC business window alignment unverified; does not invalidate same-server CallTimestamps steady_clock partitions. Aligned serverCPU/RPC unavailable.",
-    "memory_correction": "multi arena4MiB/connection x4=16MiB/endpoint;2MiB ispage size",
-    "next": "19-performance-diagnostics-workflow.md#t-selected-turn"
+    "latest_source": "2058-014",
+    "report": "55-20261026-u-selected-turn-and-cost-attribution.md",
+    "finding": "multiQPS181795.47 versusTCP166452.60;clientCPU/RPC3.189642us versus2.067483us,+54.28percent;small approximatelyonecore",
+    "timing_boundary": "Uturn1app server same-request writebeforeSubmittedTCP/URMA40.808/52.202us andafterSubmitted4.636/20.072us;replyReadyhandoff106.837/93.966us;not pureDMA",
+    "sampling_boundary": "Measured client periodicN1000 withK4 aliases one connection; full cohort unaffected; new issue-time hash selection needs target verification",
+    "resource_clock_boundary": "Server local request partitions valid; serverproc cannot be divided byclient businesswindow without alignment",
+    "next": "19-performance-diagnostics-workflow.md#u-owner-cost"
   },
   "knowledge_review": {
-    "updated": "2026-10-26 L1030 plus1040 print recovery review",
+    "updated": "2026-10-26 U2058 review",
     "basis": [
-      "evidence/20261026-l-results.json",
-      "44-20261026-l-baseline-results.md",
-      "43-urma-performance-baseline.md",
-      "evidence/20261026-l-complete.json"
+      "evidence/20261026-u-results.json",
+      "55-20261026-u-selected-turn-and-cost-attribution.md",
+      "evidence/20261026-t-results.json"
     ],
-    "obsolete_current_claims": [
-      "L48 RPC not yet executed",
-      "100KiB always enough for48 real records",
-      "top-level command list proves options not advertised or no perftest installed",
-      "SG8 is valid for current coupled perftest on targetRX4",
-      "L defaultSEND versusK fixed10us is code regression",
-      "c15 still needs printing after1040complete transcript"
+    "corrections": [
+      "49new pairs complete; oldrecord all-self complete and not a newprofile",
+      "Previous timer keepalive patch crossversion CPU change -.21percentmulti not an isolated or material saving proof",
+      "Core deliver inclusive contains RPC callbacks; do not attribute all drive children to transport",
+      "client periodicsampling aliases roundrobinK4; sampledclient mean doesnot represent allconnections",
+      "server request-local clock partition valid; server business-window resource alignment remains unverified"
     ],
     "preserved_limits": [
-      "48captured and48metricsreturned after1040supplement;original45run and15summary unchanged;1040adds0newruns",
-      "L same binary asK but adaptive1ms default versusKfixed10us/shared0or1; not same-batch isolated tuning comparison",
-      "12URMA condition groups report actualhugetlb,all36URMA runs nowprinted;comparison includes allocator/page/transport combination,not isolatedhugepage effect",
-      "Client process resource reads approximate business window; server same-window CPU/RPC and additive RTT decomposition unavailable",
-      "Transport counters include warmup/drain; same-counter-window WR/post valid, dividing by business-window RPC/time not exact",
-      "No new app,PMU,record,BPF or UB-port/IRQ/PSI attribution; do not combine old sample weights with L CPU",
-      "TCP64KiB client minorfaults766636..823272 and highsystemCPU indicate allocation/touch candidates, not proven allocator root cause",
-      "Program hashes do not certify unhashed SDK/shared library identity; sysfs capabilities are not communication measurements",
-      "Feature/workload saved statuses were analyzed from terminal; raw target files unavailable locally; no agent target action"
+      "No new PMU/BPF/device saturation data",
+      "SDK10.71xvariance and finalwholeworkload acceptance remain open",
+      "New RX/dispatch-clock/sampling code targetpending"
     ]
   },
   "historical_repeated_baseline_1630": {
@@ -1754,8 +1718,12 @@
     "source": "five operator logs, local source reviews/tests/package checks",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
-  "latest_supplemental_evidence": "evidence/20261026-t-results.json",
-  "latest_analysis_validation": "validation/20261026-t-results/manifest.json",
+  "latest_supplemental_evidence": {
+    "source": "../../tmp_log/20261026/2058-014",
+    "scope": "Old Trecord all-self reprint, new Uapp appthreads appCPU complete",
+    "evidence": "evidence/20261026-u-results.json"
+  },
+  "latest_analysis_validation": "validation/20261026-u-results/manifest.json",
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
     "python_tooling": 384,
@@ -2739,25 +2707,9 @@
     "standalone_core_native_sdk": true
   },
   "latest_profile_run": {
-    "source": "../../tmp_log/20261026/2020-013",
-    "report": "54-20261026-t-turn-budget-and-write-stages.md",
-    "phase": "perf-record",
-    "pairs": 2,
-    "endpoints": 4,
-    "arms": [
-      "tcp",
-      "gather8-spin8us"
-    ],
-    "runtime": "bb29b00d4d4012701a2ebb61d14460d2338a9964",
-    "samples": 3460,
-    "sampled_tid_inventory": 45,
-    "decode_seconds_range": [
-      0.9488489080104046,
-      1.1078621569904499
-    ],
-    "all_decode_valid": true,
-    "bounded_symbol_detail": true,
-    "scope": "Tbb29b00 same-artifact record; URMAactive8us/turn8. Top8xTop4 omits function detail; read-only filtered/complete-self summaries next. Do not apply toturn1 orconvert children fractions to additivecosts."
+    "source": "../../tmp_log/20261026/2058-014",
+    "scope": "Read-only oldbb29/turn8 record all-self across4endpoints;3460samples;not new271e498 profile",
+    "report": "55-20261026-u-selected-turn-and-cost-attribution.md"
   },
   "i_followup_20261023": {
     "base_commit": "f970a1e87c",
@@ -6009,6 +5961,178 @@
     },
     "application_scope": "2app pairs TCPvsURMAactive8us/turn8;writeSubmitted observed; turn1app pending",
     "local_validation": "validation/20261026-t-integration.json",
+    "acceptance": "not_accepted"
+  },
+  "historical_before_U": {
+    "status": "performance_baseline_not_accepted_T_turn1_CPU_gap_and_write_wait_unresolved",
+    "validation": "validation/20261026-t-integration.json",
+    "latest_validation": {
+      "path": "validation/20261026-t-integration.json",
+      "scope": "637 Python tests and7-step fulltree build passed; independent Release andASanUBSan38 AsyncTransport scenarios passed. Root integration manifest records remaining direct C++/TCP/doc results when completed; latest timer change has no target performance result."
+    },
+    "latest_results_report": "54-20261026-t-turn-budget-and-write-stages.md",
+    "latest_hardware_validation": {
+      "functional_pairs": 37,
+      "control_pairs": 18,
+      "app_pairs": 2,
+      "record_pairs": 2,
+      "scope": "Tbb29b00; full59new pairs complete, SharedPollTimer follow-up target pending"
+    },
+    "latest_performance_run": {
+      "source": "../../tmp_log/20261026/2020-013",
+      "evidence": "evidence/20261026-t-results.json",
+      "report": "54-20261026-t-turn-budget-and-write-stages.md",
+      "small_turn1_change_percent_vs_turn8": {
+        "qps": 6.8792670271451195,
+        "mean_rtt": -5.213786204834115,
+        "client_cpu_per_rpc": -6.467713969251154
+      },
+      "multi_turn1_change_percent_vs_turn8": {
+        "qps": -1.6547243037884574,
+        "mean_rtt": 0.8970733341424841,
+        "client_cpu_per_rpc": -3.692475739933909
+      },
+      "multi_turn1_change_percent_vs_tcp": {
+        "qps": 8.428871718087994,
+        "mean_rtt": -12.427654967487477,
+        "client_cpu_per_rpc": 56.25502561562299
+      },
+      "remaining_cpu_ratio_to_same_artifact_tcp": 1.5625502561562299,
+      "small_business_cpu_cores": 0.9966409244964505,
+      "small_CPU_interpretation": "CPUperRPC decreases while business-window CPU remains approximately0.997cores; throughput improves, a core has not been removed",
+      "accepted": false
+    },
+    "latest_operator_run": {
+      "source": "../../tmp_log/20261026/2020-013",
+      "root": "/home/bty/fbthrift_diag/urma-s-io-IDtVBSLA",
+      "server_checkout": "bb29b00d4d4012701a2ebb61d14460d2338a9964",
+      "server_dirty": false,
+      "client_checkout": "not_printed",
+      "server_sha256": "7b990e0e74493f36760c7ee8b4325ad352c3e67fe122b6d765eaf6920e87175f",
+      "client_sha256": "83a41594e7481f7f637da0096752211f30a18c150569fa0988f0553a9ee8a937",
+      "standard_functional_pairs": 31,
+      "candidate_functional_pairs": 6,
+      "control_pairs": 18,
+      "app_pairs": 2,
+      "new_record_pairs": 2,
+      "missing_control_metrics": 0,
+      "status": "59_pairs_completed_business_mechanism_control_CPU_app_and_record_printed",
+      "evidence": "evidence/20261026-t-results.json",
+      "diagnostic_scope": "App andrecord URMA arm usesactive8us/turn8; turn1 measured onlyincontrol. ProfileTop8xTop4 isbounded, notcomplete function-cost attribution."
+    },
+    "latest_profile_run": {
+      "source": "../../tmp_log/20261026/2020-013",
+      "report": "54-20261026-t-turn-budget-and-write-stages.md",
+      "phase": "perf-record",
+      "pairs": 2,
+      "endpoints": 4,
+      "arms": [
+        "tcp",
+        "gather8-spin8us"
+      ],
+      "runtime": "bb29b00d4d4012701a2ebb61d14460d2338a9964",
+      "samples": 3460,
+      "sampled_tid_inventory": 45,
+      "decode_seconds_range": [
+        0.9488489080104046,
+        1.1078621569904499
+      ],
+      "all_decode_valid": true,
+      "bounded_symbol_detail": true,
+      "scope": "Tbb29b00 same-artifact record; URMAactive8us/turn8. Top8xTop4 omits function detail; read-only filtered/complete-self summaries next. Do not apply toturn1 orconvert children fractions to additivecosts."
+    },
+    "current_context": {
+      "objective": "performance baseline with major regressions resolved, not archive completion",
+      "latest_source": "2020-013",
+      "report": "54-20261026-t-turn-budget-and-write-stages.md",
+      "finding": "multi turn1 lowersCPUperRPC3.69percent vs turn8 but remains56.26percent aboveTCP;smallturn1 QPS+6.88percent with approximately0.997business cores",
+      "timing_boundary": "Tapp URMA uses8us/turn8:TCP/URMA writebeforeSubmitted40.315/59.142us andafterSubmitted4.706/24.907us; sampled local same-clock intervals, notturn1 stages orpureDMA",
+      "resource_clock_boundary": "Server process-resource timestamps versus RPC business window alignment unverified; does not invalidate same-server CallTimestamps steady_clock partitions. Aligned serverCPU/RPC unavailable.",
+      "memory_correction": "multi arena4MiB/connection x4=16MiB/endpoint;2MiB ispage size",
+      "next": "19-performance-diagnostics-workflow.md#t-selected-turn"
+    },
+    "knowledge_review": {
+      "updated": "2026-10-26 L1030 plus1040 print recovery review",
+      "basis": [
+        "evidence/20261026-l-results.json",
+        "44-20261026-l-baseline-results.md",
+        "43-urma-performance-baseline.md",
+        "evidence/20261026-l-complete.json"
+      ],
+      "obsolete_current_claims": [
+        "L48 RPC not yet executed",
+        "100KiB always enough for48 real records",
+        "top-level command list proves options not advertised or no perftest installed",
+        "SG8 is valid for current coupled perftest on targetRX4",
+        "L defaultSEND versusK fixed10us is code regression",
+        "c15 still needs printing after1040complete transcript"
+      ],
+      "preserved_limits": [
+        "48captured and48metricsreturned after1040supplement;original45run and15summary unchanged;1040adds0newruns",
+        "L same binary asK but adaptive1ms default versusKfixed10us/shared0or1; not same-batch isolated tuning comparison",
+        "12URMA condition groups report actualhugetlb,all36URMA runs nowprinted;comparison includes allocator/page/transport combination,not isolatedhugepage effect",
+        "Client process resource reads approximate business window; server same-window CPU/RPC and additive RTT decomposition unavailable",
+        "Transport counters include warmup/drain; same-counter-window WR/post valid, dividing by business-window RPC/time not exact",
+        "No new app,PMU,record,BPF or UB-port/IRQ/PSI attribution; do not combine old sample weights with L CPU",
+        "TCP64KiB client minorfaults766636..823272 and highsystemCPU indicate allocation/touch candidates, not proven allocator root cause",
+        "Program hashes do not certify unhashed SDK/shared library identity; sysfs capabilities are not communication measurements",
+        "Feature/workload saved statuses were analyzed from terminal; raw target files unavailable locally; no agent target action"
+      ]
+    },
+    "next_steps": [
+      "Read-only supplement existing T turn8 record with selected symbols and complete self-table aggregation; no workload rerun for printing.",
+      "Build and deploy new artifact;31standard+4candidatebyte+12interleavedcontrol=47pairs.",
+      "Small active50us and multi active8us use selected turn1 with same-artifact TCP; all explicit candidate contracts remain checked.",
+      "Collect2multi app pairs TCP versus gather8-spin8us-turn1,49pairs total; no automatic new record/BPF.",
+      "Keep major CPU cost, IO handoff/write wait, resource alignment, SDK variance, saturation and final full-workload retest open."
+    ],
+    "operation_guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
+    "latest_supplemental_evidence": "evidence/20261026-t-results.json",
+    "latest_analysis_validation": "validation/20261026-t-results/manifest.json"
+  },
+  "u_current_analysis": {
+    "report": "55-20261026-u-selected-turn-and-cost-attribution.md",
+    "guide": "19-performance-diagnostics-workflow.md#u-owner-cost",
+    "evidence": "evidence/20261026-u-results.json",
+    "control_medians": {
+      "selected-turn/small/gather8-turn1": {
+        "qps": 52360.46666666667,
+        "mean_us": 18.24072984961937,
+        "p99_upper_us": 19.711,
+        "max_ms": 0.592051,
+        "client_cpu_us_per_rpc": 19.029121207221223,
+        "client_user_us_per_rpc": 13.806785526484996,
+        "client_system_us_per_rpc": 5.222335680736229
+      },
+      "selected-turn/small/tcp": {
+        "qps": 16505.466666666667,
+        "mean_us": 60.22652036093093,
+        "p99_upper_us": 66.559,
+        "max_ms": 0.562901,
+        "client_cpu_us_per_rpc": 8.42102414553562,
+        "client_user_us_per_rpc": 2.625950190240001,
+        "client_system_us_per_rpc": 5.795073955295619
+      },
+      "selected-turn/multi/tcp": {
+        "qps": 166452.6,
+        "mean_us": 352.2503134427829,
+        "p99_upper_us": 438.271,
+        "max_ms": 2.049073,
+        "client_cpu_us_per_rpc": 2.0674830752618663,
+        "client_user_us_per_rpc": 1.6302855613932672,
+        "client_system_us_per_rpc": 0.43907314554814203
+      },
+      "selected-turn/multi/gather8-spin8us-turn1": {
+        "qps": 181795.46666666667,
+        "mean_us": 309.7297909848871,
+        "p99_upper_us": 413.695,
+        "max_ms": 2.445763,
+        "client_cpu_us_per_rpc": 3.189641845643334,
+        "client_user_us_per_rpc": 2.3044955546027457,
+        "client_system_us_per_rpc": 0.8851462910405885
+      }
+    },
+    "local_validation": "validation/20261026-u-integration.json",
     "acceptance": "not_accepted"
   }
 }

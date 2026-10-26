@@ -1,0 +1,56 @@
+[
+  {
+    "case": "hash",
+    "sample_policy": {
+      "status": "valid",
+      "enabled": true,
+      "sample_every": 1000,
+      "samples_dropped": 0,
+      "selected_in_cohort": 148,
+      "retained": 148,
+      "max_samples_per_worker": 100000,
+      "name": "splitmix64_threshold_v1",
+      "seed_scope": "fixed_base_worker_and_round",
+      "selection": "issue-time expected 1/N, not periodic or fixed count",
+      "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population",
+      "interpretation": "Expected 1/N selection probability for splitmix64_threshold_v1, not one fixed sample per N attempts; a retention cap and short runs can bias the retained population. Counts alone do not prove representative connections or batches."
+    },
+    "stage_status": "valid"
+  },
+  {
+    "case": "capped",
+    "sample_policy": {
+      "status": "valid",
+      "enabled": true,
+      "sample_every": 1,
+      "samples_dropped": 14089,
+      "selected_in_cohort": 14096,
+      "retained": 7,
+      "max_samples_per_worker": 7,
+      "name": "splitmix64_threshold_v1",
+      "seed_scope": "fixed_base_worker_and_round",
+      "selection": "issue-time expected 1/N, not periodic or fixed count",
+      "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population",
+      "interpretation": "Expected 1/N selection probability for splitmix64_threshold_v1, not one fixed sample per N attempts; a retention cap and short runs can bias the retained population. Counts alone do not prove representative connections or batches."
+    },
+    "stage_status": "valid"
+  },
+  {
+    "case": "disabled",
+    "sample_policy": {
+      "status": "valid",
+      "enabled": false,
+      "sample_every": 0,
+      "samples_dropped": 0,
+      "selected_in_cohort": 0,
+      "retained": 0,
+      "max_samples_per_worker": 0,
+      "name": "splitmix64_threshold_v1",
+      "seed_scope": "fixed_base_worker_and_round",
+      "selection": "issue-time expected 1/N, not periodic or fixed count",
+      "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population",
+      "interpretation": "Expected 1/N selection probability for splitmix64_threshold_v1, not one fixed sample per N attempts; a retention cap and short runs can bias the retained population. Counts alone do not prove representative connections or batches."
+    },
+    "stage_status": "no_valid_samples"
+  }
+]

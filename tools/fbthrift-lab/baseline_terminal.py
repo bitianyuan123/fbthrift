@@ -22,7 +22,7 @@ METRICS = ('post_calls', 'send_wrs', 'send_cqes', 'poll_calls', 'empty_polls',
            'poll_timer_settime_calls', 'poll_timer_read_events', 'poll_timer_due_continuations',
            'poll_timer_dispatches', 'copied_tx_bytes', 'copied_rx_bytes', 'pool_misses',
            'remote_credit_stalls', 'registration_calls', 'uncertain_posts', 'protocol_errors', 'write_errors',
-           'callback_batched_writes')
+           'callback_batched_writes', 'poll_timer_dispatch_clock_reuses')
 BATCH_COUNTERS = ('accepted_write_operations', 'accepted_write_parts', 'attempted_batch_wrs',
                   'accepted_batch_posts', 'accepted_batch_wrs', 'unposted_batch_posts',
                   'uncertain_batch_posts', 'gathered_send_wrs', 'gathered_send_parts', 'gathered_send_bytes')

@@ -21,6 +21,41 @@ def integer(value):
     return type(value) is int and value >= 0
 
 
+def sampling_summary(summary):
+    """Preserve emitted policy identity; legacy files do not identify a policy."""
+    raw = summary.get('sample_policy')
+    if not isinstance(raw, dict):
+        return {'status': 'not_available'}
+    counts = {key: raw.get(key) for key in
+              ('selected_in_cohort', 'retained', 'max_samples_per_worker')}
+    every, dropped = summary.get('sample_every'), summary.get('samples_dropped')
+    enabled = raw.get('enabled')
+    valid = (all(integer(value) for value in counts.values())
+             and integer(every) and integer(dropped)
+             and type(enabled) is bool and enabled == bool(every)
+             and isinstance(raw.get('name'), str) and bool(raw['name'])
+             and counts['selected_in_cohort'] == counts['retained'] + dropped
+             and (enabled or counts['selected_in_cohort'] == 0))
+    stages = summary.get('client_stages')
+    if isinstance(stages, dict):
+        valid = valid and counts['retained'] == stages.get('retained_samples')
+    # Do not compare aggregate retained with the per-worker cap: there may be
+    # multiple workers. Both numbers retain their producer-defined scope.
+    result = {'status': 'valid' if valid else 'incomplete',
+              'enabled': enabled if type(enabled) is bool else None,
+              'sample_every': every if integer(every) else None,
+              'samples_dropped': dropped if integer(dropped) else None,
+              **{key: value if integer(value) else None for key, value in counts.items()}}
+    for key in ('name', 'seed_scope', 'selection', 'scope'):
+        value = raw.get(key)
+        result[key] = value[:240] if isinstance(value, str) else None
+    result['interpretation'] = ('Expected 1/N selection probability for splitmix64_threshold_v1, '
+        'not one fixed sample per N attempts; a retention cap and short runs can bias the retained population. '
+        'Counts alone do not prove representative connections or batches.'
+        if raw.get('name') == 'splitmix64_threshold_v1' else 'Policy-specific selection semantics are not validated.')
+    return result
+
+
 def channel_summary(summary):
     from analyze import histogram_summary
     raw = summary.get('client_channel_timing')
@@ -54,7 +89,8 @@ def client_summary(summary):
     from analyze import histogram_summary
     raw = summary.get('client_stages')
     if not isinstance(raw, dict):
-        return {'status': 'not_collected', 'channel_timing': channel_summary(summary)}
+        return {'status': 'not_collected', 'channel_timing': channel_summary(summary),
+                'sample_policy': sampling_summary(summary)}
     counts = {key: raw.get(key) for key in CLIENT_COUNTS}
     raw_stages = raw.get('stages_ns')
     raw_stages = raw_stages if isinstance(raw_stages, dict) else {}
@@ -75,6 +111,7 @@ def client_summary(summary):
                                 'tolerance': '1ns absolute or1e-12 relative for emitted long-double sums'},
         'population': raw.get('population'),
         'channel_timing': channel_summary(summary),
+        'sample_policy': sampling_summary(summary),
         'semantic_warning': 'Rocket RequestCallback::onResponse may synthesize requestSent immediately before replyReceived. start_to_request_sent is not send-queue latency; request_sent_to_reply_received can be only the response-adapter callback gap, not peer or network latency.',
         'scope': 'same retained successful ordered client callback samples; first three intervals partition start_to_complete. Wall time, not CPU. These legacy callback intervals do not isolate transport send, peer processing or network time. Do not add percentile columns.'}
 

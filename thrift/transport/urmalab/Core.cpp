@@ -127,7 +127,13 @@ struct Resources {
   ArenaMemory memory;
   std::byte* arena{nullptr};
   size_t bytes{0}, stride{0}, rxStride{0}, rxCapacity{0}, rxOffset{0};
-  std::vector<std::atomic<uint8_t>> tx, rx;
+  std::vector<std::atomic<uint8_t>> tx;
+  // RX states are read and written by the Core owner only. A Lease returned
+  // on another thread publishes releaseNext through releaseHead; the owner's
+  // acquire exchange in collectReleased() performs that handoff, then updates
+  // this state. RX-state atomics are retained for observation, but do not
+  // publish payloads or synchronize DMA and need no sequential consistency.
+  std::vector<std::atomic<uint8_t>> rx;
   FreeSlotBitmap freeTx;
   // Each RX slot can be published once before the owner consumes and reposts
   // it. Producers never dereference the head, so recycling detached nodes does
@@ -183,7 +189,7 @@ struct Resources {
     for (auto& s : tx)
       s.store(kFree);
     for (auto& s : rx)
-      s.store(kFree);
+      s.store(kFree, std::memory_order_relaxed);
     for (auto& s : txSafe) s.store(true);
   }
 
@@ -409,7 +415,7 @@ bool Core::connect(const Endpoint& peer) {
     }
     for (size_t j = 0; j < n; ++j) {
       rxGenerations_[begin + j] = 1;
-      if (config_.transferMode == TransferMode::Send) resources_->rx[begin + j].store(kPosted);
+      if (config_.transferMode == TransferMode::Send) resources_->rx[begin + j].store(kPosted, std::memory_order_relaxed);
       else controlState_[begin + j] = kPosted;
     }
     counters_.receivePosts += n;
@@ -857,8 +863,8 @@ void Core::pumpBulk() noexcept {
     while (releasedCredit_ < kWatermarkLimit) {
       size_t slot = releasedCredit_ % config_.rxSlots;
       if (rxSequences_[slot] != releasedCredit_ ||
-          resources_->rx[slot].load(std::memory_order_acquire) != kReleased) break;
-      resources_->rx[slot].store(kFree);
+          resources_->rx[slot].load(std::memory_order_relaxed) != kReleased) break;
+      resources_->rx[slot].store(kFree, std::memory_order_relaxed);
       ++releasedCredit_;
     }
   }
@@ -898,7 +904,7 @@ void Core::pumpBulk() noexcept {
         if (f.part) f.part->postedBytes = 0;
         if (f.kind == WorkKind::WriteImm) --bulkSequence_;
         if (f.kind == WorkKind::Read) {
-          resources_->rx[f.targetSlot].store(kFree);
+          resources_->rx[f.targetSlot].store(kFree, std::memory_order_relaxed);
           nextReadOffset_ -= f.bytes;
           removeRx(f.targetSlot);
           freeReadRx_.push_back(f.targetSlot);
@@ -990,7 +996,7 @@ void Core::pumpBulk() noexcept {
       requests[n].remoteOffset = offer.remoteOffset;
       requests[n].count = 1;
       requests[n].spans[0] = {resources_->slot(target, true) + kWireHeader, offer.bytes};
-      resources_->rx[target].store(kPosted);
+      resources_->rx[target].store(kPosted, std::memory_order_relaxed);
       rxOffsets_[target] = offer.streamOffset;
       rxLengths_[target] = offer.bytes;
       rxFlags_[target] = 0;
@@ -1093,13 +1099,13 @@ void Core::completeBulk(const Completion& c) noexcept {
       assert(f.active);
       const auto next = f.groupNext;
       if (f.kind == WorkKind::Read) {
-        if (resources_->rx[f.targetSlot].load() != kPosted ||
+        if (resources_->rx[f.targetSlot].load(std::memory_order_relaxed) != kPosted ||
             f.sourceId <= readAckWatermark_ ||
             f.sourceId - readAckWatermark_ >= readAckReady_.size()) {
           fail(Status::ProtocolError); return;
         }
         counters_.wireRxBytes += f.bytes;
-        resources_->rx[f.targetSlot].store(kReady);
+        resources_->rx[f.targetSlot].store(kReady, std::memory_order_relaxed);
         ++readyCount_;
         readAckReady_[f.sourceId % readAckReady_.size()] = f.sourceId;
         while (readAckReady_[(readAckWatermark_ + 1) % readAckReady_.size()] == readAckWatermark_ + 1) {
@@ -1135,7 +1141,7 @@ void Core::completeBulk(const Completion& c) noexcept {
     if (sequence < releasedCredit_) sequence += mask + 1;
     if (sequence >= releasedCredit_ + config_.rxSlots) { fail(Status::ProtocolError); return; }
     target = sequence % config_.rxSlots;
-    if (resources_->rx[target].load() != kFree) { fail(Status::ProtocolError); return; }
+    if (resources_->rx[target].load(std::memory_order_relaxed) != kFree) { fail(Status::ProtocolError); return; }
     h = resources_->slot(target, true);
   } else if (c.bytes < kWireHeader || c.bytes > kControlBytes) {
     fail(Status::ProtocolError); return;
@@ -1164,7 +1170,7 @@ void Core::completeBulk(const Completion& c) noexcept {
     rxLengths_[target] = bytes;
     rxFlags_[target] = 0;
     insertRx(uint32_t(target));
-    resources_->rx[target].store(kReady);
+    resources_->rx[target].store(kReady, std::memory_order_relaxed);
     ++readyCount_;
   } else if (type == 3 && config_.transferMode == TransferMode::Read) {
     uint64_t remote = get64(h + 24), source = get64(h + 32);
@@ -1256,11 +1262,11 @@ void Core::collectReleased() noexcept {
   while (slot != UINT32_MAX) {
     const auto next = resources_->releaseNext[slot];
     ++counters_.rxScanSteps;
-    assert(resources_->rx[slot].load(std::memory_order_acquire) == kHeld);
-    resources_->rx[slot].store(kReleased, std::memory_order_release);
+    assert(resources_->rx[slot].load(std::memory_order_relaxed) == kHeld);
+    resources_->rx[slot].store(kReleased, std::memory_order_relaxed);
     if (config_.transferMode == TransferMode::Send) queueRepost(slot);
     else if (config_.transferMode == TransferMode::Read) {
-      resources_->rx[slot].store(kFree, std::memory_order_release);
+      resources_->rx[slot].store(kFree, std::memory_order_relaxed);
       freeReadRx_.push_back(slot);
     }
     // WRITE_IMM releases still advance only the contiguous consumed prefix.
@@ -1328,7 +1334,7 @@ void Core::repostReleased() noexcept {
       const auto i = pendingReposts_[pendingReposts_.size() - 1 - n];
       ++counters_.rxScanSteps;
       const auto state = config_.transferMode == TransferMode::Send
-          ? resources_->rx[i].load(std::memory_order_acquire) : controlState_[i];
+          ? resources_->rx[i].load(std::memory_order_relaxed) : controlState_[i];
       if (state != kReleased) {
         pendingReposts_.erase(pendingReposts_.end() - 1 - n);
         repostQueued_[i] = false;
@@ -1353,7 +1359,7 @@ void Core::repostReleased() noexcept {
     for (size_t j = 0; j < n; ++j) {
       const size_t slot = requests[j].id & 65535;
       rxGenerations_[slot] = requests[j].id >> 16;
-      if (config_.transferMode == TransferMode::Send) resources_->rx[slot].store(kPosted);
+      if (config_.transferMode == TransferMode::Send) resources_->rx[slot].store(kPosted, std::memory_order_relaxed);
       else controlState_[slot] = kPosted;
       repostQueued_[slot] = false;
     }
@@ -1473,7 +1479,7 @@ void Core::complete(const Completion& raw) noexcept {
   if (config_.transferMode != TransferMode::Send) { completeBulk(c); return; }
   if (c.receive) {
     ++counters_.receiveCqes;
-    if (c.id >= config_.rxSlots || resources_->rx[c.id].load() != kPosted ||
+    if (c.id >= config_.rxSlots || resources_->rx[c.id].load(std::memory_order_relaxed) != kPosted ||
         !c.success || c.bytes < kWireHeader ||
         c.bytes > kWireHeader + resources_->rxCapacity) {
       fail(c.success ? Status::ProtocolError : Status::ProviderError);
@@ -1495,7 +1501,7 @@ void Core::complete(const Completion& raw) noexcept {
     rxLengths_[c.id] = size;
     rxFlags_[c.id] = uint8_t(flags);
     insertRx(uint32_t(c.id));
-    resources_->rx[c.id].store(kReady);
+    resources_->rx[c.id].store(kReady, std::memory_order_relaxed);
     ++readyCount_;
     counters_.wireRxBytes += c.bytes;
   } else {
@@ -1557,7 +1563,7 @@ void Core::deliver() noexcept {
     assert(!residentRx_.empty());
     ++counters_.rxScanSteps;
     const auto slot = residentRx_.front();
-    if (rxOffsets_[slot] != receiveOffset_ || resources_->rx[slot].load() != kReady)
+    if (rxOffsets_[slot] != receiveOffset_ || resources_->rx[slot].load(std::memory_order_relaxed) != kReady)
       break;
     residentRx_.erase(residentRx_.begin());
     --readyCount_;
@@ -1571,7 +1577,7 @@ void Core::deliver() noexcept {
         if (state_ != State::Ready && state_ != State::Draining)
           break;
       }
-      resources_->rx[slot].store(kReleased);
+      resources_->rx[slot].store(kReleased, std::memory_order_relaxed);
       // Remote stream completion says nothing about the order in which our
       // provider exposes local TX CQEs. Keep the leases and write callbacks
       // alive until those CQEs arrive (or the owner's drain timeout expires).
@@ -1584,7 +1590,7 @@ void Core::deliver() noexcept {
     auto n = rxLengths_[slot];
     receiveOffset_ += n;
     counters_.appRxBytes += n;
-    resources_->rx[slot].store(kHeld);
+    resources_->rx[slot].store(kHeld, std::memory_order_relaxed);
     Lease lease(resources_, slot, true, n);
     read_(readContext_, std::move(lease));
   }
@@ -1735,7 +1741,8 @@ bool Core::idle() const noexcept {
   if (count_ || read_)
     return false;
   for (auto& s : resources_->rx)
-    if (s.load() != kPosted && s.load() != kFree)
+    if (s.load(std::memory_order_relaxed) != kPosted &&
+        s.load(std::memory_order_relaxed) != kFree)
       return false;
   for (auto& s : resources_->tx)
     if (s.load() != kFree)
