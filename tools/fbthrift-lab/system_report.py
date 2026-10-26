@@ -265,7 +265,7 @@ def run_evidence(root, plan, run, section, thread_limit=16):
             'roles': roles}
 
 
-def grouped_runs(root):
+def grouped_runs(root, suites=SUITES):
     workflow = load(local_path(root, 'workflow-index.json'))
     if workflow.get('schema_version') != 1 or not isinstance(workflow.get('plans'), list):
         raise ValueError('unknown workflow schema')
@@ -273,7 +273,7 @@ def grouped_runs(root):
     for entry in workflow['plans']:
         if not isinstance(entry, dict):
             raise ValueError('plan must be an object')
-        if not entry.get('selected') or entry.get('suite') not in SUITES:
+        if not entry.get('selected') or entry.get('suite') not in suites:
             continue
         plan = entry.get('id')
         if not isinstance(plan, str) or '/' in plan or plan in ('', '.', '..'):

@@ -4,7 +4,7 @@ import io
 import json
 import subprocess
 import tempfile
-from unittest.mock import patch
+from unittest.mock import ANY, patch
 import sys
 import unittest
 from pathlib import Path
@@ -102,11 +102,78 @@ class TuningPlansTests(unittest.TestCase):
                  patch('next_step.pages') as pages, contextlib.redirect_stdout(io.StringIO()):
                 code=tuning_plans.execute_workflow(output,plan,entry,command_runner=fake_command,max_bytes=65536)
             self.assertEqual(code,2)
-            baseline.assert_called_once_with(output,65536)
+            baseline.assert_called_once_with(output,65536,suite='perf-record',output=ANY)
             profile.assert_called_once_with(output/entry['result_relative'],'perf-record',
-                                             limit=2,max_bytes=65536,top=12,thread_limit=4)
+                                             limit=2,max_bytes=65536,top=8,thread_limit=4,
+                                             symbol_chars=160,compact=True,output=ANY)
             pages.assert_not_called()
-            self.assertEqual(entry['terminal_sections'],{'baseline':0,'profile':2})
+            self.assertEqual(entry['terminal_sections'],{'workload_metrics':0,'profile':2})
+            self.assertEqual(entry['reporting_status'],'incomplete')
+
+    def test_targeted_workflow_real_saved_layout_reports_two_profiled_conditions(self):
+        # Exercise the real readers together: mocking both printers previously
+        # missed the diagnostic-control/perf-record suite mismatch in N.1.
+        from test_baseline_terminal import BaselineTerminalTests
+        from test_profile_terminal import SELF, CHILDREN
+        fixture = BaselineTerminalTests()
+        fixture.setUp()
+        self.addCleanup(fixture.temp.cleanup)
+        fixture.plan = 'tuning-tcp-tx-pool-perf-record'
+        plan = derive(self.base, 'tcp-tx-pool', 1, 'perf-record')
+        values = []
+        for i, case in enumerate(plan['cases']):
+            value = fixture.sample(name=f'{i:04}-case', transport='tcp', payload=65536)
+            value['parameters'] = case
+            value['comparison_parameters'].update(case)
+            value['comparison_parameters']['measurement_profile']['layer'] = 'perf-record'
+            value['comparison_parameters']['measurement_profile']['profile'] = plan['profile']
+            value['effective_plan'] = plan
+            values.append(value)
+        fixture.write(values)
+        output = fixture.root
+        (output/'plan.json').write_text(json.dumps(plan))
+        layer = output/'saved/control'
+        (layer/'plan.json').write_text(json.dumps(plan))
+        for value in values:
+            for role in ('server', 'client'):
+                folder = layer/value['run_id']/role
+                folder.mkdir()
+                (folder/(role+'_profiler.stderr')).write_text('')
+                (folder/(role+'.perf-record.data')).write_bytes(b'saved')
+                (folder/(role+'.perf-record.decode.json')).write_text(json.dumps({'status':'valid'}))
+                (folder/(role+'.perf-record.self.txt')).write_text(SELF)
+                (folder/(role+'.perf-record.children.txt')).write_text(CHILDREN)
+        entry={'id':fixture.plan,'selected':True,'suite':'perf-record',
+               'result_relative':'saved/control','process_pair_runs':2}
+        commands=[]
+        def already_saved(argv):
+            commands.append(argv)
+            return 0
+        stream=io.StringIO()
+        with patch('next_step.active_runners',return_value=[]),contextlib.redirect_stdout(stream):
+            code=tuning_plans.execute_workflow(output,plan,entry,command_runner=already_saved,max_bytes=65536)
+        rows=[json.loads(line) for line in stream.getvalue().splitlines()]
+        self.assertEqual(code,0)
+        self.assertEqual(len(commands),2)
+        self.assertEqual(entry['status'],'completed')
+        self.assertEqual(entry['reporting_status'],'complete')
+        self.assertEqual(entry['terminal_progress']['baseline_end']['printed_runs'],2)
+        self.assertEqual(entry['terminal_progress']['profile_end']['completed_run_records'],2)
+        self.assertEqual(next(r for r in rows if r['event']=='scope')['selected_suite'],'perf-record')
+        self.assertEqual(rows[-1]['sections'],{'workload_metrics':0,'profile':0})
+        # A valid partial page must not be presented as the whole report done.
+        def paged(*args, **kwargs):
+            kwargs['output'](json.dumps({'event':'profile_end','status':'page_complete',
+                'remaining_runs':1,'next_offset':1,'completed_run_records':1,'read_errors':0}))
+            return 0
+        with patch('next_step.active_runners',return_value=[]), \
+             patch('profile_terminal.print_report',side_effect=paged),contextlib.redirect_stdout(io.StringIO()):
+            code=tuning_plans.execute_workflow(output,plan,entry,command_runner=already_saved,max_bytes=65536)
+        self.assertEqual(code,2)
+        self.assertEqual(entry['status'],'completed')
+        self.assertEqual(entry['analysis_status'],'completed')
+        self.assertEqual(entry['reporting_status'],'incomplete')
+        self.assertEqual(entry['terminal_progress']['profile_end']['next_offset'],1)
 
     def test_targeted_ablations_reject_duplicate_or_sampled_source(self):
         for kind in ('callback-batch', 'tcp-tx-pool'):

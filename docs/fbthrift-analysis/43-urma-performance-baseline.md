@@ -2,13 +2,13 @@
 
 核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002及1040-003终端；1040只是读取原件后完整打印，没有另行启动负载。
 
-**1250已完成order诊断；当前转向显式tool-default基线合同。** 默认order/inline128完成10000次，
-仅加order3即双方bind ioctl失败，第三步未执行。[结果46](46-20261026-m-results-and-order.md)与
-[诊断证据](evidence/20261026-m-order-diagnostic.json)保存边界。
-按[19.N.0](19-performance-diagnostics-workflow.md#n-next)运行`--order-policy tool-default`：
-原18项仅省略order3，仍由首项验证尚未测过的inline0/原队列组合，失败即停。
-旧explicit-ol保留复现，不混算，不改变RPC Native OL；实际默认order仍unknown。
-M.1的31功能+12control及L48次已齐，当前只追加TCP两臂定点record，Core规范双机benchmark仍未交付。
+**1403已完成tool-default原语18项；当前不再运行矩阵。** inline0/原队列首项及六条件×3次全部完成，
+[结果47](47-20261026-n-baseline-and-readout.md)与[SDK证据](evidence/20261026-n-sdk-results.json)记录原始单位。
+SEND64 t_avg中位1.80µs，READ/WRITE64KiB为3.67/2.87µs；大块带宽重复性较好，
+SEND64吞吐最大/最小10.71倍，不能把其中位认定为稳定基线。
+[19.N.2](19-performance-diagnostics-workflow.md#n-readout)只读补SEND三次配置以及已完成的TCP两次record。
+1250显式order3的bind故障仍保留；实际默认order未知，不与RPC Native OL混算。
+L48次、M31功能+12control已齐；Core规范双机benchmark仍未交付。
 
 ## 1. 能直接复用什么
 

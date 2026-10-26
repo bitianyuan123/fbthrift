@@ -77,6 +77,7 @@ DOCS = [
     "44-20261026-l-baseline-results.md",
     "45-20261026-m-analysis-and-optimizations.md",
     "46-20261026-m-results-and-order.md",
+    "47-20261026-n-baseline-and-readout.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

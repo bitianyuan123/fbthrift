@@ -155,17 +155,32 @@ def execute_workflow(output, plan, entry, *, capture_tools=HERE,
     entry['analysis_status'] = 'completed' if entry['analyzer_returncode'] == 0 else 'failed'
     save(index_path, index)
     results = {}
+    terminal_progress = {}
+
+    def terminal_output(line):
+        print(line)
+        value = json.loads(line)
+        if value.get('event') in ('baseline_end', 'profile_end'):
+            terminal_progress[value['event']] = {
+                key: value[key] for key in ('complete', 'status', 'remaining_conditions',
+                    'remaining_runs', 'next_condition', 'next_offset', 'printed_runs',
+                    'completed_run_records', 'error_count', 'read_errors') if key in value}
+
     if not entry['analyzer_returncode'] and (entry['id'] in ('tuning-callback-batch', 'tuning-tcp-tx-pool')
             or plan.get('targeted_profile') == 'tcp-tx-pool'):
         from baseline_terminal import print_report
-        results['baseline'] = print_report(output, max_bytes)
         if plan.get('targeted_profile') == 'tcp-tx-pool':
             from profile_terminal import print_report as print_profile
+            results['workload_metrics'] = print_report(
+                output, max_bytes, suite=plan['profile']['mode'], output=terminal_output)
             # One finite page, with the standard next_offset cursor. Do not
             # automatically expand output or repeat the measured workload.
             results['profile'] = print_profile(
                 result_dir, plan['profile']['mode'], limit=2,
-                max_bytes=max_bytes, top=12, thread_limit=4)
+                max_bytes=max_bytes, top=8, thread_limit=4,
+                symbol_chars=160, compact=True, output=terminal_output)
+        else:
+            results['baseline'] = print_report(output, max_bytes)
     elif not entry['analyzer_returncode']:
         for section in ('cpu', 'app', 'transport', 'threads'):
             results[section] = pages([sys.executable,
@@ -174,13 +189,18 @@ def execute_workflow(output, plan, entry, *, capture_tools=HERE,
         results['os'] = pages([sys.executable, str(HERE / 'os_terminal.py'),
             str(result_dir), '--limit', '1', '--compact'], 'tuning-os', max_bytes)
     entry['terminal_sections'] = results
+    entry['terminal_progress'] = terminal_progress
+    entry['reporting_status'] = 'complete' if (results and all(code == 0 for code in results.values())
+        and all(not progress.get('remaining_runs') for progress in terminal_progress.values())) else 'incomplete'
     save(index_path, index)
     print(json.dumps({'event': 'tuning_end', 'status': entry['status'],
-                      'analysis_status': entry['analysis_status'], 'sections': results,
+                      'analysis_status': entry['analysis_status'],
+                      'reporting_status': entry['reporting_status'], 'sections': results,
+                      'terminal_progress': terminal_progress,
                       'workflow': str(index_path),
                       'scope': 'Execution and reporting status only; compare valid repeated conditions'}))
     return 0 if entry['runner_returncode'] == 0 and entry['analyzer_returncode'] == 0 and all(
-        value == 0 for value in results.values()) else 2
+        value == 0 for value in results.values()) and entry['reporting_status'] == 'complete' else 2
 
 
 def derive(base, kind, repeats=3, profile_mode='none'):

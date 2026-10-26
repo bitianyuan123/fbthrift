@@ -2,7 +2,23 @@
 
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-最新回传[1200-005](../../tmp_log/20261026/1200-005)完成M.1的31功能与12次定点control，
+最新回传[1403-007](../../tmp_log/20261026/1403-007)完成N.0的18对SDK与N.1的2对TCP record；
+[分析47](47-20261026-n-baseline-and-readout.md)、[SDK复算](evidence/20261026-n-sdk-results.json)、
+[record状态复算](evidence/20261026-n-profile-status.json)保存执行与打印边界。
+
+- SDK六条件×3次、36端退出0。工具t_avg中位：SEND64B 1.80µs、READ64KiB 3.67µs、WRITE64KiB 2.87µs。
+  大块READ/WRITE原带宽列中位78737.68/76112.12 MB/sec，三次极差/中位0.499%/0.696%。
+  SEND64三次0.698149/7.475691/3.244699 Mpps，相差10.71倍，不能冻结为稳定小包容量。
+  同perftest SHA、tool-default合同，inline0/原队列已可通信；实际默认order、目标源码关系仍未知。
+  首轮配置已打印，后两轮配置/argv仍需从保存文件补打印；无同窗CPU/调度/设备证据解释波动。
+- TCP池两臂completed，四端decode valid，每端0.999–1.053秒；样本server905/890、client604/636，
+  server各13个、client各6个sampled TID覆盖完整。符号质量仍not_assessed，不把样本数当CPU利用率。
+  终端业务打印选中0次，热点因64KiB容不下完整run而0/2打印，因此无新QPS/CPU/热点正文。
+- 本轮修复显式profile suite选择、紧凑热点输出及独立reporting_status，新增只读SDK配置打印。
+  当前执行[19.N.2](19-performance-diagnostics-workflow.md#n-readout)，只读补已有结果，不重跑负载/解码，
+  不追加全景或BPF。M制品哈希门禁通过，但N逐次端点metadata尚未打印。
+
+上轮[1200-005](../../tmp_log/20261026/1200-005)完成M.1的31功能与12次定点control，
 [1250-006](../../tmp_log/20261026/1250-006)完成两步SDK order诊断；[分析46](46-20261026-m-results-and-order.md)、
 [RPC逐次证据](evidence/20261026-m-runtime-results.json)、[SDK证据](evidence/20261026-m-order-diagnostic.json)。
 1200头部是此前SDK首项失败原记录，新增执行0，不重复计数。31功能由三套overview报告passed，
@@ -31,12 +47,12 @@ Rocket的next-turn/FlushManager写入在Core同步finish/deliver范围以外，�
 目标84c尚保留原默认true，可显式callback0；本次不要求为TCP采样重建。
 TCP TX池仍默认关闭、每IO worker有界预分配/预触页、最后引用归还；不扩容或修改RX/global allocator。
 
-新增显式SDK`--order-policy tool-default`，原18项只省略order3，保留inline0/队列，首项失败即停；
-与旧explicit-ol分开记录。新增TCP池定点profile入口，每层仅2对，record先行、BPF按需追加。
-本轮无直接目标访问/部署；新默认策略和新工具只有本地验证。当前操作见[19.N](19-performance-diagnostics-workflow.md#n-next)。
+显式SDK`--order-policy tool-default`已完成18项，与旧explicit-ol分开记录。
+TCP池定点record已完成2对；先补打印，再决定是否需要BPF。
+本轮无直接目标访问/部署，打印修复为本地验证；callback默认false尚未部署到M制品。
 
 当前全负载参考仍是L的48次，见[44章](44-20261026-l-baseline-results.md)。
-本轮无新app/PMU/record/BPF、server同窗CPU或设备计数，仍不能合成可加RTT拆解。
+N已有新record采集状态，但热点未打印；本轮回传无新app/PMU/BPF、server同窗CPU或设备计数，仍不能合成可加RTT拆解。
 默认shared仍false，轮询预算/退避参数未变；Core规范双机bench、多源SG与通用Redis桥仍未交付。
 
 以下K保留为独立调优验收：
@@ -55,7 +71,7 @@ client实际WR/post从15.997降为8.887，post/CQE+92.18%，是下一项定向�
 无法给可加的全RTT拆解或设备/内存带宽归因；`prefer_hugetlb`请求不代替实际页型。
 
 K之后的RPC参考表已由L完成采集；打印缺口和原语能力重查以上述L状态为准。
-SDK原语6条件×3次所需选项已核对，但首项bind失败；先按M.0R定位，再决定正式参数。详见[43章](43-urma-performance-baseline.md)。
+SDK原语在M曾首项bind失败，N已通过tool-default合同完成18项；原显式OL故障保留，详见[43章](43-urma-performance-baseline.md)。
 
 历史1800-019与1719-018的393个JSON相同，新增执行0；J是旧 `3ec3ca2b0f` 制品，
 [38](38-20261023-shared-timer-results.md)/[39](39-20261026-j-review-and-timer-continuation.md)保留。

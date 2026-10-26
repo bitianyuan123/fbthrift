@@ -1,16 +1,83 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26：1200已完成M.1的31功能+12control；1250默认order通信成功、显式order3绑定失败。**
-[结果46](46-20261026-m-results-and-order.md)记录callback未命中、TCP池缺页下降但CPU/QPS未改善。
-当前执行下面N：显式tool-default原语合同，以及TCP池两臂各一次定点record；两条任务独立、串行使用资源。
-不重复M.0R/M.1、帮助、L48次或全景采集。
+**2026-10-26：1403已完成SDK18项和TCP两次record，当前只补打印已有结果。**
+[结果47](47-20261026-n-baseline-and-readout.md)记录原语成绩、SEND吞吐波动和两个打印缺陷。
+record四端解码均成功，约1秒/端；当前缺少业务指标与热点正文，先执行N.2。
+不重复N.0/N.1、M功能/control、L48次或全景采集，暂不追加BPF。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
 <a id="n-next"></a>
-## N. 默认order原语基线与TCP剩余系统态成本
+<a id="n-readout"></a>
+## N.2 当前操作：只读补打印SDK配置与TCP两次record
 
-### N.0 继续SDK：新合同tool-default，原队列和inline0不变
+`1403-007`的SDK18/18和TCP2/2均完成。业务摘要错误地只选control，单个完整run展开后的热点记录超过64KiB余量，
+因此`baseline_end.complete=false`、`profile_end.next_offset=0`；不是负载或解码失败。
+本段只更新server1上的Python打印工具并读取保存文件，不需构建、部署、同步agent或重新解码。
+更新前等本checkout正在运行的采集结束；读取路径固定为1403的两个目录，不用可能已变化的latest指针。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  python3 -B - <<'PY_N_READ_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本checkout采集仍在执行，等结束后更新工具')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK测试仍在执行，等结束后更新工具')
+PY_N_READ_IDLE
+  git pull --ff-only
+  LAB_N_SDK=/home/bty/fbthrift_diag/urma-n-sdk-pPc5Zcdj/run
+  LAB_N_RECORD=/home/bty/fbthrift_diag/urma-n-profile-4eUf7ZnQ/record
+  test -f "$LAB_N_SDK/plan.json"
+  test -f "$LAB_N_RECORD/workflow-index.json"
+  LAB_N_PRINT_RC=0
+  python3 -B tools/fbthrift-lab/urma_perftest_terminal.py "$LAB_N_SDK" \
+    --case send_bw --max-bytes 32768 || LAB_N_PRINT_RC=2
+  python3 -B tools/fbthrift-lab/baseline_terminal.py "$LAB_N_RECORD" \
+    --suite perf-record --max-bytes 65536 || LAB_N_PRINT_RC=2
+  for LAB_N_OFFSET in 0 1; do
+    python3 -B tools/fbthrift-lab/profile_terminal.py \
+      "$LAB_N_RECORD/results/tuning-tcp-tx-pool-perf-record" \
+      --mode perf-record --offset "$LAB_N_OFFSET" --limit 1 \
+      --top 8 --thread-limit 4 --symbol-chars 160 --compact \
+      --max-bytes 65536 || LAB_N_PRINT_RC=2
+  done
+  printf 'N_READOUT_EXIT=%s\n' "$LAB_N_PRINT_RC"
+  exit "$LAB_N_PRINT_RC"
+)
+```
+
+**寿命与输出：** 启动负载0次、采样0次、解码0次，无等待测试的计时窗口；耗时为git更新和本地读取。
+SDK只选三个SEND_BW的argv、原stdout及哈希校验，正文上限32KiB；业务摘要一页64KiB；
+热点固定两页各64KiB、每页一个已有run。各节上限包含各自结束记录，不是承诺输出长度；git输出和shell标记另计。
+保留两端self/children的Top8与Top4线程、全局分母、截断及省略数量；compact只改变表示，不重算perf比例。
+热点较小的线程和低于Top8的符号仍有省略，此步骤用于主要成本归因，不宣称所有热点已输出。
+
+回传整段终端。检查以下结束记录，不只看shell最后一行：
+
+- `sdk_context_end`应覆盖3次、无读取/校验错误，remaining_runs=0；后两轮配置与第一轮分别核对。
+- `baseline_end`应选择perf-record，覆盖2次且complete=true；这里的QPS/CPU明确来自采样运行，不混作无采样基线。
+- 两个`profile_end`分别覆盖offset0/1；最后一页remaining_runs=0，无read_errors。
+  `page_complete`只说明当前页，第一页remaining_runs=1是正常分页。
+
+若业务摘要需要续页，使用同一目录和`--suite perf-record --start-condition <next_condition>`；
+若某个热点run仍因预算放不下，保留其offset，仅将该条只读命令的`--max-bytes`改为131072。
+SDK同理按其next_offset续读。任何打印缺口都不要通过重跑N.0/N.1解决。
+
+补打印后再决定是否需要两次TCP BPF。SDK READ/WRITE的大块参考已获得；SEND64吞吐10.71倍波动尚未归因，
+先核对三次实际配置，后续只做SEND定点重复及同窗CPU/调度诊断，不重复整套18项。
+
+## N.0 / N.1 历史执行步骤：1403已完成
+
+### N.0 已完成SDK：tool-default，原队列和inline0不变
 
 1250已证明默认order、inline128可以双机通信；只加order3即bind ioctl失败。
 本次只移除原18项的order3，保留inline0及所有队列/批量参数。首项验证这个尚未测过的组合，
@@ -55,7 +122,7 @@ PY_N_SDK_IDLE
 失败时停止双端后自动附PID/时间窗筛出的最近40条journal，5秒查询/10秒RPC预算，最多8KiB正文与1KiB诊断/端。
 保留`URMA_N_SDK`目录；不要重新执行旧explicit-ol矩阵。
 
-### N.1 TCP定点record：池关/开各一次，沿用已验收的84c制品
+### N.1 已完成TCP定点record：池关/开各一次，沿用84c制品
 
 N.0成功与否都不阻挡本段；必须等其结束、资源空闲后执行。
 本段不重建RPC。server/client二进制哈希与1200一致才开始；源码更新后checkout身份会变化，

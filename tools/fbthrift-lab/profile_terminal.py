@@ -385,8 +385,40 @@ def run_rows(root, path, run, mode, top, thread_limit, symbol_chars=320):
                                    'tid': tid, 'map': name, **bucket}
 
 
+def compact_perf_rows(rows):
+    """Pack only symbol rows; retain capture, decode, thread shares and omissions.
+
+    Dictionaries are local to one TID/report. Every row keeps its original
+    percentage columns, so Children and Self are never collapsed or summed.
+    """
+    pending = None
+    for row in rows:
+        if row['event'] == 'perf_symbol':
+            if pending is None:
+                pending = {key: row[key] for key in ('run_id', 'role', 'report', 'tid', 'event_name')}
+                pending.update(event='perf_symbols',
+                    columns=['rank', 'comm_index', 'percent_by_original_column', 'samples_column',
+                             'dso_index', 'symbol', 'unresolved_address',
+                             'symbol_truncated', 'symbol_original_chars'],
+                    comms=[], dsos=[], rows=[])
+            for dictionary, field in (('comms', 'comm'), ('dsos', 'dso')):
+                if row[field] not in pending[dictionary]:
+                    pending[dictionary].append(row[field])
+            pending['rows'].append([
+                row['rank'], pending['comms'].index(row['comm']), row['percent_by_original_column'],
+                row['samples_column'], pending['dsos'].index(row['dso']), row['symbol'],
+                row['unresolved_address'], row['symbol_truncated'], row['symbol_original_chars']])
+            continue
+        if pending is not None:
+            yield pending
+            pending = None
+        yield row
+    if pending is not None:
+        yield pending
+
+
 def print_report(directory, mode, offset=0, limit=2, max_bytes=32768, top=5, thread_limit=4,
-                 output=print, symbol_chars=320):
+                 output=print, symbol_chars=320, compact=False):
     root = Path(directory).resolve()
     used, complete, blocked, budget_blocked, read_errors = 0, 0, None, None, []
     selected = []
@@ -418,13 +450,17 @@ def print_report(directory, mode, offset=0, limit=2, max_bytes=32768, top=5, thr
     emit({'event': 'profile_scope', 'directory': str(root)[:320], 'mode': mode,
           'offset': offset, 'limit': limit, 'matching_runs': len(selected), 'top': top,
           'thread_limit': thread_limit, 'symbol_chars': symbol_chars, 'max_bytes': max_bytes,
+          'symbol_format': 'per-thread compact arrays' if compact else 'individual records',
           'scope': 'saved evidence only; no profiler, SSH, workload or source writes; not benchmark acceptance',
           'perf_semantics': 'Overhead/Self: self event-cost percentage as reported; Children: cumulative. Preserve the report denominator; do not sum columns or interpret as CPU utilization. No callchains are printed.',
           'bpf_semantics': 'histogram labels and microsecond units retained; no exact total ns inferred; offcpu and runqueue overlap and are not added; syscall IDs are target-architecture numeric IDs'})
     for index, (path, run) in enumerate(selected[offset:offset + limit], offset):
         try:
             pending, pending_bytes = [], 0
-            for row in run_rows(root, path, run, mode, top, thread_limit, symbol_chars):
+            rows = run_rows(root, path, run, mode, top, thread_limit, symbol_chars)
+            if compact:
+                rows = compact_perf_rows(rows)
+            for row in rows:
                 text = encode(row)
                 pending_bytes += len(text.encode()) + 1
                 if used + pending_bytes > max_bytes - 1536:
@@ -472,12 +508,14 @@ def main(argv=None):
     parser.add_argument('--thread-limit', type=int, default=4)
     parser.add_argument('--symbol-chars', type=int, default=320,
                         help='maximum displayed characters per symbol, 1..4096; truncation is marked')
+    parser.add_argument('--compact', action='store_true',
+                        help='pack perf symbols into per-thread arrays; preserve original columns and omissions')
     args = parser.parse_args(argv)
     if not (args.offset >= 0 and 1 <= args.limit <= 100 and 4096 <= args.max_bytes <= 1048576
             and 1 <= args.top <= 50 and 1 <= args.thread_limit <= 128 and 1 <= args.symbol_chars <= 4096):
         parser.error('offset >= 0; limit 1..100; max-bytes 4096..1048576; top 1..50; thread-limit 1..128; symbol-chars 1..4096')
     return print_report(args.directory, args.mode, args.offset, args.limit, args.max_bytes,
-                        args.top, args.thread_limit, symbol_chars=args.symbol_chars)
+                        args.top, args.thread_limit, symbol_chars=args.symbol_chars, compact=args.compact)
 
 
 if __name__ == '__main__':

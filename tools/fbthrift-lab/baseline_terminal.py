@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Print one saved RPC baseline in bounded JSONL; never run workloads or collectors."""
+"""Print saved RPC metrics for one explicit capture suite; never run collectors."""
 from __future__ import annotations
 
 import argparse
@@ -17,6 +17,7 @@ from system_report import grouped_runs, numeric, transport_evidence
 from focused_workflow import workload_contract
 
 SIDES = ('client', 'server')
+SUITES = ('diagnostic-control', 'perf-record', 'bpf-syscalls', 'bpf-offcpu')
 METRICS = ('post_calls', 'send_wrs', 'send_cqes', 'poll_calls', 'empty_polls',
            'poll_timer_settime_calls', 'poll_timer_read_events', 'poll_timer_due_continuations',
            'poll_timer_dispatches', 'copied_tx_bytes', 'copied_rx_bytes', 'pool_misses',
@@ -210,12 +211,12 @@ def transport_values(role, is_urma):
             'missing_or_partial': missing, 'nonzero_counters': anomalies}
 
 
-def build_rows(root):
-    workflow, grouped, issues = grouped_runs(root)
+def build_rows(root, suite='diagnostic-control'):
+    workflow, grouped, issues = grouped_runs(root, suites=(suite,))
     errors = list(issues)
-    entries = {e['id']: e for e in workflow['plans'] if e.get('selected') and e.get('suite') == 'diagnostic-control'}
+    entries = {e['id']: e for e in workflow['plans'] if e.get('selected') and e.get('suite') == suite}
     if not entries:
-        errors.append({'reason': 'no_selected_diagnostic_control'})
+        errors.append({'reason': 'no_selected_suite', 'suite': suite})
     identities, contracts, conditions = {}, {}, defaultdict(list)
     seen = Counter()
     raw_ids = {}
@@ -243,6 +244,10 @@ def build_rows(root):
                     raise ValueError('analysis_original_identity_or_parameters_differ')
                 raw_status = original.get('status')
                 repeat_index = original.get('repeat_index')
+                actual_mode = (original.get('effective_plan', {}).get('profile') or {}).get('mode', 'none')
+                expected_mode = 'none' if suite == 'diagnostic-control' else suite
+                if actual_mode != expected_mode:
+                    run_errors.append('saved_profile_mode_does_not_match_selected_suite')
             except (OSError, ValueError, TypeError, KeyError) as exc:
                 run_errors.append('run_original_' + type(exc).__name__)
             try:
@@ -265,9 +270,15 @@ def build_rows(root):
             if run_errors:
                 errors.append({'plan': plan, 'run_id': run_id, 'reasons': run_errors})
             # Missing identity/contract cannot create an artificial same-load group.
-            key = canonical({'plan': plan, 'business': business, 'identities': identity_keys,
+            condition_key = {'plan': plan, 'business': business, 'identities': identity_keys,
                              'contract': contract_key,
-                             'unpaired_run': [plan, run_id] if run_errors else None})
+                             'unpaired_run': [plan, run_id] if run_errors else None}
+            if suite != 'diagnostic-control':
+                # grouped_runs pairs business across layers for system reports.
+                # Here, distinct profiler settings must never become repeats.
+                condition_key['measurement_profile'] = run.get('comparison_parameters', {}).get('measurement_profile')
+                condition_key['original_profile'] = (original.get('effective_plan') or {}).get('profile')
+            key = canonical(condition_key)
             summaries = (run.get('roles') or {}).get('client', {}).get('summaries') or []
             windows = [window_values(s) for s in summaries]
             parsed = sum(len((run.get('roles') or {}).get(side, {}).get('parse_errors') or []) for side in SIDES)
@@ -303,8 +314,11 @@ def build_rows(root):
     if workflow.get('status') not in (None, 'completed') or any(e.get('status') not in ('passed', 'completed') for e in entries.values()):
         errors.append({'reason': 'workflow_or_selected_plan_not_completed'})
     if not conditions:
-        errors.append({'reason': 'no_control_runs'})
+        errors.append({'reason': 'no_selected_runs', 'suite': suite})
     rows = [{'event': 'scope', 'workflow': str(root), 'plans': plans,
+             'selected_suite': suite,
+             'measurement_scope': 'uninstrumented control' if suite == 'diagnostic-control' else
+                 'instrumented workload metrics; not an uninstrumented performance baseline',
              'columns': {'rpc': RPC, 'cpu': CPU, 'time': TIME, 'transport': METRICS,
                          'status': ['analysis_status', 'original_run_status', 'transport_validation', 'urma_feature_validation'],
                          'contract_flags': FLAGS,
@@ -373,7 +387,10 @@ def condition_blocks(rows):
     return scopes, references, blocks
 
 
-def print_report(workflow, max_bytes=102400, output=print, *, condition_ids=None, start_condition=None):
+def print_report(workflow, max_bytes=102400, output=print, *, condition_ids=None, start_condition=None,
+                 suite='diagnostic-control'):
+    if suite not in SUITES:
+        raise ValueError('unsupported capture suite')
     if type(max_bytes) is not int or not 4096 <= max_bytes <= 1048576:
         raise ValueError('max_bytes requires4096..1048576')
     if condition_ids is not None and start_condition is not None:
@@ -388,7 +405,7 @@ def print_report(workflow, max_bytes=102400, output=print, *, condition_ids=None
     rows, errors, conditions, runs = [], [], 0, 0
     scopes, references, blocks = [], {}, {}
     try:
-        rows, errors, conditions, runs = build_rows(Path(workflow).resolve())
+        rows, errors, conditions, runs = build_rows(Path(workflow).resolve(), suite)
         scopes, references, blocks = condition_blocks(rows)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         errors.append({'reason': 'workflow_read_' + type(exc).__name__})
@@ -467,7 +484,7 @@ def print_report(workflow, max_bytes=102400, output=print, *, condition_ids=None
     remaining = selected[len(printed):]
     selection_complete = header_printed and not remaining and not selection_error_count
     whole_population_printed = selection_complete and len(printed) == conditions and emitted_runs == runs
-    end = {'event': 'baseline_end', 'conditions': conditions, 'runs': runs,
+    end = {'event': 'baseline_end', 'selected_suite': suite, 'conditions': conditions, 'runs': runs,
            'selection_mode': mode, 'selected_conditions': len(selected), 'selected_runs': selected_runs,
            'printed_conditions': len(printed), 'printed_runs': emitted_runs,
            'remaining_conditions': len(remaining), 'remaining_runs': selected_runs - emitted_runs,
@@ -496,6 +513,8 @@ def print_report(workflow, max_bytes=102400, output=print, *, condition_ids=None
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workflow', type=Path)
+    parser.add_argument('--suite', choices=SUITES, default='diagnostic-control',
+                        help='select exactly one suite; profiler runs remain instrumented diagnostics')
     parser.add_argument('--max-bytes', type=int, default=102400, help='total stdout budget, default100KiB; 4096..1048576')
     selector = parser.add_mutually_exclusive_group()
     selector.add_argument('--condition', type=int, action='append', help='print only this stable condition ID; repeatable')
@@ -507,7 +526,8 @@ def main():
         parser.error('--condition must be nonnegative')
     if args.start_condition is not None and args.start_condition < 0:
         parser.error('--start-condition must be nonnegative')
-    return print_report(args.workflow, args.max_bytes, condition_ids=args.condition, start_condition=args.start_condition)
+    return print_report(args.workflow, args.max_bytes, condition_ids=args.condition,
+                        start_condition=args.start_condition, suite=args.suite)
 
 
 if __name__ == '__main__':

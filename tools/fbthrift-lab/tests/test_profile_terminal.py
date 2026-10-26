@@ -177,6 +177,70 @@ class ProfileTerminalTests(unittest.TestCase):
         selections = [row for row in rows if row['event'] == 'profile_thread_selection']
         self.assertTrue(all(row['omitted_tids'] == 1 for row in selections))
 
+    def test_compact_symbols_preserve_exact_columns_shares_and_truncation(self):
+        self.add_run()
+        _, normal, _ = self.report(top=2, symbol_chars=12)
+        code, packed, text = self.report(top=2, symbol_chars=12, compact=True)
+        self.assertEqual(code, 0)
+        symbols = [r for r in normal if r['event'] == 'perf_symbol']
+        restored = []
+        for group in packed:
+            if group['event'] != 'perf_symbols':
+                continue
+            for raw in group['rows']:
+                row = dict(zip(group['columns'], raw))
+                row['comm'] = group['comms'][row.pop('comm_index')]
+                row['dso'] = group['dsos'][row.pop('dso_index')]
+                row.update({key: group[key] for key in ('run_id', 'role', 'report', 'tid', 'event_name')})
+                row['event'] = 'perf_symbol'
+                restored.append(row)
+        self.assertEqual(restored, symbols)
+        for event in ('profile_decode', 'perf_table', 'profile_thread_selection', 'perf_tid_share', 'perf_thread'):
+            self.assertEqual([r for r in normal if r['event'] == event],
+                             [r for r in packed if r['event'] == event])
+        self.assertLessEqual(len(text.encode()), 32768)
+
+    def test_n1_sized_long_symbol_reports_make_progress_with_64KiB_pages(self):
+        # N.1 actually sampled13 server and6 client TIDs. Fill all selected
+        # TIDs with long C++ names to exercise the old atomic-run budget failure.
+        for ident in ('0000-6b2e541fdd', '0001-93be66d2c4'):
+            directory = self.add_run(ident)
+            for role, count in (('server', 13), ('client', 6)):
+                for kind in ('self', 'children'):
+                    lines = ["# Samples: 990 of event 'cpu-clock'",
+                        '# ' + ('Overhead' if kind == 'self' else 'Children\tSelf') +
+                        '\tSamples\tPid:Command\tShared Object\tSymbol']
+                    for tid in range(100, 100 + count):
+                        for rank in range(20):
+                            symbol = '[.] apache::thrift::' + ('LongTemplateArgument,' * 28) + str(rank)
+                            percentages = ('1.00%' if kind == 'self' else '20.00%\t1.00%')
+                            lines.append(percentages + f'\t10\t{tid}:ThriftIO0\tfbthrift_transport_lab_{role}\t' + symbol)
+                    (directory / role / (role + '.perf-record.' + kind + '.txt')).write_text('\n'.join(lines) + '\n')
+        code, rows, _ = self.report(limit=2, top=12, thread_limit=4, max_bytes=65536)
+        self.assertEqual(code, 2)
+        self.assertEqual(rows[-1]['completed_run_records'], 0)
+        self.assertEqual(rows[-1]['next_offset'], 0)
+        seen, offset = [], 0
+        before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        while offset is not None:
+            code, rows, text = self.report(offset=offset, limit=2, top=8, thread_limit=4,
+                symbol_chars=160, compact=True, max_bytes=65536)
+            self.assertEqual(code, 0)
+            self.assertGreater(rows[-1]['completed_run_records'], 0)
+            self.assertLessEqual(len(text.encode()), 65536)
+            seen.extend(r['run_id'] for r in rows if r['event'] == 'profile_run')
+            shares = [r for r in rows if r['event'] == 'perf_tid_share']
+            self.assertEqual(len(shares), 19 * rows[-1]['completed_run_records'])
+            for row in rows:
+                if row['event'] == 'perf_thread':
+                    self.assertEqual(row['omitted_symbols'], 12)
+                elif row['event'] == 'perf_symbols':
+                    self.assertEqual(len(row['rows']), 8)
+                    self.assertTrue(all(v[-2] for v in row['rows']))
+            offset = rows[-1]['next_offset']
+        self.assertEqual(seen, ['0000-6b2e541fdd', '0001-93be66d2c4'])
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
+
     def test_terminal_prints_actual_bpf_counts_and_bucket_rows(self):
         self.add_run(mode='bpf-syscalls')
         code, rows, _ = self.report(mode='bpf-syscalls', top=1)

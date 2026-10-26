@@ -3,7 +3,8 @@
 2026-10-26。依据[1200-005](../../tmp_log/20261026/1200-005)与[1250-006](../../tmp_log/20261026/1250-006)。
 前者完成新运行时31项功能和12次定点control；后者完成默认order的一次原语通信，显式order3绑定失败。
 本章更新[45章](45-20261026-m-analysis-and-optimizations.md)中的待验证假设。
-当前命令集中在[19.N](19-performance-diagnostics-workflow.md#n-next)，不重复已完成的M.1或全景采集。
+本章保存M当时结果；后续N已完成SDK18项及TCP两次record，见[47章](47-20261026-n-baseline-and-readout.md)。
+当前仅按[19.N.2](19-performance-diagnostics-workflow.md#n-readout)补打印，不重复已完成负载。
 
 ## 1. 覆盖、身份与可比较范围
 

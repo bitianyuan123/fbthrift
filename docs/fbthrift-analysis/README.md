@@ -1,9 +1,10 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-26 M结果已齐：** [1200/1250分析46](46-20261026-m-results-and-order.md)确认31功能+12control完成。
-callback开组命中全0，默认恢复关闭；TCP池使minor/RPC下降99.909%，但CPU/QPS未有稳定收益，继续保留可选。
-SDK默认order通信成功，仅增加order3即bind ioctl失败。当前[19.N](19-performance-diagnostics-workflow.md#n-next)
-显式使用tool-default原语合同，另对TCP池两臂各一次定点record；不重复M.1、L或全景采集。
+**2026-10-26 N采集完成，当前只补打印：** [1403分析47](47-20261026-n-baseline-and-readout.md)确认SDK18/18与TCP2/2 record完成。
+大块READ/WRITE原语带宽重复性较好，SEND64吞吐三次相差10.71倍；TCP四端解码约1秒/端，
+业务指标与热点因打印器选择/预算问题尚未回传。执行[19.N.2](19-performance-diagnostics-workflow.md#n-readout)，
+只读补已有结果，不重跑N.0/N.1或全景。此前[分析46](46-20261026-m-results-and-order.md)的M31功能+12control结论保留：
+callback未命中，默认关闭；TCP池缺页下降99.909%，CPU/QPS未有稳定收益，默认仍关闭。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 

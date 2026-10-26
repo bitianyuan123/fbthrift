@@ -83,6 +83,64 @@ class BaselineTerminalTests(unittest.TestCase):
         code = baseline.print_report(self.root, output=lines.append, **kwargs)
         return code, [json.loads(line) for line in lines], '\n'.join(lines) + '\n'
 
+    def test_instrumented_suite_prints_saved_metrics_without_becoming_control(self):
+        self.plan = 'tuning-tcp-tx-pool-perf-record'
+        values = []
+        for slots in (0, 16):
+            value = self.sample(name='pool-' + str(slots), transport='tcp', payload=65536)
+            value['parameters'].update(tcp_tx_pool_slots=slots, tcp_tx_pool_bytes=131072 if slots else 0)
+            value['comparison_parameters'].update(value['parameters'])
+            value['effective_plan']['profile'] = {'mode': 'perf-record', 'frequency': 99}
+            value['comparison_parameters']['measurement_profile']['layer'] = 'perf-record'
+            value['comparison_parameters']['measurement_profile']['profile'] = {'mode': 'perf-record'}
+            values.append(value)
+        self.write(values)
+        path = self.root / 'workflow-index.json'
+        workflow = json.loads(path.read_text())
+        workflow['plans'][0]['suite'] = 'perf-record'
+        path.write_text(json.dumps(workflow))
+        before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        code, rows, _ = self.report(max_bytes=65536)
+        self.assertEqual(code, 2)
+        self.assertEqual(rows[-1]['printed_runs'], 0)
+        code, rows, text = self.report(suite='perf-record', max_bytes=65536)
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[-1]['printed_runs'], 2)
+        self.assertTrue(rows[-1]['complete'])
+        self.assertEqual(rows[0]['selected_suite'], 'perf-record')
+        self.assertIn('not an uninstrumented', rows[0]['measurement_scope'])
+        conditions = [r for r in rows if r['event'] == 'condition']
+        self.assertEqual({r['measurement_profile']['layer'] for r in conditions}, {'perf-record'})
+        self.assertEqual({r['parameters']['tcp_tx_pool_slots'] for r in conditions}, {0, 16})
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
+        self.assertLessEqual(len(text.encode()), 65536)
+
+    def test_suite_mismatch_is_reported_and_not_eligible_for_summary(self):
+        value = self.sample()
+        value['effective_plan']['profile'] = {'mode': 'perf-record'}
+        self.write([value])
+        code, rows, _ = self.report()
+        self.assertEqual(code, 2)
+        self.assertIn('saved_profile_mode_does_not_match_selected_suite',
+                      next(r for r in rows if r['event'] == 'run')['issues'])
+        self.assertEqual(next(r for r in rows if r['event'] == 'summary')['eligible_runs'], 0)
+
+    def test_different_profile_settings_never_become_repeats(self):
+        values = [self.sample(name=str(hz), transport='tcp') for hz in (99, 199)]
+        for hz, value in zip((99, 199), values):
+            value['effective_plan']['profile'] = {'mode': 'perf-record', 'frequency': hz}
+            value['comparison_parameters']['measurement_profile']['layer'] = 'perf-record'
+            value['comparison_parameters']['measurement_profile']['profile'] = {'mode': 'perf-record', 'frequency': hz}
+        self.write(values)
+        path = self.root / 'workflow-index.json'
+        workflow = json.loads(path.read_text())
+        workflow['plans'][0]['suite'] = 'perf-record'
+        path.write_text(json.dumps(workflow))
+        code, rows, _ = self.report(suite='perf-record')
+        self.assertEqual(code, 0)
+        self.assertEqual(rows[-1]['conditions'], 2)
+        self.assertTrue(all(r['runs'] == 1 for r in rows if r['event'] == 'summary'))
+
     def test_16_conditions_48_runs_fit_100KiB_with_all_ids_and_no_source_writes(self):
         from analyze import measurement_signature
         from focused_workflow import select

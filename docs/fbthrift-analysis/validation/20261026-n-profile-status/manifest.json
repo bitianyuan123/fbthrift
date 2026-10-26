@@ -1,0 +1,39 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "scope": "Offline terminal evidence recomputation only; no target execution or decoder rerun.",
+  "commands": [
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "docs/fbthrift-analysis/validation/20261026-n-profile-status/analyze.py",
+        "--check"
+      ],
+      "exitcode": 0
+    },
+    {
+      "argv": [
+        "python3",
+        "-B",
+        "-m",
+        "unittest",
+        "discover",
+        "-s",
+        "docs/fbthrift-analysis/validation/20261026-n-profile-status",
+        "-p",
+        "test_*.py",
+        "-v"
+      ],
+      "exitcode": 0,
+      "tests": 10
+    }
+  ],
+  "files": {
+    "tmp_log/20261026/1403-007": "c2309898b920a41ed464cf931f45fc41a99794e20b55dc12ecef0e2ba63aff9e",
+    "docs/fbthrift-analysis/evidence/20261026-n-profile-status.json": "11337f839aa6562bbf88f6af5dada7d22a6b7736b59ff85e0a16ab319176ebc3",
+    "docs/fbthrift-analysis/validation/20261026-n-profile-status/analyze.py": "cbc1b3ee102debc3d30b7fa27e7088238d238d51ede2240bf3fa045f9fff0bf1",
+    "docs/fbthrift-analysis/validation/20261026-n-profile-status/test_analysis.py": "0d9550f97f521069faac27cbef869ff2576bb83c9e950352117b8d2d30c473fa",
+    "docs/fbthrift-analysis/validation/20261026-n-profile-status/README.md": "eab4d2b6d894fd0749e7cf3977cc819981c12d3d9404a2b95a58cdd42f7a152c"
+  }
+}
