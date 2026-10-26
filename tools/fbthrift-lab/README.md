@@ -2,15 +2,15 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-当前K轮31功能+6control已完成，下一轮按[性能指南19.L](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#l-baseline)冻结有限基线，默认不重跑全景或K。
+当前L轮48次control已完成，1030终端只返回45次数值。按[性能指南L补打印](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#l-print-recovery)读取condition15及重查两端原语帮助；不重跑48次、K或全景。SDK原语负载仍未执行。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
 | `saved_supplement.py WORKFLOW` | 原workflow中54池实验的数值、首control双端IRQ原因；终端输出，原件不改 | 否 |
 | `focused_workflow.py WORKFLOW --print-existing --layers perf-record` | 选定hotpath/large/iobuf条件，展开已存Top符号、标明省略 | 否 |
 | `focused_workflow.py WORKFLOW --output NEW_DIR` | 精确复用已保存计划，校验业务argv/env/绑核/时间窗；生成新计划与预算 | 默认否；加`--execute`才串行执行/分析/打印 |
-| `urma_baseline_probe.py --device bonding_dev_0` | 已安装原语工具的版本、hash、帮助声明和有限sysfs；能力缺失保持未知 | 否；只执行顶层help/version，不建context |
-| `baseline_terminal.py WORKFLOW --max-bytes 102400` | 读取保存的control，身份/实际内存分组，逐轮性能、CPU、传输效率和缺项 | 否；超预算非零，可只扩大预算重打 |
+| `urma_baseline_probe.py --device bonding_dev_0` | 已安装原语工具的版本、hash、帮助声明和有限sysfs；命令列表不等于选项帮助 | 否；顶层被明确拒绝后可查询固定send_lat help/version，最多4个子命令各5秒 |
+| `baseline_terminal.py WORKFLOW --condition 15 --max-bytes 32768` | 稳定条件编号、依赖身份/合同、三轮性能、CPU、传输效率与缺项 | 否；完整条件块预算，按next_condition续打，不重跑负载 |
 | `campaign_terminal_analysis.py EXEC_LOG PRINT_LOG --output NEW_JSON` | 从回传终端文本重建覆盖/性能/热点证据，原输入只读 | 否 |
 | [`syscall_focus.py PID`](syscall_focus.md) | 指定诊断进程身份、SDK日志变量白名单、fd/socket；加`--capture`采10秒sendto栈 | 不启动/停止目标；仅显式capture启动BPF |
 
@@ -19,6 +19,12 @@
 生成16条件、48次control，业务预热/测量下界816秒；`baseline`节直接调用紧凑打印工具，
 不展开全部线程/OS/record。这里只描述计划，仍须`--execute`才运行。原语半RTT、局部完成、
 Core流RTT与RPC RTT的区别见[43章](../../docs/fbthrift-analysis/43-urma-performance-baseline.md)。
+100KiB不是任意48次报告的大小保证；单个完整条件含全部run/summary及所需身份/合同。
+超预算返回2并给出`next_condition`，使用`--start-condition N`续打；或重复`--condition N`
+选取缺项。两种选择不可并用。`selection_complete`仅指所选条件，
+`whole_population_printed`明确是否本次打印了全部总体；校验错误仍涵盖整个保存总体。
+帮助探针仅在完整命令列表明确拒绝顶层选项时尝试固定兼容形式；版本未知仍保留，
+帮助声明、设备静态能力和实际通信测试是三个不同层次。
 control3+app1+record1为60轮/17分钟业务时间下界，不含启动、建链、排空和解码。
 `--polls-per-turn 8,32,64`是显式单变量实验，默认不改轮询策略。失败停止后续层；新输出目录不得位于原workflow内。
 独立报告checkout读取时，两只读工具支持`--capture-tools /原checkout/tools/fbthrift-lab`，用于识别原路径活动runner。

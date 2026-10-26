@@ -1,18 +1,80 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26 K 已完成：31功能+6同制品control全部有效。** [42章](42-20261026-k-results-and-baseline.md)记录吞吐+7.33%、client CPU/RPC−10.11%，以及实际批量下降和一次9.887ms最大RTT。续跑已命中，当前默认shared仍0。K不重跑；下一步L冻结基线，先只读原语能力探针，再以当前同一制品完成有限RPC control。[43章](43-urma-performance-baseline.md)定义原语/Core/RPC三层及原语测试口径；不自动追加全景record/BPF。
+**2026-10-26 L已采完48次RPC control；只需补打印最后3次。** [1030分析44](44-20261026-l-baseline-results.md)区分负载完成、打印超预算和原语工具帮助位置不兼容。先执行下面“L补打印”，不重跑48次。两端SDK原语负载尚未执行，Core规范性能bench尚未交付。[K结果42](42-20261026-k-results-and-baseline.md)的fixed10µs/shared1调优点单独保留；L使用默认1ms退避上限，不能混作同批调优对照。[43章](43-urma-performance-baseline.md)定义后续分层基线，不自动追加全景record/BPF。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
 <a id="l-baseline"></a>
-## L. 待执行：固定制品基线与紧凑打印
+## L. RPC已完成：补打印与原语能力核对
+
+<a id="l-print-recovery"></a>
+### 当前只执行：补condition15及两端帮助探针
+
+1030-002中的`capture_status=completed`说明负载完成。`print_returncode=2`来自100KiB
+打印预算，不能据此重跑RPC。两次全表输出完全重复；只缺WRITE_IMM/64B/C64/K4三次。
+原语工具也已找到；此前顶层`--help/--version`只返回命令列表，不能据此判设备不可用。
+
+测试资源空闲、原runner结束后，在server1执行以下一次性脚本。它更新Python工具、读取
+原结果，并只查询工具帮助/版本和sysfs；不构建、替换运行二进制或启动原语/RPC负载。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_L_RECOVERY_IDLE'
+from pathlib import Path
+import sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目runner仍在执行；先等待结束，不更新采集中的工具')
+PY_L_RECOVERY_IDLE
+  git pull --ff-only
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_L_ROOT=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW
+  test -d "$LAB_L_ROOT/rpc"
+  LAB_L_REVIEW=$(mktemp -d "$LAB_L_ROOT/readout-XXXXXXXX")
+  printf 'BASELINE_READOUT_ROOT=%s\n' "$LAB_L_REVIEW"
+  git rev-parse HEAD
+  LAB_L_PRINT_RC=0
+  python3 -B tools/fbthrift-lab/baseline_terminal.py "$LAB_L_ROOT/rpc" \
+    --condition 15 --max-bytes 32768 >"$LAB_L_REVIEW/condition15.jsonl" || LAB_L_PRINT_RC=$?
+  cat "$LAB_L_REVIEW/condition15.jsonl"
+  LAB_SERVER_PROBE_RC=0
+  python3 -B tools/fbthrift-lab/urma_baseline_probe.py --device bonding_dev_0 --eid-index 0 \
+    >"$LAB_L_REVIEW/server-probe.json" || LAB_SERVER_PROBE_RC=$?
+  cat "$LAB_L_REVIEW/server-probe.json"
+  LAB_CLIENT_PROBE_RC=0
+  ssh -T -o BatchMode=yes -o ConnectTimeout=10 "$LAB_PEER" \
+    'cd /home/bty/dev_fbthrift && python3 -B tools/fbthrift-lab/urma_baseline_probe.py --device bonding_dev_0 --eid-index 0' \
+    >"$LAB_L_REVIEW/client-probe.json" || LAB_CLIENT_PROBE_RC=$?
+  cat "$LAB_L_REVIEW/client-probe.json"
+  printf 'BASELINE_READOUT_EXIT print=%s server_probe=%s client_probe=%s\n' \
+    "$LAB_L_PRINT_RC" "$LAB_SERVER_PROBE_RC" "$LAB_CLIENT_PROBE_RC"
+  if [ "$LAB_L_PRINT_RC" -ne 0 ] || [ "$LAB_SERVER_PROBE_RC" -ne 0 ] || [ "$LAB_CLIENT_PROBE_RC" -ne 0 ]; then exit 2; fi
+)
+```
+
+**寿命与输出：** 前台执行一次，不循环、不自动重试。补打印预算32KiB；每端最多4个
+帮助/版本子命令，每个5秒，故两端子命令合计超时预算最多40秒，另计SSH、文件读取及
+工具更新耗时，不承诺整个脚本40秒结束。原件和旧probe不覆盖，新输出放在readout子目录。
+回传这段终端即可。probe非零仍会继续收集另一端；版本未知与设备通信未测试分别打印，
+不能将`inventory_incomplete`解释为通信失败。
+
+补打印应显示全体`conditions=16,runs=48`，本次`selected_conditions=1,selected_runs=3`、
+`printed_runs=3,selection_complete=true,complete=true`；`whole_population_printed=false`
+是预期，因为本次只补一个条件。三个run ID应为`0017-328d3f553c`、`0025-9bd0d4d3c4`、
+`0035-64eb801333`。若仍有缺项，保留错误，不把未知数补零。
+
+下面L.0/L.1保留原基线的复现入口，**1030这批已完成，不接着执行**。
 
 L不修改运行时、不构建、不部署二进制。K的两端制品先固定；共享timer已调优工作点
 另按K保存，不把其10µs配置推广到其他负载。下面RPC表沿用原保存计划的默认
 adaptive/timer配置；计划参数、CPU/NUMA、池大小、profile开关都由工具校验并保留。
 旧F.2目录仅提供配置，不提供本次成绩。不要改用K目录作来源，它有shared0/1重复条件。
 
-### L.0 更新工具，打印两端原语能力（不运行负载）
+### L.0 历史入口：更新工具，打印两端原语能力（不运行负载）
 
 在测试资源空闲、现有采集结束后，在server1执行一次：
 
@@ -49,12 +111,12 @@ PY_L_IDLE
 )
 ```
 
-这是一次性只读操作：每端help/version各最多5秒，只打印有限身份、选项和sysfs。
+这是一次性只读操作：每端最多4个固定help/version查询，每个最多5秒，只打印有限身份、选项和sysfs。
 探针非零通常表示工具缺失/帮助不完整，不等于URMA通信失败；把结果回传即可，不要
 因此升级驱动或重新安装SDK。原语负载尚未启动。若目标二进制有其他路径，按43章
 用`--binary`明确指定已安装工具。实际SDK库身份与perftest程序身份分别保留。
 
-### L.1 采集16条件×3次RPC control
+### L.1 已完成：16条件×3次RPC control（历史复现）
 
 L.0缺少perftest不会阻止这个已支持的RPC基线；前提是K制品仍在、环境空闲。
 本段先核对K的两端二进制hash，任一变化即停止，避免把未验收制品混进基线。
@@ -96,17 +158,19 @@ L.0缺少perftest不会阻止这个已支持的RPC基线；前提是K制品仍�
 
 ### L.2 只补打印、原语基线和后续穿刺
 
-若终端截断，只打印已保存结果，不重跑负载：
+当前1030缺口直接执行上面的L补打印。以后新打印器按完整条件块控制预算，并给出
+`next_condition`；按该编号续打原目录。例如报告下一编号是15时：
 
 ```bash
 (
   cd /home/bty/dev_fbthrift || exit
   LAB_L_ROOT=$(cat .fbthrift-lab-results/latest-urma-baseline-root.txt) || exit
-  python3 -B tools/fbthrift-lab/baseline_terminal.py "$LAB_L_ROOT/rpc" --max-bytes 102400
+  python3 -B tools/fbthrift-lab/baseline_terminal.py "$LAB_L_ROOT/rpc" --start-condition 15 --max-bytes 32768
 )
 ```
 
-若报告明确`omitted`因预算不足，可以仅把预算提高到204800再打印；不要全量cat原件。
+`--condition N`可重复以选择多个缺项，不能与`--start-condition`并用；编号来自原完整
+总体，不因选择重新编号。若单个完整条件块超预算，只增大该补打印预算，不从头打印。
 只有明确缺失/异常的条件，才用[诊断参考](20-performance-diagnostics-reference.md)展开
 对应run。K已有结果不再补全量线程/OS。现有L control会保留低频进程快照，需归因时再读取。
 
@@ -115,6 +179,13 @@ L.0确认目标选项和资源能力后，按[43.4原语表](43-urma-performance
 规范双机Core benchmark尚未交付，不能用功能例子替代其成绩。之后优先比较实际批量、
 同owner多源SG、CPU/EVB交接；只对出现差异的条件补采。同窗CPU与尾延迟必须与QPS一起看，
 不以原语半RTT或连续SGE结果替代完整RPC收益。
+
+TCP64KiB/C4/K1有约77万—82万client minor faults和较高system CPU，是后续定向候选。
+现有`tuning_plans.py --kind allocator`支持glibc默认与进程局部mmap8MiB/trim16MiB对照；
+若开展，只从L选择这一TCP条件，2策略×3次共6次，预热/业务下界102秒，不运行全量allocator矩阵。
+该开关同时作用双端，不能只据结果归因client；RSS/CPU/尾部一起比较。其后只对该条件追加
+低频minor-fault栈与mmap/munmap/madvise/brk汇总，并保存未采样control。当前补打印脚本
+不自动启动此实验，也不改全局allocator；源码候选与已实现优化见44章。
 
 <a id="k-待执行到期续跑功能与六轮对照"></a>
 ## K. 已完成：到期续跑功能与六轮对照（历史复现）

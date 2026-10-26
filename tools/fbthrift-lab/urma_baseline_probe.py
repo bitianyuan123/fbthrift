@@ -18,6 +18,8 @@ import subprocess
 import time
 
 REFERENCE_UMDK = 'adcf6e5c624a633aeff9df423c3458c822a55e28'
+READ_ONLY_FORMS = (('--help',), ('--version',),
+                   ('send_lat', '--help'), ('send_lat', '--version'))
 OPTIONS = ('dev', 'eid_idx', 'trans_mode', 'ctp', 'bond_mode', 'bond_level',
            'size', 'iters', 'duration', 'jettys', 'jfs_depth', 'jfr_depth',
            'jfc_depth', 'jfs_post_list', 'jfr_post_list', 'cq_mod', 'use_jfce',
@@ -73,8 +75,8 @@ def binary_identity(path, limit=512 * 1024 * 1024):
 
 def bounded_command(argv, timeout=5.0, limit=65536):
     """Only caller-owned help/version child group may be killed on a bound."""
-    if len(argv) != 2 or argv[1] not in ('--help', '--version'):
-        raise ValueError('only top-level --help and --version are permitted')
+    if tuple(argv[1:]) not in READ_ONLY_FORMS:
+        raise ValueError('only fixed top-level or send_lat help/version forms are permitted')
     started = time.monotonic()
     try:
         child = subprocess.Popen(argv, stdin=subprocess.DEVNULL,
@@ -128,21 +130,48 @@ def bounded_command(argv, timeout=5.0, limit=65536):
 
 def help_features(result):
     text = result.get('text', '')
-    recognized = (result.get('status') == 'complete' and result.get('returncode', 0) >= 0 and
-                  'Usage:' in text and 'send_lat' in text)
+    complete = result.get('status') == 'complete' and result.get('returncode', 0) >= 0
+    has_usage = 'Usage:' in text and 'send_lat' in text
+    has_options = re.search(r'^\s*Options:\s*$', text, re.MULTILINE) is not None
+    # Match option definitions, not echoed argv/error text containing --flag.
+    option_lines = [line.strip() for line in text.splitlines()
+                    if re.match(r'^\s*(?:-[A-Za-z0-9],\s*)?--[A-Za-z][A-Za-z0-9_-]*', line)]
+    recognized = bool(complete and has_usage and has_options and option_lines)
+    command_list = bool(has_usage and 'Command syntax:' in text and not has_options)
+    if result.get('status') != 'complete':
+        content_status = 'incomplete'
+    elif result.get('returncode', 0) < 0:
+        content_status = 'signal'
+    elif recognized:
+        content_status = 'option_help'
+    elif command_list:
+        content_status = 'command_list'
+    else:
+        content_status = 'unrecognized'
     options = {}
     selected = []
     for option in OPTIONS:
         pattern = re.compile(r'--' + re.escape(option) + r'(?![A-Za-z0-9_-])')
-        matches = [line.strip() for line in text.splitlines() if pattern.search(line)]
+        matches = [line for line in option_lines if has_options and pattern.search(line)]
         options[option] = 'advertised' if matches else ('not_advertised' if recognized else 'unknown')
         if matches:
             selected.append(matches[0][:240])
     commands = {name: ('advertised' if re.search(r'\b' + name + r'\b', text)
                        else ('not_advertised' if recognized else 'unknown')) for name in COMMANDS}
     # A captured prefix can advertise a flag, but cannot certify absent flags.
-    return {'recognized_complete_help': recognized, 'options': options, 'commands': commands,
-            'selected_option_lines': selected, 'scope': 'help advertisement, not device support'}
+    return {'recognized_complete_help': recognized, 'content_status': content_status,
+            'options': options, 'commands': commands, 'selected_option_lines': selected,
+            'scope': 'Option definitions only; command lists leave options unknown. '
+                     'Help advertisement is not device support.'}
+
+
+def command_first_fallback_allowed(result, flag):
+    """An explicit top-level command rejection permits one fixed read-only retry."""
+    if flag not in ('--help', '--version'):
+        return False
+    return (help_features(result)['content_status'] == 'command_list' and
+            re.search(r'Input command invalid with argv\[1\]:\s*' +
+                      re.escape(flag) + r'\.?(?:\s|$)', result.get('text', '')) is not None)
 
 
 def version_features(result):
@@ -159,6 +188,8 @@ def version_features(result):
         status = 'error'
     elif raw == 'The version remains undefined.':
         status = 'undefined'
+    elif help_features(result)['content_status'] == 'command_list':
+        status = 'command_list'
     else:
         match = re.fullmatch(r'perftest_version:\s*Version:\s*(A5-\S+)', raw)
         status = 'recognized' if match else 'unrecognized'
@@ -219,8 +250,10 @@ def probe(binary='urma_perftest', requested_device='', eid_index=0, timeout=5.0)
               'hostname': socket.gethostname(), 'kernel': platform.release(),
               'machine': platform.machine(), 'reference_umdk_source': REFERENCE_UMDK,
               'binary': identity,
+              'device_communication': 'not_tested',
               'device_inventory': device_inventory(requested=requested_device, eid_index=eid_index),
-              'scope': 'Read-only binary identity, top-level --help/--version, and sysfs. '
+              'scope': 'Read-only binary identity, --help/--version and fixed send_lat '
+                       'help/version fallback after explicit top-level command rejection, and sysfs. '
                        'No workload, registration, context creation, driver change, installation, SSH, '
                        'or runtime provider identity claim.'}
     if identity.get('status') != 'available' or not identity.get('executable'):
@@ -229,6 +262,26 @@ def probe(binary='urma_perftest', requested_device='', eid_index=0, timeout=5.0)
     command = identity['path']
     version = bounded_command([command, '--version'], timeout)
     help_result = bounded_command([command, '--help'], timeout)
+    attempts = []
+    for kind, original in (('version', version), ('help', help_result)):
+        flag = '--' + kind
+        if not command_first_fallback_allowed(original, flag):
+            continue
+        original_features = (version_features(original) if kind == 'version'
+                             else help_features(original))
+        attempts.append({**{key: value for key, value in original.items() if key != 'text'},
+                         **original_features, 'kind': kind,
+                         'diagnostic_excerpt': original.get('text', '')[:1024]})
+        fallback = bounded_command([command, 'send_lat', flag], timeout)
+        if kind == 'version':
+            version = fallback
+        else:
+            help_result = fallback
+    result['command_first_fallback'] = {
+        'used': bool(attempts), 'top_level_attempts': attempts,
+        'scope': 'Only fixed send_lat --help/--version; at most one retry for each. '
+                 'Reference parser exits before connection/context creation; '
+                 'target version identity remains unproven.'}
     features = help_features(help_result)
     version_content = version_features(version)
     version_text = version.pop('text', '')
@@ -236,6 +289,13 @@ def probe(binary='urma_perftest', requested_device='', eid_index=0, timeout=5.0)
     result['version'] = {**version, **version_content, 'text': version_text[:1024],
                          'omitted_characters': max(0, len(version_text) - 1024)}
     result['help'] = {**help_result, **features}
+    result['readout_summary'] = {
+        'option_help': 'available' if features['recognized_complete_help'] else 'unknown',
+        'version_identity': ('reported' if version_content['content_status'] == 'recognized'
+                             else 'unknown'),
+        'reference_source_match': 'unknown',
+        'note': 'Option help can be available while version identity is unknown. '
+                'Inventory status describes probe output completeness, not device availability.'}
     if not features['recognized_complete_help']:
         result['help']['diagnostic_excerpt'] = help_text[:1024]
     after = binary_identity(Path(command))

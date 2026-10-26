@@ -1,0 +1,40 @@
+{
+  "umdk_commit": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+  "kind": "source control-flow inspection; not a target binary or hardware execution",
+  "second_option_table_lists_help_or_version": false,
+  "conclusion": "For fixed send_lat --help/--version, current source first getopt stops at send_lat; second getopt rejects absent long option, default prints usage and returns -1. main parse failure branches to clean_cfg before network/context creation. An older command-first parser may handle those switches directly; output still must be classified.",
+  "sources": [
+    {
+      "source": "src/urma/tools/urma_perftest/perftest_parameters.c",
+      "sha256": "700707a223d3d02c25dba279cd6c85bb0ec83ca03d52204548a0332c86b76d63",
+      "excerpts": [
+        {
+          "first_line": 551,
+          "last_line": 615,
+          "text": "    }\n    if (inet_pton(AF_INET6, str_ip, ip) > 0) {\n        return 0;\n    }\n    return -EINVAL;\n}\n\nint perftest_parse_args(int argc, char *argv[], perftest_config_t *cfg)\n{\n    const int opt_args = 2;\n    int ret;\n    uint32_t offset;\n    if (argc == 1) {\n        LOG_ERROR(\"Input invalid with argc: %d.\\n\", argc);\n        usage(argv[0]);\n        return -1;\n    }\n\n    (void)memset(cfg, 0, sizeof(perftest_config_t));\n    static const struct option first_options[] = {\n        {\"help\",          no_argument, NULL, 'h'},\n        {\"version\",       no_argument, NULL, 'V'},\n        {NULL,            no_argument, NULL, '\\0'},\n    };\n    while (1) {\n        int c = getopt_long(argc, argv, \"+hV\",\n            first_options, NULL);\n        if (c == -1) {\n            break;\n        }\n        switch (c) {\n            case 'h':\n                usage(argv[0]);\n                return -1;\n            case 'V':\n                #ifdef PERFTEST_VERSION\n                (void)printf(\"perftest_version: Version: A5-%s\\n\", PERFTEST_VERSION);\n                #else\n                (void)printf(\"The version remains undefined.\\n\");\n                #endif\n                return -1;\n            default:\n                break;\n        }\n    }\n    optind = opt_args;\n    /* First parse the command */\n    cfg->cmd = parse_command(argv[1]);\n    if (cfg->cmd == PERFTEST_CMD_NUM) {\n        LOG_ERROR(\"Input command invalid with argv[1]: %s.\\n\", argv[1]);\n        command_usage(argv[0]);\n        return -1;\n    }\n\n    init_cfg(cfg);\n\n    /* clang-format off */\n    static const struct option long_options[] = {\n        {\"all\",                 optional_argument, NULL, 'a'},\n        {\"atomic_type\",         required_argument, NULL, 'A'},\n        {\"simplex_mode\",        no_argument,       NULL, 'b'},\n        {\"bidirection\",         no_argument,       NULL, 'B'},\n        {\"jfc_inline\",          no_argument,       NULL, 'c'},\n        {\"jfc_depth\",           required_argument, NULL, 'C'},\n        {\"dev\",                 required_argument, NULL, 'd'},"
+        },
+        {
+          "first_line": 705,
+          "last_line": 718,
+          "text": "#endif // #ifdef UB_AGG\n        if (c == -1) {\n            break;\n        }\n\n        switch (c) {\n            case 'a':\n                cfg->all = true;\n                if (optarg != NULL) {\n                    (void)ub_str_to_u32(optarg, &cfg->order);\n                }\n                break;\n            case 'A':\n                parse_arge_atomic_type(cfg, optarg);"
+        },
+        {
+          "first_line": 1094,
+          "last_line": 1115,
+          "text": "\n    if (cfg->pair_flag == true) {\n        cfg->jettys = cfg->pair_num;\n        LOG_ERROR(\"Warning: Multi-play multi-mode jettys must be pair_num\\n\");\n    }\n\n    if (check_cfg_range(cfg) != 0) {\n        LOG_ERROR(\"Failed to check config range.\\n\");\n        return -1;\n    }\n    if (optind < argc - 1) {\n        usage(argv[0]);\n        return -1;\n    }\n    return 0;\n}\n\nvoid destroy_cfg(perftest_config_t *cfg)\n{\n    if (cfg == NULL) {\n        return;\n    }"
+        }
+      ]
+    },
+    {
+      "source": "src/urma/tools/urma_perftest/urma_perftest.c",
+      "sha256": "5221c2c22b226eebb4832c0027f1cb548b3a1bf61729ef60b4c52599bc0d5c75",
+      "excerpts": [
+        {
+          "first_line": 159,
+          "last_line": 204,
+          "text": "int main(int argc, char *argv[])\n{\n    int ret;\n    perftest_config_t cfg = {0}; /* cfg.server_ip shoule be initialized as NULL to avoid core dump */\n    perftest_context_t ctx;\n    context_cfg_t args;\n\n    args.cfg = &cfg;\n    args.ctx = &ctx;\n    // Parse parameters and check for conflicts\n    ret = perftest_parse_args(argc, argv, &cfg);\n    if (ret != 0) {\n        goto clean_cfg;\n    }\n\n    ret = check_local_cfg(&cfg);\n    if (ret != 0) {\n        goto clean_cfg;\n    }\n\n    // Establish connection between client and server\n    ret = establish_connection(&cfg);\n    if (ret != 0) {\n        goto clean_cfg;\n    }\n\n    // Exchange configuration information and check\n    ret = check_remote_cfg(&cfg);\n    if (ret != 0) {\n        goto close_connect;\n    }\n\n    // Create resource for test\n    ret = create_ctx(&ctx, &cfg);\n    if (ret != 0) {\n        goto close_connect;\n    }\n\n    // Prepare the operation before the test. For example: print test information, create wr_ list.\n    ret = prepare_test(&ctx, &cfg, &args);\n    if (ret != 0) {\n        goto destroy_ctx;\n    }\n    // Flush print from flowbuffer to output before starting test\n    (void)fflush(stdout);\n"
+        }
+      ]
+    }
+  ]
+}

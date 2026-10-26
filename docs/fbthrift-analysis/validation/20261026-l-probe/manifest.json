@@ -1,0 +1,42 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-26",
+  "scope": "Local tests, recorded terminal output reclassification and reference-source control-flow audit; no SSH, device context, registration or load",
+  "unit_tests": 25,
+  "command": [
+    "python3",
+    "-m",
+    "unittest",
+    "discover",
+    "-s",
+    "tools/fbthrift-lab/tests",
+    "-p",
+    "test_urma_baseline_probe.py",
+    "-v"
+  ],
+  "returncode": 0,
+  "reference_umdk_commit": "adcf6e5c624a633aeff9df423c3458c822a55e28",
+  "source_sha256": {
+    "tools/fbthrift-lab/urma_baseline_probe.py": "c7462b8549f81fcd4f8da00ccda3f0c9b14b1af7055b7fc7c5268113adb54675",
+    "tools/fbthrift-lab/tests/test_urma_baseline_probe.py": "2b899b9a9815216b849f110731676bd59158ee21f2f43f24684c680fbca869fb"
+  },
+  "recorded_endpoints_reclassified": 2,
+  "target_fallback_status": "not_executed",
+  "allowed_subprocess_forms": [
+    [
+      "--help"
+    ],
+    [
+      "--version"
+    ],
+    [
+      "send_lat",
+      "--help"
+    ],
+    [
+      "send_lat",
+      "--version"
+    ]
+  ],
+  "max_help_children": 4
+}

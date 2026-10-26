@@ -6,6 +6,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import baseline_terminal as baseline
@@ -118,6 +119,179 @@ class BaselineTerminalTests(unittest.TestCase):
         self.assertNotIn('SECRET', text)
         self.assertNotIn('PRIVATE_FILE', text)
         self.assertNotIn('PRIVATE_CONTENT', text)
+
+    def assert_complete_blocks(self, rows):
+        conditions = [r for r in rows if r['event'] == 'condition']
+        for condition in conditions:
+            block = [r for r in rows if r.get('c') == condition['c']]
+            self.assertEqual([r['event'] for r in block],
+                             ['condition'] + ['run'] * condition['runs'] + ['summary'])
+        self.assertEqual(sum(c['runs'] for c in conditions), rows[-1]['printed_runs'])
+
+    def test_subset_keeps_full_order_and_only_required_references(self):
+        values = [self.sample(str(c) + '-' + str(r), payload=c + 1) for c in range(4) for r in range(3)]
+        values[-1]['effective_plan']['client']['argv'][1] = '--io_threads=2'
+        self.write(values, change_identity=values[-1]['run_id'])
+        before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        code, all_rows, _ = self.report()
+        self.assertEqual(code, 0)
+        all_conditions = [r for r in all_rows if r['event'] == 'condition']
+        selected_ids = [1, len(all_conditions) - 1]
+        code, rows, text = self.report(condition_ids=[*selected_ids, 1], max_bytes=32768)
+        self.assertEqual(code, 0)
+        selected = [r for r in rows if r['event'] == 'condition']
+        self.assertEqual(selected, [all_conditions[c] for c in selected_ids])
+        self.assertEqual({r['id'] for r in rows if r['event'] == 'identity'},
+                         {v for c in selected for v in c['identities'].values()})
+        self.assertEqual({r['id'] for r in rows if r['event'] == 'contract'},
+                         {c['contract'] for c in selected})
+        end = rows[-1]
+        self.assertEqual((end['conditions'], end['runs']), (5, 12))
+        self.assertEqual((end['selected_conditions'], end['selected_runs']),
+                         (2, sum(c['runs'] for c in selected)))
+        self.assertEqual(end['population_unprinted_runs'], 12 - end['printed_runs'])
+        self.assertEqual((end['remaining_conditions'], end['remaining_runs']), (0, 0))
+        self.assertIsNone(end['next_condition'])
+        self.assertTrue(end['complete'])
+        self.assertTrue(end['selection_complete'])
+        self.assertFalse(end['whole_population_printed'])
+        self.assertEqual(rows[0]['selection']['condition_ids'], selected_ids)
+        self.assertLess(len(text.encode()), 32768)
+        self.assert_complete_blocks(rows)
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
+
+    def test_long_identity_budget_is_atomic_and_start_condition_resumes(self):
+        values = [self.sample(str(c) + '-' + str(r), payload=c + 1) for c in range(16) for r in range(3)]
+        self.write(values)
+        # Real hosts can identify multiple long-named binaries and libraries. This
+        # synthetic fixture deliberately exceeds100KiB without changing defaults.
+        for path in self.root.glob('saved/control/*/*-host.json'):
+            host = json.loads(path.read_text())
+            host['metadata']['binaries'].update({
+                '/install/bin/' + str(i) + '-' + 'long-binary-name-' * 12:
+                    {'status': 'valid', 'sha256': 'f' * 64} for i in range(80)})
+            path.write_text(json.dumps(host))
+        before = {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()}
+        code, first, text = self.report()
+        self.assertEqual(code, 2)
+        self.assertLessEqual(len(text.encode()), 102400)
+        self.assertGreater(first[-1]['printed_conditions'], 0)
+        self.assertGreater(first[-1]['remaining_conditions'], 0)
+        self.assert_complete_blocks(first)
+        cursor = first[-1]['next_condition']
+        code, rest, _ = self.report(start_condition=cursor)
+        self.assertEqual(code, 0)
+        self.assert_complete_blocks(rest)
+        self.assertEqual(rest[-1]['selection_mode'], 'from_condition')
+        self.assertEqual(rest[-1]['selected_conditions'], 16 - cursor)
+        self.assertEqual(first[-1]['printed_runs'] + rest[-1]['printed_runs'], 48)
+        self.assertEqual([r['c'] for r in first + rest if r['event'] == 'condition'], list(range(16)))
+        self.assertFalse(rest[-1]['whole_population_printed'])
+        self.assertTrue(rest[-1]['selection_complete'])
+        self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
+
+    def test_real_1030_prefix_atomic_budget_and_unknown_tail_fixture(self):
+        log = Path(__file__).resolve().parents[3] / 'tmp_log/20261026/1030-002'
+        if not log.is_file():
+            self.skipTest('private terminal evidence is not distributed with the repository')
+        recorded = []
+        for line in log.read_text().splitlines():
+            try:
+                row = json.loads(line)
+            except ValueError:
+                continue
+            if not isinstance(row, dict):
+                continue
+            if row.get('event') == 'scope' and 'contract_flags' in row.get('columns', {}):
+                recorded = [row]
+            elif recorded and row.get('event') in ('identity', 'contract', 'condition', 'run', 'summary', 'baseline_end'):
+                recorded.append(row)
+                if row['event'] == 'baseline_end':
+                    break
+        old_end = recorded.pop()
+        self.assertEqual((old_end['conditions'], old_end['runs'], old_end['printed_runs']), (16, 48, 45))
+        self.assertEqual(recorded[-1]['event'], 'condition')
+        self.assertEqual(recorded[-1]['c'], 15)
+        self.assertGreater(sum(len(baseline.encoded_row(r).encode()) + 1 for r in recorded), 99000)
+        # The three unprinted measurements are unavailable. Add only synthetic
+        # shape/length placeholders, with no latency/CPU/transport observations.
+        # Their IDs deliberately cannot be confused with the actual missing IDs.
+        reference_run = next(r for r in recorded if r['event'] == 'run' and r['c'] == 14)
+        target_size = len(baseline.encoded_row(reference_run).encode())
+        for i in range(3):
+            row = {'event': 'run', 'c': 15, 'run_id': 'fixture-unprinted-' + str(i),
+                   'status': ['unknown'] * 4, 'windows': [], 'transport': {}, 'fixture_padding': ''}
+            row['fixture_padding'] = 'x' * max(0, target_size - len(baseline.encoded_row(row).encode()))
+            recorded.append(row)
+        recorded.append({'event': 'summary', 'c': 15, 'runs': 3, 'eligible_runs': 0,
+                         'v': [[None, None, None, 0] for _ in baseline.SUMMARY],
+                         'missing_metric_counts': [0] * len(baseline.SUMMARY)})
+        original = copy.deepcopy(recorded)
+        with mock.patch.object(baseline, 'build_rows', return_value=(recorded, [], 16, 48)):
+            code, first, text = self.report()
+            self.assertEqual(code, 2)
+            self.assertLessEqual(len(text.encode()), 102400)
+            self.assertEqual((first[-1]['printed_conditions'], first[-1]['printed_runs']), (15, 45))
+            self.assertEqual(first[-1]['next_condition'], 15)
+            self.assert_complete_blocks(first)
+            code, last, text = self.report(condition_ids=[15], max_bytes=32768)
+            self.assertEqual(code, 0)
+            self.assertLess(len(text.encode()), 16384)
+            self.assertEqual((last[-1]['selected_conditions'], last[-1]['selected_runs']), (1, 3))
+            self.assertEqual((last[-1]['conditions'], last[-1]['runs']), (16, 48))
+            self.assertFalse(last[-1]['whole_population_printed'])
+            self.assertEqual(len([r for r in last if r['event'] == 'contract']), 1)
+            self.assertEqual(len([r for r in last if r['event'] == 'identity']), 2)
+            self.assertTrue(all(r['windows'] == [] for r in last if r['event'] == 'run'))
+            self.assert_complete_blocks(last)
+        self.assertEqual(recorded, original)
+
+    def test_selected_condition_preserves_population_errors_and_failed_details(self):
+        values = [self.sample('bad', payload=1), self.sample('missing', payload=2)]
+        values[0].update(status='failed', failure_stage='profile_decode', error='saved failure')
+        self.write(values)
+        (self.root / 'saved/control/missing/client-host.json').unlink()
+        _, all_rows, _ = self.report()
+        selected = next(r['c'] for r in all_rows if r.get('run_id') == 'bad')
+        code, rows, _ = self.report(condition_ids=[selected])
+        self.assertEqual(code, 2)  # Unselected source validation must not disappear.
+        self.assertTrue(rows[-1]['selection_complete'])
+        self.assertFalse(rows[-1]['complete'])
+        self.assertGreater(rows[-1]['population_error_count'], 0)
+        bad = next(r for r in rows if r['event'] == 'run')
+        self.assertEqual(bad['failure']['original']['stage']['text'], 'profile_decode')
+        self.assertEqual(bad['failure']['original']['error']['text'], 'saved failure')
+        self.assertEqual(next(r for r in rows if r['event'] == 'summary')['eligible_runs'], 0)
+
+    def test_unknown_condition_is_explicit_not_empty_success(self):
+        self.write([self.sample()])
+        for kwargs in ({'condition_ids': [15]}, {'start_condition': 15}, {'condition_ids': [0, 15]}):
+            with self.subTest(kwargs=kwargs):
+                code, rows, _ = self.report(**kwargs)
+                self.assertEqual(code, 2)
+                self.assertFalse(rows[-1]['complete'])
+                self.assertFalse(rows[-1]['selection_complete'])
+                self.assertTrue(any('condition' in e['reason'] for e in rows[-1]['errors']))
+
+    def test_budget_never_emits_condition_without_all_runs_and_summary(self):
+        self.write([self.sample(str(i)) for i in range(3)])
+        for budget in (4096, 8192, 12000, 16384):
+            with self.subTest(budget=budget):
+                _, rows, text = self.report(max_bytes=budget)
+                self.assertLessEqual(len(text.encode()), budget)
+                self.assert_complete_blocks(rows)
+                if rows[-1]['printed_conditions'] == 0:
+                    self.assertFalse(any(r['event'] in ('identity', 'contract', 'condition', 'run', 'summary') for r in rows))
+                    self.assertEqual(rows[-1]['next_condition'], 0)
+
+    def test_rejects_partial_condition_instead_of_claiming_printed(self):
+        self.write([self.sample()])
+        rows, errors, conditions, runs = baseline.build_rows(self.root)
+        with mock.patch.object(baseline, 'build_rows', return_value=(rows[:-1], errors, conditions, runs)):
+            code, printed, _ = self.report()
+        self.assertEqual(code, 2)
+        self.assertEqual(printed[-1]['printed_conditions'], 0)
+        self.assertFalse(printed[-1]['complete'])
 
     def test_actual_threads_affinity_numa_and_environment_never_aggregate(self):
         values = [self.sample(name) for name in ('base', 'threads', 'affinity', 'numa', 'env')]
@@ -317,6 +491,16 @@ class BaselineTerminalTests(unittest.TestCase):
         p = subprocess.run([sys.executable, str(Path(baseline.__file__)), str(self.root)], capture_output=True, text=True)
         self.assertEqual(p.returncode, 0, p.stderr)
         self.assertTrue(json.loads(p.stdout.splitlines()[-1])['complete'])
+        p = subprocess.run([sys.executable, str(Path(baseline.__file__)), str(self.root),
+                            '--condition', '0', '--condition', '0', '--max-bytes', '32768'], capture_output=True, text=True)
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual(json.loads(p.stdout.splitlines()[-1])['selected_conditions'], 1)
+        for selectors in (['--condition', '-1'], ['--start-condition', '-1'],
+                          ['--condition', '0', '--start-condition', '0']):
+            p = subprocess.run([sys.executable, str(Path(baseline.__file__)), str(self.root), *selectors],
+                               capture_output=True, text=True)
+            self.assertEqual(p.returncode, 2)
+            self.assertEqual(p.stdout, '')
         p = subprocess.run([sys.executable, str(Path(baseline.__file__)), str(self.root), '--max-bytes', '1'], capture_output=True, text=True)
         self.assertEqual(p.returncode, 2)
 

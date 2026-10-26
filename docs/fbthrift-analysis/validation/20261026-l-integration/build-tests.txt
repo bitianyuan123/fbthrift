@@ -1,0 +1,9 @@
+.........................................................+ ssh -T -o BatchMode=yes -o ConnectTimeout=10 test-host '/usr/bin/python3 -c pass'
+.+ ssh -T -o BatchMode=yes -o ConnectTimeout=10 test-host '/usr/bin/python3 -c '"'"'import sys; print('"'"'"'"'"'"'"'"'{}'"'"'"'"'"'"'"'"'); print('"'"'"'"'"'"'"'"'peer unavailable'"'"'"'"'"'"'"'"',file=sys.stderr); sys.exit(7)'"'"''
+.+ ssh -T -o BatchMode=yes -o ConnectTimeout=10 test-host '/usr/bin/python3 -c '"'"'print('"'"'"'"'"'"'"'"'{"ok": true}'"'"'"'"'"'"'"'"')'"'"''
+.+ ssh -T -o BatchMode=yes -o ConnectTimeout=10 test-host '/usr/bin/python3 -c '"'"'import sys,json,hashlib; data=sys.stdin.buffer.read(); print(json.dumps({'"'"'"'"'"'"'"'"'bytes'"'"'"'"'"'"'"'"':len(data),'"'"'"'"'"'"'"'"'sha256'"'"'"'"'"'"'"'"':hashlib.sha256(data).hexdigest()}))'"'"''
+..
+----------------------------------------------------------------------
+Ran 62 tests in 14.142s
+
+OK

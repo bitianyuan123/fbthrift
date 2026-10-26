@@ -74,6 +74,7 @@ DOCS = [
     "41-rpc-evolution-on-fbthrift.md",
     "42-20261026-k-results-and-baseline.md",
     "43-urma-performance-baseline.md",
+    "44-20261026-l-baseline-results.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

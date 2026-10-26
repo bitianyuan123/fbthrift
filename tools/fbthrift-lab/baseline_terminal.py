@@ -323,35 +323,147 @@ def build_rows(root):
     return rows, errors, len(conditions), sum(seen.values())
 
 
-def print_report(workflow, max_bytes=102400, output=print):
+def encoded_row(row):
+    return json.dumps(row, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+
+
+def condition_blocks(rows):
+    """Keep stable full-population indices and reject a partial condition block."""
+    scopes, references, blocks = [], {}, {}
+    for row in rows:
+        event = row['event']
+        if event == 'scope':
+            scopes.append(row)
+        elif event in ('identity', 'contract'):
+            references[event, row['id']] = row
+        elif event in ('condition', 'run', 'summary'):
+            blocks.setdefault(row['c'], []).append(row)
+        else:
+            raise ValueError('unexpected_baseline_record')
+    for index, block in blocks.items():
+        if (block[0]['event'] != 'condition' or block[-1]['event'] != 'summary'
+                or any(row['event'] != 'run' for row in block[1:-1])
+                or len(block) - 2 != block[0]['runs'] or block[-1]['runs'] != block[0]['runs']):
+            raise ValueError('incomplete_condition_' + str(index))
+    return scopes, references, blocks
+
+
+def print_report(workflow, max_bytes=102400, output=print, *, condition_ids=None, start_condition=None):
     if type(max_bytes) is not int or not 4096 <= max_bytes <= 1048576:
         raise ValueError('max_bytes requires4096..1048576')
+    if condition_ids is not None and start_condition is not None:
+        raise ValueError('condition_ids and start_condition are mutually exclusive')
+    if condition_ids is not None:
+        condition_ids = list(condition_ids)
+        if not condition_ids or any(type(c) is not int or c < 0 for c in condition_ids):
+            raise ValueError('condition_ids requires nonnegative integers')
+        condition_ids = sorted(set(condition_ids))
+    if start_condition is not None and (type(start_condition) is not int or start_condition < 0):
+        raise ValueError('start_condition requires a nonnegative integer')
     rows, errors, conditions, runs = [], [], 0, 0
+    scopes, references, blocks = [], {}, {}
     try:
         rows, errors, conditions, runs = build_rows(Path(workflow).resolve())
+        scopes, references, blocks = condition_blocks(rows)
     except (OSError, ValueError, TypeError, KeyError, AttributeError) as exc:
         errors.append({'reason': 'workflow_read_' + type(exc).__name__})
-    used, emitted, emitted_runs, emitted_conditions = 0, 0, 0, 0
-    for row in rows:
-        text = json.dumps(row, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-        size = len(text.encode()) + 1
-        if used + size > max_bytes - 2048:
-            errors.append({'reason': 'stdout_budget_exhausted'})
-            break
-        output(text); used += size; emitted += 1
-        emitted_runs += row['event'] == 'run'
-        emitted_conditions += row['event'] == 'condition'
+    errors = list(errors)
+    population_error_count = len(errors)
+    available = sorted(blocks)
+    if condition_ids is not None:
+        unknown = sorted(set(condition_ids) - blocks.keys())
+        selected = [c for c in condition_ids if c in blocks]
+        mode = 'conditions'
+        if unknown:
+            errors.append({'reason': 'unknown_condition', 'condition_ids': unknown[:16],
+                           'count': len(unknown), 'omitted_ids': max(0, len(unknown) - 16)})
+    else:
+        selected = [c for c in available if start_condition is None or c >= start_condition]
+        mode = 'all' if start_condition is None else 'from_condition'
+        if start_condition is not None and not selected:
+            errors.append({'reason': 'start_condition_out_of_range', 'start_condition': start_condition})
+    selection_error_count = len(errors) - population_error_count
+    selected_runs = sum(blocks[c][0]['runs'] for c in selected)
+    selected_refs, identity_records = set(), Counter()
+    dependencies = {}
+    for c in selected:
+        condition = blocks[c][0]
+        needed = {('identity', key) for key in condition['identities'].values() if key is not None}
+        identity_records.update({key: condition['runs'] for key in condition['identities'].values() if key is not None})
+        if condition['contract'] is not None:
+            needed.add(('contract', condition['contract']))
+        dependencies[c] = needed
+        selected_refs.update(needed)
+    selection = {'mode': mode, 'start_condition': start_condition,
+                 'population_conditions': conditions, 'population_runs': runs,
+                 'selected_conditions': len(selected), 'selected_runs': selected_runs,
+                 'condition_ids': selected[:32], 'omitted_condition_ids': max(0, len(selected) - 32),
+                 'scope': 'Condition IDs retain full-population ordering. Plans and identity records describe the full population; identity selected_records counts selected runs. Only dependencies of printed conditions are emitted. Validation errors cover the full saved population, including unselected conditions.'}
+    header = [dict(row, selection=selection) for row in scopes]
+    total_records = len(header) + len(selected_refs) + sum(len(blocks[c]) for c in selected)
+    used, emitted, emitted_runs = 0, 0, 0
+    printed, emitted_refs = [], set()
+    reserve = 2048
+
+    def emit_batch(batch):
+        nonlocal used, emitted
+        lines = [encoded_row(row) for row in batch]
+        size = sum(len(line.encode()) + 1 for line in lines)
+        if used + size > max_bytes - reserve:
+            return False
+        for line in lines:
+            output(line)
+        used += size
+        emitted += len(lines)
+        return True
+
+    header_printed = emit_batch(header) if header else False
+    blocked_bytes = None
+    if header and not header_printed:
+        errors.append({'reason': 'stdout_budget_exhausted', 'at': 'scope'})
+    elif header_printed:
+        for c in selected:
+            needed = sorted(dependencies[c] - emitted_refs)
+            missing = [key for key in needed if key not in references]
+            if missing:
+                errors.append({'reason': 'condition_reference_missing', 'condition': c})
+                break
+            dependencies_to_print = [dict(references[key], selected_records=identity_records[key[1]])
+                                     if key[0] == 'identity' else references[key] for key in needed]
+            batch = dependencies_to_print + blocks[c]
+            if not emit_batch(batch):
+                blocked_bytes = sum(len(encoded_row(row).encode()) + 1 for row in batch)
+                errors.append({'reason': 'stdout_budget_exhausted', 'at': 'condition', 'condition': c,
+                               'block_bytes_with_unprinted_dependencies': blocked_bytes})
+                break
+            printed.append(c)
+            emitted_refs.update(needed)
+            emitted_runs += blocks[c][0]['runs']
+    remaining = selected[len(printed):]
+    selection_complete = header_printed and not remaining and not selection_error_count
+    whole_population_printed = selection_complete and len(printed) == conditions and emitted_runs == runs
     end = {'event': 'baseline_end', 'conditions': conditions, 'runs': runs,
-           'printed_conditions': emitted_conditions, 'printed_runs': emitted_runs,
-           'omitted_records': len(rows) - emitted, 'omitted_runs': runs - emitted_runs,
-           'complete': not errors and emitted == len(rows), 'errors': errors[:8], 'error_count': len(errors),
+           'selection_mode': mode, 'selected_conditions': len(selected), 'selected_runs': selected_runs,
+           'printed_conditions': len(printed), 'printed_runs': emitted_runs,
+           'remaining_conditions': len(remaining), 'remaining_runs': selected_runs - emitted_runs,
+           'next_condition': remaining[0] if remaining else None,
+           'remaining_condition_ids': remaining[:32], 'omitted_remaining_condition_ids': max(0, len(remaining) - 32),
+           'omitted_records': total_records - emitted, 'omitted_runs': selected_runs - emitted_runs,
+           'population_unprinted_conditions': conditions - len(printed), 'population_unprinted_runs': runs - emitted_runs,
+           'selection_complete': selection_complete, 'whole_population_printed': whole_population_printed,
+           'complete': not errors and selection_complete,
+           'population_error_count': population_error_count, 'errors': errors[:8], 'error_count': len(errors),
            'omitted_errors': max(0, len(errors) - 8), 'max_bytes': max_bytes, 'bytes_before_end': used,
-           'scope': 'Printing completeness only, not workload acceptance; failed/missing run evidence is preserved. Budget failure exits2; rerun same directory with larger --max-bytes, never rerun workload for printing.'}
-    encoded_end = json.dumps(end, separators=(',', ':'), ensure_ascii=False)
-    while len(encoded_end.encode()) + 1 > 2048 and end['errors']:
+           'scope': 'complete applies only to this selection and saved-evidence validation, not workload acceptance or prior printouts. omitted/remaining counts refer to this selection. Whole conditions are atomic. Resume all/from_condition with --start-condition next_condition; repeat --condition N for selected missing IDs. Read-only: never rerun workload for printing.'}
+    encoded_end = encoded_row(end)
+    while len(encoded_end.encode()) + 1 > reserve and end['errors']:
         end['errors'].pop()
         end['omitted_errors'] += 1
-        encoded_end = json.dumps(end, separators=(',', ':'), ensure_ascii=False)
+        encoded_end = encoded_row(end)
+    while len(encoded_end.encode()) + 1 > reserve and end['remaining_condition_ids']:
+        end['remaining_condition_ids'].pop()
+        end['omitted_remaining_condition_ids'] += 1
+        encoded_end = encoded_row(end)
     output(encoded_end)
     return 2 if errors else 0
 
@@ -360,10 +472,17 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('workflow', type=Path)
     parser.add_argument('--max-bytes', type=int, default=102400, help='total stdout budget, default100KiB; 4096..1048576')
+    selector = parser.add_mutually_exclusive_group()
+    selector.add_argument('--condition', type=int, action='append', help='print only this stable condition ID; repeatable')
+    selector.add_argument('--start-condition', type=int, help='print conditions at or after this stable ID')
     args = parser.parse_args()
     if not 4096 <= args.max_bytes <= 1048576:
         parser.error('--max-bytes must be4096..1048576')
-    return print_report(args.workflow, args.max_bytes)
+    if args.condition is not None and any(c < 0 for c in args.condition):
+        parser.error('--condition must be nonnegative')
+    if args.start_condition is not None and args.start_condition < 0:
+        parser.error('--start-condition must be nonnegative')
+    return print_report(args.workflow, args.max_bytes, condition_ids=args.condition, start_condition=args.start_condition)
 
 
 if __name__ == '__main__':

@@ -12,6 +12,10 @@ spec = importlib.util.spec_from_file_location('urma_baseline_probe', MODULE_PATH
 probe = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(probe)
 
+COMMAND_LIST = ('Usage: urma_perftest command [command options]\nCommand syntax:\n'
+                '  send_lat Test for send latency.\n  send_bw Test for send bandwidth.\n')
+OPTION_HELP = COMMAND_LIST + 'Options:\n  --sge_num N\n  --ctp\n  --cq_mod N\n'
+
 
 class BaselineProbeTest(unittest.TestCase):
     def setUp(self):
@@ -27,9 +31,12 @@ class BaselineProbeTest(unittest.TestCase):
         p.chmod(0o700)
         return p
 
-    def test_only_top_level_read_only_arguments(self):
+    def test_only_fixed_read_only_arguments(self):
         for args in (['urma_perftest'], ['urma_perftest', 'send_lat'],
-                     ['urma_perftest', '--help', '--dev=foo'], ['urma_admin', 'show']):
+                     ['urma_perftest', '--help', '--dev=foo'], ['urma_admin', 'show'],
+                     ['urma_perftest', 'send_bw', '--help'],
+                     ['urma_perftest', 'send_lat', '--help', '-d', 'foo'],
+                     ['urma_perftest', 'send_lat', '-h']):
             with self.subTest(args=args), self.assertRaises(ValueError):
                 probe.bounded_command(args)
 
@@ -38,7 +45,7 @@ class BaselineProbeTest(unittest.TestCase):
             'import sys\n'
             'assert len(sys.argv)==2\n'
             'if sys.argv[1]=="--help":\n'
-            ' print("Usage: urma_perftest command\\n send_lat\\n send_bw\\n --sge_num N\\n --ctp\\n --cq_mod N")\n'
+            f' print({OPTION_HELP!r})\n'
             'elif sys.argv[1]=="--version": print("The version remains undefined.")\n'
             'else: raise AssertionError("load attempted")\n'
             'sys.exit(255)\n')
@@ -72,7 +79,7 @@ class BaselineProbeTest(unittest.TestCase):
 
     def test_version_loader_error_is_not_inventory_complete(self):
         exe = self.executable('import sys\n'
-            'if sys.argv[1]=="--help": print("Usage: x send_lat --sge_num")\n'
+            f'if sys.argv[1]=="--help": print({OPTION_HELP!r})\n'
             'else: print("error while loading shared libraries: liburma.so")\n')
         result = probe.probe(str(exe))
         self.assertEqual(result['version']['content_status'], 'error')
@@ -80,7 +87,7 @@ class BaselineProbeTest(unittest.TestCase):
 
     def test_version_signal_is_not_inventory_complete(self):
         exe = self.executable('import os, signal, sys\n'
-            'if sys.argv[1]=="--help": print("Usage: x send_lat --sge_num")\n'
+            f'if sys.argv[1]=="--help": print({OPTION_HELP!r})\n'
             'else:\n'
             ' print("perftest_version: Version: A5-1.2.3", flush=True)\n'
             ' os.kill(os.getpid(), signal.SIGTERM)\n')
@@ -91,7 +98,7 @@ class BaselineProbeTest(unittest.TestCase):
 
     def test_version_unknown_is_not_inventory_complete(self):
         exe = self.executable('import sys\n'
-            'if sys.argv[1]=="--help": print("Usage: x send_lat --sge_num")\n'
+            f'if sys.argv[1]=="--help": print({OPTION_HELP!r})\n'
             'else: print("wrapper returned successfully")\n')
         result = probe.probe(str(exe))
         self.assertEqual(result['version']['content_status'], 'unrecognized')
@@ -115,17 +122,86 @@ class BaselineProbeTest(unittest.TestCase):
 
     def test_truncated_output_does_not_certify_missing_options(self):
         features = probe.help_features({'status': 'output_limit',
-                                       'text': 'Usage: x send_lat --sge_num'})
+                                       'text': COMMAND_LIST + 'Options:\n  --sge_num N'})
         self.assertFalse(features['recognized_complete_help'])
         self.assertEqual(features['options']['sge_num'], 'advertised')
         self.assertEqual(features['options']['ctp'], 'unknown')
 
     def test_option_boundaries_not_prefix_matching(self):
         features = probe.help_features({'status': 'complete',
-            'text': 'Usage: x send_lat --sge_num_extra --size_limit --port --server'})
+            'text': COMMAND_LIST + 'Options:\n --sge_num_extra N\n --size_limit N\n --port N\n --server IP'})
         self.assertEqual(features['options']['sge_num'], 'not_advertised')
         self.assertEqual(features['options']['size'], 'not_advertised')
         self.assertEqual(features['options']['port'], 'advertised')
+
+    def test_command_list_keeps_options_unknown(self):
+        text = 'Input command invalid with argv[1]: --help.\n' + COMMAND_LIST
+        features = probe.help_features({'status': 'complete', 'returncode': 255, 'text': text})
+        self.assertEqual(features['content_status'], 'command_list')
+        self.assertFalse(features['recognized_complete_help'])
+        self.assertEqual(set(features['options'].values()), {'unknown'})
+        self.assertEqual(features['commands']['send_lat'], 'advertised')
+
+    def test_error_echo_is_not_option_advertisement(self):
+        features = probe.help_features({'status': 'complete', 'returncode': 255,
+            'text': 'unknown option --dev\n' + COMMAND_LIST})
+        self.assertEqual(features['options']['dev'], 'unknown')
+        self.assertEqual(features['selected_option_lines'], [])
+
+    def test_fallback_requires_explicit_complete_command_rejection(self):
+        rejection = {'status': 'complete', 'returncode': 255,
+                     'text': 'Input command invalid with argv[1]: --help.\n' + COMMAND_LIST}
+        self.assertTrue(probe.command_first_fallback_allowed(rejection, '--help'))
+        self.assertFalse(probe.command_first_fallback_allowed(rejection, '--version'))
+        for change in ({'status': 'timeout'}, {'returncode': -15}, {'text': COMMAND_LIST},
+                       {'text': 'loader: error loading library'},
+                       {'text': 'Input command invalid with argv[1]: --helpful.\n' + COMMAND_LIST}):
+            with self.subTest(change=change):
+                self.assertFalse(probe.command_first_fallback_allowed({**rejection, **change}, '--help'))
+
+    def test_command_first_fallback_uses_only_four_fixed_forms(self):
+        calls = self.root / 'calls.jsonl'
+        exe = self.executable('import json, sys\n'
+            f'with open({str(calls)!r}, "a") as log: log.write(json.dumps(sys.argv[1:])+"\\n")\n'
+            'if len(sys.argv)==2:\n'
+            f' print("Input command invalid with argv[1]: "+sys.argv[1]+".\\n"+{COMMAND_LIST!r})\n'
+            'elif sys.argv[1:]==["send_lat", "--help"]:\n'
+            f' print({OPTION_HELP!r})\n'
+            'elif sys.argv[1:]==["send_lat", "--version"]: print("The version remains undefined.")\n'
+            'else: raise AssertionError("load attempted")\n'
+            'sys.exit(255)\n')
+        result = probe.probe(str(exe))
+        self.assertEqual(result['status'], 'inventory_complete')
+        self.assertEqual(result['help']['argv'][1:], ['send_lat', '--help'])
+        self.assertEqual(result['version']['argv'][1:], ['send_lat', '--version'])
+        self.assertEqual(result['version']['content_status'], 'undefined')
+        self.assertEqual(result['version']['reference_source_match'], 'unknown')
+        attempts = result['command_first_fallback']['top_level_attempts']
+        self.assertEqual(len(attempts), 2)
+        self.assertEqual([a['content_status'] for a in attempts], ['command_list', 'command_list'])
+        self.assertEqual([json.loads(line) for line in calls.read_text().splitlines()],
+                         [['--version'], ['--help'], ['send_lat', '--version'], ['send_lat', '--help']])
+
+    def test_fallback_help_returned_as_version_remains_incomplete(self):
+        exe = self.executable('import sys\n'
+            'if len(sys.argv)==2:\n'
+            f' print("Input command invalid with argv[1]: "+sys.argv[1]+".\\n"+{COMMAND_LIST!r})\n'
+            'else:\n'
+            f' print({OPTION_HELP!r})\n'
+            'sys.exit(255)\n')
+        result = probe.probe(str(exe))
+        self.assertEqual(result['status'], 'inventory_incomplete')
+        self.assertEqual(result['help']['content_status'], 'option_help')
+        self.assertEqual(result['version']['content_status'], 'unrecognized')
+        self.assertEqual(result['readout_summary']['option_help'], 'available')
+        self.assertEqual(result['readout_summary']['version_identity'], 'unknown')
+        self.assertEqual(result['device_communication'], 'not_tested')
+
+    def test_loader_error_does_not_trigger_fallback(self):
+        exe = self.executable('print("loader: failed to load liburma")\n')
+        result = probe.probe(str(exe))
+        self.assertEqual(result['status'], 'inventory_incomplete')
+        self.assertFalse(result['command_first_fallback']['used'])
 
     def test_output_bound_and_timeout(self):
         exe = self.executable('import sys\nsys.stdout.write("x"*100000)\nsys.stdout.flush()\n')

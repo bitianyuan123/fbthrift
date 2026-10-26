@@ -1,6 +1,27 @@
 # 当前工程与性能状态
 
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
+
+最新独立实测为[1030-002](../../tmp_log/20261026/1030-002)的L：**16条件×3次共48次RPC control完成**，
+但两次100KiB打印完全重复，都只给出45次数值，缺WRITE_IMM/64B/C64/K4三次。
+当前下一步只按[19.L补打印](19-performance-diagnostics-workflow.md#l-print-recovery)读取condition15及
+修正后的两端原语帮助，不重跑48次。详见[44章](44-20261026-l-baseline-results.md)、
+[证据](evidence/20261026-l-results.json)和[复算](validation/20261026-l-results/README.md)。
+
+L checkout为26f85d7，但运行二进制hash与K一致，运行时代码仍6dec。L沿用adaptive/timer、
+idle_max1ms默认合同，不是K的fixed10µs/shared1。12个URMA条件分组实际hugetlb；
+其中11个有完整逐次性能。2MiB WRITE/READ吞吐约TCP7.36/7.25倍，client CPU/RPC约降75%/73%；
+64B/C1 SEND吞吐2.71倍但client CPU/RPC2.94倍；64B/C64/K4默认SEND吞吐仅TCP44.9%。
+TCP64KiB/C4 client minor fault每次76.7万—82.3万，结合高system CPU是定向分配/触页候选，
+不是已证实malloc根因。无新app/PMU/record/BPF、同窗server CPU或设备利用率证据。
+
+原语工具两端均存在、hash相同；此前顶层帮助被拒绝，只返回命令列表。新工具固定尝试
+send_lat help/version兼容形式，仍保留未知版本；通信尚未测试。静态能力TX13/RX4/远端31，
+现有perftest耦合SG参数改1/2/4；CTP SEND4096约束不因max_msg65536改变。
+SDK原语18对仍未执行，Core规范双机bench仍未交付。本轮只改采集工具/分析文档，没有运行时
+或默认参数变化；未访问、更新或部署测试环境。
+
+以下K保留为独立调优验收：
 [0939-001](../../tmp_log/20261026/0939-001)是新增K实测，**31功能+6同制品control完成**，
 错误/超时/取消均0；下一EventBase轮次到期续跑已在设备路径命中。SEND64B/C64/K4、
 固定10µs，shared0→1三次中位：QPS+7.33%、平均RTT−10.16%、client CPU/RPC−10.11%，
@@ -15,10 +36,8 @@ client实际WR/post从15.997降为8.887，post/CQE+92.18%，是下一项定向�
 自愿切换仍+74.94%，runqueue等待毫秒级；不将其等同抢占或锁瓶颈。未新增app/PMU/record/BPF/OS专项，
 无法给可加的全RTT拆解或设备/内存带宽归因；`prefer_hugetlb`请求不代替实际页型。
 
-下一步[19.L](19-performance-diagnostics-workflow.md#l-baseline)冻结基线：只读两端原语能力探针，
-再以K制品完成16条件×3次RPC control、紧凑打印；SDK原语6条件×3次须先核对目标能力，
-不自动启动。详见[43章](43-urma-performance-baseline.md)。Core/adapter规范双机性能bench尚未交付。
-本轮只修改分析/采集工具与文档，没有新运行时代码或默认参数变化，不重跑K/J和全景采样。
+K之后的RPC参考表已由L完成采集；打印缺口和原语能力重查以上述L状态为准。
+SDK原语6条件×3次须先核对目标选项，不自动启动。详见[43章](43-urma-performance-baseline.md)。
 
 历史1800-019与1719-018的393个JSON相同，新增执行0；J是旧 `3ec3ca2b0f` 制品，
 [38](38-20261023-shared-timer-results.md)/[39](39-20261026-j-review-and-timer-continuation.md)保留。
@@ -71,6 +90,9 @@ decode_to_application_object_or_iobuf(); // 普通 string 仍可分配/复制
 Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当前公共 Rocket RPC 没有直接启用 Frozen2 协议；免反序列化涉及北向接口、校验和接收数据寿命，仍是独立研究方向。
 
 ## 4. 当前性能与系统认识
+
+最新全表以44章L为准，以下K/J/H是各自配置的专项对照。L只补c15即可保存完整RPC参考表；
+完整参考表仍不等于已知全部RTT组成或SDK设备极限。原语、Core/adapter、RPC三层分别建账。
 
 K同制品三重复中位：QPS113416.5→121732.8，RTT511.303→459.360µs，P99桶688.127→655.359µs；
 client CPU/RPC6.635804→5.964916µs，system2.585788→1.720393µs，user4.050016→4.256484µs。
@@ -125,9 +147,13 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-K已完成，不重新执行19.K。按19.L只读探针+当前K二进制RPC参考表48control；旧F.2仅提供保存的计划合同，不当作本轮成绩。
-使用100KiB预算的紧凑打印，原件留机；未测层/实际内存缺项保持明确。K已调优shared1/fixed10µs作为独立工作点保存，默认参考表不混合最佳参数。
+K与L负载均已完成，不重新执行19.K或19.L1。按19.L补打印，只读取c15三次并重查两端原语帮助，
+原件留机；32KiB条件输出与有限probe回传。新的完整条件块打印支持稳定编号选择和续页，
+100KiB不再视为所有48次输出必定可容纳的保证。K已调优shared1/fixed10µs作为独立工作点保存。
 SDK原语先核对目标help/能力，再做6条件18对；Core层规范bench尚未交付，不能用功能测试或Redis不同组件的结果顶替。
+
+TCP64KiB触页候选可复用已有进程局部allocator实验，限一个条件2策略×3次，之后按需补minor-fault栈和映射聚合。
+请求预建、响应reserve和免初始化扩容已实现，不重复记为待做优化；实际分配路径/allocator/基本页大小仍需证据。
 
 若仍需等待归因，仅对该条件追加owner epoll/阻塞采样并保留control判断扰动。高自愿切换不自动等于低效率，不能靠人为忙等压低计数。未知锁不凭符号名删除；无JFCE保留独立能力与退役验证前提。
 
