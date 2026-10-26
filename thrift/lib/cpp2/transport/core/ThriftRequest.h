@@ -157,6 +157,7 @@ class ThriftRequestCore : public ResponseChannelRequest {
             populateWriteEncryptionState = {});
 
     void sendQueued() override;
+    void sendSubmitted() noexcept override;
     void messageSent() override;
     void messageSendError(folly::exception_wrapper&& e) override;
     ~LogRequestSampleCallback() override;

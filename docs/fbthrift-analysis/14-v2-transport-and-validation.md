@@ -633,4 +633,55 @@ trim后的长度/偏移和最后引用释放语义不变。独立URMA SDK仍为0
 
 [本地验证](validation/20261026-r-tx-batch.json)包含65个Core场景、跨/重访word、部分末word、
 逆序CQE、回调中重借、并发借槽及进程池隔离；Release、Native和ASAN/UBSAN检查通过。
-目标机尚未运行这两项修改，不能用旧`Lease::reset`热点百分比或1750结果估算已获得的CPU收益。
+1915的`0a13aad013`已包含这两项修改，但没有分别开关的目标对照；不能用旧`Lease::reset`热点百分比
+或跨版本总CPU变化估算两项各自收益。最新结果见[53章S](53-20261026-s-spin-window-and-write-handoff.md)。
+
+## 14.16 S：活跃窗口、IO让出边界与Native描述符
+
+[1915日志](../../tmp_log/20261026/1915-012)的新control为`0a13aad013`，不能与日志开头补印的旧R app混用。
+SEND64B/C64/K4、shared timer、gather8下，活跃轮询窗口从50µs减到8µs，
+client CPU/RPC中位从3.893024降到3.308616µs（−15.01%），QPS从179177.9到179805.6（+0.35%）。
+同一修改在C1/K1使QPS从48951.8降到29667.2（−39.40%）、mean RTT从19.269升到32.632µs。
+因此按负载保留显式选择，不能把8µs改成全局默认。SG12虽降低实际WR数，multi CPU/RPC只下降约0.70%，
+每post仍有尾CQE，不能通过删除尾完成来换取计数改善。
+
+下一项[19.S IO轮次对照](19-performance-diagnostics-workflow.md#s-io-turn)固定small活跃窗口50µs、
+multi为8µs，比较`--urma_polls_per_turn=8/1`；gather8、RX yield关闭和其他条件保持。
+这里的次数是每个适配器turn调用`Core::progress`的次数，不是每次provider只取一个CQE：
+
+```cpp
+// UrmaAsyncTransport::drive的预算边界，伪代码。
+Core::ProgressBatch scope(core);
+do {
+  completed = core.progress(64); // 内部每批最多16个CQE，总上限64不变
+  decision = polling.afterPoll(monotonicNs(), completed);
+} while (decision == Continue); // 8→1使已有next-turn continuation更早运行
+// 最后release arm/drain、event模式arm后重查、关闭和FIN规则保持。
+```
+
+`maxTurnNs=25000`在一次`Core::progress`返回后检查；它不是provider调用或用户回调中的硬抢占。
+一个progress内的批量处理、回调重入或SDK调用可以跨过25µs。改变次数预算可能增加EventBase轮数和唤醒成本，
+需同时比较吞吐、RTT、client CPU/RPC、双端生命周期CPU及实际策略计数；该候选尚无目标结果。
+
+本轮[NativeProvider::postBatch/receiveBatch](../../thrift/transport/urmalab/NativeProvider.cpp)减少的是描述符重复写入：
+
+```cpp
+if (!contains(span.data, span.size) || span.size > UINT32_MAX)
+  return PostResult::Uncertain;
+sge = {.addr = address, .len = length, .tseg = registered_segment};
+// 未指定成员包含user_tseg，值初始化为零；不是先清零再重复写addr/len/tseg。
+wr = {}; // 完整保留未使用union字段和reserved flag的零值
+```
+
+本地clang19/O2反汇编确认local SGE的5次写入变为4次，指令写入字节从52到28；
+这不是设备流量、cache流量或目标CPU收益。Core::write同时仅在`resources_->pool`存在时写`txSafe=false`，
+私有arena没有该位的读取方；进程池仍依它选择归还或DMA隔离。WR顺序、最后signaled、Uncertain前缀保护、
+租约与关闭合同不变，无新注册、分配、复制或通信。两项只完成
+[本地Core/Native及sanitizer验证](validation/20261026-s-native-work.json)，SDK保持0.2.0/ABI2，目标收益待新制品实测。
+
+时延定位也更新到回复交接：当前TCP/SG8同请求样本中`process_begin→reply_ready`为1.126/1.390µs，
+`reply_ready→process_end`为106.562/95.649µs；后者含队列与IO消费，不是纯handler或独占队列等待。
+原写段43.424/70.784µs仍含WriteBatcher等待。新增`sendSubmitted`在实际batch的
+`flushWrites`入口、`socket_->writeChain`前观察该batch的采样回调，以拆分提交前/后的写段；
+FD拆分路径不补造时间点，保留missing。该字段须用新制品采集，细节见
+[流程与测量边界](26-current-flow-and-load-model.md#7-时延事件在哪里哪些数字可以一起看)。

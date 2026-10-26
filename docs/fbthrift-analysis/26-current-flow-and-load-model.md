@@ -1,10 +1,18 @@
 # 当前处理流程、线程交接与负载模型
 
-最新实测为[52章R](52-20261026-r-candidate-costs-and-reply-handoff.md)：1750日志的`e2a0fd296e`完成
+最新实测为[53章S](53-20261026-s-spin-window-and-write-handoff.md)：1915新control为`0a13aad013`。
+SEND64B/C64/K4、gather8的活跃窗口50→8µs，使client CPU/RPC中位3.893→3.309µs（−15.01%），
+吞吐约持平（179.18k→179.81k RPC/s）；C1/K1吞吐却下降39.40%，不能全局采用8µs。
+新app已把回复准备与交接分开，TCP/SG8准备1.126/1.390µs、交接106.562/95.649µs，
+写段43.424/70.784µs仍含batch等待。下一步[19.S](19-performance-diagnostics-workflow.md#s-io-turn)
+固定small50µs/multi8µs，单独比较每turn的progress调用次数8→1，配合新`sendSubmitted`观测；
+Native SGE构造与private txSafe消减只完成本地验证。
+
+R历史为[52章](52-20261026-r-candidate-costs-and-reply-handoff.md)：1750日志的`e2a0fd296e`完成
 31项标准功能、6项候选功能、18项control和2项app。64B/C64/K4下SG8吞吐中位177.66k RPC/s、
 TCP166.81k RPC/s，但client CPU/RPC为3.866µs与2.045µs，约1.89倍差距尚未关闭。
 接收后让出已实际命中，CPU/RPC约3.856µs，没有解决该成本问题。新私有TX按word归还、Lease直接移动
-和`replyReady`观测仅本地验证，不能混入这组目标结果；设计见本章3.1、5和[14.15](14-v2-transport-and-validation.md#1415-r成功tx按位图word归还与lease移动)。
+和`replyReady`观测当时仅本地验证，后续S已部署；不能混入1750目标结果，设计见本章3.1、5和[14.15](14-v2-transport-and-validation.md#1415-r成功tx按位图word归还与lease移动)。
 
 2026-10-26 Q历史：热点与时延审计见[51章Q](51-20261026-q-profile-and-candidate.md)；
 [50章P](50-20261026-p-results-and-convergence.md)已验证同链SG8在SEND64/C64/K4的收益，
@@ -229,6 +237,12 @@ Q中SDK poll/锁热点是提出候选的依据。R的同制品开关对照已证
 各轮范围重叠且client CPU/RPC基本不变，small仍接近占满一个核。不能仅凭让出计数或该吞吐中位接受CPU优化，
 逐轮和边界见[52章](52-20261026-r-candidate-costs-and-reply-handoff.md)。
 
+S的下一项只调整每个适配器turn的`Core::progress`调用上限8→1；small仍用50µs活跃窗口，multi用已测的8µs。
+每次progress最多64个CQE、每批provider poll最多16个CQE的上界不变；未触顶时仍推进到首个空poll。
+原25µs turn时间预算在progress返回后检查，不能中断正在执行的provider调用或回调。
+更早让出可能缩短Rocket回复队列等待，也可能增加EventBase开销，必须测同版吞吐/RTT/CPU与实际预算命中，
+不能仅按配置次数认定改善。完整操作见[19.S](19-performance-diagnostics-workflow.md#s-io-turn)。
+
 ## 5. 内存寿命、零拷贝与关闭
 
 ![内存归属和复用条件](diagrams/26-04-memory-lifetime.svg)
@@ -262,7 +276,9 @@ R新增修改进一步作用于**成功完成后**的私有TX归还：相邻且�
 再用一次release `fetch_or`发布掩码；换word或operation结束立即发布，回调之前全部可再次借用。
 它不等更多完成、不延迟回调，不改变进程池隔离路径。Lease移动构造改为直接移动成员，移动赋值仍释放原目标。
 具体伪代码、并发发布边界和本地验证见[14.15](14-v2-transport-and-validation.md#1415-r成功tx按位图word归还与lease移动)；
-这两项尚没有目标CPU/时延收益数据。
+S的0a13aad已包含这两项，但没有单项开关对照，不把跨版本变化归为各自收益。
+S另把Native SGE改为校验后一次完整构造，并省去private Core::write中只被进程池读取的`txSafe=false`写入。
+进程池隔离、WR完整清零与DMA安全寿命保持；这两项新改动只有[本地验证](validation/20261026-s-native-work.json)。
 
 “零拷贝”消除的是上述 staging；string 解码物化、响应 `assign`、编码写入和元数据成本仍在。复制计数为零不证明整个 RPC 零复制/分配。严格模式拒绝需 staging 的外部/shared IOBuf；非严格模式及 ReleaseIOBuf callback 路径允许 staging。[factory](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp#L219)、[Lease::reset](../../thrift/transport/urmalab/Core.cpp#L203)、[string 构造](../../thrift/benchmark/transport_lab/server.cpp#L186)
 
@@ -298,12 +314,30 @@ R新增修改进一步作用于**成功完成后**的私有TX归还：相邻且�
 | `process_begin→reply_ready`（R新增） | processor 启动 → 普通unary payload准备完成、交给IO之前 | 含解码/handler/编码/变换与抢占；仅已观察到该点的同请求子集 |
 | `reply_ready→process_end`（R新增） | 准备完成 → 原回复路径processEnd | 含直接调用或投递/队列/IO消费，不是精确队列独占等待；旧数据缺失 |
 | `write_begin→write_end` | `sendQueued` → `messageSent/messageSendError` | 含回压、分批、credit/CQE 或 READ ACK；不是纯链路延迟 |
+| `write_begin→write_submitted`（S新增） | `sendQueued` → 实际batch的`flushWrites`调用`socket_->writeChain`前 | 含WriteBatcher排队及提交前框架工作；FD拆分路径缺失 |
+| `write_submitted→write_end`（S新增） | 提交前观测 → 原完成回调 | 含transport同步工作、等待和完成派发；不是裸post→CQE或网络时间 |
 | executor `wait/run_wall` | Folly 任务排队/运行墙钟 | 任务总体，不一定每个 RPC 恰好一个任务；run_wall 可含抢占 |
 | EventBase `busy/idle` | 一次事件循环的忙/闲墙钟 | 包含多个连接、回调和 poll；不是逐 RPC latency |
 
 源码：[StageProfile](../../thrift/benchmark/transport_lab/StageProfile.h#L59)、[SchedulingProfile](../../thrift/benchmark/transport_lab/SchedulingProfile.h#L68)、[observer 汇总](../../thrift/benchmark/transport_lab/server.cpp#L240)、[ThriftRequest 写事件](../../thrift/lib/cpp2/transport/core/ThriftRequest.cpp#L178)。
 
 `window.success` 按完成入窗计 QPS；`cohort` 按 start（闭环）或 scheduled（开环）入窗，包含 drain 完成。服务端统计覆盖生命周期，10 秒 profiler 不能除以 15 秒 RPC 数。各层独立运行，P99 为桶上界；不同总体 P99 不相加，client RTT 减 server 阶段也不是网络时间。跨机 monotonic 不直接相减；逐次因果仍需同 ID 事件和时钟依据。
+
+1915新app的TCP/SG8同请求样本均值如下，来自各自同端时钟，不与开头旧R补印混算：
+
+| server局部区间 | TCP | SG8 | 归因边界 |
+|---|---:|---:|---|
+| `process_begin→reply_ready` | 1.126µs | 1.390µs | 回复准备及期间抢占 |
+| `reply_ready→process_end` | 106.562µs | 95.649µs | 回复交接、队列及IO消费 |
+| `write_begin→write_end` | 43.424µs | 70.784µs | 仍含WriteBatcher与完成回调等待 |
+
+新`sendSubmitted`由[RocketServerConnection::flushWrites](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.cpp)
+和对应refactored实现对**本次传入的**`WriteBatchContext.sendCallbacks`调用。
+不能读取`inflightWritesQueue_.front()`代替当前batch，前一个write可能尚未完成。
+`LogRequestSampleCallback`记录自身IO线程快照的`writeSubmitted`；支持的同样本必须满足
+`writeBegin <= writeSubmitted <= writeEnd`，两段逐样本之和等于原写段。
+FD batch拆成多个write而回调在最后一段，当前不观测整条消息的提交时间，明确计missing。
+1915制品没有新字段；重打印不能补齐，需用新制品app轮校验`server_local.write_split`覆盖与守恒。
 
 ## 8. 旧热点在当前流程中的位置
 

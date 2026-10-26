@@ -508,7 +508,10 @@ Status Core::write(
   for (size_t i = 0; i < n; ++i) {
     auto& part = op.parts[i];
     part.lease = std::move(parts[i]);
-    resources_->txSafe[part.lease.slot_].store(false, std::memory_order_release);
+    // Only global-pool leases consult txSafe when deciding between reuse and
+    // quarantine. Private arenas retain the whole resource closure on failure.
+    if (resources_->pool)
+      resources_->txSafe[part.lease.slot_].store(false, std::memory_order_release);
     part.id = nextId_++;
     part.posted = false;
     part.completed = false;

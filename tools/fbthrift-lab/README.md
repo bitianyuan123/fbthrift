@@ -2,14 +2,15 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-1750已完成57对新制品测试；当前按[指南R](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#r-cpu-candidates)
-构建新制品，通过同一SHA的31项标准功能，再运行`cpu-candidates`的8项字节验证和24次交错control，
-随后两臂app读取同请求replyReady拆分。既有`candidate`三臂实验已完成，保留复现。
-多连接SG8仍比TCP高89.05%的client CPU/RPC，L48归档不能代替性能验收。
-本轮比较SG8/SG12及active窗口50→8µs（min8µs固定），不自动重采record/BPF；SDK SEND64稳定性调查独立保留。
+1915已完成65对及所需打印；当前按[指南S](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#s-io-turn)
+构建新制品，通过同一SHA的31项标准功能，再运行`io-turn`的6项字节验证和18次交错control。
+small保留50µs、multi选8µs active上限，各自只比较每owner回调允许progress次数8/1，25µs预算与每progress64CQE上限不变。
+随后两臂app读取同请求writeSubmitted新拆分，两臂record定位剩余CPU差距；合计59对，不重采全景BPF。
+multi8µs比SG8降低CPU/RPC约15.01%，仍比TCP高59.46%；C1吞吐退化不全局推广。SDK SEND64稳定性调查独立保留。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
+| `convergence_workflow.py CONTROL_PLAN --phase io-turn --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；small50µs/multi8µs各自TCP/SG8-turn8/SG8-turn1；实际active/min/polls_per_turn/poll_turn_ns双端校验 | `--execute`先6项字节验证再18项交错control，默认有限双端CPU打印 |
 | `convergence_workflow.py CONTROL_PLAN --phase cpu-candidates --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；TCP/SG8/SG12/SG8-spin8us两点，每臂yield关闭；实际双端active/min字段校验 | `--execute`先8项功能再24项交错control，默认有限双端CPU打印；SGE不足直接失败 |
 | `convergence_supplement.py ROOT --app-directory APP --section app --section app-threads --section app-cpu` | 已存独立处理器/执行器/事件循环、线程与CPU；每节2页×32KiB，可按节续页 | 否；新同请求拆分仍由app业务`--print-existing`续页，不能用本工具替代 |
 | `convergence_workflow.py CONTROL_PLAN --phase candidate --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新制品31项门禁；small/multi×TCP/SG8/SG8+RX-yield六项字节校验，随后六条件×3次交错控制；SG8固定adaptive/timer/shared、10µs | 默认仅准备；`--execute`运行24对，功能先于性能；默认另打印双端紧凑CPU |

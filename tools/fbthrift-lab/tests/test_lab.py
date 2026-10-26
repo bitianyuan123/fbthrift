@@ -181,10 +181,10 @@ class AnalysisTests(unittest.TestCase):
 
     def test_active_window_requires_integer_configuration_on_both_endpoints(self):
         record = {'record_type': 'transport_summary', 'transport': 'urma',
-                  'active_spin_ns': 50000, 'min_spin_ns': 8000,
+                  'active_spin_ns': 50000, 'min_spin_ns': 8000, 'polls_per_turn': 8, 'poll_turn_ns': 25000,
                   'uncertain_posts': 0, 'protocol_errors': 0, 'write_errors': 0}
         coverage = {'record_type': 'transport_coverage', 'complete': True}
-        required = {'active_spin_ns': '50000', 'min_spin_ns': 8000}
+        required = {'active_spin_ns': '50000', 'min_spin_ns': 8000, 'polls_per_turn': 8, 'poll_turn_ns': 25000}
         check = lambda client, server, req=required: validate_urma_features(
             [client], [server, coverage], 'urma', req)['status']
         self.assertEqual(check(record, record), 'valid')

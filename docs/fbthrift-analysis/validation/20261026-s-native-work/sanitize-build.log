@@ -1,0 +1,23 @@
+[  3%] Building CXX object CMakeFiles/urmalab_native_shim.dir/tests/NativeShim.cpp.o
+[  7%] Building CXX object CMakeFiles/fbthrift_urmalab_core.dir/Core.cpp.o
+[ 11%] Building CXX object CMakeFiles/urmalab_arena_test.dir/Core.cpp.o
+[ 15%] Linking CXX shared library liburmalab_native_shim.so
+[ 15%] Built target urmalab_native_shim
+[ 19%] Linking CXX static library liburmalab_core_v2.a
+[ 26%] Built target fbthrift_urmalab_core
+[ 30%] Linking CXX executable urmalab_arena_test
+[ 34%] Linking CXX executable urmalab_core_test
+[ 38%] Building CXX object CMakeFiles/fbthrift_urmalab_native.dir/NativeProvider.cpp.o
+[ 42%] Linking CXX executable urmalab_free_slots_test
+[ 50%] Built target urmalab_core_test
+[ 57%] Built target urmalab_free_slots_test
+[ 69%] Built target urmalab_arena_test
+[ 73%] Linking CXX executable urmalab_process_pool_test
+[ 76%] Linking CXX executable urmalab_polling_test
+[ 80%] Built target urmalab_polling_test
+[ 88%] Built target urmalab_process_pool_test
+[ 92%] Linking CXX static library liburmalab_native_v2.a
+[ 92%] Built target fbthrift_urmalab_native
+[ 96%] Building CXX object CMakeFiles/urmalab_native_load_test.dir/tests/NativeLoadTest.cpp.o
+[100%] Linking CXX executable urmalab_native_load_test
+[100%] Built target urmalab_native_load_test

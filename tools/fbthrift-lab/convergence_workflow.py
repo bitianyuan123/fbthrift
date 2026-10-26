@@ -30,11 +30,11 @@ from v2_plans import set_flag
 
 HERE = Path(__file__).resolve().parent
 ARMS = ('tcp', 'timer', 'fixed', 'shared', 'busy')
-PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield', 'gather12', 'gather8-spin8us')
+PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield', 'gather12', 'gather8-spin8us', 'gather8-turn1', 'gather8-spin8us-turn1')
 POINTS = {'small': (1, 1), 'multi': (64, 4)}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-CANDIDATE_PHASES = ('candidate', 'cpu-candidates')
+CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn')
 CONTROL_PHASES = ('control', 'gather', *CANDIDATE_PHASES)
 PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
@@ -294,6 +294,29 @@ def candidate_plan(base, *, cpu_candidates=False):
     return plan, byte_verification_plan(plan)
 
 
+
+def io_turn_plan(base):
+    """Use measured per-load spin choices and vary only owner-turn poll count."""
+    plan, _ = candidate_plan(base, cpu_candidates=True)
+    cases = []
+    for case in plan['cases']:
+        selected = 'gather8' if case['convergence_point'] == 'small' else 'gather8-spin8us'
+        if case['convergence_arm'] not in ('tcp', selected):
+            continue
+        baseline = dict(case, polls_per_turn=8, poll_turn_ns=25000)
+        cases.append(baseline)
+        if case['convergence_arm'] == selected:
+            cases.append(dict(baseline, convergence_arm=selected + '-turn1', polls_per_turn=1))
+    plan['cases'] = cases
+    for role in ('server', 'client'):
+        for field in ('polls_per_turn', 'poll_turn_ns'):
+            set_flag(plan, role, 'urma_' + field, '{' + field + '}')
+    plan['urma_requirements'].update(polls_per_turn='{polls_per_turn}', poll_turn_ns='{poll_turn_ns}')
+    plan['purpose'] = ('TCP versus SG8 selected spin cap (small50us/multi8us), 8 versus1 Core progress calls per owner turn; '
+                       '64-CQE per-call bound unchanged; byte validation before3 interleaved repeats, no final acceptance')
+    return plan, byte_verification_plan(plan)
+
+
 def gather_plan(reference, arms):
     if arms is None or len(arms) != 1 or arms[0] not in ('timer', 'fixed', 'shared', 'busy'):
         raise ValueError('gather requires one explicit existing URMA policy arm')
@@ -384,7 +407,9 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
         if gate_root is None or source is None or reference is not None or point is not None or arms:
             raise ValueError('control/candidate requires source plan and functional gate, no profile selection')
         gate = functional_gate(gate_root)
-        if phase in CANDIDATE_PHASES:
+        if phase == 'io-turn':
+            plan, functional = io_turn_plan(load(source))
+        elif phase in CANDIDATE_PHASES:
             plan, functional = candidate_plan(load(source), cpu_candidates=phase == 'cpu-candidates')
         else:
             plan = control_plan(load(source))
@@ -423,7 +448,8 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
             status='not_executed', plan_relative=functional_name + '.json',
             result_relative='results/convergence-' + functional_name, process_pair_runs=len(run.matrix(functional)),
             analysis_status='not_executed', scope=({'candidate': 'explicit TCP/gather8/gather8-rx-yield',
-                    'cpu-candidates': 'explicit TCP/gather8/gather12/gather8-spin8us'}.get(phase, 'explicit gather1/8')) +
+                    'cpu-candidates': 'explicit TCP/gather8/gather12/gather8-spin8us',
+                    'io-turn': 'explicit TCP/selected SG8 spin with8/1 polls per owner turn'}.get(phase, 'explicit gather1/8')) +
                 ' byte verification on both small and multi points'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',

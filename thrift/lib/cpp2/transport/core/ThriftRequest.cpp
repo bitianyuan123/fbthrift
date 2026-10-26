@@ -189,6 +189,16 @@ void ThriftRequestCore::LogRequestSampleCallback::sendQueued() {
   }
 }
 
+void ThriftRequestCore::LogRequestSampleCallback::sendSubmitted() noexcept {
+  // This callback exists only for sampled requests. Update its private
+  // IO-thread snapshot, never the request's concurrently accessible timestamps.
+  requestLoggingContext_.timestamps.writeSubmitted =
+      std::chrono::steady_clock::now();
+  if (chainedCallback_ != nullptr) {
+    chainedCallback_->sendSubmitted();
+  }
+}
+
 void ThriftRequestCore::LogRequestSampleCallback::messageSent() {
   SCOPE_EXIT {
     delete this;

@@ -207,6 +207,14 @@ void RocketServerConnection::flushWrites(
   DestructorGuard dg(this);
   DVLOG(10) << fmt::format("write: {} B", writes->computeChainDataLength());
 
+  // Use this exact batch, not inflightWritesQueue_.front(): several transport
+  // writes may be pending. Unsampled batches normally have no send callbacks.
+  for (auto& cb : context.sendCallbacks) {
+    cb->sendSubmitted();
+    if (getDestroyPending()) {
+      return;
+    }
+  }
   inflightWritesQueue_.push_back(std::move(context));
   socket_->writeChain(this, std::move(writes));
 }
@@ -216,6 +224,9 @@ void RocketServerConnection::flushWritesWithFds(
     WriteBatchContext&& context,
     FdsAndOffsets&& fdsAndOffsets) {
   DestructorGuard dg(this);
+  // No sendSubmitted observation for FD batches: one batch is split into
+  // multiple transport writes, while its callbacks stay on the final segment.
+  // Keep this boundary missing instead of labeling that segment as the start.
   DVLOG(10) << fmt::format(
       "write: {} B + {} FD sets",
       writes->computeChainDataLength(),

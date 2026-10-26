@@ -8,23 +8,29 @@
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
-## 2026-10-26 R：当前证据与新增观测
+## 2026-10-26 S：按负载选择轮询窗口，继续拆分写段
 
-[1750结果52](../../../docs/fbthrift-analysis/52-20261026-r-candidate-costs-and-reply-handoff.md)对应
-`e2a0fd296e`制品：31项标准功能、6项候选功能、18项control及2项app均完成。
-64B/C64/K4下SG8吞吐中位177.66k RPC/s、TCP166.81k RPC/s，但client CPU/RPC约为TCP的1.89倍。
-`--urma_yield_after_rx=1`已实际命中，仍未消除CPU差距；不把它当作已接受的默认优化。
-末尾打印的record属于旧制品，只能作为有版本边界的热点参考。
+[1915结果53](../../../docs/fbthrift-analysis/53-20261026-s-spin-window-and-write-handoff.md)的新control/app为
+`0a13aad013`，日志开头还补印了旧R app，读取时必须按运行目录和制品区分。
+64B/C64/K4、SG8下，活跃窗口50→8µs使client CPU/RPC中位3.893024→3.308616µs（−15.01%），
+QPS179177.9→179805.6（+0.35%）；C1/K1则吞吐下降39.40%、mean RTT19.269→32.632µs。
+8µs不能作为全局默认。SG12已命中并减少WR，但multi CPU/RPC仅改善约0.70%，仍须保留尾CQE与DMA释放证明。
 
-本轮源码在私有TX成功完成后按64槽位图word合并归还，并直接移动构造Lease；不等满批、不改变DMA安全释放条件，
-进程池继续原归还/隔离路径。它们不是新的负载开关，也不改变RPC、post或CQE统计分母。
-实现与本地验证见[14.15](../../../docs/fbthrift-analysis/14-v2-transport-and-validation.md#1415-r成功tx按位图word归还与lease移动)。
-1750没有这些修改，目标性能收益待同制品TCP/URMA定点复测。
+新app的`replyReady`已把server局部准备与交接分开：TCP/SG8准备1.126/1.390µs、
+交接106.562/95.649µs。后者包括队列和IO消费，不能叫作纯handler时间。
+原写段43.424/70.784µs仍含WriteBatcher；下文的S新增`sendSubmitted`还需新制品采集。
 
-普通unary回复新增采样`replyReady`，下文说明如何分开回复准备与交接区间。
-它改变fbthrift内部C++时间戳结构布局，需要完整重编框架和benchmark；独立URMA Core SDK ABI未变。
-软件测试、目标功能和目标性能分别记录；本轮不因新增仪表而重跑历史全矩阵，执行范围以
-[当前采集指南](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md)为准。
+下一项[19.S](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#s-io-turn)固定
+small活跃窗口50µs、multi8µs，只比较`--urma_polls_per_turn=8/1`，gather8和RX yield关闭保持。
+这是每turn调用`Core::progress`的次数；每次progress的64 CQE上限未改，provider每批最多16个CQE。
+25µs时间预算在progress返回后检查，不能硬抢占内部provider调用或回调。
+更早让出能否缩短回复等待，须同时看实际计数、吞吐、RTT、client CPU/RPC和双端生命周期CPU。
+
+本轮Native SGE一次完整构造、private Core::write省去无读取方的`txSafe=false`写入只完成
+[本地验证](../../../docs/fbthrift-analysis/validation/20261026-s-native-work.json)，目标收益未测。
+此前私有TX成功完成按word归还与Lease直接移动已包含在0a13aad，但没有单项收益对照。
+新server时间戳和回调接口要求完整重编框架、benchmark及相关RPC消费者；独立URMA SDK仍为0.2.0/ABI2。
+软件测试、目标功能和目标性能分别记账；不因新增仪表重跑历史全矩阵。
 
 ## 2026-10-26 M历史：定点优化开关
 
@@ -388,7 +394,40 @@ process_begin_to_reply_ready + reply_ready_to_process_end
 [ServerStageProfile](ServerStageProfile.h)与[stage_evidence.py](../../../tools/fbthrift-lab/stage_evidence.py)
 分别完成有界保存和离线同样本汇总；[本地验证记录](../../../docs/fbthrift-analysis/validation/20261026-r-reply-ready.json)
 包含正常/并发原子快照、ThreadSanitizer、阶段守恒和旧字段缺失回归。
-真实TCP接线检查随根任务完整构建验证，目标URMA新阶段结果仍待采集。
+1915的0a13aad已采到目标TCP/SG8同请求拆分，数值见本页开头；不能用旧1750数据补造该字段。
+
+### S新增server实际提交前观测
+
+[RocketServerConnection::flushWrites](../../lib/cpp2/transport/rocket/server/RocketServerConnection.cpp)
+及refactored实现，在`socket_->writeChain`前遍历本次传入的`WriteBatchContext.sendCallbacks`，
+调用新增`sendSubmitted()`。它对应本次实际写批；不会从可能尚未完成的前一批
+`inflightWritesQueue_.front()`取得回调。该时间点仍在transport调用之前，不是WR post或CQE时间。
+
+```cpp
+// flushWrites，伪代码；真实实现包含DestructorGuard和回调销毁检查。
+for (auto& callback : context.sendCallbacks) callback->sendSubmitted();
+inflightWritesQueue.push_back(move(context));
+socket->writeChain(writeCallback, move(writes));
+
+// LogRequestSampleCallback只改自身IO线程快照，未采样请求不创建该采样回调。
+timestamps.writeSubmitted = steady_clock::now();
+```
+
+新增`server_stage_sample.write_submitted_ns`和`server_summary.stage_samples.write_submitted`
+覆盖计数，compact输出`server_local.write_split`。对同一有效样本检查：
+
+```text
+write_begin <= write_submitted <= write_end
+write_begin_to_write_submitted + write_submitted_to_write_end
+    = write_begin_to_write_end
+```
+
+第一段包含WriteBatcher排队和提交前框架处理；第二段含transport同步调用、等待及完成派发。
+两段均为墙钟，不能将第二段标成纯网络或DMA时间，P99也不能相加。
+FD批次会拆成多个transport write，回调跟随最后一段，当前保留该路径missing；旧记录无字段或0也计missing。
+必须另查`write_split`覆盖、顺序和守恒，原五点`complete=true`不能证明新字段完整。
+1915制品未包含这一观测，需按[19.S](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#s-io-turn)
+构建部署后采集app，不能通过重打印补齐。Native元数据优化、轮询次数候选和采样开销也不能混作同一个收益。
 
 ### 公平比较时固定什么、报告什么
 

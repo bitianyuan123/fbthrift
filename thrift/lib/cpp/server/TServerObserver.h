@@ -136,6 +136,10 @@ class TServerObserver {
    public:
     std::chrono::steady_clock::time_point processEnd;
     std::chrono::steady_clock::time_point writeBegin;
+    // Written only in the sampled IO-owned logging callback's snapshot, before
+    // a non-FD Rocket batch is handed to AsyncTransport. Not a device timestamp.
+    // Zero means unobserved; the request's CPU-owned timestamps are not updated.
+    std::chrono::steady_clock::time_point writeSubmitted;
     std::chrono::steady_clock::time_point writeEnd;
 
     folly::Optional<uint64_t> processLatencyUsec() const {

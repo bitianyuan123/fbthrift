@@ -549,6 +549,10 @@ urma_status_t urma_post_jetty_send_wr(
       *bad = wr;
     check(wr->tjetty == j->remote_jetty && wr->flag.bs.place_order == 2 &&
           wr->flag.bs.comp_order == 1);
+    auto unusedFlags = wr->flag;
+    unusedFlags.bs.place_order = unusedFlags.bs.comp_order = 0;
+    unusedFlags.bs.complete_enable = unusedFlags.bs.fence = 0;
+    check(unusedFlags.value == 0);
     if (wr->flag.bs.complete_enable)
       signals |= uint32_t{1} << count;
     if (wr->flag.bs.fence)
@@ -559,11 +563,18 @@ urma_status_t urma_post_jetty_send_wr(
       check(wr->flag.bs.fence == expectedFence);
     }
     if (wr->opcode == URMA_OPC_SEND) {
+      check(wr->send.target_hint == 0 && wr->send.imm_data == 0 && !wr->send.tseg);
+      // SEND occupies less than the largest union member. The provider's
+      // descriptor initialization must also clear this inactive tail.
+      const auto* bytes = reinterpret_cast<const unsigned char*>(&wr->rw);
+      for (size_t i = sizeof(urma_send_wr_t); i < sizeof(urma_rw_wr_t); ++i)
+        check(bytes[i] == 0);
       check(wr->send.src.num_sge <= j->jetty_cfg.jfs_cfg.max_sge);
       validateSg(wr->send.src, j->urma_ctx, false);
       stats[SHIM_LAST_SRC_COUNT] = wr->send.src.num_sge;
       stats[SHIM_LAST_DST_COUNT] = 0;
     } else if (wr->opcode == URMA_OPC_WRITE_IMM || wr->opcode == URMA_OPC_READ) {
+      check(wr->rw.target_hint == 0);
       bool read = wr->opcode == URMA_OPC_READ;
       const auto source = validateSg(wr->rw.src, j->urma_ctx, read);
       const auto dest = validateSg(wr->rw.dst, j->urma_ctx, !read);

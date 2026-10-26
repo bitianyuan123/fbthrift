@@ -47,6 +47,11 @@ class MessageChannel : virtual public folly::DelayedDestruction {
    public:
     virtual ~SendCallback() {}
     virtual void sendQueued() = 0;
+    // Optional observation: the complete non-FD Rocket write batch containing
+    // this message is about to be handed to AsyncTransport. This is not a
+    // socket/provider write-start or DMA timestamp. Other paths may omit it.
+    // Implementations must not throw or take ownership of the callback.
+    virtual void sendSubmitted() noexcept {}
     virtual void messageSent() = 0;
     virtual void messageSendError(folly::exception_wrapper&&) = 0;
   };

@@ -158,6 +158,47 @@ class ConvergenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'functional evidence missing'):
             workflow.profile_plan(output, 'app', 'multi', ['tcp', 'gather12'])
 
+    def test_io_turn_uses_measured_spin_per_load_and_only_varies_poll_count(self):
+        output = self.root/'io-turn'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'io-turn', self.gate)
+        self.assertEqual([p['process_pair_runs'] for p in index['plans']], [6, 18])
+        self.assertAlmostEqual(index['workload_seconds_lower_bound'], 310.2)
+        definitions = (Path(__file__).resolve().parents[3] / 'thrift/benchmark/transport_lab/TransportConfig.h').read_text()
+        declared = set(re.findall(r'DEFINE_\w+\(\s*(urma_\w+)\s*,', definitions))
+        for point, arm, spin in [('small', 'gather8', 50000), ('multi', 'gather8-spin8us', 8000)]:
+            cases = {c['convergence_arm']: c for c in plan['cases'] if c['convergence_point'] == point}
+            self.assertEqual(set(cases), {'tcp', arm, arm + '-turn1'})
+            left, right = cases[arm], cases[arm + '-turn1']
+            self.assertEqual({k for k in left if left[k] != right[k]}, {'convergence_arm', 'polls_per_turn'})
+            self.assertEqual(left['active_spin_ns'], spin)
+            for case in cases.values():
+                for role in ('client', 'server'):
+                    argv = argv_for(plan, role, case)
+                    self.assertIn('--urma_polls_per_turn=' + str(case['polls_per_turn']), argv)
+                    self.assertIn('--urma_poll_turn_ns=25000', argv)
+                    self.assertIn('--urma_yield_after_rx=0', argv)
+                    for arg in argv:
+                        if arg.startswith('--urma_'):
+                            self.assertIn(arg[2:].split('=')[0], declared)
+        functional = workflow.load(output/'io-turn-functional.json')
+        for case in functional['cases']:
+            self.assertIn('--verify_request=true', argv_for(functional, 'server', case))
+            self.assertIn('--verify_payload=true', argv_for(functional, 'client', case))
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output/entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output/'workflow-index.json').write_text(json.dumps(index))
+        for phase in ('app', 'perf-record'):
+            diagnostic, gate = workflow.profile_plan(output, phase, 'multi', ['tcp', 'gather8-spin8us'])
+            self.assertEqual([c['active_spin_ns'] for c in diagnostic['cases']], [50000, 8000])
+            self.assertEqual(gate['binary_requirements'], self.hashes)
+        index['plans'][0]['status'] = 'failed'
+        (output/'workflow-index.json').write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'functional evidence missing'):
+            workflow.profile_plan(output, 'app', 'multi', ['tcp', 'gather8-spin8us'])
+
     def test_gate_requires_all_suites_originals_analysis_and_same_binary(self):
         gate = workflow.functional_gate(self.gate)
         self.assertEqual(gate['runs'], 31)

@@ -825,6 +825,65 @@ void checkGatherSgeContract(const char* path, void* library) {
   CHECK(provider->retire());
   CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
 }
+void checkDescriptorInitialization(const char* path, void* library) {
+  auto reset = symbol<decltype(&urmalab_shim_reset)>(library, "urmalab_shim_reset");
+  auto stat = symbol<decltype(&urmalab_shim_stat)>(library, "urmalab_shim_stat");
+  auto sgeLimits = symbol<decltype(&urmalab_shim_sge_limits)>(library, "urmalab_shim_sge_limits");
+  auto failAfter = symbol<decltype(&urmalab_shim_fail_after)>(library, "urmalab_shim_fail_after");
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    reset();
+    sgeLimits(13, 13);
+    NativeConfig native;
+    native.library = path; native.device = "urmalab-test-only";
+    Config config{32, 32, 128, 32};
+    config.transferMode = mode;
+    if (mode == TransferMode::Send) config.sendGatherParts = 12;
+    AlignedArena arena(65536);
+    auto provider = makeNativeProvider(native);
+    CHECK(provider->prepare(arena.data(), arena.size(), config));
+    CHECK(provider->connect(provider->endpoint()));
+    WorkRequest requests[kPostBatch];
+    ReceiveRequest receives[kPostBatch];
+    // Reuse the same stack call sites with large/small lists, alternating
+    // SEND control and bulk data, all completion-flag combinations, and both
+    // minimal and maximum SEND SGE counts. The shim checks unused WR fields.
+    unsigned round = 0;
+    for (size_t count : {size_t(32), size_t(1), size_t(7), size_t(2), size_t(32), size_t(1)}) {
+      uint32_t signals = 0;
+      for (size_t i = 0; i < count; ++i) {
+        auto& request = requests[i];
+        request.id = 1000 + round * kPostBatch + i;
+        request.signaled = (i + round) % 3 == 0 || i + 1 == count;
+        if (request.signaled) signals |= uint32_t{1} << i;
+        request.kind = round % 2 == 0 || mode == TransferMode::Send ? WorkKind::Send :
+            mode == TransferMode::Read ? WorkKind::Read : WorkKind::WriteImm;
+        request.count = mode == TransferMode::Send ? ((i + round) % 2 ? 1 : 13) :
+            (request.kind == WorkKind::Read ? 1 : 2);
+        request.remoteOffset = i * 64;
+        request.immediate = uint64_t{0xa5a5} << 32 | i;
+        for (size_t j = 0; j < request.count; ++j)
+          request.spans[j] = {arena.data() + i * 256 + j * 8, 8};
+        receives[i] = {request.id, arena.data() + i * 256, 64};
+      }
+      CHECK(provider->postBatch(requests, count) == PostResult::Accepted);
+      CHECK(stat(SHIM_LAST_BATCH) == count && stat(SHIM_LAST_SIGNAL_MASK) == signals);
+      const auto receiveCount = stat(SHIM_RECEIVE_WRS);
+      CHECK(provider->receiveBatch(receives, count) == PostResult::Accepted);
+      CHECK(stat(SHIM_RECEIVE_WRS) == receiveCount + count);
+      // A failed prefix must stay uncertain; it must not contaminate the
+      // next descriptor list or trigger an implicit retry.
+      const auto calls = stat(SHIM_POST_CALLS);
+      failAfter(int32_t(count - 1));
+      CHECK(provider->postBatch(requests, count) == PostResult::Uncertain);
+      CHECK(stat(SHIM_POST_CALLS) == calls + 1);
+      failAfter(-1);
+      ++round;
+    }
+    provider->peerQuiesced();
+    CHECK(provider->retire());
+    CHECK(stat(SHIM_LIVE_OBJECTS) == 0 && stat(SHIM_VIOLATIONS) == 0);
+  }
+}
 void checkNativeAbi(const char* path) {
   void* library = dlopen(path, RTLD_NOW | RTLD_LOCAL);
   CHECK(library != nullptr);
@@ -957,6 +1016,7 @@ void checkNativeAbi(const char* path) {
   checkRegistrationAlignment(path, library);
   checkRetirementDiagnostics(path, library);
   checkGatherSgeContract(path, library);
+  checkDescriptorInitialization(path, library);
   checkProcessPoolAbi(path, library);
   dlclose(library); // Native sharedApi retains its process-scoped library ref.
   std::cout << "native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, "

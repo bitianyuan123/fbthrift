@@ -142,6 +142,21 @@ int main() {
   std::ostringstream splitOut;
   split.writeCoverage(splitOut);
   assert(splitOut.str().find("\"reply_ready\":{\"valid_samples\":2,\"missing\":1,\"invalid\":1,\"excluded_invalid_base\":1}") != std::string::npos);
+  ServerStageProfile writes(6);
+  writes.add({100, 110, 120, 130, 150}, 42, 115, 140);
+  writes.add({200, 210, 220, 230, 250}, 42, 215, 230);
+  writes.add({300, 310, 320, 330, 350}, 42, 315, 350);
+  writes.add({400, 410, 420, 430, 450}, 42, 415); // Old/FD path: missing.
+  writes.add({500, 510, 520, 530, 550}, 42, 515, 551);
+  writes.add({600, 620, 610, 630, 650}, 42, 615, 640); // Invalid base.
+  for (size_t i = 0; i != 3; ++i) {
+    const auto& value = writes.records()[i];
+    assert((value.writeSubmitted - value.times[3]) +
+        (value.times[4] - value.writeSubmitted) == value.times[4] - value.times[3]);
+  }
+  std::ostringstream writesOut;
+  writes.writeCoverage(writesOut);
+  assert(writesOut.str().find("\"write_submitted\":{\"valid_samples\":3,\"missing\":1,\"invalid\":1,\"excluded_invalid_base\":1}") != std::string::npos);
   ServerStageProfile backwards(1);
   backwards.add({100, 120, 110, 130, 150}, 42);
   assert(!backwards.records()[0].orderedComplete);

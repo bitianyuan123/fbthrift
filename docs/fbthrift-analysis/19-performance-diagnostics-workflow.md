@@ -1,14 +1,171 @@
 # TCP / URMA 性能画像：操作指南
 
-**首版性能基线未验收；当前执行R轮CPU成本和回复交接收敛。** 用户要求性能/时延/系统/瓶颈分析完成，
+**首版性能基线未验收；当前执行S轮轮询预算和发送交接对照。** 用户要求性能/时延/系统/瓶颈分析完成，
 主要问题收敛，相对TCP没有显著URMA引入瓶颈。验收见[49章](49-performance-baseline-acceptance.md)。
-L48是历史参考归档；1750已完成Q的57对新制品测试，SG8有效但CPU/RPC仍高于TCP约89%。O的SDK诊断是独立调查线，
+L48是历史参考归档；1915已完成下方R的65对，multi缩短active窗口后CPU/RPC仍高于TCP约59%。O的SDK诊断是独立调查线，
 不能代替下面的RPC控制对照、局部时延、实际提交聚集和候选优化验收。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
+<a id="s-io-turn"></a>
+## S. 当前下一步：减少一轮连续推进，分开排队和发送完成
+
+[1915分析53](53-20261026-s-spin-window-and-write-handoff.md)已确认R的65对及有限打印完成；旧app补印也完成。
+SG12在multi仅降低client CPU/RPC约0.70%，吞吐范围重叠；本轮不再扩大SGE矩阵。
+active max从50降到8µs在multi降低CPU/RPC约15.01%，C1却降低吞吐39.40%。因此small保留50µs，multi选8µs，
+分别只比较每次owner回调允许的`Core::progress(64)`调用次数8→1。每次progress内部CQE上限64、provider单次poll批量16不改；
+25µs时间预算仍在一次progress返回后检查，不是可抢占的硬截止。减少连续推进可能改善IO回复消费，也可能增加回调/唤醒，需实测。
+
+### S.1 一次构建、功能验证和三臂control
+
+资源空闲后在server1执行。复用现有Folly/依赖、SDK和构建树，增量编译RPC库、IDL生成代码与测试；
+不在线重新下载依赖，`git pull`和peer部署需要既有网络。新增回调虚函数与时间戳改变C++布局，必须重建RPC消费者。
+依赖、在线/离线准备和独立构建步骤见[构建说明](../../tools/fbthrift-build/README.md)。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_S_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本项目采集仍在执行；结束且资源空闲后更新')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_S_IDLE
+  git pull --ff-only
+  LAB_S_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-s-io-XXXXXXXX)
+  printf '%s\n' "$LAB_S_ROOT" > .fbthrift-lab-results/latest-urma-s-root.txt
+  printf 'URMA_S_ROOT=%s\n' "$LAB_S_ROOT"
+  LAB_S_SOURCE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc/plans/focus-diagnostic-control.json
+  test -f "$LAB_S_SOURCE"
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_S_ROOT/functional" >"$LAB_S_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_S_ROOT/functional"
+  else
+    tail -n 80 "$LAB_S_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/convergence_workflow.py "$LAB_S_SOURCE" \
+    --phase io-turn --gate-workflow "$LAB_S_ROOT/functional" \
+    --output "$LAB_S_ROOT/control" --execute
+)
+```
+
+负载仍是64B `serialize_cpu`、闭环异步；small=C1/K1，multi=C64/K4；client1IO、server1IO+3CPU。
+连接、在途与线程含义见[benchmark说明](../../thrift/benchmark/transport_lab/README.md)。两工作点分别三臂：
+
+| 工作点 | TCP参考 | URMA参考 | 单变量候选 |
+|---|---|---|---|
+| small | tcp | gather8：active max/min50/8µs、turn8 | gather8-turn1：仅turn1 |
+| multi | tcp | gather8-spin8us：active max/min8/8µs、turn8 | gather8-spin8us-turn1：仅turn1 |
+
+所有URMA为SEND、adaptive/timer、shared fixed10µs、SG8、yield0、callback合批0，turn时间预算25µs。
+参数`--urma_polls_per_turn`、`--urma_poll_turn_ns`及active/min均校验两端实际输出。
+31标准功能后先6次字节验证，再18次交错control，共55对。候选负载名义时间为
+`6*(0.2+0.5)+18*(2+15)=310.2秒`，另有31功能、编译、建链、排空和采集。
+`io-turn`的runner/分析阶段默认总预算7200秒、每15秒打印进度，清理最多另加30秒；编译和末尾有限打印不在该预算内。
+`possibly_active`必须确认退出后再启动下一步。业务/机制最多2页×64KiB，CPU最多2页×32KiB。
+退出2既可能是采集失败，也可能只是打印不全：仅当`capture_status=completed`且输出给出未完成页游标时按S.4续读，不能重跑负载。
+若采集失败，先读`convergence_failure`及保留日志，不按分页缺口继续执行app/record。
+
+判断按每RPC CPU、QPS、RTT/P99及实际poll/post/timer共同进行；降低计数本身不算性能验收。
+默认策略不自动改变；新Native SGE初始化及私有TX原子写优化的整体效果看同版对照，不把跨版变化归给某一条指令。
+
+### S.2 两对app：同请求拆开提交前与提交后时长
+
+S.1采集完成后执行；先固定已测multi8µs参考，和同版TCP比较。新写段与旧四段、replyReady拆分同时输出。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_S_ROOT=$(cat .fbthrift-lab-results/latest-urma-s-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase app --reference-control "$LAB_S_ROOT/control" \
+    --point multi --arm tcp --arm gather8-spin8us \
+    --output "$LAB_S_ROOT/app-multi-tcp-spin8" --execute
+  python3 -B tools/fbthrift-lab/convergence_supplement.py "$LAB_S_ROOT" \
+    --app-directory "$LAB_S_ROOT/app-multi-tcp-spin8" \
+    --section app --section app-threads --section app-cpu --thread-limit 4
+)
+```
+
+终端在`run.application_stages.server_local.write_split`打印`counts`、`coverage_check`和`partition_sum_check`；
+其覆盖校验来自原件的`stage_samples.write_submitted`，无需另打印全部原始样本。先核对覆盖，再看同一有效子集的三项：
+`write_begin_to_write_submitted`（进入WriteBatcher至调用transport前）、
+`write_submitted_to_write_end`（提交、传输进展和完成回调）、两者总和。
+`writeSubmitted`不是设备post或首字节上网时间；回调观测本身也在后半段。普通无FD Rocket路径有观测，FD拆写缺失会单独报告。
+保留replyReady的准备/IO交接拆分；不得用两个总体的均值相减，或将wall等待说成CPU执行/OS调度。
+app名义负载34秒，另有启动与采集；runner/分析phase预算7200秒，末尾打印另计。补打印每节最多2页×32KiB，线程每端最多4条。
+若app业务分页退出2，按S.4先补业务/新阶段，再运行上面的独立上下文补印；不重跑app。
+
+### S.3 两对record：定位剩余每RPC CPU差距
+
+本轮同版multi TCP与8µs候选仍需热点依据；不追加全矩阵PMU/BPF。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_S_ROOT=$(cat .fbthrift-lab-results/latest-urma-s-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase perf-record --reference-control "$LAB_S_ROOT/control" \
+    --point multi --arm tcp --arm gather8-spin8us \
+    --output "$LAB_S_ROOT/record-multi-tcp-spin8" --execute
+)
+```
+
+每端99Hz、10秒、DWARF8192；summary/no-inline解码预算60秒/端，保留原件和解码状态。
+两对业务名义34秒；实际另有采样收尾、解码和有限打印，runner/分析phase预算7200秒，末尾打印另计。
+四端点只打印Top8/线程Top4与省略数，最多2页×64KiB，后续只针对未解释的符号/栈展开。
+S.1–S.3合计59对。旧1915阶段数据属于50µs SG8，不能替代本轮8µs app；旧Q热点也不能当新制品热点。
+如果turn1在S.1出现明确收益，先保留这组既定参考；仅按需要另选turn1和新输出目录追加两臂诊断，不静默改写旧计划。
+
+### S.4 只在输出给出游标时续读
+
+下列`N`必须替换为对应输出实际游标，只执行缺页的命令。只读不启动业务、不修改原件，Ctrl-C不影响保存结果。
+
+```bash
+LAB_S_ROOT=$(cat /home/bty/dev_fbthrift/.fbthrift-lab-results/latest-urma-s-root.txt)
+# control业务：next_condition
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_S_ROOT/control" --start-condition N
+# control双端CPU：next_cpu_offset
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/system_terminal.py \
+  "$LAB_S_ROOT/control" --section cpu --offset N --max-bytes 32768
+# app业务和同请求阶段：app输出的next_condition
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_S_ROOT/app-multi-tcp-spin8" --start-condition N
+# 独立app上下文某节：supplement_section_end.next_offset；例为app节
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_supplement.py "$LAB_S_ROOT" \
+  --app-directory "$LAB_S_ROOT/app-multi-tcp-spin8" --section app --offset N --thread-limit 4
+# record热点：convergence_print_end.next_offset（或profile_end.next_offset）；业务若缺页则另用--start-condition
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_S_ROOT/record-multi-tcp-spin8" --profile-offset N
+```
+
+无需再补1915旧目录打印。最终仍须完成候选大包READ/WRITE、容量曲线和资源成本复验；本节59对是定位步骤，不是提前冻结基线。
+
 <a id="r-cpu-candidates"></a>
-## R. 当前下一步：收敛空轮询、发送成本和回复交接
+## R. 已完成：空轮询、发送成本和回复交接对照
+
+本节65对及旧app补印已由1915完整回传，结果见[53章](53-20261026-s-spin-window-and-write-handoff.md)。当前只执行上方S；以下保留历史复现。
 
 [1750结果52](52-20261026-r-candidate-costs-and-reply-handoff.md)确认Q的57对已完成，三臂业务和CPU完整。
 多连接SG8吞吐高于TCP6.51%，client CPU/RPC仍高89.05%；RX让出仅降低CPU/RPC约0.24%。

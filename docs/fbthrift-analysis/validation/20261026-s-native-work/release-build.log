@@ -1,0 +1,14 @@
+[  5%] Building CXX object CMakeFiles/fbthrift_urmalab_core.dir/Core.cpp.o
+[ 10%] Building CXX object CMakeFiles/urmalab_arena_test.dir/Core.cpp.o
+[ 15%] Linking CXX executable urmalab_arena_test
+[ 35%] Built target urmalab_arena_test
+[ 40%] Linking CXX static library libfbthrift_urmalab_core.a
+[ 50%] Built target fbthrift_urmalab_core
+[ 55%] Linking CXX executable urmalab_free_slots_test
+[ 60%] Linking CXX executable urmalab_polling_test
+[ 65%] Linking CXX executable urmalab_process_pool_test
+[ 70%] Linking CXX executable urmalab_core_test
+[ 80%] Built target urmalab_process_pool_test
+[ 85%] Built target urmalab_free_slots_test
+[ 90%] Built target urmalab_polling_test
+[100%] Built target urmalab_core_test

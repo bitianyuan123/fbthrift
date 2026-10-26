@@ -986,21 +986,25 @@ class NativeProvider final : public Provider {
         return PostResult::Uncertain;
       auto* localSge = sge + nextSge;
       nextSge += r.count;
-      wr[i] = {};
       size_t totalBytes = 0;
       for (size_t j = 0; j < r.count; ++j) {
-        localSge[j] = {};
         const auto& span = r.spans[j];
         if (!contains(span.data, span.size) || span.size > UINT32_MAX)
           return PostResult::Uncertain;
-        localSge[j].addr = reinterpret_cast<uintptr_t>(span.data);
-        localSge[j].len = uint32_t(span.size);
-        localSge[j].tseg = segment_;
+        // Construct the complete descriptor once after validation. Clearing
+        // it before the checks leaves overlapping zero/value stores in the
+        // optimized hot loop. Omitted fields, including user_tseg, stay zero.
+        localSge[j] = {.addr = reinterpret_cast<uintptr_t>(span.data),
+                       .len = uint32_t(span.size), .tseg = segment_};
         totalBytes += span.size;
       }
       if (r.kind == WorkKind::Send &&
           (totalBytes > maxMessage_ || (config_.tpType == 1 && totalBytes > 4096)))
         return PostResult::Uncertain;
+      // Keep inactive union members and reserved flag bits zero. This is
+      // deliberately a full initialization; SGE construction above avoids
+      // redundant writes without assuming those WR bytes are unobserved.
+      wr[i] = {};
       wr[i].opcode = URMA_OPC_SEND;
       wr[i].tjetty = target_;
       wr[i].user_ctx = r.id;
@@ -1012,14 +1016,12 @@ class NativeProvider final : public Provider {
       wr[i].send.src.num_sge = uint32_t(r.count);
       if (r.kind != WorkKind::Send) {
         const auto bytes = totalBytes;
-        remoteSge[i] = {};
         if (!remoteSegment_ || r.remoteOffset > peerWindowBytes_ ||
             bytes > peerWindowBytes_ - r.remoteOffset ||
             bytes > (r.kind == WorkKind::Read ? maxRead_ : maxWrite_) ||
             (r.kind == WorkKind::Read && r.count != 1)) return PostResult::Uncertain;
-        remoteSge[i].addr = remoteBase_ + peerWindowOffset_ + r.remoteOffset;
-        remoteSge[i].len = uint32_t(bytes);
-        remoteSge[i].tseg = remoteSegment_;
+        remoteSge[i] = {.addr = remoteBase_ + peerWindowOffset_ + r.remoteOffset,
+                        .len = uint32_t(bytes), .tseg = remoteSegment_};
         wr[i].opcode = r.kind == WorkKind::WriteImm ? URMA_OPC_WRITE_IMM : URMA_OPC_READ;
         wr[i].rw = {};
         wr[i].rw.src = {r.kind == WorkKind::WriteImm ? localSge : &remoteSge[i],
@@ -1046,13 +1048,11 @@ class NativeProvider final : public Provider {
     urma_jfr_wr_t wr[kPostBatch];
     urma_sge_t sge[kPostBatch];
     for (size_t i = 0; i < n; ++i) {
-      wr[i] = {};
-      sge[i] = {};
       const auto& r = requests[i];
       if (!contains(r.data, r.bytes) || r.bytes > UINT32_MAX) return PostResult::Uncertain;
-      sge[i].addr = reinterpret_cast<uintptr_t>(r.data);
-      sge[i].len = uint32_t(r.bytes);
-      sge[i].tseg = segment_;
+      sge[i] = {.addr = reinterpret_cast<uintptr_t>(r.data),
+                .len = uint32_t(r.bytes), .tseg = segment_};
+      wr[i] = {};
       wr[i].user_ctx = r.id;
       wr[i].src.sge = &sge[i];
       wr[i].src.num_sge = 1;

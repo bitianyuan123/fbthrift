@@ -8,6 +8,8 @@ CLIENT_COUNTS = ('retained_samples', 'successful_samples', 'valid_samples',
 SERVER_TIMES = ('read_end_ns', 'process_begin_ns', 'process_end_ns', 'write_begin_ns', 'write_end_ns')
 SERVER_PROCESS_SPLIT = ('process_begin_to_reply_ready', 'reply_ready_to_process_end',
                         'process_begin_to_process_end')
+SERVER_WRITE_SPLIT = ('write_begin_to_write_submitted', 'write_submitted_to_write_end',
+                      'write_begin_to_write_end')
 SERVER_STAGES = ('read_end_to_process_begin', 'process_begin_to_process_end',
                  'process_end_to_write_begin', 'write_begin_to_write_end', 'read_end_to_write_end')
 CHANNEL_STAGES = ('request_write', 'response_round_trip', 'first_response_payload_frame')
@@ -88,11 +90,14 @@ def server_summary(records):
     seen, values, invalid, duplicates = set(), [], 0, 0
     reply_values = []
     reply_counts = dict.fromkeys(('valid_samples', 'missing', 'invalid', 'excluded_invalid_base'), 0)
+    write_values = []
+    write_counts = dict.fromkeys(('valid_samples', 'missing', 'invalid', 'excluded_invalid_base'), 0)
     for record in raw:
         ident = record.get('sample_id')
         if not integer(ident) or ident == 0 or ident in seen:
             duplicates += 1
             reply_counts['excluded_invalid_base'] += 1
+            write_counts['excluded_invalid_base'] += 1
             continue
         seen.add(ident)
         times = [record.get(k) for k in SERVER_TIMES]
@@ -100,6 +105,7 @@ def server_summary(records):
                 or record.get('ordered_complete') is not True):
             invalid += 1
             reply_counts['excluded_invalid_base'] += 1
+            write_counts['excluded_invalid_base'] += 1
             continue
         values.append([times[i + 1] - times[i] for i in range(4)] + [times[-1] - times[0]])
         ready = record.get('reply_ready_ns')
@@ -110,6 +116,14 @@ def server_summary(records):
         else:
             reply_counts['valid_samples'] += 1
             reply_values.append([ready - times[1], times[2] - ready, times[2] - times[1]])
+        submitted = record.get('write_submitted_ns')
+        if 'write_submitted_ns' not in record or type(submitted) is int and submitted == 0:
+            write_counts['missing'] += 1
+        elif not integer(submitted) or not times[3] <= submitted <= times[4]:
+            write_counts['invalid'] += 1
+        else:
+            write_counts['valid_samples'] += 1
+            write_values.append([submitted - times[3], times[4] - submitted, times[4] - times[3]])
     stages = {}
     for i, name in enumerate(SERVER_STAGES):
         column = sorted(row[i] for row in values)
@@ -151,8 +165,36 @@ def server_summary(records):
             'The first two intervals partition process_begin_to_process_end for this subset. '
             'reply_ready_to_process_end includes direct/queued handoff and IO consumption, not exclusive queue wait. '
             'Wall time, not CPU; no cross-host join and do not add percentiles.'}
+    write_stages = {}
+    for i, name in enumerate(SERVER_WRITE_SPLIT):
+        column = sorted(row[i] for row in write_values)
+        write_stages[name] = {'count': len(column), 'sum_ns': sum(column) if column else None,
+            'mean_ns': sum(column) / len(column) if column else None,
+            'p99_ns': column[math.ceil(.99 * len(column)) - 1] if column else None,
+            'max_ns': column[-1] if column else None}
+    write_coverage = coverage[0].get('write_submitted') if len(coverage) == 1 else None
+    write_coverage_valid = (isinstance(write_coverage, dict)
+        and all(integer(write_coverage.get(key)) and write_coverage[key] == value
+                for key, value in write_counts.items()))
+    write_missing = not write_values and write_counts['missing'] and not write_counts['invalid']
+    write_complete = (complete and write_coverage_valid and bool(write_values)
+                      and write_counts['valid_samples'] == len(raw))
+    write_split = {'status': 'valid' if write_complete else 'missing' if complete and write_missing else 'incomplete',
+        'retained_samples': len(raw), 'counts': write_counts,
+        'coverage_check': 'valid' if write_coverage_valid else 'not_available' if write_coverage is None else 'mismatch',
+        'stages': write_stages,
+        'partition_sum_check': 'valid' if write_values and
+            sum(write_stages[key]['sum_ns'] for key in SERVER_WRITE_SPLIT[:2]) ==
+            write_stages[SERVER_WRITE_SPLIT[2]]['sum_ns'] else 'not_available',
+        'scope': 'Same retained ordered server samples with observed write_submitted_ns. '
+            'The exact non-FD Rocket batch context is observed before handoff to AsyncTransport; '
+            'ordinary and refactored Rocket flushWrites are supported, FD-split and other paths may be unobserved. '
+            'The first two intervals partition write_begin_to_write_end for this subset. '
+            'Before handoff includes WriteBatcher/IO scheduling; after handoff includes transport submission, '
+            'queueing and completion-callback scheduling, not pure device or network time. '
+            'Wall time, not CPU; no cross-host join and do not add percentiles.'}
     return {'status': 'valid' if complete else 'incomplete', 'coverage': bounded_coverage,
         'omitted_coverage_records': max(0, len(coverage) - 4), 'raw_samples': len(raw),
         'valid_ordered_samples': len(values), 'invalid_timestamps': invalid, 'duplicate_or_invalid_ids': duplicates,
-        'stages': stages, 'process_split': split,
+        'stages': stages, 'process_split': split, 'write_split': write_split,
         'scope': 'one server-local CallTimestamps sample per retained record; first four intervals partition read_end_to_write_end. Includes queue/codec/framework waiting; wall time, not CPU. local sample_id is not client request_id or processor root_id. No cross-host or independent-observer causal join.'}

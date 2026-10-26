@@ -1,0 +1,134 @@
+Start testing: Oct 26 19:26 CST
+----------------------------------------------------------
+1/7 Testing: urmalab_free_slots_test
+1/7 Test: urmalab_free_slots_test
+Command: "/root/redis_dev/.build-core-wire-sanitize/urmalab_free_slots_test"
+Directory: /root/redis_dev/.build-core-wire-sanitize
+"urmalab_free_slots_test" start time: Oct 26 19:26 CST
+Output:
+----------------------------------------------------------
+FreeSlotBitmap boundary, masked publication, reuse and mixed MPMC tests passed
+<end of output>
+Test time =   0.58 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_free_slots_test" end time: Oct 26 19:26 CST
+"urmalab_free_slots_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+2/7 Testing: urmalab_arena_test
+2/7 Test: urmalab_arena_test
+Command: "/root/redis_dev/.build-core-wire-sanitize/urmalab_arena_test"
+Directory: /root/redis_dev/.build-core-wire-sanitize
+"urmalab_arena_test" start time: Oct 26 19:26 CST
+Output:
+----------------------------------------------------------
+URMA hugetlb allocation fallback: reason=huge_mapping_exceeds_budget errno=0 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=12 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=0 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=huge_page_size_unavailable errno=2 logical_bytes=1 mapped_bytes=1 requested_huge_page_bytes=0 attempted_huge_page_bytes=0 attempted_mapped_bytes=0 actual_mode=system
+URMA hugetlb allocation fallback: reason=huge_page_size_unavailable errno=61 logical_bytes=1 mapped_bytes=1 requested_huge_page_bytes=0 attempted_huge_page_bytes=0 attempted_mapped_bytes=0 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=12 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=1 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=22 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA hugetlb allocation fallback: reason=hugetlb_mmap_failed errno=95 logical_bytes=4097 mapped_bytes=4097 requested_huge_page_bytes=2097152 attempted_huge_page_bytes=2097152 attempted_mapped_bytes=2097152 actual_mode=system
+URMA further hugetlb fallback warnings suppressed; inspect allocation summaries
+real hugetlb mapping skipped: no free default hugetlb pages
+9 deterministic arena scenarios passed; real probe separately reported
+<end of output>
+Test time =   0.06 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_arena_test" end time: Oct 26 19:26 CST
+"urmalab_arena_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+3/7 Testing: urmalab_core_test
+3/7 Test: urmalab_core_test
+Command: "/root/redis_dev/.build-core-wire-sanitize/urmalab_core_test"
+Directory: /root/redis_dev/.build-core-wire-sanitize
+"urmalab_core_test" start time: Oct 26 19:26 CST
+Output:
+----------------------------------------------------------
+{"event":"fake_callback_batch","callback_batch_writes":false,"ready_read_callbacks":8,"post_calls":8,"send_wrs":8,"signaled_wrs":8,"send_cqes":8,"callback_batched_writes":0}
+{"event":"fake_callback_batch","callback_batch_writes":true,"ready_read_callbacks":8,"post_calls":1,"send_wrs":8,"signaled_wrs":1,"send_cqes":1,"callback_batched_writes":8}
+RX index visits mode=0 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=1 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=2 slots=64/4096: 256/256 for 64 writes
+65 core scenarios passed (deterministic fake; not URMA hardware validation)
+<end of output>
+Test time =   0.52 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_core_test" end time: Oct 26 19:26 CST
+"urmalab_core_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+4/7 Testing: urmalab_process_pool_test
+4/7 Test: urmalab_process_pool_test
+Command: "/root/redis_dev/.build-core-wire-sanitize/urmalab_process_pool_test"
+Directory: /root/redis_dev/.build-core-wire-sanitize
+"urmalab_process_pool_test" start time: Oct 26 19:26 CST
+Output:
+----------------------------------------------------------
+7 process-pool scenarios passed (SEND/WRITE/READ, simulated DMA)
+<end of output>
+Test time =   0.04 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_process_pool_test" end time: Oct 26 19:26 CST
+"urmalab_process_pool_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+5/7 Testing: urmalab_polling_test
+5/7 Test: urmalab_polling_test
+Command: "/root/redis_dev/.build-core-wire-sanitize/urmalab_polling_test"
+Directory: /root/redis_dev/.build-core-wire-sanitize
+"urmalab_polling_test" start time: Oct 26 19:26 CST
+Output:
+----------------------------------------------------------
+PollingPolicyTest: 14 cases passed
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_polling_test" end time: Oct 26 19:26 CST
+"urmalab_polling_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+6/7 Testing: urmalab_native_load_test
+6/7 Test: urmalab_native_load_test
+Command: "/root/redis_dev/.build-core-wire-sanitize/urmalab_native_load_test"
+Directory: /root/redis_dev/.build-core-wire-sanitize
+"urmalab_native_load_test" start time: Oct 26 19:26 CST
+Output:
+----------------------------------------------------------
+missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback
+<end of output>
+Test time =   0.01 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_native_load_test" end time: Oct 26 19:26 CST
+"urmalab_native_load_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+7/7 Testing: urmalab_native_api_test
+7/7 Test: urmalab_native_api_test
+Command: "/root/redis_dev/.build-core-wire-sanitize/urmalab_native_load_test" "/root/redis_dev/.build-core-wire-sanitize/liburmalab_native_shim.so"
+Directory: /root/redis_dev/.build-core-wire-sanitize
+"urmalab_native_api_test" start time: Oct 26 19:26 CST
+Output:
+----------------------------------------------------------
+native retirement diagnostics: 3 modes, 12 injected blockers twice, notification/CQ progress, post-flush arrival, invalid FD, peer proof, one-event SDK batches, bounded backlog drain, other-provider progress, stage transitions and retry recovery passed
+native process-pool ABI: 3 modes, shared registration/context, window bounds, 25 reconnects/mode, bounded import cache/epoch/eviction/failure, nonblocking cache hits, async ACK during SDK eviction, async queue isolation/context broadcast passed (test-only SDK recorder)
+async consumer death: unacknowledged SDK objects quarantined; zero subsequent delete/unregister calls (intentional process-lifetime retention)
+native SDK ABI shim: SEND/WRITE_IMM/READ linked batches, selective CQE, READ fence, remote bounds, moderation, cap limits, partial-post, batched notification ACK, CQ decoding and retirement passed (injected API records; no device, DMA or network simulation)
+missing-library, missing-symbol and 3 invalid bonding policies rejected; no device, no TCP fallback
+<end of output>
+Test time =   0.08 sec
+----------------------------------------------------------
+Test Passed.
+"urmalab_native_api_test" end time: Oct 26 19:26 CST
+"urmalab_native_api_test" time elapsed: 00:00:00
+----------------------------------------------------------
+
+End testing: Oct 26 19:26 CST

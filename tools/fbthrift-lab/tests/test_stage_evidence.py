@@ -154,6 +154,85 @@ class StageEvidenceTests(unittest.TestCase):
             if modify == 'raw_missing': del bad[0]
             self.assertEqual(stages.server_summary(bad)['status'], 'incomplete', modify)
 
+    def test_write_submission_preserves_original_stages_and_legacy_is_missing(self):
+        legacy = stages.server_summary(server())
+        split = legacy['write_split']
+        self.assertEqual(split['status'], 'missing')
+        self.assertEqual(split['counts']['missing'], 1)
+        self.assertEqual(split['coverage_check'], 'not_available')
+        for value in split['stages'].values():
+            self.assertEqual(value['count'], 0)
+            for key in ('sum_ns', 'mean_ns', 'p99_ns', 'max_ns'):
+                self.assertIsNone(value[key])
+        for submitted, expected in ((160, (0, 40, 40)), (180, (20, 20, 40)), (200, (40, 0, 40))):
+            raw = server()
+            raw[0]['write_submitted_ns'] = submitted
+            raw[1]['stage_samples']['write_submitted'] = dict(
+                valid_samples=1, missing=0, invalid=0, excluded_invalid_base=0)
+            value = stages.server_summary(raw)
+            self.assertEqual(value['stages'], legacy['stages'])
+            self.assertEqual(value['process_split'], legacy['process_split'])
+            split = value['write_split']
+            self.assertEqual(split['status'], 'valid')
+            self.assertEqual(split['partition_sum_check'], 'valid')
+            self.assertEqual([split['stages'][k]['sum_ns'] for k in stages.SERVER_WRITE_SPLIT], list(expected))
+            self.assertIn('not pure device or network time', split['scope'])
+            self.assertIn('FD-split', split['scope'])
+
+    def test_write_submission_invalid_missing_and_coverage_are_not_zero_time(self):
+        for submitted in (159, 201, True, None, '180', -1):
+            raw = server()
+            raw[0]['write_submitted_ns'] = submitted
+            raw[1]['stage_samples']['write_submitted'] = dict(
+                valid_samples=0, missing=0, invalid=1, excluded_invalid_base=0)
+            value = stages.server_summary(raw)
+            self.assertEqual(value['status'], 'valid')
+            self.assertEqual(value['write_split']['status'], 'incomplete')
+            self.assertEqual(value['write_split']['counts']['invalid'], 1)
+        raw = server()
+        raw[0]['write_submitted_ns'] = 0
+        raw[1]['stage_samples']['write_submitted'] = dict(
+            valid_samples=0, missing=1, invalid=0, excluded_invalid_base=0)
+        self.assertEqual(stages.server_summary(raw)['write_split']['status'], 'missing')
+        raw[0]['write_submitted_ns'] = 180
+        raw[-1]['stage_samples']['write_submitted'].update(valid_samples=1, missing=0)
+        second = copy.deepcopy(raw[0])
+        second.update(sample_id=2, write_submitted_ns=0)
+        raw.insert(1, second)
+        raw[-1]['stage_samples'].update(sampled_calls=2, retained=2)
+        raw[-1]['stage_samples']['write_submitted']['missing'] = 1
+        split = stages.server_summary(raw)['write_split']
+        self.assertEqual(split['status'], 'incomplete')
+        self.assertEqual(split['coverage_check'], 'valid')
+        self.assertEqual(split['stages']['write_begin_to_write_end']['count'], 1)
+        raw[-1]['stage_samples']['write_submitted']['missing'] = 0
+        self.assertEqual(stages.server_summary(raw)['write_split']['coverage_check'], 'mismatch')
+        raw[-1]['stage_samples']['write_submitted']['valid_samples'] = True
+        self.assertEqual(stages.server_summary(raw)['write_split']['coverage_check'], 'mismatch')
+
+    def test_server_split_subsets_are_independent_and_invalid_base_is_excluded(self):
+        raw = server()
+        raw[0]['reply_ready_ns'] = 120
+        second = copy.deepcopy(raw[0])
+        second.update(sample_id=2, reply_ready_ns=0, write_submitted_ns=180)
+        invalid = copy.deepcopy(second)
+        invalid.update(sample_id=3, read_end_ns=1000)
+        raw[1:1] = [second, invalid]
+        raw[-1]['stage_samples'].update(sampled_calls=3, retained=3,
+            invalid_retained_timestamps=1, complete=False)
+        for key in ('reply_ready', 'write_submitted'):
+            raw[-1]['stage_samples'][key] = dict(
+                valid_samples=1, missing=1, invalid=0, excluded_invalid_base=1)
+        value = stages.server_summary(raw)
+        self.assertEqual(value['status'], 'incomplete')
+        for key in ('process_split', 'write_split'):
+            split = value[key]
+            self.assertEqual(split['status'], 'incomplete')
+            self.assertEqual(split['coverage_check'], 'valid')
+            self.assertEqual(split['counts']['excluded_invalid_base'], 1)
+            self.assertEqual(split['counts']['valid_samples'], 1)
+            self.assertEqual(split['partition_sum_check'], 'valid')
+
     def test_control_not_requested_is_distinct_from_requested_but_missing(self):
         self.assertEqual(stages.server_summary([])['status'], 'not_collected')
         self.assertEqual(stages.server_summary([{'record_type': 'server_summary',

@@ -1,0 +1,12 @@
+{
+  "fbthrift_transport_lab_client_stage_test": {
+    "returncode": 0,
+    "stdout": "",
+    "stderr": ""
+  },
+  "fbthrift_transport_lab_reply_timestamp_test": {
+    "returncode": 0,
+    "stdout": "",
+    "stderr": ""
+  }
+}

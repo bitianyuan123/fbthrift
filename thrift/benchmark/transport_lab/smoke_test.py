@@ -419,6 +419,8 @@ def main():
     assert [row["sample_id"] for row in server_samples] == list(range(1, 9))
     assert stage_coverage["reply_ready"] == {
         "valid_samples": 8, "missing": 0, "invalid": 0, "excluded_invalid_base": 0}
+    assert stage_coverage["write_submitted"] == {
+        "valid_samples": 8, "missing": 0, "invalid": 0, "excluded_invalid_base": 0}
     for row in server_samples:
         values = [row[key] for key in ("read_end_ns", "process_begin_ns", "process_end_ns",
                                      "write_begin_ns", "write_end_ns")]
@@ -428,6 +430,9 @@ def main():
         assert values[1] <= row["reply_ready_ns"] <= values[2], row
         assert ((row["reply_ready_ns"] - values[1]) +
                 (values[2] - row["reply_ready_ns"])) == values[2] - values[1]
+        assert values[3] <= row["write_submitted_ns"] <= values[4], row
+        assert ((row["write_submitted_ns"] - values[3]) +
+                (values[4] - row["write_submitted_ns"])) == values[4] - values[3]
     profile_summary = next(
         row for row in server_rows if row["record_type"] == "processor_summary"
     )

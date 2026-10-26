@@ -11,27 +11,28 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261026/1750-011",
-  "new_target_executions_this_revision": 57,
+  "latest_target_source": "../../tmp_log/20261026/1915-012",
+  "new_target_executions_this_revision": 65,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "R_e2a0fd31standard_plus6candidate_passed_latest_local_changes_target_pending",
-    "same_artifact_tcp_urma_comparison_complete": "R18interleaved_control_and2app_complete_final_scope_pending",
+    "functional_and_resource_lifetime_passed": "S0a13aad31standard_plus8candidate_passed_new_native_writeSubmitted_target_pending",
+    "same_artifact_tcp_urma_comparison_complete": "S24interleaved_control_and2app_complete_final_scope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "R_current_SG8_channel_and_four_server_stages_available_same_request_replyReady_pending",
-    "cpu_memory_scheduling_network_costs_accounted": "R18control_dual_endpoint_lifetime_CPU_complete_oldQ_hotspots_available_aligned_server_CPU_capacity_device_pending",
+    "request_and_local_stage_latency_accounted": "S_same_request_replyReady_measured_write_begin_to_end_still_contains_batcher_new_writeSubmitted_pending",
+    "cpu_memory_scheduling_network_costs_accounted": "S24control_dual_endpoint_lifetime_CPU_complete_no_new_record_PMU_BPF_aligned_server_CPU_capacity_device_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "R multi same-artifact interleaved control TCP/SG8 client CPU/RPC2.044868/3.865754us (+89.05percent); QPS+6.51percent and meanRTT-9.81percent do not close CPU cost or maxRTT regression",
-    "R small URMA both arms remain approximately0.997 client CPU cores; multi empty provider poll approximately98.66percent client/98.29percent server",
-    "RX yield hits but multi CPU/RPC median improves only0.2405percent and per-repeat directions differ; new TX batch release/SG12/spin8us candidates target pending",
-    "R SG8 server process97.862us and write69.717us; TCP104.660/41.867us; current same-request reply-ready handoff split not yet target measured; write interval includes batcher and completion scheduling",
-    "SDK SEND64 historical10.71x variance and device capacity remain unexplained; O diagnosis pending",
-    "Dual-endpoint aligned resource costs, network/device scope and saturation curves incomplete; final candidate full-workload retest pending"
+    "S multi SG8-spin8us clientCPU/RPC3.308616us remains59.46percent above same-artifactTCP2.074843us;15.01percent improvement vsSG8 does not close URMA CPU cost",
+    "S small active50to8us decreasesQPS39.40percent and increasesmeanRTT69.35percent;global8us default rejected,small50us still highCPU",
+    "S SG12 lowers WR/Part but multiCPU/RPC improves only0.70percent;tailCQE/post and predominantly empty polling remain;no unproved selective-completion removal",
+    "S same-request replyReady proves preparationTCP/SG8 1.126/1.390us and handoff106.562/95.649us;write43.424/70.784us still includesbatcher;newwriteSubmitted and io-turn candidate target pending",
+    "New Native SGE and private txSafe optimization locally validated only;no targetgain for these patches",
+    "SDK SEND64 historical10.71x variance and device capacity remain unexplained",
+    "Dual-endpoint aligned resource costs,network/device scope and saturation curves incomplete;finalcandidate full-workload retest pending"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -44,15 +45,17 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "runtime": "e2a0fd296e582baedba16d1383d77f8f50c4e332",
-    "runtime_scope": "server source identified; both binary SHAs recorded; client source checkout not printed",
-    "arm": "SEND64 multi shared fixed10us gather8 yield0",
+    "runtime": "0a13aad013f9c9b7197cc279ca1433004e345071",
+    "runtime_scope": "server source clean;bothbinarySHAs recorded;client checkout notprinted",
+    "server_sha256": "d9b9ec4e1949a3211636402523d381d1f1c480955e5cd1dcf86ef3d674deae19",
+    "client_sha256": "6083f32aee07eb9c72abcc6e2acdd30318a09bcad0de2c8f79e4202b8081d180",
+    "arm": "SEND64 multi shared fixed10us gather8 active8us min8us yield0 pollsPerTurn8",
     "role": "measured_convergence_candidate_not_final",
-    "qps": 177659.93333333332,
-    "client_cpu_ns_per_rpc": 3865.754415,
-    "scope": "3 same-artifact interleaved repeats with TCP; R local optimization not yet target validated"
+    "qps": 179805.6,
+    "client_cpu_ns_per_rpc": 3308.615756380151,
+    "scope": "3same-artifact interleaved repeats;small keepsactive50us;S app is50us,not8us;newmetadata/writeSubmitted changes targetpending"
   },
-  "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md",
+  "latest_analysis": "53-20261026-s-spin-window-and-write-handoff.md",
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
     "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
@@ -77,5 +80,50 @@
     "Q target binaries are33bb despite417ed checkout; empty-progress, clock and lease savings plus opt-in RX yield have no target performance result",
     "SDK SEND64 historical10.71x variance and device capacity remain unexplained; O diagnosis pending",
     "Dual-endpoint aligned resource costs, network/device scope and saturation curves incomplete; final candidate and workload retest pending"
-  ]
+  ],
+  "historical_before_S": {
+    "latest_target_source": "../../tmp_log/20261026/1750-011",
+    "new_target_executions_this_revision": 57,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "R_e2a0fd31standard_plus6candidate_passed_latest_local_changes_target_pending",
+      "same_artifact_tcp_urma_comparison_complete": "R18interleaved_control_and2app_complete_final_scope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "R_current_SG8_channel_and_four_server_stages_available_same_request_replyReady_pending",
+      "cpu_memory_scheduling_network_costs_accounted": "R18control_dual_endpoint_lifetime_CPU_complete_oldQ_hotspots_available_aligned_server_CPU_capacity_device_pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "R multi same-artifact interleaved control TCP/SG8 client CPU/RPC2.044868/3.865754us (+89.05percent); QPS+6.51percent and meanRTT-9.81percent do not close CPU cost or maxRTT regression",
+      "R small URMA both arms remain approximately0.997 client CPU cores; multi empty provider poll approximately98.66percent client/98.29percent server",
+      "RX yield hits but multi CPU/RPC median improves only0.2405percent and per-repeat directions differ; new TX batch release/SG12/spin8us candidates target pending",
+      "R SG8 server process97.862us and write69.717us; TCP104.660/41.867us; current same-request reply-ready handoff split not yet target measured; write interval includes batcher and completion scheduling",
+      "SDK SEND64 historical10.71x variance and device capacity remain unexplained; O diagnosis pending",
+      "Dual-endpoint aligned resource costs, network/device scope and saturation curves incomplete; final candidate full-workload retest pending"
+    ],
+    "current_candidate": {
+      "runtime": "e2a0fd296e582baedba16d1383d77f8f50c4e332",
+      "runtime_scope": "server source identified; both binary SHAs recorded; client source checkout not printed",
+      "arm": "SEND64 multi shared fixed10us gather8 yield0",
+      "role": "measured_convergence_candidate_not_final",
+      "qps": 177659.93333333332,
+      "client_cpu_ns_per_rpc": 3865.754415,
+      "scope": "3 same-artifact interleaved repeats with TCP; R local optimization not yet target validated"
+    },
+    "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
+  },
+  "validation": "validation/20261026-s-integration.json",
+  "next_validation": {
+    "guide": "19-performance-diagnostics-workflow.md#s-io-turn",
+    "standard_functional_pairs": 31,
+    "candidate_functional_pairs": 6,
+    "control_pairs": 18,
+    "total_before_diagnostics": 55,
+    "app_pairs": 2,
+    "record_pairs": 2,
+    "total_with_diagnostics": 59,
+    "comparison": "smallactive50us/multiactive8us;gather8progresscallsperturn8vs1;Core64CQEboundunchanged"
+  }
 }

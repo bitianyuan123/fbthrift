@@ -1,0 +1,16 @@
+[
+  "/usr/bin/clang++-19",
+  "-I/root/redis_dev/umdk/src/urma/lib/urma/core/include",
+  "-I/root/redis_dev/.build-fbthrift-lab/build/thrift/transport/urmalab/include",
+  "-I/root/redis_dev/fbthrift/thrift/transport/urmalab",
+  "-O2",
+  "-g1",
+  "-DNDEBUG",
+  "-fno-omit-frame-pointer",
+  "-std=gnu++20",
+  "-fPIC",
+  "-o",
+  "/tmp/fbthrift-s-native-work/NativeProvider.after.o",
+  "-c",
+  "/root/redis_dev/fbthrift/thrift/transport/urmalab/NativeProvider.cpp"
+]
