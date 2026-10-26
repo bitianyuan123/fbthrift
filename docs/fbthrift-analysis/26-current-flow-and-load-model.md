@@ -1,6 +1,6 @@
 # 当前处理流程、线程交接与负载模型
 
-2026-10-26 L更新：[44章](44-20261026-l-baseline-results.md)给出同一6dec运行时的默认adaptive/1ms参考表，48次已采完、45次数值已返回。2MiB WRITE/READ吞吐约TCP7.3倍；小包K4默认SEND仍有差距，不能混入K的fixed10µs/shared1调优组。TCP64KiB触页与system CPU需定向核对；L没有新app span或record，以下旧阶段数据不能填入L的RTT。当前只需[补一个条件及两端帮助](19-performance-diagnostics-workflow.md#l-print-recovery)，不重跑48次。
+2026-10-26 L更新：[44章](44-20261026-l-baseline-results.md)给出同一6dec运行时的默认adaptive/1ms参考表，48次已采完，1040已补齐全部数值。2MiB WRITE/READ吞吐约TCP7.3倍；小包K4默认SEND仍有差距，不能混入K的fixed10µs/shared1调优组。TCP64KiB触页与system CPU需定向核对；L没有新app span或record，以下旧阶段数据不能填入L的RTT。当前只需[重查两端帮助](19-performance-diagnostics-workflow.md#l-print-recovery)，不再打印或重跑48次。
 
 2026-10-26 K结果：[42章](42-20261026-k-results-and-baseline.md)确认新续跑31功能+6control完成，QPS+7.33%、client CPU/RPC−10.11%；client实际WR/post15.997→8.887、userCPU/RPC+5.10%，说明调度/聚集的成本取舍。K不含可加的app阶段拆解，不能把下述旧F.2数据填入459µs RTT。现固定实现，按[19.L](19-performance-diagnostics-workflow.md#l-baseline)/[43](43-urma-performance-baseline.md)建立有限分层基线；以下历史更新按当时状态阅读。
 

@@ -2,7 +2,7 @@
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
-当前L轮48次control已完成，1030终端只返回45次数值。按[性能指南L补打印](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#l-print-recovery)读取condition15及重查两端原语帮助；不重跑48次、K或全景。SDK原语负载仍未执行。
+当前L轮48次control已完成，1040已补齐全部终端数值。按[性能指南L帮助探针](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#l-print-recovery)只重查两端原语帮助，不再补condition15；不重跑48次、K或全景。SDK原语负载仍未执行。
 
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|

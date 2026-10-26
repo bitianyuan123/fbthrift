@@ -1,8 +1,8 @@
 # URMA 三层性能基线：现有工具、计量口径与最小补齐范围
 
-核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002终端，没有连接测试机或另行启动负载。
+核对日期：2026-10-26，Asia/Shanghai。fbthrift 初次源码审计 checkout `8e5285562ca0c783f877d6c125236747e014b6f7`；本机 UMDK `adcf6e5c624a633aeff9df423c3458c822a55e28`；Redis `d06076e7ac125b41bf938220af15cf0238be37af`。审计 checkout 不是目标性能制品：K轮运行时来源为`6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5`，L轮两端二进制SHA与K相同；[42章](42-20261026-k-results-and-baseline.md)与[44章L轮结果](44-20261026-l-baseline-results.md)分别保存两轮身份、配置及成绩。本次更新依据已回传的1030-002及1040-003终端；1040只是读取原件后完整打印，没有另行启动负载。
 
-**L轮48次RPC已经执行完成，当前只补打印和工具能力读取。** 终端有45次完整数值，c15（WRITE_IMM/64B/C64/K4）缺3次读数，原件仍在目标；按[19.L补打印](19-performance-diagnostics-workflow.md#l-print-recovery)恢复，不重跑48次。SDK18次原语尚未执行，Core/adapter规范双机benchmark尚未交付。三个层次回答不同问题，不把它们的平均值相减作为时延拆解。
+**L轮48次RPC执行与数值回传均已完成，当前只重查两端工具帮助。** 1030原先仅返回45次数值，c15（WRITE_IMM/64B/C64/K4）缺3次；1040已完整打印全部48次、零省略，关闭该缺口，见[完整证据](evidence/20261026-l-complete.json)。按[19.L只读探针步骤](19-performance-diagnostics-workflow.md#l-print-recovery)重查帮助，不再补打印c15或重跑48次。SDK18次原语尚未执行，Core/adapter规范双机benchmark尚未交付。三个层次回答不同问题，不把它们的平均值相减作为时延拆解。
 
 ## 1. 能直接复用什么
 
@@ -10,7 +10,7 @@
 |---|---|---|
 | SDK/device 原语 | UMDK `urma_perftest` 的 SEND/READ/WRITE latency、bandwidth；有批量、完成频率、JFCE、SGE 选项 | 本机源码不证明现场工具同版；perftest 不包含当前 Core 信用/IOBuf/Rocket；`--sge_num` 不等于 Cornflakes 对象工作负载 |
 | Core/adapter | core/native 独立 SDK、FakeProvider/NativeShim、stream_consumer 功能例子、P0离线 SG probe | 尚无本组件规范双机吞吐/RTT/CPU 对照工具；NativeLoadTest 是 shim ABI/失败路径测试，不是设备压测 |
-| RPC | TransportLab双机runner及独立诊断层；K完成31项功能和6次control；L完成16条件×3次，45次数值已回传 | c15缺3次终端读数，只需补打印；历史混制品/跨窗口数据不能合成同版基线；64 B SEND timer成绩不能外推多字段SG |
+| RPC | TransportLab双机runner及独立诊断层；K完成31项功能和6次control；L完成16条件×3次，1040已完整回传48次数值、零省略 | 历史混制品/跨窗口数据不能合成同版基线；64 B SEND timer成绩不能外推多字段SG；完整RPC结果不代替SDK或Core层测量 |
 | Redis 经验参照 | 独立 `urma-transport-bench` 与 `transport_compare.py`，固定字节 request/reply，copy/registered TX 和 copy/borrow RX | 它测 Redis 自己的 stream/provider，不能充当 fbthrift Core 的结果；两项目的协议、CQ、复制与线程合同不同 |
 
 源码定位：
@@ -65,7 +65,7 @@ L轮两端`/sys/class/ubcore/bonding_dev_0`均报告：JFS SGE13、remote SGE31�
 
 ## 4. 最小 SDK 基线：六个条件，各三次
 
-以下18次原语负载仍为待执行设计，本轮没有其运行结果。先完成[19.L补打印与只读重查](19-performance-diagnostics-workflow.md#l-print-recovery)，不与RPC原件恢复混成新的负载任务。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
+以下18次原语负载仍为待执行设计，本轮没有其运行结果。下一步先完成[19.L两端只读帮助重查](19-performance-diagnostics-workflow.md#l-print-recovery)；1040已经补齐RPC数值，不再追加c15打印或重复负载。原语首轮只回答：当前原语是否正常、小SEND的完成/发送能力、大READ/WRITE的完成/带宽能力。暂不扫描所有深度、batch、页型、JFCE/忙轮询组合。
 
 | 条件 | 消息字节 | 关键参数 | 用途 |
 |---|---:|---|---|
@@ -141,7 +141,7 @@ Redis的现成L1可复用**测试合同与runner设计**。其真实源接口`--
 
 ## 7. 一键流程与低输出合同
 
-当前只读能力探针及RPC runner/紧凑打印器已交付；L轮48次RPC执行完成，当前缺口是c15的3次终端读数和修正后的帮助查询。按[19.L恢复步骤](19-performance-diagnostics-workflow.md#l-print-recovery)只补读取与打印。SDK18次原语尚未执行，SDK负载自动编排器与Core原生benchmark尚未交付；不为这次恢复重跑48次RPC或record/BPF全景。
+当前只读能力探针及RPC runner/紧凑打印器已交付；L轮48次RPC执行完成，1040已完整打印48次数值、零省略，c15缺口关闭。当前仅按[19.L只读探针步骤](19-performance-diagnostics-workflow.md#l-print-recovery)重查两端help/version，不再要求补打印c15。SDK18次原语尚未执行，SDK负载自动编排器与Core原生benchmark尚未交付；不为这次工具兼容重查重跑48次RPC或record/BPF全景。
 
 后续完整入口的设计仍为：`inventory → 原语功能与六条件control → 已实现的Core对照 → RPC固定control → summary`。这不是要求将已经完成的L轮从头重跑；各层独立保留身份与执行状态。未实现的层输出`not_implemented`；能力不匹配输出`unsupported/unknown`；失败保存原件并停止依赖步骤，不补零。对每个实验重复记录身份与有效窗口即可，不每轮重印完整help/系统清单。
 

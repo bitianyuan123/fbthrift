@@ -1,21 +1,22 @@
 # TCP / URMA 性能画像：操作指南
 
-**2026-10-26 L已采完48次RPC control；只需补打印最后3次。** [1030分析44](44-20261026-l-baseline-results.md)区分负载完成、打印超预算和原语工具帮助位置不兼容。先执行下面“L补打印”，不重跑48次。两端SDK原语负载尚未执行，Core规范性能bench尚未交付。[K结果42](42-20261026-k-results-and-baseline.md)的fixed10µs/shared1调优点单独保留；L使用默认1ms退避上限，不能混作同批调优对照。[43章](43-urma-performance-baseline.md)定义后续分层基线，不自动追加全景record/BPF。
+**2026-10-26 L的48次RPC control与全部性能读数均已齐。** [分析44](44-20261026-l-baseline-results.md)记录1030截断及1040补齐；后者是读取原件，没有新增负载。当前只执行下面两端帮助探针，不再补打印或重跑48次。两端SDK原语负载尚未执行，Core规范性能bench尚未交付。[K结果42](42-20261026-k-results-and-baseline.md)的fixed10µs/shared1调优点单独保留；L使用默认1ms退避上限，不能混作同批调优对照。[43章](43-urma-performance-baseline.md)定义后续分层基线，不自动追加全景record/BPF。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本。更新前检查采集结束且测试资源空闲。开发分支推送不自动部署目标。[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、[计量边界](20-performance-diagnostics-reference.md)按需查阅；I及更早步骤保留为历史。
 
 <a id="l-baseline"></a>
-## L. RPC已完成：补打印与原语能力核对
+## L. RPC基线已齐：只核对原语能力
 
 <a id="l-print-recovery"></a>
-### 当前只执行：补condition15及两端帮助探针
+### 当前只执行：两端帮助探针
 
 1030-002中的`capture_status=completed`说明负载完成。`print_returncode=2`来自100KiB
-打印预算，不能据此重跑RPC。两次全表输出完全重复；只缺WRITE_IMM/64B/C64/K4三次。
+打印预算，不能据此重跑RPC。其两次全表输出完全重复；缺失的WRITE_IMM/64B/C64/K4三次
+已在[1040-003](../../tmp_log/20261026/1040-003)用204800预算补齐，48条全部返回，无须再打印。
 原语工具也已找到；此前顶层`--help/--version`只返回命令列表，不能据此判设备不可用。
 
 测试资源空闲、原runner结束后，在server1执行以下一次性脚本。它更新Python工具、读取
-原结果，并只查询工具帮助/版本和sysfs；不构建、替换运行二进制或启动原语/RPC负载。
+结果目录，并只查询工具帮助/版本和sysfs；不构建、替换运行二进制或启动原语/RPC负载。
 
 ```bash
 (
@@ -37,10 +38,6 @@ PY_L_RECOVERY_IDLE
   LAB_L_REVIEW=$(mktemp -d "$LAB_L_ROOT/readout-XXXXXXXX")
   printf 'BASELINE_READOUT_ROOT=%s\n' "$LAB_L_REVIEW"
   git rev-parse HEAD
-  LAB_L_PRINT_RC=0
-  python3 -B tools/fbthrift-lab/baseline_terminal.py "$LAB_L_ROOT/rpc" \
-    --condition 15 --max-bytes 32768 >"$LAB_L_REVIEW/condition15.jsonl" || LAB_L_PRINT_RC=$?
-  cat "$LAB_L_REVIEW/condition15.jsonl"
   LAB_SERVER_PROBE_RC=0
   python3 -B tools/fbthrift-lab/urma_baseline_probe.py --device bonding_dev_0 --eid-index 0 \
     >"$LAB_L_REVIEW/server-probe.json" || LAB_SERVER_PROBE_RC=$?
@@ -50,22 +47,20 @@ PY_L_RECOVERY_IDLE
     'cd /home/bty/dev_fbthrift && python3 -B tools/fbthrift-lab/urma_baseline_probe.py --device bonding_dev_0 --eid-index 0' \
     >"$LAB_L_REVIEW/client-probe.json" || LAB_CLIENT_PROBE_RC=$?
   cat "$LAB_L_REVIEW/client-probe.json"
-  printf 'BASELINE_READOUT_EXIT print=%s server_probe=%s client_probe=%s\n' \
-    "$LAB_L_PRINT_RC" "$LAB_SERVER_PROBE_RC" "$LAB_CLIENT_PROBE_RC"
-  if [ "$LAB_L_PRINT_RC" -ne 0 ] || [ "$LAB_SERVER_PROBE_RC" -ne 0 ] || [ "$LAB_CLIENT_PROBE_RC" -ne 0 ]; then exit 2; fi
+  printf 'BASELINE_READOUT_EXIT server_probe=%s client_probe=%s\n' \
+    "$LAB_SERVER_PROBE_RC" "$LAB_CLIENT_PROBE_RC"
+  if [ "$LAB_SERVER_PROBE_RC" -ne 0 ] || [ "$LAB_CLIENT_PROBE_RC" -ne 0 ]; then exit 2; fi
 )
 ```
 
-**寿命与输出：** 前台执行一次，不循环、不自动重试。补打印预算32KiB；每端最多4个
+**寿命与输出：** 前台执行一次，不循环、不自动重试。只打印两条probe及状态；每端最多4个
 帮助/版本子命令，每个5秒，故两端子命令合计超时预算最多40秒，另计SSH、文件读取及
 工具更新耗时，不承诺整个脚本40秒结束。原件和旧probe不覆盖，新输出放在readout子目录。
 回传这段终端即可。probe非零仍会继续收集另一端；版本未知与设备通信未测试分别打印，
 不能将`inventory_incomplete`解释为通信失败。
 
-补打印应显示全体`conditions=16,runs=48`，本次`selected_conditions=1,selected_runs=3`、
-`printed_runs=3,selection_complete=true,complete=true`；`whole_population_printed=false`
-是预期，因为本次只补一个条件。三个run ID应为`0017-328d3f553c`、`0025-9bd0d4d3c4`、
-`0035-64eb801333`。若仍有缺项，保留错误，不把未知数补零。
+已完成的1040打印显示`printed_conditions=16,printed_runs=48,complete=true`且省略为0。
+新工具的按条件选择和续打仍保留，供以后报告超预算时使用；当前不需要调用。
 
 下面L.0/L.1保留原基线的复现入口，**1030这批已完成，不接着执行**。
 
@@ -156,9 +151,9 @@ L.0缺少perftest不会阻止这个已支持的RPC基线；前提是K制品仍�
 失败项同时保留原件与分析复校的有界原因。缺失为null；不同制品/合同/实际内存模式不合成一组。缺项或超预算保留状态，
 不补零、不把“打印完成”当性能验收。只回传终端摘要和`URMA_BASELINE_ROOT`，原件留机。
 
-### L.2 只补打印、原语基线和后续穿刺
+### L.2 后续报告的补打印方法、原语基线和穿刺
 
-当前1030缺口直接执行上面的L补打印。以后新打印器按完整条件块控制预算，并给出
+当前1030缺口已由1040补齐，不再执行本段。以后新打印器按完整条件块控制预算，并给出
 `next_condition`；按该编号续打原目录。例如报告下一编号是15时：
 
 ```bash
@@ -184,7 +179,7 @@ TCP64KiB/C4/K1有约77万—82万client minor faults和较高system CPU，是后
 现有`tuning_plans.py --kind allocator`支持glibc默认与进程局部mmap8MiB/trim16MiB对照；
 若开展，只从L选择这一TCP条件，2策略×3次共6次，预热/业务下界102秒，不运行全量allocator矩阵。
 该开关同时作用双端，不能只据结果归因client；RSS/CPU/尾部一起比较。其后只对该条件追加
-低频minor-fault栈与mmap/munmap/madvise/brk汇总，并保存未采样control。当前补打印脚本
+低频minor-fault栈与mmap/munmap/madvise/brk汇总，并保存未采样control。当前探针脚本
 不自动启动此实验，也不改全局allocator；源码候选与已实现优化见44章。
 
 <a id="k-待执行到期续跑功能与六轮对照"></a>

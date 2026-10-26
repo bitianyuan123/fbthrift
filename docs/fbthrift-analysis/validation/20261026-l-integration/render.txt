@@ -1,5 +1,5 @@
 {
-  "local_links_checked": 1197,
+  "local_links_checked": 1204,
   "bad_links": [],
   "external_workspace_references": 246,
   "diagrams": 41,

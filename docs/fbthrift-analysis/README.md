@@ -1,6 +1,6 @@
 # fbthrift 架构、传输与双机性能实验
 
-**2026-10-26 L最新结果：** [1030分析44](44-20261026-l-baseline-results.md)确认48次RPC control完成，45次性能数值已返回；[19.L补打印](19-performance-diagnostics-workflow.md#l-print-recovery)只补WRITE_IMM小包K4三次及两端原语帮助。中大包收益、小包CPU取舍、TCP64KiB触页候选分别记录；默认1ms配置不与K的10µs混组。SDK原语仍待执行，SG候选按实机RX能力修正为1/2/4，当前运行时未改变。
+**2026-10-26 L最新结果：** [1030分析44](44-20261026-l-baseline-results.md)确认48次RPC control完成，1040补打印已回传全部数值；[19.L帮助探针](19-performance-diagnostics-workflow.md#l-print-recovery)只重查两端原语选项，不再打印或重跑RPC。中大包收益、小包CPU取舍、TCP64KiB触页候选分别记录；默认1ms配置不与K的10µs混组。SDK原语仍待执行，SG候选按实机RX能力修正为1/2/4，当前运行时未改变。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 

@@ -3,15 +3,16 @@
 核对日期：2026-10-26，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
 最新独立实测为[1030-002](../../tmp_log/20261026/1030-002)的L：**16条件×3次共48次RPC control完成**，
-但两次100KiB打印完全重复，都只给出45次数值，缺WRITE_IMM/64B/C64/K4三次。
-当前下一步只按[19.L补打印](19-performance-diagnostics-workflow.md#l-print-recovery)读取condition15及
-修正后的两端原语帮助，不重跑48次。详见[44章](44-20261026-l-baseline-results.md)、
+1030两次100KiB打印完全重复，都只给出45次数值；[1040-003](../../tmp_log/20261026/1040-003)
+已用204800预算补齐48次，无省略、无新增负载。[补齐证据](evidence/20261026-l-complete.json)核对原45次相同。
+当前只按[19.L帮助探针](19-performance-diagnostics-workflow.md#l-print-recovery)重查两端原语选项，不再打印或重跑48次。详见[44章](44-20261026-l-baseline-results.md)、
 [证据](evidence/20261026-l-results.json)和[复算](validation/20261026-l-results/README.md)。
 
 L checkout为26f85d7，但运行二进制hash与K一致，运行时代码仍6dec。L沿用adaptive/timer、
 idle_max1ms默认合同，不是K的fixed10µs/shared1。12个URMA条件分组实际hugetlb；
-其中11个有完整逐次性能。2MiB WRITE/READ吞吐约TCP7.36/7.25倍，client CPU/RPC约降75%/73%；
+全部12个现有完整逐次性能。2MiB WRITE/READ吞吐约TCP7.36/7.25倍，client CPU/RPC约降75%/73%；
 64B/C1 SEND吞吐2.71倍但client CPU/RPC2.94倍；64B/C64/K4默认SEND吞吐仅TCP44.9%。
+小包K4 WRITE中位121484.7QPS、460.319µs，吞吐约TCP72.4%、client CPU/RPC约3.41倍。
 TCP64KiB/C4 client minor fault每次76.7万—82.3万，结合高system CPU是定向分配/触页候选，
 不是已证实malloc根因。无新app/PMU/record/BPF、同窗server CPU或设备利用率证据。
 
@@ -91,7 +92,7 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
-最新全表以44章L为准，以下K/J/H是各自配置的专项对照。L只补c15即可保存完整RPC参考表；
+最新全表以44章L为准，以下K/J/H是各自配置的专项对照。L的c15已由1040补齐；
 完整参考表仍不等于已知全部RTT组成或SDK设备极限。原语、Core/adapter、RPC三层分别建账。
 
 K同制品三重复中位：QPS113416.5→121732.8，RTT511.303→459.360µs，P99桶688.127→655.359µs；
@@ -147,8 +148,8 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-K与L负载均已完成，不重新执行19.K或19.L1。按19.L补打印，只读取c15三次并重查两端原语帮助，
-原件留机；32KiB条件输出与有限probe回传。新的完整条件块打印支持稳定编号选择和续页，
+K与L负载和RPC数值回传均已完成，不重新执行19.K或19.L1，也不再补c15。按19.L只重查两端原语帮助，
+原件留机，仅回传有限probe。新的完整条件块打印支持稳定编号选择和续页，
 100KiB不再视为所有48次输出必定可容纳的保证。K已调优shared1/fixed10µs作为独立工作点保存。
 SDK原语先核对目标help/能力，再做6条件18对；Core层规范bench尚未交付，不能用功能测试或Redis不同组件的结果顶替。
 

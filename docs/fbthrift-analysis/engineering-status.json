@@ -2,7 +2,7 @@
   "schema_version": 16,
   "updated_date": "2026-10-26",
   "timezone": "Asia/Shanghai",
-  "status": "L_48RPC_completed_45_metrics_returned_c15_print_pending_SDK_help_reprobe_pending",
+  "status": "L_RPC48_captured_and_returned_SDK_help_reprobe_pending_no_newload1040",
   "development_branch": "dev/urma-two-host-perf-20261021",
   "guide": "19-performance-diagnostics-workflow.md",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
@@ -133,22 +133,25 @@
     "target_access": false,
     "scope": "L evidence, condition print recovery and command-first help compatibility; no runtime modification",
     "runtime_validation_retained": "validation/20261026-integration.json",
-    "python": "473 lab tests including23 baseline and25 probe;62 build-entry tests;8 L evidence tests",
-    "documents": "60 bash blocks;1197 local links,41 diagrams and browser checks passed"
+    "python": "473lab including23baseline and25probe;62build-entry;8L evidence+7completeness-supplement tests",
+    "documents": "60bash blocks;1204local links,41diagrams andbrowser passed"
   },
   "hardware_execution": {
     "performed": true,
     "executor": "operator; terminal only",
-    "evidence": "../../tmp_log/20261026/1030-002",
+    "evidence": [
+      "../../tmp_log/20261026/1030-002",
+      "../../tmp_log/20261026/1040-003"
+    ],
     "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
-    "acceptance": "L48runner rows completed;15conditions45 metric records available, c15three metrics missing from terminal",
+    "acceptance": "L48runner completed;1040supplement closesc15;16conditions48 metric records available;no newload1040",
     "new_changes_hardware_tested": false,
     "new_changes_scope": "current print/probe changes only locally tested; K runtime validation retained separately",
     "direct_target_action_this_turn": false
   },
   "next_steps": [
-    "19.L recovery only: update tools after idle check, print savedcondition15 with32KiB budget, repeat two fixed help/version/sysfs probes; no build or48RPCrerun",
-    "Keep current6dec runtime and Kfixed10us/shared1 tuned point separately; complete L default reference table when3missing records return",
+    "19.L only: update tools afteridle check, repeat two fixed help/version/sysfs probes;1040alreadyreturned all48records,no RPC print/build/rerun",
+    "Freeze L default16condition48run reference table;keep current6dec runtime and Kfixed10us/shared1 tuned point separately",
     "After target CLI verification, run43 six SDK conditions each3; no automatic SDK workload, SGcandidate1/2/4 limited by currentcoupledRX4",
     "For TCP64KiB fault candidate, optional singlecondition allocator2strategiesx3, then targetedminor-fault/mapping summaries; compareCPU/RSS/tails, no globalallocator change",
     "Core/adapter standard dualhost benchmark and true multi-source SG remain separate undelivered work; no device orRPC benefit claimed from contiguousSG or offlineprobe",
@@ -205,18 +208,20 @@
     "report": "44-20261026-l-baseline-results.md",
     "source": "../../tmp_log/20261026/1030-002",
     "evidence": [
-      "evidence/20261026-l-results.json"
+      "evidence/20261026-l-results.json",
+      "evidence/20261026-l-complete.json"
     ],
-    "status": "capture_completed_terminal_metrics_partial",
+    "status": "capture_and_terminal_metrics_completed",
     "counts": {
       "new_executions": 48,
       "functional": 0,
       "control": 48,
       "new_profiles": 0,
       "retirement": 0,
-      "complete_metric_conditions": 15,
-      "complete_metric_runs": 45,
-      "missing_metric_runs": 3
+      "complete_metric_conditions": 16,
+      "complete_metric_runs": 48,
+      "missing_metric_runs": 0,
+      "supplemental_new_executions": 0
     },
     "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
     "target_checkout": "26f85d7eeee3a2a40648ed526c7dccf0aebcb617",
@@ -229,22 +234,23 @@
     ],
     "findings": [
       "64B/C1 SEND QPS2.71xTCP butclientCPU/RPC2.94xTCP",
-      "64B/C64/K4 defaultSEND QPS44.9%ofTCP; WRITE_IMM metrics missing",
+      "64B/C64/K4 defaultSEND QPS44.9%ofTCP; WRITE_IMM QPS121484.7 andmeanRTT460.319us;QPS72.4%ofTCP,clientCPU/RPC3.41xTCP",
       "64KiB READ QPS4.24xTCP; TCPclientminor faults3.66..4.05/RPC",
       "2MiB WRITE/READ QPS7.36/7.25xTCP and clientCPU/RPC roughly-75%/-73%",
       "PrintedURMA adaptercopy,poolmiss,creditstall,uncertain/protocol/writeerrors0; not wholeRPC zeroallocation proof"
     ],
     "comparison_limits": [
-      "48 captured versus45 metrics returned; two identical100KiB outputs are not90 independent runs; c15three metrics remain unknown",
+      "48captured and48metricsreturned after1040supplement;original45run and15summary unchanged;1040adds0newruns",
       "L same binary asK but adaptive1ms default versusKfixed10us/shared0or1; not same-batch isolated tuning comparison",
-      "12URMA condition groups report actualhugetlb;11 have full per-run metrics. TCP/URMA contrasts include allocator/page/transport configuration, not isolated hugepage effect",
+      "12URMA condition groups report actualhugetlb,all36URMA runs nowprinted;comparison includes allocator/page/transport combination,not isolatedhugepage effect",
       "Client process resource reads approximate business window; server same-window CPU/RPC and additive RTT decomposition unavailable",
       "Transport counters include warmup/drain; same-counter-window WR/post valid, dividing by business-window RPC/time not exact",
       "No new app,PMU,record,BPF or UB-port/IRQ/PSI attribution; do not combine old sample weights with L CPU",
       "TCP64KiB client minorfaults766636..823272 and highsystemCPU indicate allocation/touch candidates, not proven allocator root cause",
       "Program hashes do not certify unhashed SDK/shared library identity; sysfs capabilities are not communication measurements",
       "Feature/workload saved statuses were analyzed from terminal; raw target files unavailable locally; no agent target action"
-    ]
+    ],
+    "supplemental_source": "../../tmp_log/20261026/1040-003"
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -395,7 +401,7 @@
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
   "latest_results_report": "44-20261026-l-baseline-results.md",
-  "latest_hardware_validation": "evidence/20261026-l-results.json",
+  "latest_hardware_validation": "evidence/20261026-l-complete.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -440,18 +446,20 @@
     "report": "44-20261026-l-baseline-results.md",
     "source": "../../tmp_log/20261026/1030-002",
     "evidence": [
-      "evidence/20261026-l-results.json"
+      "evidence/20261026-l-results.json",
+      "evidence/20261026-l-complete.json"
     ],
-    "status": "capture_completed_terminal_metrics_partial",
+    "status": "capture_and_terminal_metrics_completed",
     "counts": {
       "new_executions": 48,
       "functional": 0,
       "control": 48,
       "new_profiles": 0,
       "retirement": 0,
-      "complete_metric_conditions": 15,
-      "complete_metric_runs": 45,
-      "missing_metric_runs": 3
+      "complete_metric_conditions": 16,
+      "complete_metric_runs": 48,
+      "missing_metric_runs": 0,
+      "supplemental_new_executions": 0
     },
     "tested_runtime_commit": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
     "target_checkout": "26f85d7eeee3a2a40648ed526c7dccf0aebcb617",
@@ -464,29 +472,30 @@
     ],
     "findings": [
       "64B/C1 SEND QPS2.71xTCP butclientCPU/RPC2.94xTCP",
-      "64B/C64/K4 defaultSEND QPS44.9%ofTCP; WRITE_IMM metrics missing",
+      "64B/C64/K4 defaultSEND QPS44.9%ofTCP; WRITE_IMM QPS121484.7 andmeanRTT460.319us;QPS72.4%ofTCP,clientCPU/RPC3.41xTCP",
       "64KiB READ QPS4.24xTCP; TCPclientminor faults3.66..4.05/RPC",
       "2MiB WRITE/READ QPS7.36/7.25xTCP and clientCPU/RPC roughly-75%/-73%",
       "PrintedURMA adaptercopy,poolmiss,creditstall,uncertain/protocol/writeerrors0; not wholeRPC zeroallocation proof"
     ],
     "comparison_limits": [
-      "48 captured versus45 metrics returned; two identical100KiB outputs are not90 independent runs; c15three metrics remain unknown",
+      "48captured and48metricsreturned after1040supplement;original45run and15summary unchanged;1040adds0newruns",
       "L same binary asK but adaptive1ms default versusKfixed10us/shared0or1; not same-batch isolated tuning comparison",
-      "12URMA condition groups report actualhugetlb;11 have full per-run metrics. TCP/URMA contrasts include allocator/page/transport configuration, not isolated hugepage effect",
+      "12URMA condition groups report actualhugetlb,all36URMA runs nowprinted;comparison includes allocator/page/transport combination,not isolatedhugepage effect",
       "Client process resource reads approximate business window; server same-window CPU/RPC and additive RTT decomposition unavailable",
       "Transport counters include warmup/drain; same-counter-window WR/post valid, dividing by business-window RPC/time not exact",
       "No new app,PMU,record,BPF or UB-port/IRQ/PSI attribution; do not combine old sample weights with L CPU",
       "TCP64KiB client minorfaults766636..823272 and highsystemCPU indicate allocation/touch candidates, not proven allocator root cause",
       "Program hashes do not certify unhashed SDK/shared library identity; sysfs capabilities are not communication measurements",
       "Feature/workload saved statuses were analyzed from terminal; raw target files unavailable locally; no agent target action"
-    ]
+    ],
+    "supplemental_source": "../../tmp_log/20261026/1040-003"
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md",
     "reference": "20-performance-diagnostics-reference.md",
     "validation": "validation/20261021-performance-panorama-tooling.json",
-    "status": "L_RPC_captured_partial_print_no_newprofile",
-    "recommended_first_point": "19.L#l-print-recovery:only3saved records and2read-onlyhelp probes",
+    "status": "L_RPC_captured_and_printed_no_newprofile",
+    "recommended_first_point": "19.L#l-print-recovery:only2read-onlyhelp probes;all48RPC recordsreturned",
     "recommended_first_suites": [],
     "automatic_uninstrumented_control": true,
     "hardware_profile_evidence_observed": true,
@@ -605,26 +614,29 @@
     "source_new_executions": 48,
     "rpc_evolution_report": "41-rpc-evolution-on-fbthrift.md",
     "scatter_gather_report": "40-cornflakes-scatter-gather-probes.md",
-    "baseline_report": "43-urma-performance-baseline.md"
+    "baseline_report": "43-urma-performance-baseline.md",
+    "supplemental_source": "../../tmp_log/20261026/1040-003"
   },
   "knowledge_review": {
-    "updated": "2026-10-26 L result review",
+    "updated": "2026-10-26 L1030 plus1040 print recovery review",
     "basis": [
       "evidence/20261026-l-results.json",
       "44-20261026-l-baseline-results.md",
-      "43-urma-performance-baseline.md"
+      "43-urma-performance-baseline.md",
+      "evidence/20261026-l-complete.json"
     ],
     "obsolete_current_claims": [
       "L48 RPC not yet executed",
       "100KiB always enough for48 real records",
       "top-level command list proves options not advertised or no perftest installed",
       "SG8 is valid for current coupled perftest on targetRX4",
-      "L defaultSEND versusK fixed10us is code regression"
+      "L defaultSEND versusK fixed10us is code regression",
+      "c15 still needs printing after1040complete transcript"
     ],
     "preserved_limits": [
-      "48 captured versus45 metrics returned; two identical100KiB outputs are not90 independent runs; c15three metrics remain unknown",
+      "48captured and48metricsreturned after1040supplement;original45run and15summary unchanged;1040adds0newruns",
       "L same binary asK but adaptive1ms default versusKfixed10us/shared0or1; not same-batch isolated tuning comparison",
-      "12URMA condition groups report actualhugetlb;11 have full per-run metrics. TCP/URMA contrasts include allocator/page/transport configuration, not isolated hugepage effect",
+      "12URMA condition groups report actualhugetlb,all36URMA runs nowprinted;comparison includes allocator/page/transport combination,not isolatedhugepage effect",
       "Client process resource reads approximate business window; server same-window CPU/RPC and additive RTT decomposition unavailable",
       "Transport counters include warmup/drain; same-counter-window WR/post valid, dividing by business-window RPC/time not exact",
       "No new app,PMU,record,BPF or UB-port/IRQ/PSI attribution; do not combine old sample weights with L CPU",
@@ -775,19 +787,18 @@
   },
   "terminal_evidence_workflow": {
     "guide": "19-performance-diagnostics-workflow.md#l-print-recovery",
-    "current_step": "only_print_c15_three_saved_runs_and_two_read_only_probes",
+    "current_step": "only_two_read_only_help_probes_RPC_table_complete",
     "default_full_rerun": false,
     "new_functional_runs": 0,
     "new_control_runs": 0,
     "new_record_runs": 0,
     "new_retirement_runs": 0,
-    "saved_run_prints_pending": 3,
-    "condition_id": 15,
+    "saved_run_prints_pending": 0,
+    "condition_id": null,
     "probe_endpoints": 2,
     "sdk_primitive_runs_pending": 18,
     "sdk_runs_automatic": false,
     "sdk_prerequisite": "verify target command help/capabilities before manual six-condition baseline",
-    "print_budget_bytes": 32768,
     "planned_rpc_runs_not_completed": false,
     "resource_acceptance": "I12endpoints and Kfunctional retained; no runtime change this turn"
   },
@@ -1050,9 +1061,9 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "status": "L48capture_completed_c15_print_missing_SDK_not_started",
+    "status": "L48capture_and_metrics_completed_SDK_not_started",
     "results_returned": true,
-    "latest_terminal_log": "../../tmp_log/20261026/1030-002",
+    "latest_terminal_log": "../../tmp_log/20261026/1040-003",
     "new_candidate_results_returned": true,
     "target_updates_allowed_now": "only after active runner check and resource availability"
   },
@@ -1753,15 +1764,16 @@
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "latest_supplemental_evidence": {
-    "source": "../../tmp_log/20261026/1030-002",
-    "evidence": "evidence/20261026-l-results.json",
-    "new_executions": 48,
-    "scope": "L48runner completion;45 unique performance rows; repeated printadds0; staticSDK device inventory only"
+    "source": "../../tmp_log/20261026/1040-003",
+    "evidence": "evidence/20261026-l-complete.json",
+    "new_executions": 0,
+    "scope": "Sameworkflow fullprint;45knownrun+15summary identical;3missing runmetrics and1summary recovered"
   },
   "latest_analysis_validation": {
     "manifest": "validation/20261026-l-integration.json",
     "evidence": "evidence/20261026-l-results.json",
-    "scope": "reproducible terminal analysis, read-only print/probe fixes and docs; no target action"
+    "scope": "reproducible terminal analysis, read-only print/probe fixes and docs; no target action",
+    "supplemental_evidence": "evidence/20261026-l-complete.json"
   },
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
@@ -3482,7 +3494,7 @@
   },
   "urma_baseline_20261026": {
     "report": "43-urma-performance-baseline.md",
-    "status": "RPC48completed_c15metrics_pending_SDK_not_executed",
+    "status": "RPC48completed_and_metrics_returned_SDK_not_executed",
     "target_runtime": "6dec0c5aa90b402e1c0e4b87cbb129ac4058f4a5",
     "rpc_conditions": 16,
     "rpc_repeats": 3,
@@ -3498,13 +3510,9 @@
     "scope": "L defaultadaptive1ms reference; K fixed10us/shared tuning retained separately; device capabilities not measurements",
     "results_report": "44-20261026-l-baseline-results.md",
     "rpc_capture_completed": 48,
-    "rpc_metric_runs_returned": 45,
-    "rpc_missing_condition": 15,
-    "rpc_missing_run_ids": [
-      "0017-328d3f553c",
-      "0025-9bd0d4d3c4",
-      "0035-64eb801333"
-    ],
+    "rpc_metric_runs_returned": 48,
+    "rpc_missing_condition": null,
+    "rpc_missing_run_ids": [],
     "sdk_runs_completed": 0,
     "probe_status": "two_top_level_command_rejections;new_fixed_subcommand_probe_not_yet_target_run",
     "actual_urma_memory_group": "hugetlb",
@@ -3521,7 +3529,9 @@
       "max_read_size": 268435456,
       "max_write_size": 268435456,
       "ctp_send_implementation_limit": 4096
-    }
+    },
+    "rpc_supplement_source": "../../tmp_log/20261026/1040-003",
+    "rpc_supplement_new_executions": 0
   },
   "historical_status_before_L_20261026": "K_31functional_6control_hardware_validated_runtime_frozen_L_layered_baseline_pending",
   "historical_validation_before_L_20261026": "validation/20261026-k-integration.json",
@@ -3785,5 +3795,15 @@
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
     "current_availability": "K completed in operator terminal evidence; no live target check or action this turn; operator checks availability before L"
+  },
+  "historical_L_print_before1040": {
+    "source": "../../tmp_log/20261026/1030-002",
+    "evidence": "evidence/20261026-l-results.json",
+    "printed_runs": 45,
+    "missing_runs": 3,
+    "missing_condition": 15,
+    "print_copies": 2,
+    "same_json_records": 96,
+    "status": "L_48RPC_completed_45_metrics_returned_c15_print_pending_SDK_help_reprobe_pending"
   }
 }

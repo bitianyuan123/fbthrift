@@ -1,6 +1,6 @@
 # K 轮结果、剩余成本与基线选择
 
-后续状态：L已由1030-002完成48次RPC采集，缺3次终端数值；见[44章](44-20261026-l-baseline-results.md)与[19.L补打印](19-performance-diagnostics-workflow.md#l-print-recovery)。本章K数据和当时的L计划按历史保留。
+后续状态：L已由1030-002完成48次RPC采集，1040-003补齐全部终端数值；见[44章](44-20261026-l-baseline-results.md)与[19.L帮助探针](19-performance-diagnostics-workflow.md#l-print-recovery)。本章K数据和当时的L计划按历史保留。
 
 2026-10-26。原件：[0939-001](../../tmp_log/20261026/0939-001)，436行、103809字节；
 [逐次值和源行号](evidence/20261026-k-results.json)、[复算程序与验证](validation/20261026-k-results/README.md)。
