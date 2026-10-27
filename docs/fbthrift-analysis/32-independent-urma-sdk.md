@@ -1,5 +1,11 @@
 # URMA 传输组件的独立交付：现有代码、接口与应用接入
 
+2026-10-27交付复核：当前可交付的是**不依赖Folly/Thrift的Linux C++20 core/native SDK 0.3.0/ABI3**。
+完整`UrmaAsyncTransport`、RPC factory与预备连接管理仍在fbthrift工程；本章32.6的
+`ConnectionDriver`、`LoopPort`、`BufferBridge`是尚未提取的设计名称，不是SDK导出类。
+可直接执行的导出/安装/consumer步骤及事件、线程、内存合同见[64章](64-urma-sdk-application-integration.md)。
+首版已知缺陷定版见[62章](62-20261027-ab-final-baseline.md)；以下日期记录不重新打开已结束实验。
+
 2026-10-27 Y：总Part池改变Core对象布局，当前SDK为0.3.0/ABI3。公共Provider/Config/write签名和wire v3保持，
 C++消费者仍须同版本头/库重建；库名`urmalab_core_v3`/`urmalab_native_v3`、SONAME3，
 0.1.0和0.2.0 EXACT请求均拒绝。Folly adapter的staging池留在RPC工程，未增加core/native依赖。
@@ -26,7 +32,7 @@ SDK升级0.2.0/ABI2，C++消费者需同源重建；wire不变，默认gather=1�
 这是 **Linux C++20 core/native SDK 原型**；没有新增稳定 C ABI，也没有迁移 Redis 现有协议。
 本地验证与目标设备验证分别记录在[验证清单](validation/20261023-modular-optimization.json)。
 
-后续审阅见[33章：构建、独立消费者与Redis差距](33-generic-sdk-redis-review.md)。已修复源码嵌入时的公共头路径，新增字节流/背压/跨线程释放软件例子；F.2目标性能与仍未通过的资源退役见[34章](34-20261023-f2-performance-and-next.md)。这两项不能由旧SDK构建检查代替。
+后续审阅见[33章：构建、独立消费者与Redis差距](33-generic-sdk-redis-review.md)。已修复源码嵌入时的公共头路径，新增字节流/背压/跨线程释放软件例子；F.2当时未通过的资源退役见[34章](34-20261023-f2-performance-and-next.md)，后续I已完成指定六条件退役。设备结果不能由SDK构建检查代替，也不扩展为当前AA全部短链验收。
 
 ## 32.1 可独立的部分和必须留给应用的部分
 
@@ -147,7 +153,7 @@ python3 tools/urma-package/package.py --output /tmp/urma-native-unique --build -
 使用者只需安装目录：
 
 ```cmake
-find_package(UrmaLab 0.2.0 EXACT CONFIG REQUIRED COMPONENTS core native)
+find_package(UrmaLab 0.3.0 EXACT CONFIG REQUIRED COMPONENTS core native)
 target_link_libraries(my_application PRIVATE UrmaLab::native)
 ```
 
@@ -168,7 +174,8 @@ target_link_libraries(my_application PRIVATE UrmaLab::native)
 
 没有在本轮直接重写 Redis 或拆除 Thrift adapter：那会同时改变线上协议与应用生命周期，现有两应用证据无法验证互通和回归。
 没有新建只有空类的“通用对象库”；已交付的库边界以可以构建、安装、测试、由外部消费者链接为准。
-新实现双机复测入口见[19 章](19-performance-diagnostics-workflow.md)，系统性方法见[28 章](28-app-on-urma-performance-method.md)。
+本版操作状态见[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)，无必需双机复测。
+本表是未来独立模块/新应用的工程范围，不是已经发布的产物或本版待办；系统性方法见[28章](28-app-on-urma-performance-method.md)。
 
 <a id="generic-application-integration"></a>
 

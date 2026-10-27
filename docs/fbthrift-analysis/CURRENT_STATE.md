@@ -23,6 +23,14 @@
 旧AA副本分别保存在两端`urma-aa-final-A45TJUZ4/fallback/server`、`fallback/client`。
 实现、本地验证、目标实测、选定基线和部署状态分开记录；后续研究不能自动重新打开本版交付前置。
 
+## 1. 基线文档与专家接手入口
+
+[63性能总览](63-baseline-performance-and-document-map.md)汇总选定AA负载、表现、系统压力与缺陷；
+[26流程](26-current-flow-and-load-model.md)按当前源码重整线程/CQ/写提交与寿命；
+[28方法](28-app-on-urma-performance-method.md)对照Redis/RPC经验；
+[64接入](64-urma-sdk-application-integration.md)区分已交付core/native与待提取公共驱动；
+[65手工指南](65-developer-performance-manual.md)供新专家构建、运行和采样，不新增本版实验要求。
+
 ## 2. 已实现的传输与资源机制
 
 | 事项 | 当前实现 | 需要保留的边界 |

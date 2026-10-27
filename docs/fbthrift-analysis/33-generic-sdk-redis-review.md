@@ -1,6 +1,11 @@
 # 独立 SDK 接入复审：Redis GET/SET、跨线程释放与短连接
 
-2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
+2026-10-27接入复核：当前SDK为0.3.0/ABI3，真实产物为`UrmaLab::core/native`，没有C ABI、Redis adapter、
+外部注册对象发送API或通用ConnectionDriver。下面的Redis路径是标注源码基点的设计对照，不是已经迁移到本SDK的实现。
+[64章](64-urma-sdk-application-integration.md)给出当前可运行的打包/消费步骤与所有权约束；
+[62章](62-20261027-ab-final-baseline.md)已完成RPC首版带缺陷定版，Redis迁移与新应用验证不是本版前置。
+
+以下日期记录保留当时状态。2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，当时新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当时步骤为19.J。
 
 2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
 
@@ -41,7 +46,7 @@ ctest --test-dir /path/to/consumer-build --output-on-failure
 | core 源码编译 | Linux、CMake ≥3.24、C++20 编译器/标准库、Threads | 不下载依赖；依赖须预先安装 | 不生成 Thrift IDL，不构建 Folly/Thrift 编译器 |
 | native 编译 | 上述依赖及与部署 SDK 匹配的 URMA 头 | 本地 `-DURMALAB_NATIVE=ON -DURMA_INCLUDE_DIR=...` | 不分发 vendor SDK，不自动安装驱动 |
 | native 运行 | 同架构/ABI、liburma、provider、设备/权限和配置 | 是否联网由部署负责 | liburma 的存在不证明设备可用或模式合同成立 |
-| 应用链接 | `find_package(UrmaLab 0.1.0 EXACT CONFIG REQUIRED COMPONENTS core native)` | 仅安装目录 | C++ ABI 未承诺跨工具链/跨版本稳定 |
+| 应用链接 | `find_package(UrmaLab 0.3.0 EXACT CONFIG REQUIRED COMPONENTS core native)` | 仅安装目录 | C++ ABI 未承诺跨工具链/跨版本稳定；旧0.1/0.2 EXACT请求明确拒绝 |
 | 控制面接入 | 地址、认证、异步建链、Endpoint 交换和超时 | 由应用部署决定 | SDK 没有通用 TCP listener/bootstrap 客户端 |
 
 只需要 core 时请求 `COMPONENTS core` 并链接 `UrmaLab::core`；native 链接

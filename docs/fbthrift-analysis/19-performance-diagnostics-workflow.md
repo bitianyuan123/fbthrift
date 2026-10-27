@@ -8,6 +8,9 @@
 <a id="ab-finalized"></a>
 ## AB. 定版交付与只读核验
 
+开发者手工构建、双机运行、perf/应用采样和终端打印见[65章](65-developer-performance-manual.md)；
+性能解释与模块接入导航见[63章](63-baseline-performance-and-document-map.md)。它们是后续研究参考，不重开本版采集。
+
 交付入口：[最终清单](baselines/fbthrift-urma-rpc-v1-final.json)、[AA不可变性能快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)、
 [最终分析](62-20261027-ab-final-baseline.md)、[可复算校验](validation/20261027-ab-delivery/README.md)。
 

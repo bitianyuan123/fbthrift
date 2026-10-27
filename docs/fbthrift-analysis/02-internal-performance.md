@@ -1,5 +1,7 @@
 # fbthrift 组件内性能分析：线程、内存、同步与等待
 
+2026-10-27基线文档校验：本章保留初始组件源码分析。当前选定制品的性能与缺陷见[63章](63-baseline-performance-and-document-map.md)，不能将本章潜在成本作为AA热点占比；手工观测见[65章](65-developer-performance-manual.md)。
+
 分析日期：2026-10-20（Asia/Shanghai）。
 
 分析对象：`/root/redis_dev/fbthrift`，提交 `ed498f3ec3500706322fe761a69513d72a8e9a70`；另查阅 `/root/redis_dev/BoostKik_fbthrift` 的文档与补丁。本篇中的“当前实现”均指这个本地快照，不自动代表某个已发布版本或所有上游配置。版本来源和本地修改的完整边界见本组报告的源码清单。

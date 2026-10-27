@@ -93,6 +93,9 @@ DOCS = [
     "60-20261027-z-evb-and-print-completeness.md",
     "61-20261027-aa-baseline-closeout.md",
     "62-20261027-ab-final-baseline.md",
+    "63-baseline-performance-and-document-map.md",
+    "64-urma-sdk-application-integration.md",
+    "65-developer-performance-manual.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

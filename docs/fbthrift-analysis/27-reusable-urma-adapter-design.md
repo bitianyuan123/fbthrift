@@ -1,12 +1,18 @@
 # 27. 可复用 URMA 传输库与应用适配边界
 
-核对日期：2026-10-23。跨项目源码基线仍为 fbthrift `3626c9fe2c`、Redis `d06076e7a`、ubs-comm `42aca4ad`、brpc `a7b16316`。
-本章保留接口草案；本轮已将现有 core/native 做成独立构建、安装、外部消费者可链接的 C++20 SDK 原型，实际产物和边界见[32章](32-independent-urma-sdk.md)。
-C ABI、第二应用迁移、通用对象API和共享CQ仍未实现；当前没有跨项目协议互通。
+核对日期：2026-10-27。现有 core/native 已独立构建、安装、导出并由外部软件消费者链接，产物为
+**UrmaLab 0.3.0 / C++ ABI3**，实际命令见[32章](32-independent-urma-sdk.md)、[64章接入指南](64-urma-sdk-application-integration.md)。
+本章同时保留后续接口设计，逐项区分已有与草案；C ABI、Redis 迁移、通用外部注册对象 API、共享 CQ 尚未实现，现有 fbthrift/Redis wire 也不互通。
 
-**2026-10-23 接口复审与 F.2 更新：** [33章](33-generic-sdk-redis-review.md)核对源码包、安装/嵌入消费者和真实 Redis GET/SET 接口。当前 `Core::write` 只接受由**同一个 Core**借出的 TX `Lease`；另一连接的 TX、RX lease 或任意已注册内存均不能直接提交。进程级注册池不改变这一所有权合同。独立 SEND 软件示例不运行 Redis、不使用设备；通用 C ABI、Redis `ConnectionType`/ae 桥和 Redis wire 互通均未交付。
+当前 `Core::write` 只接受由**同一个 Core**借出的 TX `Lease`；另一连接 TX、RX lease 或任意已注册内存不能直接提交。
+进程注册池共享不改变此所有权合同。软件 `stream_consumer` 使用进程内 provider 模拟 SEND，不运行 Redis、不证明设备零拷贝。
+Redis 的既有 C 实现 `d06076e7ac125b41bf938220af15cf0238be37af` 是接口/实测对照，不是该 SDK 的第二应用适配。
+[Redis 源码接口复审](33-generic-sdk-redis-review.md)
 
-fbthrift 集成的 `89bd640bf3` 已完成 F.2 目标功能与性能采集，但六个短链条件的 12 个端点仍为 `retire_completions=0`，见[34章](34-20261023-f2-performance-and-next.md)。随后每次 Native 冷退役调用最多 16 次 `wait_jfc` 的修改仅有[本地验证](validation/20261023-retirement-notification-quota.json)，目标回收待验。以下分层和 C 接口仍为设计草案，不能用 fbthrift 集成功能通过代替第二应用或故障/长稳验收。
+fbthrift 首版已按[62章](62-20261027-ab-final-baseline.md)选择 AA、带已知缺陷交付；严格性能目标仍为未通过。
+早期 F.2 的退役失败已由后续 [H](36-20261023-h-retirement-and-idle-cap.md)/[I](37-20261023-i-retirement-and-timer-profile.md)
+完成对应终态检查，不能继续写成当前失败；这也不等于设备故障/长稳/第二应用已全部验收。
+本章后续提取阶段不是本版的新前置，剩余候选和必需采集为 0；选定制品与实际部署见[最终交付清单](baselines/fbthrift-urma-rpc-v1-final.json)。
 
 可以复用状态机、注册池、批量提交、CQ、信用和退役；应用仍需适配连接、事件循环及内存所有权。只接 `read/write/close` 不会自动获得直接序列化到注册内存。
 
@@ -22,10 +28,12 @@ fbthrift 集成的 `89bd640bf3` 已完成 F.2 目标功能与性能采集，但�
 | RPC 建链 | [TransportFactory.h](../../thrift/transport/urma_rpc/TransportFactory.h) 依赖 Folly Future/executor、Thrift routing；[TransportFactory.cpp](../../thrift/transport/urma_rpc/TransportFactory.cpp) 把建链任务交给控制线程，再回到 EventBase | TCP endpoint exchange、Rocket routing、连接管理器属于当前 RPC 集成；通用库只提供可编码的端点和有界建链任务 |
 | Redis 连接层 | [connection.h](/root/redis_dev/redis/src/connection.h:49) 是 **C 的 `ConnectionType` 函数表**；[urma.c](/root/redis_dev/redis/src/urma.c:1344) 注册 URMA 实现 | 不能按“所有应用都继承 C++ 连接类”设计；Redis 还要求 ae deferred callback、write barrier 和现有错误语义 |
 | Redis 传输引擎 | [ub_stream.h](/root/redis_dev/redis/src/urmatransport/ub_stream.h:1)、[ub_provider.h](/root/redis_dev/redis/src/urmatransport/ub_provider.h:1) 已提供 C stream/provider、直接事件源、初始化任务、源 pin/退役合同 | 与 fbthrift 的思想可共用，现有结构、帧头、握手、线程合同不同，不能互换句柄或直接连通 |
-| brpc/UBSocket | brpc [iobuf.cpp](/root/redis_dev/brpc/src/butil/iobuf.cpp:174) 有块分配/释放函数指针；UBSocket [RecordAndSetBrpcAllocator](/root/redis_dev/ubs-comm/src/ubsocket/csrc/iobuf/ubsocket_zcopy_adapter.cpp:419) 替换这对入口 | 证明零拷贝包含内存分配器适配。动态符号查找和内部布局是版本相关实现，不宜成为新通用 ABI 的要求 |
+| brpc/UBSocket | brpc `a7b1631662c9` [iobuf.cpp](/root/redis_dev/brpc/src/butil/iobuf.cpp:174) 有块分配/释放函数指针；UBSocket `42aca4ad1582` [RecordAndSetBrpcAllocator](/root/redis_dev/ubs-comm/src/ubsocket/csrc/iobuf/ubsocket_zcopy_adapter.cpp:419) 替换这对入口 | 证明零拷贝包含内存分配器适配。动态符号查找和内部布局是版本相关实现，不宜成为新通用 ABI 的要求 |
 | Datasystem | 本地 `8fc5f28ae821` 的 [UrmaManager](/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp:385) 有独立 CQ 线程、注册池和对象读写接口 | 对象搬运应复用 registered-region/transfer 接口及已有控制面，不必伪装成 socket 字节流 |
 
-[CMakeLists.txt](../../thrift/transport/urmalab/CMakeLists.txt) 已分 core、native、Folly adapter：core 链接 Threads，native 增加 SDK 头和动态加载库，Folly adapter 单独启用。本轮已沿此边界增加安装/导出，保留状态机和退役线程；打包器不复制Folly/Thrift adapter。
+[CMakeLists.txt](../../thrift/transport/urmalab/CMakeLists.txt) 分 core、native、Folly adapter：core 为 Linux/C++20，公开依赖 Threads；native 编译时需要 SDK 头，运行时动态加载 liburma/provider。Folly adapter 留在原工程单独启用，[打包白名单](../../tools/urma-package/package.py)不复制它或 RPC factory。库文件基名 `urmalab_core_v3` / `urmalab_native_v3`，CMake 导出 `UrmaLab::core` / `UrmaLab::native`；消费者使用 `find_package(UrmaLab 0.3.0 EXACT ...)`，不能用 ABI2 头生成的对象直接替换为 ABI3 库。
+
+两类真实消费者分别验证安装/链接/池借还，以及独立字节流、Unposted 重试、RX 最后跨线程释放。它们不提供通用 listener、地址发现、认证控制面或生产 Redis 适配。未来应用的接入工作以 [64章](64-urma-sdk-application-integration.md)列出的真实 API 为准，不把下面的 `uc_*` 草案当可链接入口。
 
 ## 27.2 建议分层与依赖方向
 
@@ -60,6 +68,19 @@ adapter_other         application's connection, event loop and buffer contracts
 | 并发与重入 | 每连接一个 owner；跨线程投递及 lease release 有独立协议 | 不让两个事件线程并发 poll/submit 同一连接；回调可重入时保留工作与对象寿命 |
 
 Redis `write/writev` 返回接受字节前缀，fbthrift `writeChain` 是异步整次写完成，通知点不同。持久化 write barrier、RPC 超时、parser 暂停恢复、RESP/Rocket 编码仍属于应用。
+
+```cpp
+// 新应用适配伪代码；不是当前SDK提供的通用socket接口。
+accepted = copy_or_pin_prefix_into_reserved_tx(caller_bytes);
+if (accepted == 0) return WouldBlock; // 必须安排资源归还/本地重试的未来进度
+queue_write_with_owned_source(accepted);
+return accepted;                     // 只对这段前缀承担寿命责任
+// 对普通write的其余后缀不能偷偷保留指针；设备接受范围不确定不能重发前缀。
+```
+
+当前 `Core::write()` 无论接受还是拒绝都消费全部输入 lease，且拒绝可同步回调；应用的请求表/所有权必须在调用前准备好。
+Redis [ub_stream.h](../../../redis/src/urmatransport/ub_stream.h)的 source pin/release 是 owner 上的非阻塞叶回调，禁止应用重入；
+fbthrift `writeStarting/releaseIOBuf/写完成` 却允许重入。桥接层必须保留各自合同，不能用一个模糊的“回调异步”描述两者。
 
 ## 27.4 可审查的接口草案
 
@@ -172,9 +193,32 @@ N 个进程全互连时，每进程不同 peer 的导入通常仍为 O(N)，全�
 
 SEND 的消息头/信用、WRITE 通知及必要的 credit、READ offer/ACK 仍是控制开销；把描述放在建链或已有控制消息中可减少额外往返，不能承诺所有模式“没有控制消息”。对象传输可复用既有控制面发送 descriptor，避免再叠加独立 stream 握手。
 
+### 注册数据与描述符分别预算
+
+进程注册池不会消除 per-connection 元数据。本工程曾为每个 write 预留 `maxParts` 个 Part 和 Lease，
+内存按 `maxWrites × maxParts` 放大；增加容量没有 pool miss，仍造成每端约 256MiB 的额外 RSS。
+当前 ABI3 用固定 `txSlots` Part 环、固定 `txSlots` adapter 暂存链节点、`maxWrites` Operation/Pending 条目，构造后不调整容器大小。
+AA 在 TX/RX 和注册 arena 容量不变时实测 RSS 降约 256MiB/端。[容量与实现依据](validation/20261027-y-transport-review.md)、[目标结果](61-20261027-aa-baseline-closeout.md)
+
+```cpp
+// 容量依据：不是单凭move-only推导“Part永远不多于txSlots”。
+acquire_tx: reserve_local_freeTx_first(); // 即使使用进程全局TX池
+admit_write: require_same_core_tx_lease(); reject_rx_or_foreign();
+finish: release_operation_parts_in_fifo_order(); then_call_user();
+uncertain: stop_new_writes(); retain_possible_dma_resources();
+// Adapter的暂存链独立于Core环；失败要先还空预留节点，再运行用户release回调。
+```
+
+Flight 持有的 Part 地址稳定；FIN 使用单独 TX lease，只减少可用配额。每个暂存链在允许重入的回调期间保持独立，不能改成共享 scratch。
+如果后续支持外部注册 source、多个描述符切片或提前释放 TX，当前上界可能不再成立；接口必须提供额外描述符 reservation 和明确耗尽行为。
+热路径无 malloc/register 是容量与生命周期合同的结果，不能靠偶然负载较小保证。
+
 ## 27.7 事件循环与零拷贝接入
 
-通用 core 返回 progress 动作，应用循环负责执行。busy/adaptive-timer 不监听 CQ fd；event/adaptive-event 才消费 CQ 通知并执行 `poll → arm → poll`。错误/异步事件、跨线程释放通知继续保留。每轮同时受完成数、WR 数、字节及时间预算约束；多连接不能因纯忙轮询让其他 socket、计时器和应用任务永久饥饿。
+现有 `Core::progress(cqeBudget)` 执行有界完成处理，`PollingPolicy` 返回 Continue/Yield/Timer/ArmEvent 等动作，应用循环负责调度；二者不是一个已经返回所有动作的通用驱动器。
+busy/adaptive-timer 不监听 CQ fd；event/adaptive-event 才消费 CQ 通知并执行 `poll → arm → poll`。错误/异步事件、跨线程释放通知继续保留。
+新适配器应明确完成数、WR/字节及时间预算各由哪层执行；现有 CQ 数量和 owner-turn 预算不是对单个 parser/handler 的抢占。
+多连接不能因忙轮询让其他 socket、timer 和业务回调永久饥饿。
 
 ```cpp
 // Proposed owner-loop binding. No nested epoll_wait in core.progress().
@@ -196,6 +240,12 @@ owner_turn() {
 
 “本轮尚有工作”的定义包含回调重入后 Unposted 的新写，不能只看本轮 CQE 数；[UrmaAsyncTransport::drive](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp) 已有该回归。每连接一组 fd 容易增加 epoll 成本，但共享 CQ/共享 dispatcher 需要连接代际路由、公平预算、故障隔离和销毁同步，不能只把 fd 合并后省略这些合同。
 
+当前 Folly 共享 timer 将重新 arm 延迟到 after-loop，合并此前普通 loop callback 的更新；不保证晚于同轮后来安排的全部 after-loop callback。
+到期但尚未派发的 owner 必须排到下一轮，不能让 backend 无限等待；取消、重入和 EventBase 迁移也要移除待调度节点。
+AB 实测 server 每批派发 owner 预算 16→1，QPS +16.40%、平均 RTT −11.14%，但 P99 +22.37%，因此按预定门槛拒绝，默认 16 不变。
+共享 timer 是适配层调度复用，不是共享 CQ，也不能把较低 timer 次数作为通用性能承诺。
+[机制、阶段与尾延迟反例](28-app-on-urma-performance-method.md#timer-dispatch-tail-lesson)
+
 Datasystem 本地版本默认 `urma_event_mode=false`。[PollJfcWait](/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp:2122) 有 wait_jfc 分支，但 [UrmaJfc::Create](/root/redis_dev/yuanrong-datasystem/src/datasystem/common/rdma/urma_resource.cpp:282) 的普通 JFC 未关联单独创建的 JFCE，不能称事件模式已可用/验收。非事件分支空 CQ 会 `nanosleep(1us)`，不是永不等待的纯忙轮询。独立 CQ 线程经 CheckAndNotify 唤醒请求；读写仍可调用 GetOrRegisterSegment。以上是本地源码证据，不证明目标运行模式或全部热路径无注册。
 
 零拷贝接入分三层：普通 `read/writev` 兼容层计量 staging copy；应用 buffer 保留注册 source/RX lease；serializer 使用池 allocator/factory。连接类不能消除已经发生的普通堆分配。
@@ -216,4 +266,7 @@ fbthrift 通过 [ResponseIOBufFactory.h](../../thrift/lib/cpp2/transport/core/Re
 
 验收结合采样与计数：无同步注册/资源创建、无未声明 staging/控制往返。故障覆盖部分接受、不确定返回、arm 竞态、最后 RX release、owner/peer 消失、异步错误和旧 epoch；不能证明安全退役时保留隔离容量，不强制 free。
 
-本轮已完成阶段1的软件包与依赖边界验证；原adapter与wire保持。独立SDK在第二应用中的目标同源A/B、设备故障/长稳尚未完成，阶段2–5不能标记为已交付；fbthrift集成的F.2结果不替代这些门槛。实际构建、源码归档、安装SDK与manifest见[32章](32-independent-urma-sdk.md)，当前Redis接口复审及独立软件示例见[33章](33-generic-sdk-redis-review.md)。
+阶段1的软件包、依赖边界及独立消费者已完成，实际源包/安装包/manifest 见[32章](32-independent-urma-sdk.md)，应用接入步骤见[64章](64-urma-sdk-application-integration.md)。
+独立 SDK 的第二应用目标同源 A/B、设备故障/长稳尚未完成，阶段2–5是未来独立工作的建议范围，不能标成已交付，也不是当前 fbthrift 首版的新阻断。
+fbthrift 的 AA 已知缺陷基线只对已保存场景负责；Redis 自身实现的旧验收不代替新 SDK 迁移。
+[33章](33-generic-sdk-redis-review.md)保留真实 Redis GET/SET 存储差异；[28章](28-app-on-urma-performance-method.md)给出可复用的方法、反例及有限停止规则。

@@ -1,6 +1,15 @@
 # 15. 进程级注册内存池与短连接
 
-2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
+2026-10-27定版复核：当前首版已按[62章](62-20261027-ab-final-baseline.md)保留AA带缺陷制品，无新增短链/mesh采集前置。
+本章池化和寿命合同仍适用，历史短链/退役结果不自动成为选定AA制品的全规模验收。
+独立SDK0.3.0/ABI3包含`ProcessMemoryPool`和`NativeProcessPool`；`PreparedCorePool`、TCP控制建链和Folly setup executor
+仍属于[RPC适配层](../../thrift/transport/urma_rpc/TransportFactory.h)，不是随SDK导出的通用连接服务。
+`--urma_process_pool=1`和`--urma_prepared_connections=K`均需显式配置，默认分别关闭和0；
+共享context/segment不等于共享CQ，也不允许不同权限域自动共享导出段。新应用的实际步骤见[64章](64-urma-sdk-application-integration.md)。
+
+以下带日期更新保存各版本状态；其中“待验”“当前步骤”均指当时，不是本版待执行清单。
+
+2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当时步骤为19.J。
 
 2026-10-23 H更新：六项双端退役终态已通过，SEND K4的10µs cap提高吞吐并增加系统态CPU；本轮新增退役调度/时钟修改尚待设备验收，见[36章](36-20261023-h-retirement-and-idle-cap.md)。Provider新增默认false的重试提示，旧二进制SDK/派生provider消费者须重新编译。
 
@@ -50,6 +59,10 @@ sharedBytes =
 注册起点对齐填充最多 4095 字节，私有模式每连接一份，共享模式每池一份；它计入 `maxArenaBytes`/`maxBytes` 与整池 `capacityBytes`。`region.txBytes` 仍是实际全局 TX 槽长度，不能因 RX 起点后移而包含填充；RX 导出长度、每连接窗口偏移/长度和 `windowReservedBytes` 均不扩大。SEND/READ 的 gap 为零，READ 导出 TX 起点仍为 arena 基址。规则由共享 [MemoryLayout.h](../../thrift/transport/urmalab/MemoryLayout.h) 实现；4 KiB 注册要求、参照源码版本及现场证据见[故障说明](16-two-host-troubleshooting.md#64-kib-write_imm客户端退出-1服务端正常退出)，不由目标机可能采用的页大小或大页策略推断。
 
 源码：[ProcessMemoryPool.h](../../thrift/transport/urmalab/ProcessMemoryPool.h)、[ProcessMemoryPool.cpp](../../thrift/transport/urmalab/ProcessMemoryPool.cpp)。
+
+上述公式描述payload/control arena，不含Core总Part环、Operation/Flight/SG描述符、IOBuf metadata及设备资源。
+ABI3的Part环按连接`txSlots`配额预分配，替代旧`maxWrites × maxParts`矩阵；它与本节进程级注册池是两种独立优化。
+AA已测得约256MiB/端的描述符RSS下降，不表示减少了连接RX承诺容量或注册arena，见[61章](61-20261027-aa-baseline-closeout.md)。
 
 ```cpp
 PoolConfig config;

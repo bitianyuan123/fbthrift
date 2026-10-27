@@ -1,5 +1,7 @@
 # fbthrift 架构与场景分析：4+1 视图、时序与 IPO
 
+2026-10-27基线文档校验：本章为初始固定源码的4+1架构审计。当前URMA请求/CQ/线程与寿命流程见[26章](26-current-flow-and-load-model.md)，独立模块和适配改动见[64章](64-urma-sdk-application-integration.md)。
+
 分析基线：`/root/redis_dev/fbthrift`，commit `ed498f3ec3500706322fe761a69513d72a8e9a70`。本文以这一快照的 **C++2、常规生成代码、ThriftServer 与 Rocket** 为主要对象，同时分析 Header 兼容通路。语言绑定、FastTransport 和自定义 Processor 的具体线程行为不能直接套用本文的默认路径。
 
 Rocket handler 的主路径选择依据是：`rocket_server_use_refactored_handler` 在当前源码中默认 `false`，`RocketRoutingHandler` 据此创建原有 `ThriftRocketServerHandler`；启用该开关则创建 `RefactoredThriftRocketServerHandler`。本文追踪前者，不拼接两套 handler 的内部时序；运行环境若覆盖开关，应另行核对。[handler 默认开关](../../thrift/lib/cpp2/transport/rocket/server/RocketRoutingHandler.cpp#L40)、[创建分支](../../thrift/lib/cpp2/transport/rocket/server/RocketRoutingHandler.cpp#L185)。

@@ -1,5 +1,31 @@
 # 14. URMA v2：大块传输、完成与资源寿命
 
+2026-10-27定版复核：标题中的v2是本章开发阶段名，当前控制握手/Endpoint采用wire v3，独立SDK为0.3.0/ABI3。
+首版按[62章](62-20261027-ab-final-baseline.md)保留AA带已知缺陷制品；原严格性能目标未通过，本版不再新增候选或采集。
+最后的server共享timer派发16→1确实缩短提交前等待，但P99回退22.37%，不采用；默认16不变。
+以下各带日期段落是当时的实施/验收记录，“待测”不构成本版新待办；新应用实际接入入口见[64章](64-urma-sdk-application-integration.md)。
+
+### 当前架构与修改边界
+
+| 层次 | 实际实现及修改作用 | 独立交付/北向边界 |
+|---|---|---|
+| 字节流和资源 | [Core](../../thrift/transport/urmalab/Core.h)、[ProcessMemoryPool](../../thrift/transport/urmalab/ProcessMemoryPool.h)：lease、流顺序、credit、SEND/WRITE/READ和关闭 | 独立core，无RPC方法、消息边界和认证 |
+| 设备 | [NativeProvider](../../thrift/transport/urmalab/NativeProvider.h)：注册、import、post、CQ及安全退役 | 独立native；不提供业务连接或任意地址零拷贝API |
+| Folly连接 | [UrmaAsyncTransport](../../thrift/transport/urmalab/UrmaAsyncTransport.h)：进展、fd/timer、IOBuf寿命、背压 | 依赖Folly和Thrift，未进入独立SDK；不是已发布的通用ConnectionDriver |
+| Rocket接入 | [TransportFactory](../../thrift/transport/urma_rpc/TransportFactory.h)：异步setup、URMARPC3、routing和可选prepared pool | 现有RPC服务方法/IDL保持；应用显式选择传输和资源配置 |
+| 缓冲/编码 | [BufferedTransport](../../thrift/lib/cpp2/transport/core/BufferedTransport.h)、[ResponseIOBufFactory](../../thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h)：可选egress能力和注册输出factory | 直接把序列化最终输出放入TX lease；普通业务对象的分配/反序列化不自动消失 |
+
+`Core::Config`默认SEND、batch/signal16、gather1、callbackBatchWrites=false、system内存。
+RPC `Options`的polling默认为adaptive/timer，直接构造`UrmaAsyncTransport`不传策略时是event；
+shared timer默认false，process pool默认空、prepared默认未启用、strictZeroCopy默认false。
+AA的gather8/8µs spin/10µs timer/turn1等是显式实测配置，不是所有应用和负载的新默认。
+业务代码不用改成读写URMA对象；仍需要框架层注册输出factory、接收IOBuf寿命、连接初始化和错误处理的改动。
+普通堆buffer、别的Core的TX和RX lease均不能直接冒充本Core可发送TX。
+具体编码接点包括client的[RequestChannel输出queue](../../thrift/lib/cpp2/async/RequestChannel.h:328)、
+server的[HandlerCallback同步factory作用域](../../thrift/lib/cpp2/async/processor/HandlerCallback.h:560)与
+[GeneratedAsyncProcessorBase最终输出分配](../../thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h:281)。
+这些是框架修改，不能表述为“只换传输、序列化路径完全未改”；也没有把业务IDL替换为免序列化协议。
+
 2026-10-27 Y：[1055分析59](59-20261027-y-dispatch-and-transport-cost.md)区分当前目标性能与新代码。
 Core使用按txSlots预分配的固定Part环，Operation持区间，FIFO整体释放；Flight/SG引用不因环复用失效。
 adapter使用独立在途staging链，回调重入及部分借用失败先回收节点，避免假耗尽；不足仍明确拒绝，不热路扩容。
@@ -867,4 +893,5 @@ for (size_t n = 0; n < dispatchLimit_ && due(fixedCutoff); ++n)
 limit1不拆Core的一次progress，不改变64CQE预算，不复制RX，不改变完成、lease或退役条件。
 默认16不变，只测试server1/client16；独立SDK Core/native导出接口及ABI3不变，fbthrift适配器消费者须重编。
 [生命周期/公平性验证](validation/20261027-aa-transport.json)、[源码审阅](validation/20261027-aa-transport-review.md)、
-[有限验收](61-20261027-aa-baseline-closeout.md)记录设计、实测命中依据及尚未发生的目标性能验证。
+[有限验收](61-20261027-aa-baseline-closeout.md)保留预定规则；[最终结果62](62-20261027-ab-final-baseline.md)
+已完成15control＋2app。候选QPS+16.40%、mean RTT−11.14%，但P99+22.37%违反上限，选择原AA并结束本版实验。

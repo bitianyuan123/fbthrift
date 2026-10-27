@@ -8547,5 +8547,18 @@
     "dispatch_limit_target_validated": true,
     "dispatch_limit1_adopted": false,
     "default_dispatch_limit": 16
+  },
+  "documentation_audit_20261027": {
+    "scope": "Baseline documentation and manual developer workflow only; selected AA and final verdict unchanged",
+    "report": "63-baseline-performance-and-document-map.md",
+    "flow": "26-current-flow-and-load-model.md",
+    "method": "28-app-on-urma-performance-method.md",
+    "application_integration": "64-urma-sdk-application-integration.md",
+    "developer_manual": "65-developer-performance-manual.md",
+    "validation": "validation/20261027-baseline-document-audit.json",
+    "runtime_changed": false,
+    "new_target_runs": 0,
+    "remaining_required_baseline_captures": 0,
+    "sdk_boundary": "Core/native0.3.0 ABI3 delivered; generic ConnectionDriver and Redis C ABI remain design only"
   }
 }

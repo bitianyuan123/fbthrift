@@ -1,5 +1,7 @@
 # fbthrift 的 URMA 适用性与少侵入传输设计
 
+2026-10-27基线文档校验：本章保留初期可行性与接口设计。当前已实现传输/资源合同见[14章](14-v2-transport-and-validation.md)，已交付SDK及新应用接入见[64章](64-urma-sdk-application-integration.md)；初期未实现项不代表当前状态。
+
 本章保留早期设计审计。当前实现以[第 12 章](12-v2-performance-design.md)、[第 13 章](13-serialization-and-registered-memory.md)、[第 14 章](14-v2-transport-and-validation.md)为准：直接注册输出、大块 WRITE/READ、批量/选择性 CQE 和忙轮询均已纳入本轮开发；CQ 由 owner EventBase 推进。下文“首版 staging”“大对象以后推进”“CQ worker 交接”不再是当前实施要求。
 
 分析日期：2026-10-20。本文以本地 fbthrift `ed498f3ec3500706322fe761a69513d72a8e9a70` 的 C++2、Rocket 和原有 `ThriftRocketServerHandler` 路径为对象；参照本地 brpc、ubsocket、datasystem、Redis 的真实代码和已记录实验。**本文交付可评审的适配设计，未实现 fbthrift URMA transport，未构建或压测。** 下文的 `UrmaAsyncTransport`、配置、能力接口和接入支路均为建议名称，不是已有 fbthrift API/flag。

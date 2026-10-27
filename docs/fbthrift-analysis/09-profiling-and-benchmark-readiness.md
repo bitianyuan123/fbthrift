@@ -1,5 +1,7 @@
 # fbthrift 与 Folly 的性能观测及基准能力评估
 
+2026-10-27基线文档校验：本章是初始能力盘点。当前benchmark、应用阶段、perf/BPF与终端证据工具的实际使用见[65章](65-developer-performance-manual.md)；vendor PROF仍须按现场版本配置，不能把初期工程缺口当作当前未实现项。
+
 当前源码已经提供足以支撑性能优化和 URMA 研发的基础：组件微基准、RPC 压测样例、请求与执行器观测接口、静态探针，以及外部 perf 集成。要形成可复算的 TCP／URMA 性能结论，还需补齐可构建的统一负载驱动、应用 PROF 采集与关联、成功和延迟口径、URMA 专属指标。当前工作区尚未确认可直接运行的基准制品，也未安装 PATH 可见的 perf／bpftrace。
 
 本章以 fbthrift `ed498f3ec3500706322fe761a69513d72a8e9a70`、Folly `ea41cb2f0b3c13a225a616ffef33cdfa85eb4aad` 为范围。“应用 PROF”沿用前期 Redis 的含义：在业务与传输边界记录阶段墙钟、次数、字节、采样和失配；它与 CPU 采样、PMU 和调度追踪分别记账。Redis 的 [ub_prof.h](/root/redis_dev/redis/src/urmatransport/ub_prof.h:8) 已明确这些区分，本次没有把那套实现当作 fbthrift 已有功能。

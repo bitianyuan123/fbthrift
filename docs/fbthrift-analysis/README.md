@@ -1,89 +1,45 @@
-# fbthrift 架构、传输与双机性能实验
+# fbthrift架构、URMA适配与首版性能基线
 
-**首版已按“带已知缺陷”完成定版，原严格性能目标仍未通过。**
-[1325最终分析62](62-20261027-ab-final-baseline.md)完成最后候选的15control＋2app：
-派发预算16→1吞吐+16.40%、平均RTT−11.14%，但P99+22.37%违反原门槛，选择原AA，默认16不变。
-[最终清单](baselines/fbthrift-urma-rpc-v1-final.json)、[AA快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)、
-[只读校验](validation/20261027-ab-delivery/README.md)分别保存选择、原始性能和可复算证据。
-AA的内存收益已验收，EVB吞吐/CPU和CPU方法单位成本缺陷继续登记；不宣称无URMA瓶颈。
-[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)为当前交付入口，剩余候选与本版采集均0。
-最近安装的新候选制品与选定AA制品不同，判定没有自动回滚；完整SHA/备份路径见清单。
+**首版已按“带已知缺陷”定版，选定AA制品；原严格性能目标未通过。**
+小包EVB吞吐/CPU和CPU方法单位成本缺陷保留。最后派发预算16→1候选因P99+22.37%未采用。
+[最终清单](baselines/fbthrift-urma-rpc-v1-final.json)保存选择，[AA快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)保存原始性能；
+[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)提供可选只读核验，本版没有必须继续采集的任务。
+选择AA没有自动替换测试机安装的新候选制品，SHA和备份路径见清单。
 
-**汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
+## 1 当前阅读与操作入口
 
-**2026-10-26 K已验收：** [0939结果42](42-20261026-k-results-and-baseline.md)覆盖31功能+6同制品control，QPS+7.33%、client CPU/RPC−10.11%；同时保留用户态CPU+5.10%、实际WR/post下降和一次9.887ms最大RTT。续跑已经在设备命中；[19.L](19-performance-diagnostics-workflow.md#l-baseline)转向有限基线，不重复K或全景采样。[URMA分层基线43](43-urma-performance-baseline.md)区分原语/Core/RPC口径，提供只读能力探针及原语命令；Core规范性能bench尚未交付。该段保存K/L实测状态；M后续已完成31功能+12control，结论见46章；默认shared仍false。
+| 读者任务 | 主文档 | 配套参考 |
+|---|---|---|
+| 接手首版，理解性能、范围和剩余缺陷 | [63 基线性能总览](63-baseline-performance-and-document-map.md) | [61 AA结果](61-20261027-aa-baseline-closeout.md)、[62 最后候选](62-20261027-ab-final-baseline.md) |
+| 追踪请求、线程、CQ、写提交和内存寿命 | [26 当前流程与负载模型](26-current-flow-and-load-model.md) | [1 架构4+1](01-architecture-and-scenarios.md)、[8 Folly](08-folly-boundary-and-wakeup.md) |
+| 审阅适配层、协议、内存与改动 | [64 模块与应用接入](64-urma-sdk-application-integration.md) | [13 注册序列化](13-serialization-and-registered-memory.md)、[14 传输](14-v2-transport-and-validation.md)、[15 进程池](15-process-pool-and-short-connections.md) |
+| 迁移Redis/RPC调优经验 | [28 性能方法](28-app-on-urma-performance-method.md) | [27 公共层设计](27-reusable-urma-adapter-design.md)、[33 Redis复审](33-generic-sdk-redis-review.md) |
+| 构建或消费独立SDK | [64 新应用适配步骤](64-urma-sdk-application-integration.md) | [32 独立交付](32-independent-urma-sdk.md)、[SDK合同](../../thrift/transport/urmalab/SDK.md) |
+| 手工构建、双机测试、观察和profiler定位 | [65 开发者与性能分析手册](65-developer-performance-manual.md) | [构建依赖/工具](../../tools/fbthrift-build/README.md)、[benchmark](../../thrift/benchmark/transport_lab/README.md)、[采集工具](../../tools/fbthrift-lab/README.md) |
+| 查询采样窗口、统计和故障 | [20 诊断参考](20-performance-diagnostics-reference.md) | [16 双机参考](16-two-host-reference.md)、[故障处理](16-two-host-troubleshooting.md)、[17 内存/大页](17-memory-allocation.md) |
+| 核对当前工程、制品和证据 | [CURRENT_STATE](CURRENT_STATE.md) | [工程JSON](engineering-status.json)、[严格目标与版本完成](performance-baseline-acceptance.json) |
 
-[39章](39-20261026-j-review-and-timer-continuation.md)保存旧J日志去重及续跑修改设计；[40章](40-cornflakes-scatter-gather-probes.md)提供Cornflakes与离线SG probe分析；[41章](41-rpc-evolution-on-fbthrift.md)保存RPC方向审阅。K是timer新实现验收，不是SG硬件收益证明。
+第65章是可拆分执行的开发者参考，每一步说明机器、依赖、输入、产物和停止方式；不是要求重跑基线。
+一键历史工作流保留在第16/19章，但不能从历史“下一轮”继续任务，也不能用当前源码重建冒充AA保存制品。
+性能比较必须保存同一批二进制、SDK、内核/设备、实际页型、放置和负载身份。
 
-**2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
+本轮文档校验记录见[验证清单](validation/20261027-baseline-document-audit.json)。
+当前SDK只独立交付core/native；Folly/Rocket适配器在工程内，通用ConnectionDriver仍是设计，Redis未迁移至此SDK。
 
-1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
-2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前入口为19.AB；旧J至AA.R命令只供历史参考。
-3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
-4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
-5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。
+历史材料按用途保留：
 
-[I分析37](37-20261023-i-retirement-and-timer-profile.md)保留39次功能/退役/record，退役收尾30.5–46.3ms而真实通知量未下降。[H分析36](36-20261023-h-retirement-and-idle-cap.md)保留短cap吞吐+50.88%、client CPU/RPC+29.96%。J3ec3ca2、I219f6fa、H227250e、G busy a759、F.2 89bd各保留自己的窗口与制品，不跨轮相乘或拼接成同批对照。
+- [44 L全负载参考](44-20261026-l-baseline-results.md)及[34 F.2系统画像](34-20261023-f2-performance-and-next.md)：大包、WRITE/READ和系统观测，不能填入AA当前矩阵。
+- [40 Cornflakes与SG](40-cornflakes-scatter-gather-probes.md)、[41 RPC演进](41-rpc-evolution-on-fbthrift.md)：研究方向，不是已部署的通用共享对象接口。
+- [初始brpc比较](03-fbthrift-vs-brpc.md)、[鲲鹏补丁](05-kunpeng-optimizations.md)：固定源码审计，不代表今天的软件版本或公平性能排名。
+- [2026-10-24汇报材料](urma-adaptation-briefing.html)：历史架构/接入交流；其性能数字和公共驱动计划按当时版本阅读，当前结果以63章为准。
+- [21全景设计](21-performance-panorama.md)和22–62各日期章节：实验经过、已失败候选、旧热点和当时待办；保留原值，不作为当前执行列表。
 
-- [构建与部署工具](../../tools/fbthrift-build/README.md)：构建依赖与固定版本、TCP/URMA 分步构建、产物、阶段/套件入口、SDK 与制品身份。
-- [负载运行与采集工具](../../tools/fbthrift-lab/README.md)：JSON 计划、OS 数据、分母、采样与分析。
-- [RPC 驱动](../../thrift/benchmark/transport_lab/README.md)：benchmark 组成、手动双机命令、IDL/方法、负载、线程和统计口径，以及与 ProtocolBench 的区别。
-- [双机测试参考](16-two-host-reference.md)：环境来源、矩阵、性能口径、池和 profiler 扩展实验；按需查询。
-- [双机故障说明](16-two-host-troubleshooting.md)：现场现象、定位依据、修复与恢复入口。
-- [内存分配与大页](17-memory-allocation.md)：大页优先与回退、NUMA 准备、实际分配证据和性能对照。
-- [10月21日双机结果](18-two-host-results-20261021.md)：功能复测、首轮 TCP/URMA 性能、大页证据和后续实验。
-- [全景性能采集操作](19-performance-diagnostics-workflow.md)：在不同传输、负载、执行和轮询方式下统一采集应用、perf/BPF与系统数据，查看覆盖和有限结果。
-- [性能诊断参考](20-performance-diagnostics-reference.md)：阶段与系统指标覆盖、证据边界、待补能力和优化实验。
-- [全景性能实验设计](21-performance-panorama.md)：78条件、六层采集、池生命周期、全局分析交付及下一阶段扩展。
-- [全景结果与优化台账](22-panorama-results-and-optimization.md)：319 次完成、78 条件比较、性能机制、已实施优化及待验证项。
-- [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md)：本轮完整计数、报告路径/退出码故障、目标机解码成功和剩余缺口。
-- [CPU/阶段/BPF 分析](24-20261022-performance-analysis.md)：1215/1310 的数值与当时实现。
-- [10月22日 OS/record 系统分析](25-20261022-os-record-analysis.md)：结合三份日志重建瓶颈，列出代码修改、未优化原因与验收。
-- [源码版本与引用清单](evidence/20261022-cross-app-source-manifest.json)：本轮跨仓库引用的固定版本、文件哈希及已验证范围。
-- [当前验证状态](engineering-status.json)：已完成与待验证事项；计划文件不是性能结果。
+离线阅读版由[build_report.py](build_report.py)汇总各章与图，生成`fbthrift-analysis.html`，不随源码提交。
+图的可编辑Mermaid与SVG在`diagrams/`。构建阅读版需要Markdown、Playwright/Chromium；
+使用本地`--mermaid-js /path/to/mermaid.js`重新渲染图，无需联网。它们不是RPC构建或双机运行依赖。
 
-[1215-002](../../tmp_log/20261022/1215-002)、[1310-003](../../tmp_log/20261022/1310-003)与 [1356-004](../../tmp_log/20261022/1356-004)是同批旧二进制的互补证据。旧文中的“OS/record 尚未回传”已经被 1356 更新；当时客户端 BPF、IRQ、PSI等缺口按25章保存；10月23日客户端BPF已补齐，当前边界以35章为准。
-
-2026-10-21 的 `diag2.log`、[全景结果与优化台账](22-panorama-results-and-optimization.md)保留旧批次 319 完成、首个 record 失败的证据；48 次三重复基线见[诊断参考第 7 节](20-performance-diagnostics-reference.md#7-64-kib--c4-send-劣化待验证假设与证伪方法)及 [more.log](../../tmp_log/20261021/1600-002/more.log)。新旧成绩不混合，目标二进制身份、稳定收益和系统瓶颈仍需核对。
-
-其余文档按问题查阅，不是额外的前置操作。已有 TCP 本机成果的用户可直接执行操作指南，不必重复 `native-intro` 教学构建。地址、CPU/NUMA、设备/EID 和 SDK 路径已按 Redis 双机记录填入，入口自动核验；TCP/URMA 对照使用同一份 Native 二进制。目标环境是否通过、性能有无收益，须以相应版本的真实双机结果为准。
-
-本目录第 1—9 章保留固定源码审计；第 10—11 章记录当时的构建与本机 TCP 实测；第 12—15 章描述后续轮询、注册序列化、大块传输与进程池。历史章节中的“未构建”“每连接 arena”“固定容量”等描述须结合其版本阅读。当前传输代码和新实验以本次源码提交、构建 manifest、SDK/runtime 与二进制哈希为身份；不混合不同版本的成绩。
-
-## 1 阅读入口
-
-| 文档 | 回答的问题 |
-| --- | --- |
-| [双机操作指南](16-two-host-workflow.md) | 当前环境：直接执行功能、性能，查看结果和回传错误 |
-| [双机测试参考](16-two-host-reference.md) | 环境依据、负载矩阵、统计解释和扩展实验 |
-| [双机故障说明](16-two-host-troubleshooting.md) | 已遇问题的现象、定位、修复和恢复 |
-| [全景性能采集操作](19-performance-diagnostics-workflow.md) | 新终端运行全景采集、查看覆盖、补采和池实验 |
-| [性能诊断参考](20-performance-diagnostics-reference.md) | 阶段/系统指标、源码、分母/窗口、观测缺口和优化验证 |
-| [全景结果与优化](22-panorama-results-and-optimization.md) | 当前全局性能、已实施优化、未实施原因及复测判断 |
-| [10 月 22 日覆盖与恢复](23-profile-coverage-and-recovery-20261022.md) | 最新采集完成度、报告缺失原因、record 补采状态与新 control 数值 |
-| [全景实验设计](21-performance-panorama.md) | 为什么这些负载足以启动系统画像、还缺哪些扩展、怎样形成全局结论 |
-| [架构与场景](01-architecture-and-scenarios.md) | 4+1 视图；连接、Rocket unary、Header、stream／sink、超时与过载；时序、IPO、源码入口 |
-| [组件内性能](02-internal-performance.md) | 线程交接、排队、同步／异步、内存与复制、锁与原子、回压、测量边界、基准入口及补丁审计 |
-| [fbthrift 与 brpc 对比](03-fbthrift-vs-brpc.md) | 北向语言与协议、服务治理、线程模型、扩展性、公平性能对比及本地 UB 改造 |
-| [历史知识与 URMA](04-history-and-urma.md) | 历史访问实证、可复用分析方法、AsyncTransport 适配路线与内存生命周期 |
-| [鲲鹏优化与流程位置](05-kunpeng-optimizations.md) | 发布补丁、真实开发历史、配套 Folly、优化前后机制、适用负载及迁移边界 |
-| [URMA 传输设计](06-urma-transport-design.md) | 可行性判断、少侵入改动清单、建链与完成语义、回压、注册内存、使用与验证方案 |
-| [OS 与内核负载模型](07-os-load-and-measurement.md) | CPU、内存、调度、I/O、网络的压力来源；业务负载与 PROF／perf／BPF 的关联 |
-| [Folly 边界与唤醒机制](08-folly-boundary-and-wakeup.md) | fbthrift 与 Folly 的职责；CPU／I/O 线程、futex／eventfd 的条件路径；性能与 URMA 的分析范围 |
-| [PROF 与 benchmark 能力](09-profiling-and-benchmark-readiness.md) | 现有 observer、USDT、应用计时及微基准；公开构建与当前制品；支撑 TCP／URMA 比较需要补什么 |
-| [构建、TCP 实测与 URMA 实现](10-engineering-and-experiments.md) | 已落地的构建、负载发生器、PROF／perf／BPF；URMA 接入代码、内存合同及硬件验证范围 |
-| [本机 TCP 负载与性能分析](11-local-tcp-results.md) | 50 轮闭环、6 轮开环、7 轮诊断和 1 轮采样修复补测；并发、时延、线程、内存、perf 和 BPF 实测 |
-| [URMA v2 轮询与采集](12-v2-performance-design.md) | busy/adaptive/event、通知合并、历史实测反例、双机消融和采集计划 |
-| [注册内存序列化与免反序列化](13-serialization-and-registered-memory.md) | brpc 输出分配借鉴、严格 payload 路径、Frozen2/Lazy/IOBufChain 的实际边界 |
-| [URMA v2 大块传输与资源寿命](14-v2-transport-and-validation.md) | SEND/WRITE_IMM/READ、批量与选择性完成、预注册窗口、关闭与分层验证 |
-| [进程级注册内存池与短连接](15-process-pool-and-short-connections.md) | 网状拓扑容量、共享注册/导入缓存、窗口和 DMA 生命周期、短连接时延与实测 |
-| [内存分配与大页](17-memory-allocation.md) | 分配、回退、实际页类型、容量预算、NUMA 与大页专项验收 |
-
-本地生成的离线阅读版 `fbthrift-analysis.html` 将各章与已渲染的图合并，不随源码提交；图的可编辑 Mermaid 源与 SVG 保存在本目录的 `diagrams` 子目录。重新生成 HTML 使用 [build_report.py](build_report.py)，需要已安装 Markdown、Playwright/Chromium；可用 `--mermaid-js /path/to/mermaid.js` 重新渲染图，未指定时复用源码未变的已提交 SVG。这些依赖不属于双机测试前置条件。
-
-历史 JSON 中保留当时工作区的原始证据路径，本仓库不是完整性能原件归档；链接和状态记录不能替代实际 JSONL、perf.data、BPF 与系统快照。
-
-后续实验的数据记录格式见 [measurement-plan.json](measurement-plan.json)。它是待执行的输入与结果契约，包含制品身份、负载、时间窗、阶段端点、关联 ID、归一化规则和实验分组，不包含虚构测量值。
+历史JSON含原工作区路径；本仓库保存终端证据与复算记录，不持有测试机所有原始JSONL、perf.data或BPF文件。
+[measurement-plan.json](measurement-plan.json)是实验契约，不是测量结果。
 
 ## 2 分析对象与证据口径
 

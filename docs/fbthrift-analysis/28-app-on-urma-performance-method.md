@@ -1,18 +1,18 @@
-# 应用 on URMA：从工作量、所有权到性能验收的方法
+# 28. 应用 on URMA：工作量、所有权与性能验收方法
 
-2026-10-26新场景复审：[Cornflakes多字段SG](40-cornflakes-scatter-gather-probes.md)要求固定业务结果/总字节，再改变字段数和ownership；注册输出copy是公平基线，不能只与heap staging比较。少复制可能增加SGE/WR和源持有量；本地CPU探针不能外推NIC收益。[41章](41-rpc-evolution-on-fbthrift.md)把方法用于短handler交接、接收view、混合资源限制和owner端过滤，分别给出反例及停止条件。
+核对日期：2026-10-27。本章依据当前 fbthrift 源码、[AA 基线](61-20261027-aa-baseline-closeout.md)、
+[AB 最终判定](62-20261027-ab-final-baseline.md)，以及平级 Redis `d06076e7ac125b41bf938220af15cf0238be37af`
+的源码和实测记录。Redis 当前入口为 [URMA.md](../../../redis/docs/URMA.md)；其单机真实 UB 基线、双机旧布局和 GET 接口实验分别引用，不拼接成一套成绩。
 
-2026-10-23 I更新：31功能、六项双端退役、两项record全部通过；退役收尾降到30.5–46.3ms而通知数量级不变。短周期timer系统调用得到采样支持，本轮新增可选同EventBase共享timer，目标收益待J；详见[37章](37-20261023-i-retirement-and-timer-profile.md)。以下H/G/F.2状态按各自版本保留，当前步骤为19.J。
+**fbthrift 首版已按已知缺陷交付，原严格性能目标仍未通过；本版剩余候选和必需采集均为 0。**
+最终选择 AA 制品，未采用随后 server timer 派发预算 16→1 的候选，也未自动回滚已安装文件。
+版本、制品和部署状态见[最终交付清单](baselines/fbthrift-urma-rpc-v1-final.json)。
+下面的实验模板和故障清单用于新应用或另行授权的研究，不是重新打开本版交付的条件。
 
-本文提炼 fbthrift 和 Redis 适配中已经遇到的问题，供后续应用使用。性能目标是减少每次有效业务操作的 CPU 工作、复制、完成发现延迟和不必要交接，并明确占用的核、注册内存及连接资源。低开销传输不自动消除应用分配、序列化和调度成本。
-
-源码审阅基线为 fbthrift `3626c9fe2c`、平级 Redis `d06076e7a`；10月23日后续实测见[29](29-20261023-performance-analysis.md)、[30](30-20261023-focused-performance-analysis.md)、[31](31-20261023-poll-wire-retirement-analysis.md)。
-全景、A–E和F.2均已完成，包括历史客户端BPF。F.2的owner-turn/RX链组合多数SEND点约提高3.5%，资源退役仍未通过；本轮新增有界多批通知排空只有本地验证。[新实测34](34-20261023-f2-performance-and-next.md)
-Redis实测来自各自固定负载和窗口，不做跨应用速度排名。本轮用独立字节流消费者和Redis GET/SET存储合同再次审查通用方法与SDK，[具体结果33](33-generic-sdk-redis-review.md)；没有远程操作或新的Redis设备实验。
-
-1256补打印另说明两条检查不能省略：报表源码更新不等于实际调用了新reporter，应打印导入文件路径、版本、哈希及预算；同内核/boot也不等于同内存环境，wire前后两端MemTotal各少4GiB，而HugeTLB总量不变。应保留环境差异与未知原因，不把原始Available0解释成耗尽、不把亚百分比变化归功于补丁。[证据与内核计算](31-20261023-poll-wire-retirement-analysis.md#317-1256补充旧os重复打印与内存状态变化)
-
-Redis 引用指向工作区平级 `redis/`，其当前入口为 [URMA.md](../../../redis/docs/URMA.md)，不能用早期 `/docs/redis-urma-design.md` 的“拟议/未实现”覆盖后来的实现和验收。
+可复用的部分是资源状态机、源/目标寿命、事件推进和测量方法；应用仍须适配连接、事件循环、编码输出与最终引用。
+独立 `UrmaLab::core/native` 已交付 C++20 SDK 0.3.0/ABI3，**Redis 尚未接入这个 SDK**。
+现有 Redis 是另一套 C stream/provider；C ABI、协议互通及任意注册对象直接提交尚未交付。
+接口边界见[27章](27-reusable-urma-adapter-design.md)，构建和消费者见[32章](32-independent-urma-sdk.md)、[33章](33-generic-sdk-redis-review.md)。
 
 ## 1. 先定义一份业务工作量，而不是只填写 payload
 
@@ -115,7 +115,11 @@ owner_capacity_rps <= available_owner_cpu_ns_per_second / owner_cpu_ns_per_opera
 
 保留两组资源口径：①相同业务核，URMA 允许额外 CQ 核；②相同总核预算。只看主线程 CPU 下降，会把搬到 CQ worker 的工作当作删除；只看 QPS，也会漏掉忙轮询提高 CPU/请求的代价。
 
-Redis 的 owner GET 对照在同 stream 接口下确认 C1 删除跨线程交接可获益；C4 owner/thread-read 范围重叠，没有统一胜者。fbthrift 已测的小包 C64/K4 中 `retainedWriteBytes()` 占 server self 30.68%–35.89%，旧代码每次查询检查预分配的 `128×272` 个 part；增量计数删除的是工作本身。该修复已本地验证，目标收益仍待采集。[Redis owner 证据](../../../redis/docs/urma/history/performance-20261020-owner-get.md)、[fbthrift 热点](25-20261022-os-record-analysis.md)、[Core](../../thrift/transport/urmalab/Core.cpp)
+Redis 1MiB GET 的同 stream 合同对照中，C1/P1 owner 为 9798.16 QPS、thread-read 为 8812.90，删除交接提高 11.18%；C4/P16 两组范围重叠，不能统一选择 owner。两者 TCP 对照都使用 owned reply，因此 stream 相对 TCP 的收益还包含消费合同变化；它不是普通 hiredis 的透明提速。[Redis owner 证据](../../../redis/docs/urma/history/performance-20261020-owner-get.md)
+
+fbthrift 早期 `retainedWriteBytes()` 扫描预分配 `128×272` 个 Part，旧 server record self 为 30.68%–35.89%；现有 [Core](../../thrift/transport/urmalab/Core.cpp) 已改为增量计数。旧热点证明删除扫描有依据，不是最终 AA 的热点比例，也不能把多轮累计收益全归这一项。[历史热点](25-20261022-os-record-analysis.md)
+
+选定 AA 的 C64/K4/SEND64 CPU 方法 QPS 相比 TCP 高 8.31%，但 client CPU/RPC 高 57.55%；EVB 方法 QPS 低 22.81%、client CPU/RPC 高 19.39%。业务交给 CPU worker 与直接在 EventBase 执行会改变排队、回复发布和批量形成。CPU 方法的吞吐胜出不能证明 URMA 已无额外成本，单个 owner 接近满核也不能独自证明是硬件队列容量不足。[AA 实测与边界](61-20261027-aa-baseline-closeout.md)
 
 ## 5. 批量 post、选择性 CQE 和通知合并是三种机制
 
@@ -164,9 +168,39 @@ busy 和 adaptive/timer 无须订阅 CQ 通知 fd；timer 等待或 EventBase �
 
 fbthrift 旧实现虽然 `cq_arm_calls=0`，仍注册 CQ fd，busy/adaptive+timer 进入 `wait_jfc`，服务端 10 秒 BPF 出现百万级 epoll/ioctl。修复必须改变**订阅行为**，不只是把 arm 开关置零。当前 `PollingConfig::usesCqEvents()` 约束构造与 reattach；跨线程 lease release 和 async error watcher 仍保留。[轮询合同](../../thrift/transport/urmalab/PollingPolicy.h)、[事件接入](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)
 
-Redis 64 KiB/C1/P1 的 owner 直接 CQ 检查 32 µs 在同组条件改善吞吐，但两端活动 CPU 各接近一核；其 `OWNER_SPIN_US`（检查 readiness）、`RX_WORKER_SPIN_US`（worker 查 RX CQ）、`DIRECT_CQ_US`（owner 推进）不是同一个开关。不能以“已 busy”替代核对谁 poll 哪个 CQ，也不能把 Redis 的 32 µs 当作 fbthrift 最优参数。[Redis 轮询与资源](../../../redis/docs/urma/performance/status.md)、[owner 推进入口](../../../redis/src/urma.c)、[RX worker](../../../redis/src/urmatransport/ub_provider_rx_worker.inc)
+Redis 单机真实 UB 的 64KiB SET/C1/P1，owner 直接 CQ 检查 32µs 得到 49677 QPS，TCP 为 36711（+35.32%）；同组 0µs URMA 为 22800。两端活动 CPU 各接近一核，stat 近似窗合计 CPU/命令为 40.598µs，对照 TCP 24.347µs（+66.7%）。因此这是吞吐换 CPU 的实测，不是全场景效率最优；活动窗满核也不能证明空闲时持续满核。其 `OWNER_SPIN_US`（检查 readiness）、`RX_WORKER_SPIN_US`（worker 查 RX CQ）、`DIRECT_CQ_US`（owner 推进）不是同一个开关。不能以“已 busy”替代核对谁 poll 哪个 CQ，也不能把 Redis 的 32 µs 当作 fbthrift 最优参数。[Redis 轮询与资源](../../../redis/docs/urma/performance/status.md)、[owner 推进入口](../../../redis/src/urma.c)、[RX worker](../../../redis/src/urmatransport/ub_provider_rx_worker.inc)
 
 DataSystem 也说明不能只读策略名：本地基线 `8fc5f28ae8219ad8dfbd05574622234823418323` 的 `urma_event_mode=false`，`PollJfcWait()` 默认调用 `poll_jfc`，**空 CQ 后调用请求 1 µs 的 `nanosleep`**。因此默认非事件模式不是无限纯自旋，也不是无调度等待；实际睡眠/重新调度时间不保证等于请求的 1 µs。存在 `wait_jfc` 分支亦不证明事件链可用：该基线 `Init` 创建 JFCE，但 `UrmaJfc::Create` 把 `jfcConfig.jfce` 设为 nullptr，不能从配置开关推断完成了 JFC/JFCE 绑定或实测验收。独立 `UrmaPollJfc → CheckAndNotify → 业务线程唤醒` 的发现、通知与调度跨度仍属于端到端延迟。[默认 flag](../../../yuanrong-datasystem/src/datasystem/common/flags/common_flag_define.cpp)、[poll/通知实现](../../../yuanrong-datasystem/src/datasystem/common/rdma/urma_manager.cpp)、[JFC/JFCE 创建](../../../yuanrong-datasystem/src/datasystem/common/rdma/urma_resource.cpp)
+
+<a id="timer-dispatch-tail-lesson"></a>
+
+### 6.1 共享 timer 的预算影响业务回调与批量，不能只数系统调用
+
+当前 [SharedPollTimer](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp) 在 EventBase 的 after-loop 回调合并待重设 timer；
+这里是普通 loop callback 之后，**不是保证晚于同轮所有其他 after-loop 回调**。
+到期工作通过下一轮 callback 续跑，取消、重入、detach/attach 仍须维护节点与回调寿命。
+每个 owner 进入 `drive()` 后可在 `Core::progress(64)` 内同步交付 RX、执行 Rocket parser 和短 handler；
+`owner turn=1` 不等于一个 CQE 或一个 RPC。共享 timer 每批派发多少 owner，又是外层独立预算。
+
+AB 只改 server 共享 timer 派发预算 16→1，client 保持 16；固定 C64/K4/SEND64、EVB、gather8、10µs timer 和 8µs spin。
+三次无 profiler 对照与两次 app 轮独立记账：
+
+| 无 profiler control 中位 | server 16 | server 1 | 变化 |
+|---|---:|---:|---:|
+| QPS | 269982 | 314265 | +16.40% |
+| 平均 RTT µs | 199.340 | 177.134 | −11.14% |
+| client CPU µs/RPC | 2.669155 | 2.633855 | −1.32% |
+| P99 桶上界 µs | 311.295 | 380.927 | **+22.37%** |
+
+实际非空 timer 批次从约 2.35–2.43 owner 降到 1；server 非零 `dispatches == dispatch_clock_reuses`，证明预算命中。
+app 的同请求样本中，`writeBegin→writeSubmitted` 56.544→37.947µs，`writeSubmitted→writeEnd` 19.713→29.989µs。
+它支持“更早返回事件循环，提交前等待减少”，同时表明等待可能转移到完成观察阶段；两段之和改善不能抵消 P99 回退。
+后段包含完成发现、lease 和回调，不能称裸 DMA 时间；不同 app/control 窗口也不能相减拼 RTT。
+
+预先规定 P99 回退不得超过 5%，三次实际均回退约 22%–25%，因此拒绝候选，默认 16 保持。
+生命周期 WR/post 从 1.390→1.219、Part/write 从 8.423→6.370，说明聚集也变化；业务工作量不同，不能据此独自证明 P99 的唯一原因。
+这给新应用的规则是：同时固定循环预算、业务回调边界、批量和尾延迟约束；机制命中及均值变好不能代替完整判定。
+[最终原始证据、配对和判定](62-20261027-ab-final-baseline.md)
 
 ## 7. 大块 READ/WRITE 必须从最终数据所有权设计
 
@@ -193,6 +227,13 @@ else {
 ```
 
 Redis READ 让大 SET 直接填入 parser 能接管的注册 querybuf，删除 RX→querybuf 的正文复制；源 descriptor 与短 RESP 前缀共用消息，ACK 尽量随回复/credit。它仍多了 READ 操作和完成依赖。小 SET 强制逐命令 READ 曾破坏 pipeline WRITE 聚合，后来按大小保留聚合 WRITE；这不是放弃 READ，而是按复制收益与控制依赖选择路径。阈值必须扫描尺寸、并发和源连续性，不能固定照搬 256 KiB。[SET READ 实现与证据](../../../redis/docs/urma/reference/set-read.md)、[实际状态机](../../../redis/src/urmatransport/ub_stream.c)
+
+Redis 固定基线的 1MiB SET/C4/P16、32µs 直接 CQ 配置为 URMA 36523、TCP 5025 QPS（7.269倍），
+限定单机真实 UB、prepared 不可变源和 owned 回复。每连接只有一个 pending SET READ，P16 不是 16 次并行 READ。
+另一次 0µs 配置的 PROF 中，注册模板使 `bench_output_append` 约 72.27→0.208µs/命令，直接 READ 消除了原约 41.31µs 的 RX→querybuf copy 活动；
+这些是不同窗口、部分父子区间，不能相加成 32µs 配置的 RTT 或单位 CPU。
+未满足完整三参数 SET、单注册 chunk、值长度及窗口条件时继续 WRITE；现有 256KiB 门槛不是全尺寸扫描的最优值。
+[Redis 固定基线与阶段定义](../../../redis/docs/urma/performance/baseline.md)
 
 fbthrift 当前在建链选择 SEND/WRITE/READ，尚未实现逐消息自动切换。WRITE/READ 的大包收益已有旧二进制样本，适配器零 staging copy 不代表普通 string 不物化。进一步自适应模式需要版本协商、逐消息模式标记、独立 credit/完成账本及混合尺寸公平性，不能只在发送函数按长度改 opcode。[传输设计](14-v2-transport-and-validation.md)
 
@@ -248,6 +289,37 @@ if (!buffer) { count_miss(); backpressure_or_explicit_fallback(); }
 
 建链 hello 一次携版本、能力、端点身份、池 epoch、segment/import 所需信息和本连接窗口，避免“先问 pool ID，再请求描述”的额外往返。JFC/JFCE/JFR 的本地指针不传给远端；只传协议实际需要的标识和授权。预备 Jetty/窗口、远端 segment cache、后台回收都要有上限、失效和隔离；缓存命中、未命中、重连、短连接及 N×N 是不同实验。[fbthrift 进程池/短连接](15-process-pool-and-short-connections.md)、[池实现](../../thrift/transport/urmalab/ProcessMemoryPool.cpp)、[建链](../../thrift/transport/urma_rpc/TransportFactory.cpp)
 
+### 9.1 描述符也要按同时存活的工作预算，不能给每个空操作预留最坏容量
+
+fbthrift 曾为每个 write 预分配 `maxParts` 个 Core Part 和 adapter Lease；增大容量后，两份矩阵随
+`maxWrites × maxParts` 增长。没有 pool miss 仍可浪费大量普通内存，注册 arena 也解释不了这部分 RSS。
+当前实现改为：
+
+```cpp
+// 实际结构的简化，初始化时分配；不是逐次 write 创建容器。
+Core::parts_                 = fixed_ring(txSlots);       // 固定地址，供 Flight 引用
+UrmaAsyncTransport::staging = fixed_lease_nodes(txSlots); // 每次 write 私有链
+Operation_and_Pending      = fixed_entries(maxWrites);  // 只保存范围/链头等
+// 总量 O(txSlots + maxWrites)，不再是 O(maxWrites * maxParts)。
+```
+
+容量证明依赖实际准入合同，不能只凭 `Lease` 是 move-only：
+
+1. 全局 TX 池仍先占用本连接 `freeTx` 配额；写入只接受同一 Core 的 TX，拒绝 RX 和 foreign lease。
+2. Part 持有 TX 到整个 operation 完成；成功按 FIFO 退役，因此环范围能按前缀复用。FIN 另占 TX 槽，只会减少可用份额。
+3. Flight 的 Part 地址固定；失败/uncertain 停止新写，尚可能 DMA 的资源不复用。
+4. adapter 的 `writeStarting/releaseIOBuf/完成回调` 可重入；每个操作必须保留自己的暂存链，不能替换成单个 scratch。
+5. 部分 `acquireTx` 失败时，**先归还全部预留节点和已借 lease，再调用用户 `releaseIOBuf`**；否则内层重入可能在实际 TX 已空闲时遭遇假耗尽。
+
+本地真实构造分配请求 Core＋adapter 从每连接 71278976B 降到 3242608B；这不是 RSS 或设备注册内存。
+随后 AA 同容量 K4 control 实测：CPU 方法 client RSS 峰值中位 285.95→27.45MiB、server 385.59→128.85MiB；
+EVB client 286.18→29.98MiB、server 301.43→43.90MiB，各约降 256MiB。注册 arena 和配置容量未缩小。
+本地分配计数与目标 RSS 是两份相互支持的证据，不能把投影值冒充硬件结果，RSS 也不能直接加 HugeTLB 当总物理用量。
+[实现、重入反例和软件验证](validation/20261027-y-transport-review.md)、[AA 容量实测](61-20261027-aa-baseline-closeout.md)
+
+若新应用允许任意外部注册源、lease 切片或提前释放，`txSlots` 可能不再约束描述符总数；必须另外设置有界 reservation。
+不能复用这里的数组大小，却删掉这几项容量依据。
+
 ## 10. 背压、错误和 quarantine 是性能设计的一部分
 
 以下不变量必须与正常性能一起验收：
@@ -279,7 +351,12 @@ assert(reentrant_unposted_work_has_a_future_progress_turn);
 
 严格同窗需要每个端点保存窗口起止、完成总体及对齐误差；本地 monotonic 时间不能直接跨机器相减。无法严格同步时标为 approximate 并保存偏差。finite window 还需说明 warmup、inflight-at-begin/end 和 drain；成功 cohort 与时间窗口成功数不能混用。[fbthrift 计量](../../thrift/benchmark/transport_lab/measurement-reference.md)、[Redis PROF 定义](../../../redis/src/urmatransport/ub_prof.h)
 
-系统干扰必须量化：采集器 CPU/磁盘/SSH 流量、CPU 共享/迁移、NUMA 页归属、频率/温控、背景负载。fbthrift 已回传 OS 原件本批累计读取约 3.25 GB，URMA 条件下普通网口也有采集流量；不能把主机 I/O 全算成业务。Redis 双机 TCP 曾接近已知 10GE 上限，而 fbthrift 当前证据没有同样的链路上限结论，不跨批套用。[fbthrift OS](25-20261022-os-record-analysis.md)、[Redis 双机边界](../../../redis/docs/urma/history/performance-20261020-owner-get.md)
+测点名还须回到实际调用者验证。历史 `requestSent` 兼容回调可能在响应时补发，不能直接作为物理发送时间；
+`replyReady→processEnd`、`writeBegin→Submitted→End` 的边界也必须沿生成处理器、WriteBatcher、transport callback 核对。
+已关联同请求的六个 server 阶段可校验父子和/计数/覆盖，但只覆盖 server 本地片段，并非完整跨机 RTT。
+[当前流程和测点](26-current-flow-and-load-model.md)、[历史测点纠正](50-20261026-p-results-and-convergence.md)
+
+系统干扰必须量化：采集器 CPU/磁盘/SSH 流量、CPU 共享/迁移、NUMA 页归属、频率/温控、背景负载。fbthrift 10月22日 OS 原件记录该历史采集批累计读取约 3.25 GB，URMA 条件下普通网口也有采集流量；不能把主机 I/O 全算成业务。Redis 双机 TCP 曾接近已知 10GE 上限，而 fbthrift 当前证据没有同样的链路上限结论，不跨批套用。[fbthrift OS](25-20261022-os-record-analysis.md)、[Redis 双机边界](../../../redis/docs/urma/history/performance-20261020-owner-get.md)
 
 观察开销用 `control → app/stat/record/BPF 各自独立轮 → control` 或随机交替估计。采集、解码、业务、退出分开验收：record 原件成功但 decode 超时，不等于 RPC 失败；业务成功但 client BPF 未启动，也不等于双端诊断完整。先保全原件与结果，再解码，不为符号输出缺页重跑全部业务。
 
@@ -321,132 +398,94 @@ failure_matrix:
   - close_with_dma_and_remote_ack_pending
 ```
 
-不要一次改变 payload、线程、allocator、WR cap 和轮询后把全部变化归到某一个函数。先做可独立开关的消融，再测组合和交互；生产候选还需混合尺寸/并发、短连接、idle、长稳和故障。显著改善不要求所有指标同时减少，但必须明确交换：更多核、更高注册驻留、更长源寿命，分别换取什么吞吐/尾延迟收益。
+不要一次改变 payload、线程、allocator、WR cap 和轮询后把全部变化归到某一个函数。先做可独立开关的消融，再按声明范围验证组合和交互。混合尺寸/并发、短连接、idle、长稳和故障应在立项时选择与目标相关的范围；未测项保留限制，不能在已约定的停止点不断增加前置。显著改善不要求所有指标同时减少，但必须明确交换：更多核、更高注册驻留、更长源寿命，分别换取什么吞吐/尾延迟收益。
 
-## 13. 已踩问题如何转成可验证规则
+## 13. 把失败经验转成可复用的检查
 
-| 已观察问题 / 项目 | 为什么发生 | 后续设计原则 | 不变量或证据 |
-|---|---|---|---|
-| fbthrift busy/adaptive 仍有百万级 epoll/ioctl | 无条件 CQ fd 订阅，arm=0 没有取消通知入口 | 轮询策略同时约束订阅、arm、wait/ACK | 非 event 策略 CQ event=0；release/error/关闭仍有进展 |
-| fbthrift 多连接小包扫描占 30% 以上 self | 背压 getter 扫预分配容量而非有效数据 | 高频状态查询 O(1)，单调前缀用游标 | 与逐项参考计算相等；重入/失败/FIN 不漏记；新目标热点待验 |
-| Redis 大 WR 未自动使应用更快 | 写预算先分片，或大块完成推迟复制起点 | 固定注册布局/应用预算，统计实际 WR；copy/borrow分别对照 | 相同字节/接口、WR 分布及逐阶段证据 |
-| Redis 小 SET 逐条 READ 破坏 P16 聚合 | 删除复制的收益小于描述/READ/完成依赖 | 尺寸和并发联合选模式，允许小块聚合 WRITE | 实际 READ 覆盖、WR/命令、CPU/命令，混合负载不能饥饿 |
-| Redis C1 CQ worker 增加交接 | 一个请求串行跨 owner→worker→owner | 并行收益与交接代价分别实测 | 同输出合同 owner/thread；两端总 CPU、handoff、idle |
-| DataSystem“非事件=纯busy”的旧印象 | 默认poll分支空CQ仍nanosleep；wait分支存在不代表JFC关联JFCE | 查实际分支、对象关联、执行线程及调度动作 | poll/empty/sleep/wakeup分开；源码事实不替代目标事件模式验收 |
-| “零拷贝”仍有普通输入/回复复制 | 原 API 承诺可修改输入或独立回复寿命 | 用存储图逐份标注，显式新增借用/注册合同 | copy字节分范围；prepared/borrow不冒充ordinary接口 |
-| TCP 大包 minor fault 很高 / 两项目 | 分配、触页、回收/内核路径；不是自动证明内存不足 | 结合调用栈、allocator消融、reclaim/PSI与RSS | 同窗fault/system CPU、相同业务对象、实际allocator身份 |
-| fbthrift record 300 秒耗尽 | 重复调用树/inline外部符号化；不是业务窗口持续300秒 | capture/decode分离，摘要先行、原件保全、full按需 | 每步耗时/退出/字节、TID覆盖、未解析符号显式标记 |
-| fbthrift client BPF 未启动仍称 completed | 工具只看业务退出，缺采没有进入诊断验收 | workload/capture/decode三个状态分开 | 请求端点都有有效启动和非空聚合，缺失不能补零 |
-| Redis “无遗留 PID”掩盖强杀 | 主线程Z态不等于线程组结束，清理状态过粗 | 退出码/线程组/升级信号分别保存 | graceful、escalated、forced不同；SIGKILL不是退役验收 |
-
-当前实现、本地软件验证、目标功能、目标收益必须分别记账，[CURRENT_STATE](CURRENT_STATE.md)是当前入口。
-以下把最新证据变成通用规则：
-
-| 新证据 | 可以复用的规则 | 不能据此做什么 |
+| 已观察问题 | 应检查的具体机制 | 可证伪规则与限制 |
 |---|---|---|
-| D预算8→32→64，小包C1 SEND约46.3k→33.3k→24.0k；K4 SEND约73.3k→74.5k→79.0k | 每turn预算同时影响完成发现、其他连接、业务回调和补发；按C/K/尺寸与CPU一起评价 | 不能把一次K4收益变成全应用默认busy/更大预算 |
-| D64KiB SEND个别轮ThriftIO runqueue等待1.18–1.71秒 | 对离群先核对TID调度/背景负载，区分源代码成本与运行环境 | 不把被抢占的吞吐中位当协议的固定性能 |
-| wire整数访问局部微基准变快，2MiB control前后近乎不变 | 以端到端control确认收益，函数Self和微基准只验证机制 | 不按微基准比例预测RPC涨幅；不能把未知libc地址猜成copy |
-| SEND实际15.6 WR/post、2MiB约516 WR/transport write | 同时数WR/业务、WR/post、CQE/WR、回调/数据片 | 已有批量不意味着分片/上层回调成本已消除；继续增加batch未必有效 |
-| 6项短链server通知empty阻塞次数等于全部retire尝试，完成为0 | 回收每个阶段必须有进度来源；通知、CQ、flush都要有界推进和独立完成证明 | 业务valid或连接close成功不等于资源回收通过；不能绕过DMA安全强制free |
-| 大量临时veth挤掉512项OS预算 | core与高基数设备指标分预算；按窗口有效delta投影，省略数和unknown保留 | 打印partial不是RPC失败；修reporter不能把历史缺失数字补成0 |
-| MemAvailable恒0而MemFree很高、无reclaim/swap | 标记字段异常，核对保存原件/采集器/内核语义 | 既不能断言内存耗尽，也不能用MemFree替代Available |
-| 独立core/native可以不链接Folly/Thrift | 可把provider/lease/credit/pool/retire作为同源库交付，应用保留六个合同 | 库能编译不等于C ABI、Redis互通或目标设备性能已验收 |
+| busy/adaptive 仍出现百万级 epoll/ioctl | CQ fd 是否仍注册、wait/ACK 是否仍进入 | 配置、订阅、arm、wait 四者一致；release/error fd 仍须进展 |
+| 小包状态查询扫描全部预分配 Part | 查询频率 × 容量，而非有效字节 | 高频计数改增量维护，同时用重入/失败/FIN 参考计算校验 |
+| AA 之前容量增加导致约 256MiB/端额外 RSS | operation × 最大 Part/Lease 矩阵 | 描述符也用有界总池；保留 FIFO、稳定地址与输入准入依据 |
+| AB 提交前阶段缩短，P99 却一致恶化 | owner 派发、业务回调返回时机和聚集一起改变 | 固定尾延迟门槛；不能用均值或 app 样本救回失败 control |
+| Redis 小 SET 逐条 READ 破坏 P16 聚合 | 每消息 offer/READ/ACK 依赖是否大于复制收益 | 看实际 READ 覆盖、WR/命令及控制字节；不能只按“单边”命名判断 |
+| Redis GET stream 很快，但普通 owned reply 仍复制 | 输入/输出所有权和最终接收存储 | 同合同 owner/thread 才能归因线程；stream 收益不冒充普通 API 收益 |
+| DataSystem 非事件路径仍等待 | 空 CQ 后 `nanosleep`、CQ 线程及应用通知 | 读取具体分支/关联；不能从 busy/event 名称推断无等待或已验证中断 |
+| 六项短链业务成功，早期退役仍不完整 | 终态是否等到、每阶段是否有进度来源 | 业务完成、设备退役、最后 lease 分开；H/I 后续已通过相应终态，旧失败不是当前状态 |
+| 乱序 CQ 先见 QUIESCED 后见 STOP | 是否过早授权 DMA 资源退役 | 缓存早到确认，匹配 STOP 的序号后才授予 quiesced；重复/不匹配仍拒绝 |
+| Redis 无遗留 PID，但退出经历 SIGKILL | 主线程状态与整个线程组寿命不同 | graceful/escalated/forced 分开，强杀不是正常退役证据 |
+| record 解码 300 秒超时 | 原件、decode 子步骤、符号化与采样覆盖 | 保留 capture；分步有界解码，不把 RPC 成功改成失败，不盲目重跑业务 |
+| 报表源码已更新，但终端仍缺字段 | 实际导入路径、版本、哈希、分页预算 | 缺失显式 unknown；不能将未打印的线程/符号/BPF当0 |
 
-新应用的最小工程闭环为：
+来源：[早期系统画像25](25-20261022-os-record-analysis.md)、[资源终态36](36-20261023-h-retirement-and-idle-cap.md)、
+[通知与退役37](37-20261023-i-retirement-and-timer-profile.md)、[乱序关闭回归](validation/20261027-y-transport-review.md)、
+[最终对照62](62-20261027-ab-final-baseline.md)、[Redis 退出与线程证据](../../../redis/docs/urma/history/performance-20261020-owner-get.md)。
+
+Cornflakes 多字段 SG 是另一个有用反例：固定业务结果和总字节后改变字段数、来源和 ownership；应与“直接编码到注册输出”比较，
+不能只与普通堆 staging 比较。少复制可能增加 SGE/WR、源持有量和完成账本；本地 CPU 探针不代表 NIC 收益。
+当前 SEND gather 只聚合同一 write 的已有注册 Part，不等于任意业务字段借用或免序列化。
+[40章 SG 分析](40-cornflakes-scatter-gather-probes.md)、[41章方向审阅](41-rpc-evolution-on-fbthrift.md)
+
+## 14. 新应用接入时，先判断公共层能否满足存储与事件合同
 
 ```text
-固定业务与存储合同
-  → 画线程/事件/内存寿命图
-  → 冷准备和有界准入，明确失败/不确定提交语义
-  → 一个owner有界推进，接入最终编码输出与RX最后引用
-  → 先协议/错误/释放测试，再control和分层采集
-  → 用同窗工作量找瓶颈，单项消融后测组合
-  → 故障、短链、idle、多连接、混合尺寸验收
-  → 携源码/制品/SDK身份、容量模型、计数器、测试与指南交付
+业务对象 -> 编码/准备 -> TX 稳定源 -> WR -> 本地完成覆盖
+                                            |
+                                   远端完成/消费协议
+RX 目标 <- 应用最后引用 <- 解码/借用 <- CQ/重排/信用
 ```
 
-复用软件测试也要复用负向场景：回调重入、Unposted后无新CQE、未知接受范围、最后跨线程release、arm竞态、通知/CQ互相推进、旧epoch、注册池耗尽、远端死亡与不确定DMA隔离。
-已实现的独立交付与下一阶段接口见[32章](32-independent-urma-sdk.md)。后续目标操作以[19章](19-performance-diagnostics-workflow.md)为单一入口；旧全量日志不重跑，缺失原件优先只读补打印。
+这张存储与事件图比“是否有连接抽象”更能决定复用范围：
 
-## 14. 用F.2与第二个消费者复审方法
-
-上述方法可以借鉴，但“有连接抽象和IOBuf”只是入口条件。必须继续核验每个API的输入所有权、可重试状态、事件来源与最终释放条件。本轮新场景没有验证一个通用Redis适配器；它暴露并修复了一处源码集成问题，也暴露了现有Core API与Redis对象路径的差距。
-
-| 新场景/实测 | 对原方法的检验 | 可执行的规则与本轮处理 |
+| 应用合同 | 当前可复用内容 | 需要应用或接口另行完成的部分 |
 |---|---|---|
-| F.2小包K4低生命周期CPU、约50万次timer请求，均值约89–95µs | 只看CPU热点不能解释等待；生命周期CPU不是15秒CPU | 先复用已存record，再以同条件adaptive/busy各3次control证伪；不重复全景 |
-| 退役wait请求16，实际每次只返回1且FD持续ready | “批量API”不保证实际批量；通知进度与DMA安全仍须分别证明 | 按调用次数限额，一轮最多16次wait，仍推进CQ/flush并最终独立判空；原6条件验收 |
-| 独立consumer可安装链接，改目录名后add_subdirectory失败 | 安装包成功不代表源码包可嵌入 | 修复build-tree公共头路径；同时测安装、迁移和嵌入方式 |
-| 模拟GET/SET字节流、Unposted、worker最后RX释放、关闭取消与持有RX跨Core析构 | 应用事件源与lease寿命可以脱离Folly/Thrift验证 | 新软件例子用小池与背压覆盖合同，不把模拟device copy称为DMA零拷贝或性能结果 |
-| Redis GET发送已存在的注册对象 | 同为注册内存，不代表现有Core接受该来源 | 当前write只接收同Core的TXLease；新增external registered source/pin API前不能承诺直接借用Redis对象 |
-| Redis SET把注册接收内存变成DB长期对象 | 最后引用正确不等于容量可持续；有限RX窗口会被长期占用 | RX credit与DB对象池须分开管理；选择物化、对象池或直接READ合同并计量代价 |
-| Redis ae/AOF、ConnectionType短写、fork与主线程对象销毁 | C++ transport返回值不能直接套C连接层语义 | C桥、待发队列、AOF阶段、PID检查和主线程source release均需独立适配/故障测试 |
+| C++20、可接受本库 TX lease、有单 owner 循环 | core/native、信用、批量、注册池、退役 | 将 fd/timer/yield 接到自己的循环；把编码器输出接到 TX lease |
+| Folly/Thrift RPC | 已有 AsyncTransport、IOBuf factory、Rocket routing 集成 | 普通 string 解码仍物化；CPU worker 最后释放 IOBuf 时须保留跨线程归还协议 |
+| Redis C `ConnectionType` | 可复用设计和测试场景，现有 C stream 可对照 | 本 SDK 无 C ABI；需要 ae/deferred/barrier、短写/可写恢复、fork 与对象释放桥 |
+| Redis GET 已注册数据库对象 | 注册 span/pin 的寿命思想可复用 | 当前 Core 只接同 Core TX；外部 source/pin 接口未交付，不能直接把 DB 对象当 TX lease |
+| Redis SET 长期持有接收数据 | 接收 lease 与最后引用可复用 | 有限 RX 窗口不能长期充当数据库对象池；选择物化或直接 READ 到独立对象存储 |
+| 对象存储或数据系统 | provider、注册域、区间校验、完成与退役合同 | 对象 descriptor/control 与 stream framing 分离，不必伪装成 socket 字节流 |
 
-建议以五项结果交付，而不是笼统标为“已通用”：
+Redis `write/writev` 返回已接受的字节前缀，fbthrift `writeChain` 异步通知整次写；设备 Accepted/Unposted/Uncertain 又是第三层状态。
+不能把“传给 Core 成功”直接映射为 Redis 所有字节可由调用者立刻释放，也不能对不确定前缀自动重发。
+已有 [ub_stream.h](../../../redis/src/urmatransport/ub_stream.h) 的不可变 source pin、read-turn、RX peek/consume、pending READ、owner PID 合同，
+应逐一映射，而不是仅换函数名。其 source release 明确是 owner 上的非阻塞叶回调，不允许随意执行应用重入；fbthrift 则必须处理用户写回调重入，二者不能混为一个默认回调合同。
 
-```text
-method_review       = 业务、执行、存储和失败合同明确
-library_reuse       = 不依赖原应用，可构建/安装/嵌入并有独立软件消费者
-application_adapter = 对应应用API、控制面、事件、对象寿命与错误映射已实现
-device_validation   = 目标SDK/设备、双机功能、退出与资源回收通过
-performance_result  = 同业务/身份/资源条件下的收益与代价实测
-```
-
-本次core/native达到独立软件复用层；fbthrift已有应用适配与设备业务结果，退役仍是未通过项；Redis尚没有接入这个SDK的应用适配。原Redis URMA实现的既有验收继续有效，不能算作新库迁移验收。接口的负向测试和资源归还结果，应与吞吐数字一起成为后续应用的交付条件。
-
-
-## 15. G轮补充：验收等待与吞吐/CPU交换
-
-G轮server六组均回收，而client没有等待后台终态。必须把“没采到末态”和“预算内未回收”分开；前者补明确观测阶段，后者才进入退出路径诊断。不能因client早快照非零继续盲增drain quota，也不能只见server成功就替client验收。新的stage、时间、身份、所有权指标及非零退出合同见[35章](35-20261023-g-retirement-and-timer.md)。
-
-同一制品的SEND K4 busy对照：吞吐+56.75%、client CPU/RPC+67.61%、P99下降但max不一致改善。这支持按吞吐/时延/CPU资源预算选择，而不支持“busy适用所有RPC”。先保持spin与turn预算，只改adaptive idle cap；请求timer计数与实际唤醒迟到、采样CPU各有分母，不能相加成为RTT。
-
-旧TopN补打印增加438个符号行，没有增加实验次数。明确timerfd、lease和VM路径后应转向具体调用关系；未知libc地址和未归属的rwlock不能靠名称猜测或删锁。方法的下一步由可证伪问题决定，而不是每改一次代码就再做全量采集。
-
-## 16. H轮复审：资源终态、进展与退避分别建模
-
-[H轮](36-20261023-h-retirement-and-idle-cap.md)的六项双端终态全部通过，更新了14/15节当时尚未完成的验收状态。通用方法需要同时记录下面三个结果，不能用其中一个替代其余两个：
+独立 SDK 的 `stream_consumer` 使用软件 provider 在进程内模拟 SEND，证明不依赖 Folly/Thrift 的字节流、回压和释放可以工作；
+它既不是 Redis wire，也不是目标 URMA DMA 测试。分别记下五种结果，避免把“通用”作为无边界结论：
 
 ```text
-RPC/close callback complete  // 业务层完成或取消
-native queues retired      // 设备不再访问相关内存
-last lease released        // 应用最后引用结束，池窗口可以再分配
+method_review       = 工作量、执行、存储和失败合同明确
+library_reuse       = 独立构建/安装/迁移/嵌入及软件消费者通过
+application_adapter = 该应用连接、事件、协议和对象寿命映射已实现
+device_validation   = 声明 SDK/设备/场景中的功能、退出及安全回收通过
+performance_result  = 同合同/资源/身份下的收益、代价与未测范围
 ```
 
-H client末尾等待566–1042ms证明有限测试最终回收，不是逐连接退役时延或长期抖动容量。容量模型需要逐连接的关闭→设备退役→最后引用区间，再结合到达率、峰值和故障隔离预算；不能直接用末尾等待乘连接速率宣称精确池大小。
+现有 core/native 达到独立软件复用；fbthrift 有应用集成和按场景保存的目标结果。
+Redis 自身实现的既有验收不属于新 SDK 的迁移验收。接入和独立交付边界见[27](27-reusable-urma-adapter-design.md)、[32](32-independent-urma-sdk.md)、[33](33-generic-sdk-redis-review.md)。
 
-| H的新证据 | 对通用实现的要求 |
-|---|---|
-| 低CPU的1ms adaptive cap有明显等待，10µs吞吐+50.88% | 不把“CPU不饱和”当作没有优化空间；同时验证配置实际进入策略 |
-| 10µs用户态CPU/RPC约+3.8%，系统态约+107.5% | 同时看用户/系统CPU、实际唤醒、切换和代价；不能只看QPS或把所有增量归SDK轮询 |
-| 关闭仍消费每端数万条通知 | 应用不arm、不订阅CQ fd不代表设备不生成通知；检查运行模块配置和SDK实际批量 |
-| 已有进展的退役仍固定睡2ms | provider报告可重试进展，调度器有界公平重试；无进展、错误、业务持有仍退避 |
-| 默认false的provider提示 | 提示只改变调度，不放宽DMA/ACK/最终判空；C++接口变化需重新构建消费者 |
+## 15. 先固定结束规则，再选择有限证据
 
-公共层可以复用上述状态与资源合同；应用仍须提供连接、buffer寿命和owner事件循环适配。H没有新增Redis迁移验证，也没有证明固定10µs适合数据库的真正空闲连接。下一步用两个定向record定位系统态成本，达到决策所需证据后再做共享timer或线程模型修改。
-
-## 13. 用I轮回顾方法：唤醒聚合与资源回收是两个问题
-
-I使一个常见推断得到纠正：通知队列最终排空快了，不等于每RPC通知更少，也不等于退役CPU更低。H→I尾部观察下降约95%，但总wait/ACK几乎不变；应该分别记录“工作量、调度间隔、最终安全条件”，保留每一项分母。
-
-第二个例子是K4小包timer。H短cap提高吞吐同时增加系统态CPU，I再用定向record发现timerfd_settime和syscall入口；据此做同owner共享timer的单变量实现与对照，比继续扫描budget/cap更直接。共享节点在冷路径准备，热路径不分配，取消/重入/迁移与公平派发是接入合同的一部分；仅替换系统调用而遗漏寿命处理不能称为优化完成。
-
-可复用方法是owner内按最早deadline聚合唤醒，应用桥决定如何接EventBase或Redis ae。它不要求共享CQ、统一协议或改北向序列化，也不使Folly实现成为Redis可直接链接的产物。NULL JFCE则属于provider能力层，必须单独验证创建/失败/退役及通知语义，不能与timer候选叠加后共同归因。[I分析与下一项](37-20261023-i-retirement-and-timer-profile.md)
-
-## 2026-10-26：用P结果复审测量与聚集方法
-
-[P结果50](50-20261026-p-results-and-convergence.md)新增两条必须落实的检查：
-
-```text
-指标函数名 -> 实际调用者和状态机 -> 时间点语义 -> 同请求覆盖 -> 因果实验
-输入Part数 -> 接受的WR数 -> 成功post数 -> CQE -> CPU/RPC和RTT
+```yaml
+# 新任务的计划模板，不要求对已结束的 fbthrift 首版再执行。
+scope: explicit_operations_sizes_concurrency_resources
+identities: source_and_binary_and_runtime_recorded_separately
+candidate: one_falsifiable_mechanism_with_effective_counter
+comparison: same_contract_and_binary_when_runtime_option_allows
+correctness: invalid_or_missing_evidence_cannot_pass
+metrics: qps_mean_tail_cpu_memory_with_predeclared_limits
+stop: fixed_repeats_and_fixed_candidate_count
+fallback: immutable_known_result_with_explicit_defects
+incomplete: retain_unknown_and_finish_at_declared_scope
 ```
 
-`requestSent`名字不能证明发送时间：当前RequestCallback兼容层在响应时补调它。
-同样本阶段算术相等也不能证明物理含义正确。新channel统计须继续核对响应早于写完成的合成路径。
-SG后WR/post变小与吞吐提升同时出现，不能只据“批量更小”调大post参数；
-先核对每个WR承担了多少Part，以及生命周期计数是否可与业务窗分母相除。
+先用已有全景找一个能被证伪的问题；若只是缺页/符号/分析器错误，优先只读补打印或重算原件。
+不要每次修改代码就重复全量 BPF/record，也不要为解释不了的长区间不断添加无上限候选。
+证据能支持净效果而不能唯一归因时，应分别写“效果成立/原因尚不唯一”；机制没命中不能称优化无收益。
 
-语义等价的空路径优化也需要检查编译结果：只写early-return未必阻止大栈帧和批次初始化提前执行。
-本轮把重体分离并检查GCC/Clang汇编，再测本地空progress成本；设备收益仍须真实复测。
+AB 是已执行的例子：31 功能＋5 字节＋15 control＋2 app 已完成；每角色预算模板的分析器错误通过重放保存数据修复，未重跑 31＋5。
+唯一候选确实命中且吞吐/均值改善，但触发预定 P99 拒绝条件，按规则保留 AA；app 均值不能救回 control 失败。
+已知缺陷版本完成与严格性能目标不通过同时成立。后者要求的 URMA 用户态额外成本、完成观察/尾部问题仍保留，
+C1、大包、短连接/mesh、长稳和同吞吐双端成本不能由这次 C64/K4 结果外推。
+本版没有新的必需实验；交付入口为[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)。
