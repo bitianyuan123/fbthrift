@@ -1,6 +1,7 @@
 # 性能采集、打印与下一步操作
 
-当前执行[AA：最后一项派发预算对照，然后定版](#aa-final-dispatch)。
+当前执行[AA.R：修复离线分析并续接同一次实验](#aa-analysis-recovery)。
+新制品31标准功能已通过，5字节已执行；15control和2app尚未启动。不要重跑下方AA初始构建脚本。
 [1235分析61](61-20261027-aa-baseline-closeout.md)确认新制品31功能身份、4字节验证和12control全部闭合；
 描述符RSS放大已关闭，不再重跑Z。当前版本已保存为[带已知缺陷的固定回退基线](baselines/fbthrift-urma-rpc-v1-known-defects.json)。
 严格的“无显著URMA附加瓶颈”尚未通过；现在只允许一次server共享timer派发16→1实验，之后选优或回退定版。
@@ -8,6 +9,110 @@
 所有目标操作在server1执行，文件只进不出，回传终端文本。推送不自动部署；更新前确认环境空闲。
 [构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[负载与线程](../../thrift/benchmark/transport_lab/README.md)、
 [计量边界](20-performance-diagnostics-reference.md)按需查阅。
+
+<a id="aa-analysis-recovery"></a>
+## AA.R 当前：只修复派生分析，继续尚未执行的15control＋2app
+
+最新附件根目录`/home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4`。停止原因是离线分析器没有展开嵌套的按端预算要求，
+不是实测性能失败。详见[61.7](61-20261027-aa-baseline-closeout.md#aa-analysis-repair)。
+本次只更新Python工具，不构建或部署二进制，不重跑31标准功能和5字节。
+
+恢复工具先确认只有已知的模板分析错误，再从保存的原件重算五组字节结果，核对31功能身份、旧参考合同和原件哈希。
+原始失败索引/分析及修后副本保存在`dispatch-limit/recovery-nested-requirements/`；原始run/JSONL不修改。
+仅在五组全部有效、15control没有任何启动痕迹时继续。真实错误、身份变化、部分执行或原件缺失均停止并打印原因。
+已完成时再次执行只核验/打印，不重跑；失败的control/app不会自动重试。
+
+在server1更新工程后，可直接运行仓库脚本（与下面展开内容相同）：
+
+```bash
+cd /home/bty/dev_fbthrift
+git pull --ff-only
+bash tools/fbthrift-lab/recover-aa-final.sh
+```
+
+[恢复入口源码](../../tools/fbthrift-lab/recover-aa-final.sh)。以下是完整执行内容，便于审阅，不需要再复制执行一遍：
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  python3 -B - <<'PY_AAR_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+if __import__('next_step').active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本工程采集仍在执行；结束后继续，不能重复启动')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后继续')
+PY_AAR_IDLE
+  git pull --ff-only
+  export LAB_AA_ROOT=/home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4
+  if python3 -B tools/fbthrift-lab/dispatch_recovery.py \
+      "$LAB_AA_ROOT/dispatch-limit" --execute-pending --max-pages 4; then
+    printf '%s\n' '原15control已完成并核验；下面仅接续同一候选的2组app或打印已有app。'
+  else
+    printf '%s\n' '恢复或对照证据不完整：保留AA已知缺陷基线；不自动回滚安装文件，不重采。按上方具体原因或只读打印命令处理。' >&2
+    exit 2
+  fi
+  python3 -B - <<'PY_AAR_FINISH'
+from pathlib import Path
+import json, os, sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+import convergence_workflow as w
+import convergence_supplement as supplement
+import closeout_decision
+from report_guidance import emit_guidance, diagnostic_action
+root = Path(os.environ['LAB_AA_ROOT']).resolve()
+control, app = root / 'dispatch-limit', root / 'app-dispatch'
+def stop(reason):
+    print(json.dumps({'event':'aa_closeout_stopped','status':'incomplete',
+        'error':str(reason)[:500], 'decision':'freeze_AA_known_defects',
+        'strict_performance_accepted':False,'additional_candidates':0},ensure_ascii=False),flush=True)
+    emit_guidance('同一次候选尚未形成完整结论；保留AA，不重采', 'unknown',
+        [{'section':'closeout','summary_complete':False,'evidence_errors':1}],
+        [diagnostic_action(control, '只读核查最后对照。'),
+         diagnostic_action(app, '只读核查app；若尚未创建，文件不存在是预期。')])
+    return 2
+try:
+    _, control_index = w.validated_reference(control)
+    if app.exists():
+        saved = w.load(app / 'workflow-index.json')
+        if (saved.get('convergence_phase') != 'app' or saved.get('capture_status') != 'completed'
+                or saved.get('functional_gate', {}).get('binary_requirements') !=
+                   control_index['functional_gate']['binary_requirements']):
+            raise ValueError('已有app未完成或身份不同；保留原件，不重跑')
+        code = w.main(['--print-existing', str(app), '--max-pages', '4'])
+    else:
+        code = w.main(['--phase', 'app', '--point', 'capacity-c64', '--output', str(app),
+            '--reference-control', str(control), '--arm', 'gather8-spin8us-turn1-evb',
+            '--arm', 'gather8-spin8us-turn1-evb-dispatch1', '--execute', '--max-pages', '4'])
+    if code:
+        raise RuntimeError('app采集或打印返回' + str(code) + '；按工具只读提示处理')
+    code = supplement.main([str(root), '--app-directory', str(app), '--section', 'app',
+        '--section', 'app-cpu', '--thread-limit', '4', '--max-pages', '4'])
+    if code:
+        raise RuntimeError('app摘要返回' + str(code) + '；只读续印，不重采')
+    code = closeout_decision.main([str(control), '--app-reference', str(app)])
+except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
+    code = stop(error)
+raise SystemExit(code)
+PY_AAR_FINISH
+)
+```
+
+剩余17对的预热＋业务时长合计289秒，另加进程启停/读取原件等时间；每个阶段runner＋分析上限7200秒。
+输出含恢复前后逐run状态、保留原件信息、control性能/CPU及app阶段，最后仍执行AA.1的固定选优规则。
+有缺页执行工具给出的只读续印；无游标且证据错误不能靠重跑掩盖。原严格性能验收仍不通过。
+
+只想重分析而暂不运行剩余负载，可用同工具的`--repair-only`；这是默认行为。
+工具不会自动回滚二进制：当前安装的是新制品，旧AA副本仍分别在两端`fallback/server`、`fallback/client`。
+
+以下AA初始脚本保留为执行历史；当前根目录不要再从这里构建或创建新一轮。
 
 <a id="aa-final-dispatch"></a>
 ## AA. 一次执行：保存回退制品、增量构建、定点对照、打印结论

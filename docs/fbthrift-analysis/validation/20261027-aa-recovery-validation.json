@@ -1,0 +1,72 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-27",
+  "base_commit": "47f95f68f2a160e6bbbf7a4489fd4233710e45c3",
+  "status": "local_passed_target_reanalysis_pending",
+  "runtime_changed": false,
+  "target_execution_this_turn": false,
+  "source_evidence": "20261027-aa-recovery/evidence.json",
+  "scope": "Recursive offline requirements expansion and guarded continuation of original unstarted control; no new candidate, binary build or threshold changes",
+  "tests": {
+    "all_lab_python": {
+      "status": "passed",
+      "tests": 766,
+      "elapsed_seconds": 30.956,
+      "summary": "20261027-aa-recovery/python-summary.txt"
+    },
+    "nested_raw_analysis": {
+      "tests": 6,
+      "status": "passed"
+    },
+    "dispatch_recovery": {
+      "tests": 14,
+      "status": "passed",
+      "scope": "real raw JSONL and analyzer subprocess; runtime control invocation mocked"
+    },
+    "related_focused": {
+      "tests": 68,
+      "status": "passed",
+      "log": "20261027-aa-recovery/focused-tests.log"
+    },
+    "guide": {
+      "tests": 13,
+      "status": "passed",
+      "result": "20261027-aa-recovery-guide/result.json"
+    },
+    "documentation": {
+      "links": 1550,
+      "diagrams": 43,
+      "errors": 0,
+      "result": "20261027-aa-recovery/documentation.json"
+    }
+  },
+  "source_sha256": {
+    "AGENTS.md": "5454d8f730dcd607baa8dc5d418d31138eb92852fd07f3b822f6f528f282d080",
+    "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md": "84272b22bb7fff438003b5491c949bb20b95a1d359f48545e06a76d913af5984",
+    "docs/fbthrift-analysis/61-20261027-aa-baseline-closeout.md": "6d6411c0c4c3b97ca089640b0eee9c69e880a92240e4e6e82acfb1422733a9e8",
+    "docs/fbthrift-analysis/CURRENT_STATE.md": "4bfde29a0e7e1b52fcf9c4974fafecef23279ab0e4f411cfbd9f6a15f8c50986",
+    "docs/fbthrift-analysis/README.md": "555a7436a9464905d1e65879991fbc27fd1f70ff3395c94e1d619d8fc7b8f627",
+    "docs/fbthrift-analysis/engineering-status.json": "5d487cee19445cb25e8de1183a25f2cfa841f0fbf1dbee31011d12edeb106d11",
+    "docs/fbthrift-analysis/performance-baseline-acceptance.json": "c41754924e6a120ec2fbfae3068bfacede2ed08fe6d0c9d0ce6de89a113d7e72",
+    "tools/fbthrift-lab/analyze.py": "7a6086f78c7178bfaac0687aad39128a432755464bd34562431580ce54f799c9",
+    "tools/fbthrift-lab/convergence_workflow.py": "a102b05c54aa6dc3a9696f1657f74a0a6b65212deb81f4d90a2a7c98f62c020d",
+    "tools/fbthrift-lab/dispatch_recovery.py": "a3dcc688e2c3bb30e19b071c388ff22c4dd0cb26d284a7585ec7f905b210e907",
+    "tools/fbthrift-lab/recover-aa-final.sh": "85055d94219b076351360bfba1e2db7bf55b5a26924763637517fd8a327313a9",
+    "tools/fbthrift-lab/tests/test_dispatch_recovery.py": "0736a2f735a9abeb61f27681084d3d3a96ab2ef56917228943fb12fba541dab0",
+    "tools/fbthrift-lab/tests/test_nested_requirements.py": "3e04b6988d61c15479e6a65de312f5e29a1fd2c48b4f83cc4f15095861850bd1"
+  },
+  "frozen_baseline_sha256": "b67935f6abe377f6c97321d4dc2608936efd8148f6a2f3eace76dce578d0dc29",
+  "strict_performance_accepted": false,
+  "independent_review": "20261027-aa-recovery-review.md",
+  "next": "19.AA.R: reanalyze five saved byte runs; only if valid and control unstarted continue original15control+2app",
+  "artifact_sha256": {
+    "20261027-aa-recovery/README.md": "5a73c369c43bfcc3c2d53689ecf156719e0ead6da58123f745774dbcbd30e980",
+    "20261027-aa-recovery/documentation.json": "5a7d998b96ce61ab2330786f5fbe85bdbdb45cf91cb9533a843378cbfae44a0e",
+    "20261027-aa-recovery/evidence.json": "bea7d8eec5beee0ddef6b492ee0ae309061f610095a883ec269506941fdec516",
+    "20261027-aa-recovery/focused-tests.log": "c5f52deb86b641a0fb39138b4e6d11ddbb393b37869700cb5e921f598dada754",
+    "20261027-aa-recovery/python-summary.txt": "ff3838840f2a09b06a5382bf2cdb689fd160547e51bab192260f247cbf2d1d9f",
+    "20261027-aa-recovery/terminal.txt": "cc2682be81d6144d4ca568eb476a164f10915044bd206874f88fbee6cab6eef5"
+  },
+  "independent_review_sha256": "058c78e1f0297d924e3225adac2106847cbd61232a700fe19687de9a3f1811e5",
+  "independent_review_status": "passed_no_remaining_blockers"
+}

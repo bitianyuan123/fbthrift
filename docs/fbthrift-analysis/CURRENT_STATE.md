@@ -18,11 +18,13 @@ server为`353e4575…`，client为`05486757…`。旧Z重复构建EEXIST及旧ca
 - AA已有计数证明server共享timer每非空callback推进2.35–2.46个owner；这与WriteBatcher需返回EventBase后flush对应。
   本轮只实现一个最后候选：server共享timer派发预算16→1，client保持16。已有计数验证命中，不新增全景观测。
 
-**当前执行[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)：**
-备份已测AA制品，增量构建新adapter，31功能＋5字节＋15control＋2app，共53对。
-同制品固定规则选优；提升不足、回退、未命中、失败或环境不可用就保留AA，不再加下一候选。
-只读判定工具输出`promote_for_EVB_scope`或`freeze_AA_known_defects`；缺证据返回2并明确不完整，绝不触发重采。
-摘要不足继续按实际游标打印，不重跑已完成步骤。
+**当前执行[19.AA.R](19-performance-diagnostics-workflow.md#aa-analysis-recovery)：修复离线分析，续接同一轮未执行部分。**
+最新附件中旧AA两端SHA备份已通过，新制品server `a81ac922…`、client `47bfa860…`已完成31标准功能；
+5字节测试运行后，离线分析因未递归展开按端预算要求而误拒绝第一个URMA结果。15control原件0，app未启动，尚无新性能结论。
+先保留失败分析/索引并从原件重新验证5字节，只允许全部通过且control从未启动时续接原15control＋2app。
+不重新构建、部署或重跑31＋5；不增加候选，不改变固定性能规则。真实失败/身份变化/已有部分control均停止并保留AA。
+[根因与范围](61-20261027-aa-baseline-closeout.md#aa-analysis-repair)、[现场原文](validation/20261027-aa-recovery/terminal.txt)。
+只读判定工具仍输出`promote_for_EVB_scope`或`freeze_AA_known_defects`，原严格性能目标未通过。
 
 默认预算16和wire不变；独立SDK保持0.3.0/ABI3，fbthrift adapter消费者需同源重编。
 当前基线性能范围只包含新制品SEND64/C64/K4的CPU/EVB三重复。C1、大包、短连接/mesh、SDK波动和同吞吐双端成本
@@ -130,6 +132,6 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-只执行[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)的最后一项派发对照，之后按固定规则采用或回退。
+只按[19.AA.R](19-performance-diagnostics-workflow.md#aa-analysis-recovery)修复误拒绝并续接未执行的最后对照；不再重跑19.AA初始构建脚本。之后按固定规则采用或回退。
 AA固定基线不被新结果覆盖。成功候选仅在实测EVB/C64/K4/64B范围推荐；其他负载不自动改预算。
 本版不再增加CQ预算扫描、全景record/BPF、SDK极限或全部扩展研究作为交付条件。

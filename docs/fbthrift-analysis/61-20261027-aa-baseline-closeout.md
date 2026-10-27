@@ -1,6 +1,6 @@
 # 1235-005：已关闭的内存缺陷、剩余性能问题与最后一次对照
 
-2026-10-27。输入[1235-005](../../tmp_log/20261027/1235-005)，
+2026-10-27。追加的最后候选执行在离线分析阶段误拒绝，见[第7节](#aa-analysis-repair)；尚无新性能结果。输入[1235-005](../../tmp_log/20261027/1235-005)，
 [证据](evidence/20261027-aa-results.json)、[复算](validation/20261027-aa-results/README.md)。
 
 **本轮采集和打印已完整；严格的“相比TCP无显著URMA附加瓶颈”仍未达到。**
@@ -153,4 +153,42 @@ AA已具备前三项，并已保存为可交付回退。最后候选作一次选
 目前数值直接否定这一表述，不能靠修改状态字段达成。
 
 [本轮集成验证](validation/20261027-aa-integration.json)记录本地构建、TCP、adapter和工具检查。
-目标机尚未运行新的派发预算候选，本地通过不能写成目标性能收益。
+目标机尚未运行新的派发预算性能对照；字节验证运行记录见第7节，本地通过不能写成目标性能收益。
+
+
+<a id="aa-analysis-repair"></a>
+## 7. 最后候选执行：嵌套参数未展开，修复后续接原实验
+
+用户回传[终端原文](validation/20261027-aa-recovery/terminal.txt)及[提取记录](validation/20261027-aa-recovery/evidence.json)，
+根目录为`/home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4`。
+旧AA的两端制品均已备份并通过SHA验证；新构建、部署和31标准功能已完成，新server为`a81ac922…`、client为`47bfa860…`。
+5组字节测试运行后，`verify_saved_entry()`拒绝`0001-6a2a5fb291`。15组control的原件数和分析数均0，app尚未启动。
+尾部明确EVB预算16和1两组运行均`completed`；不能将这次中止解释为预算1性能或功能失败。
+
+源代码的确定缺陷是两个校验路径的模板展开方式不同：
+
+```python
+# 采集结束：run.py递归处理dict/list，得到实际值。
+expand({"shared_timer_dispatch_limit_by_role": {
+    "server": "{server_shared_timer_dispatch_limit}",
+    "client": "{client_shared_timer_dispatch_limit}"}}, variables)
+# => {"shared_timer_dispatch_limit_by_role": {"server": "1", "client": "16"}}
+
+# 修复前analyze_run只处理第一层str；里面的两个占位符未展开。
+requirements = {k: v.format_map(variables) if isinstance(v, str) else v
+                for k, v in requirements.items()}
+# validate_urma_features据此报 invalid requested shared_timer_dispatch_limit。
+```
+
+第0000组TCP不经过URMA特征校验，第0001组URMA先触发错误，与现场停止位置一致。
+此处修正为共用`run.expand()`递归规则；不改运行时、请求负载、预算、特征门槛或选优阈值。
+先前测试直接传入已展开值或人工有效分析对象，没有覆盖“真实原件→离线分析”的嵌套参数路径，这一测试缺口同时补齐。
+
+[19.AA.R](19-performance-diagnostics-workflow.md#aa-analysis-recovery)只修复这次误拒绝：保留原始失败索引和分析，
+从已保存JSONL重算；验证五组原始运行、身份和合同全部有效，并确认15control确实没有启动后，
+才继续原实验尚未执行的15control＋2app。31功能和5字节不重跑，不重新构建或部署。
+任何原件缺失、实际错误、身份变化或control已有部分执行都停止，不以“分析器修复”覆盖真实失败。
+这不是新增候选或放宽性能标准；最终仍执行第5节的唯一决策，失败则保留AA及已知缺陷。
+
+新制品已经部署，AA只是保存了可核验副本；工具不会自动将安装目录回滚。没有新control数据之前，不更新AA性能数值，
+不声称本次运行表现变差，也不将修复分析器视为URMA性能优化。

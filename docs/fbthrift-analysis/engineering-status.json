@@ -1,10 +1,10 @@
 {
-  "schema_version": 27,
+  "schema_version": 28,
   "updated_date": "2026-10-27",
   "timezone": "Asia/Shanghai",
-  "status": "AA_known_defect_fallback_frozen_one_final_dispatch_candidate_pending",
+  "status": "AA_known_defect_fallback_frozen_final_candidate_offline_analysis_repair",
   "development_branch": "dev/urma-two-host-perf-20261021",
-  "guide": "19-performance-diagnostics-workflow.md#aa-final-dispatch",
+  "guide": "19-performance-diagnostics-workflow.md#aa-analysis-recovery",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
   "validation": "validation/20261027-aa-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "1235 completed16candidate pairs; next environment activity unknown; terminal-only return"
+    "current_availability": "Latest attachment: new31functional done; five byte runs executed but offline analysis rejected first URMA; control/app not started"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -179,17 +179,13 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "path": "validation/20261027-aa-integration.json",
-    "scope": "adapter owner-limit implementation, local TCP and reporting/decision tools; target candidate pending",
-    "status": "local_passed_target_candidate_pending",
-    "lab_python_tests": 746,
-    "tcp_checks": 15,
-    "adapter_release": 46,
-    "adapter_asan_ubsan": 46,
-    "guide_tests": 15,
-    "evidence_tests": 28,
-    "fallback_snapshot_tests": 12,
-    "closeout_tests": 25
+    "path": "validation/20261027-aa-recovery-validation.json",
+    "scope": "Python analyzer template expansion and guarded continuation of unstarted control; C++ unchanged; target pending",
+    "status": "local_passed_target_reanalysis_pending",
+    "lab_python_tests": 766,
+    "guide_tests": 13,
+    "raw_nested_tests": 6,
+    "raw_recovery_tests": 14
   },
   "hardware_execution": {
     "latest": "../../tmp_log/20261027/1235-005",
@@ -198,10 +194,9 @@
     "scope": "AA31gate identity verified;4byte+12control complete; last dispatch candidate not target tested"
   },
   "next_steps": [
-    "Use19.AA once: back up measured AA binaries then build new adapter and31standard gate",
-    "Run only5byte15control2app; no record/BPF or parameter sweep",
-    "Apply fixed closeout_decision rules; qualified EVB gain promotes scoped candidate, otherwise freeze AA known defects",
-    "Do not append further candidates or research-completeness release gates"
+    "Use19.AA.R: repair saved five-byte analysis with recursive template expansion and preserve originals",
+    "Only after valid raw/identity/contract and zero control execution, continue original15control+2app; no build/deploy or31+5rerun",
+    "Use unchanged closeout_decision thresholds; no extra candidate or repeated failed workload"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -251,10 +246,13 @@
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "latest": "../../tmp_log/20261027/1235-005",
-    "new_pairs": 16,
+    "latest": "validation/20261027-aa-recovery/terminal.txt",
+    "new_standard_functional": 31,
+    "byte_executed": 5,
+    "control": 0,
+    "app": 0,
     "direct_target_access_this_turn": false,
-    "scope": "AA31gate identity verified;4byte+12control complete; last dispatch candidate not target tested"
+    "scope": "new binary gate passed; five byte runs stopped at offline validation; corrected reanalysis pending"
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -8051,5 +8049,22 @@
     "fallback": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
     "local_candidate_review": "validation/20261027-aa-transport-review.md",
     "decision_review": "validation/20261027-aa-acceptance-review.md"
+  },
+  "aa_analysis_repair": {
+    "source": "validation/20261027-aa-recovery/evidence.json",
+    "workflow": "/home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4",
+    "functional_runs": 31,
+    "byte_runs_executed": 5,
+    "byte_all_valid_after_reanalysis": "target_pending",
+    "control_runs": 0,
+    "app_runs": 0,
+    "root_cause": "offline analyzer did not recursively expand shared_timer_dispatch_limit_by_role",
+    "runtime_changed": false,
+    "rebuild_required": false,
+    "candidate_performance": "not_measured",
+    "continuation": "only original15control+2app after5saved byte runs validate; no new candidate or rerun",
+    "baseline_fallback_unchanged": true,
+    "server_binary_sha256": "a81ac92245cba813f8d9c5de58ed6555cd422c02af15b92989620a39b90e05a0",
+    "client_binary_sha256": "47bfa860461046f23119d8932474c94c9ff54d91fdf6220e795ead782c091e9d"
   }
 }

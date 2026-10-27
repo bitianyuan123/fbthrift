@@ -683,6 +683,10 @@ def bounded_cpu_cost(records, role, window, same_clock):
 
 
 def analyze_run(directory):
+    # run imports analyze_matrix at module load, so import its shared recursive
+    # expansion only when analyzing records, after both definitions exist.
+    from run import expand
+
     directory = Path(directory)
     run = json.loads((directory / "run.json").read_text())
     roles, raw_records = {}, {}
@@ -731,16 +735,14 @@ def analyze_run(directory):
     except (OSError, KeyError, json.JSONDecodeError):
         clock_match = {"client": True, "server": False}
     windows = [s["window"] for s in roles["client"]["summaries"]]
+    variables = {**run.get("effective_plan", {}).get("variables", {}), **run["parameters"]}
     expected_transport = run.get("effective_plan", {}).get("expected_transport")
     if expected_transport and "{" in expected_transport:
-        expected_transport = expected_transport.format_map({
-            **run.get("effective_plan", {}).get("variables", {}), **run["parameters"]})
+        expected_transport = expected_transport.format_map(variables)
     transport_validation = validate_transports(
         raw_records["client"], raw_records["server"], expected_transport)
     requirements = run.get("effective_plan", {}).get("urma_requirements", {})
-    variables = {**run.get("effective_plan", {}).get("variables", {}), **run["parameters"]}
-    requirements = {key: value.format_map(variables) if isinstance(value, str) else value
-                    for key, value in requirements.items()}
+    requirements = expand(requirements, variables)
     feature_validation = validate_urma_features(
         raw_records["client"], raw_records["server"], expected_transport, requirements)
     status = run.get("status")

@@ -89,12 +89,13 @@ def endpoint_executable(plan, case, role):
     return run.expand(plan[role]['argv'][0], variables)
 
 
-def verify_saved_entry(root, entry, requirements=None):
+def verify_saved_entry(root, entry, requirements=None, *, analysis_override=None):
     """Verify every planned run, its original evidence and capture-time hashes."""
     folder = local_path(root, entry['result_relative'])
     plan = load(folder / 'plan.json')
     expected = Counter((repeat, canonical(case)) for repeat, case in run.matrix(plan))
-    analysis_path = local_path(root, 'analysis/' + entry['id'] + '.json')
+    analysis_path = (Path(analysis_override) if analysis_override is not None else
+                     local_path(root, 'analysis/' + entry['id'] + '.json'))
     analyzed = load(analysis_path).get('runs')
     if not isinstance(analyzed, list) or not analyzed:
         raise ValueError('analysis runs missing: ' + entry['id'])
@@ -944,7 +945,8 @@ def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profi
     return 0 if complete else 2
 
 
-def execute(output, plan, index, wall_budget=7200, max_bytes=65536, command_runner=bounded_command, max_pages=2):
+def execute(output, plan, index, wall_budget=7200, max_bytes=65536, command_runner=bounded_command, max_pages=2,
+            *, _reuse_validated_entries=()):
     if active_runners(HERE):
         raise ValueError('owned runner active; wait before convergence')
     assert_gate_unchanged(index['functional_gate'])
@@ -952,10 +954,22 @@ def execute(output, plan, index, wall_budget=7200, max_bytes=65536, command_runn
         assert_retest_reference_unchanged(index.get('retest_reference'))
     if not isinstance(index.get('plans'), list) or not index['plans']:
         raise ValueError('convergence requires a nonempty plan list')
+    if _reuse_validated_entries:
+        if (index.get('convergence_phase') != 'dispatch-limit' or
+                tuple(_reuse_validated_entries) != (index['plans'][0]['id'],)):
+            raise ValueError('only repaired dispatch byte evidence can be reused')
+        # The specialized recovery verifies the archived failure, new analysis,
+        # immutable raw tree and absence of any prior control execution.
+        import dispatch_recovery
+        dispatch_recovery.verify_repaired(output, index, require_pending=True)
     deadline = time.monotonic() + wall_budget
     try:
         index['capture_status'] = 'running'
         for entry in index['plans']:
+            if entry['id'] in _reuse_validated_entries:
+                emit('convergence_plan_reused', plan=entry['id'], process_pair_runs=entry['process_pair_runs'],
+                     status='validated_saved_raw_evidence', capture_repeated=False)
+                continue
             remaining = deadline - time.monotonic()
             if remaining <= 0:
                 raise TimeoutError('capture consumed phase wall budget')

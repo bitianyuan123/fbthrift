@@ -1,0 +1,6 @@
+Command: PYTHONPATH=tools/fbthrift-lab python3 -B -m unittest discover -s tools/fbthrift-lab/tests
+Exit: 0
+Full log SHA256: f79cf1c8863f2497aac3b144e4cde9a25cf8f39bd03078cbd8b9acd8bf06f85c
+Ran 766 tests in 30.956s
+
+OK

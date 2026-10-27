@@ -4,7 +4,8 @@
 [1235分析61](61-20261027-aa-baseline-closeout.md)确认新31功能身份、4字节＋12control及打印全部闭合，
 描述符RSS每端减少约256MiB；C64 EVB仍比TCP吞吐低22.81%、client CPU高19.39%，CPU方法单位CPU高57.55%。
 [固定基线](baselines/fbthrift-urma-rpc-v1-known-defects.json)明确制品、范围和缺陷；[校验](validation/20261027-aa-baseline/README.md)不等于严格性能通过。
-用户允许承认缺陷交付后，只再执行[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)的一项server派发预算16→1对照。
+用户允许承认缺陷交付后，只保留一项server派发预算16→1对照。最新执行已完成31功能、运行5字节，因离线嵌套参数展开缺陷停止；
+当前用[19.AA.R](19-performance-diagnostics-workflow.md#aa-analysis-recovery)修复并验证保存原件，之后只续接未执行的15control＋2app。
 候选已有真实多owner命中依据；达到预设收益且无成本回退才采用，否则保留AA，本版不再新增实验。
 [49验收](49-performance-baseline-acceptance.md)保留原目标，当前交付停止规则和原严格目标分别记录。
 
@@ -17,7 +18,7 @@
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
 1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
-2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前下一项为19.AA；旧J至Z命令只供复现。
+2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前入口为19.AA.R；旧J至AA初始命令只供历史参考。
 3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
 5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。

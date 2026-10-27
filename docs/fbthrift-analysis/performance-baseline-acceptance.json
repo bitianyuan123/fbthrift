@@ -110,16 +110,17 @@
   },
   "validation": "validation/20261027-aa-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#aa-final-dispatch",
-    "binary_rebuild": true,
-    "standard_functional_pairs": 31,
-    "byte_pairs": 5,
+    "guide": "19-performance-diagnostics-workflow.md#aa-analysis-recovery",
+    "binary_rebuild": false,
+    "standard_functional_pairs_to_run": 0,
+    "saved_byte_pairs_to_reanalyze": 5,
+    "byte_pairs_to_run": 0,
     "control_pairs": 15,
     "app_pairs": 2,
-    "total": 53,
+    "remaining_new_pairs": 17,
     "record_bpf_pairs": 0,
     "new_candidates_after_this": 0,
-    "claim": "One scoped optimization decision; no promotion of strict original acceptance"
+    "claim": "Continue only unstarted work of original single experiment after verified analyzer repair; strict original acceptance unchanged"
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -582,5 +583,12 @@
     "candidate": "server_shared_timer_dispatch_limit16_to1_EVB_only",
     "after_one_decision": "promote_scoped_candidate_or_freeze_AA; no additional candidates",
     "strict_performance_accepted": false
+  },
+  "aa_analysis_repair": {
+    "status": "source_defect_fixed_target_reanalysis_pending",
+    "source": "validation/20261027-aa-recovery/evidence.json",
+    "performance_result": "none;15control and2app not started",
+    "strict_acceptance_unchanged": true,
+    "next": "19.AA.R; same single experiment pending work only, gates unchanged"
   }
 }
