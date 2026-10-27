@@ -23,6 +23,7 @@ import time
 
 sys.dont_write_bytecode = True
 from profile_terminal import inside, read_object, read_text, run_paths, REPORT_LIMIT, parse_perf
+from report_guidance import build_guidance, command_action, diagnostic_action, human_guidance
 
 DEFAULT_TERMS = ('urmalab::', 'SharedPollTimer', 'clock_gettime', 'timerfd')
 MAX_STREAM = 256 * 1024 * 1024
@@ -697,6 +698,91 @@ def focus(directory, run_id, role, timeout=45, top_addresses=12, top_callers=12,
     return result
 
 
+def completeness(result):
+    """Keep output selection, decode progress and captured stack quality distinct."""
+    errors, omitted = [], []
+    decode = result.get('decode', {})
+    if decode.get('status') != 'complete':
+        errors.append({'kind': 'decode', 'status': decode.get('status', 'unavailable')})
+    if result.get('raw_stat_unchanged') is not True:
+        errors.append({'kind': 'source_changed_or_unverified'})
+    if result.get('inventory', {}).get('matches') is not True:
+        errors.append({'kind': 'inventory_not_confirmed'})
+    if decode.get('invalid_lines'):
+        errors.append({'kind': 'invalid_lines', 'count': decode['invalid_lines']})
+    for event in result.get('events', []):
+        for key in ('invalid_samples', 'empty_stack_samples', 'malformed_frame_samples',
+                    'depth_limit_exceeded_samples', 'zero_period_samples'):
+            if event.get(key):
+                errors.append({'kind': key, 'event': event.get('event'), 'count': event[key]})
+        for key in ('omitted_unknown_addresses', 'omitted_direct_callers'):
+            if event.get(key):
+                omitted.append({'kind': key, 'event': event.get('event'), 'count': event[key]})
+    return {'section': 'profile_focus', 'summary_complete': True,
+            'evidence_errors': len(errors), 'evidence_error_details': errors,
+            'detail_omissions': {key: sum(x['count'] for x in omitted if x['kind'] == key)
+                for key in ('omitted_unknown_addresses', 'omitted_direct_callers')},
+            'cursor': None, 'scope': '完整输出所选Top摘要不等于调用栈质量完整；空栈等计数可重叠，不能相加。'}
+
+
+def print_focus_result(result, args):
+    section = completeness(result)
+    notes = ['这是已有perf.data的只读解码，没有运行RPC。Top之外的调用边和地址按选择限制省略；不相加inclusive调用边。']
+    if section['evidence_errors']:
+        notes.append('证据质量不完整：' + json.dumps(section['evidence_error_details'], ensure_ascii=False))
+    if any(e.get('empty_stack_samples') for e in result.get('events', [])):
+        notes.append('空栈未提供可用调用链；重复打印同一文件不能补齐。保留有效具名调用关系与原self表，不能重归一化为完整CPU比例。')
+    actions = []
+    if result.get('decode', {}).get('status') != 'complete':
+        actions.append(diagnostic_action(args.directory, '先只读检查已保存原件和状态；不自动重跑负载。'))
+    guidance = build_guidance('所选record的调用关系摘要', 'saved_record_only', [section], actions, notes)
+    result['guidance'] = guidance
+    encoded = json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    required = len(encoded.encode()) + 1
+    if required > args.max_bytes:
+        # A complete command, not a truncated JSON fragment or a vague request
+        # to increase an unspecified limit. This re-decodes saved data only.
+        next_bytes = min(65536, max(args.max_bytes * 2, required))
+        reduce_top = required > 65536 or args.max_bytes == 65536
+        command = [sys.executable, '-B', Path(__file__).resolve(), args.directory.resolve(),
+                   '--run-id', args.run_id, '--role', args.role,
+                   '--timeout-seconds', str(args.timeout_seconds), '--buildid-cache', args.buildid_cache.resolve(),
+                   '--top-addresses', str(1 if reduce_top else args.top_addresses),
+                   '--top-callers', str(1 if reduce_top else args.top_callers), '--max-bytes', str(next_bytes)]
+        for term in args.symbol_contains:
+            command.extend(['--symbol-contains', term])
+        action = command_action('reprint_saved_focus', command, 'read_only_print',
+            '输出预算不足，当前详细摘要未打印。只读重解原件并扩大输出预算；若达到上限则缩小Top，不重新采集RPC。')
+        # The fallback must itself fit the requested JSON budget. Error detail
+        # classes may repeat over16 events; retain counts, not that full table.
+        compact_section = {key: value for key, value in section.items()
+                           if key not in ('evidence_error_details', 'scope')}
+        compact_section.update(summary_complete=False,
+            omitted_error_details=len(section.get('evidence_error_details', [])))
+        fallback_guidance = build_guidance('调用关系输出超预算', 'saved_record_only',
+            [compact_section], [action],
+            ['原解码质量状态不因输出预算改变；重复打印不能补回空栈。',
+             '若下一命令仍超预算，停止重复执行并回传摘要；不截断JSON/命令来宣称完整。'])
+        guidance = fallback_guidance
+        result = {'event': 'profile_focus', 'run_id': args.run_id, 'role': args.role,
+                  'status': 'output_budget_exceeded', 'required_bytes': required, 'max_bytes': args.max_bytes,
+                  'decoded_status': result.get('status'),
+                  'guidance': fallback_guidance}
+        encoded = json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+        if len(encoded.encode()) + 1 > args.max_bytes:
+            # A long but valid recovery argv is never shortened or broken.
+            # Keep it on the separately bounded human guidance channel.
+            result = {'event': 'profile_focus', 'run_id': args.run_id, 'role': args.role,
+                      'status': 'output_budget_exceeded', 'required_bytes': required,
+                      'max_bytes': args.max_bytes, 'summary_complete': False,
+                      'guidance_output': '完整后续命令在stderr前台；JSON中未重复长命令',
+                      'evidence_error_count': section['evidence_errors']}
+            encoded = json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
+    print(encoded)
+    human_guidance(guidance)
+    return 0 if result['status'] == 'complete' else 2
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('directory', type=Path)
@@ -716,17 +802,14 @@ def main(argv=None):
     try:
         result = focus(args.directory, args.run_id, args.role, args.timeout_seconds, args.top_addresses,
                        args.top_callers, tuple(args.symbol_contains) or DEFAULT_TERMS, args.buildid_cache)
-        # Never silently print a partial JSON or omit an event denominator to fit.
-        encoded = json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False)
-        if len(encoded.encode()) + 1 > args.max_bytes:
-            result = {'event': 'profile_focus', 'run_id': args.run_id, 'role': args.role,
-                      'status': 'output_budget_exceeded', 'required_bytes': len(encoded.encode()) + 1,
-                      'max_bytes': args.max_bytes, 'next_action': 'repeat read-only with smaller top-addresses/top-callers or larger max-bytes'}
-        print(json.dumps(result, ensure_ascii=False, separators=(',', ':'), allow_nan=False))
-        return 0 if result['status'] == 'complete' else 2
+        return print_focus_result(result, args)
     except (OSError, ValueError, subprocess.SubprocessError) as error:
+        guidance = build_guidance('调用关系无法读取', 'unknown',
+            [{'section': 'profile_focus', 'summary_complete': False, 'evidence_errors': 1}],
+            [diagnostic_action(args.directory, '只读检查原件路径，保留失败；不要重复执行已成功负载。')])
         print(json.dumps({'event': 'profile_focus', 'run_id': args.run_id, 'role': args.role,
-                          'status': 'unavailable', 'reason': str(error)[:512]}))
+                          'status': 'unavailable', 'reason': str(error)[:512], 'guidance': guidance}))
+        human_guidance(guidance)
         return 2
 
 

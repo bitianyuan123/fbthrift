@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 from pathlib import Path
 import struct
 import sys
@@ -370,6 +371,96 @@ class FocusTests(unittest.TestCase):
         self.assertEqual(code, 2)
         self.assertEqual(json.loads(out.getvalue())['status'], 'output_budget_exceeded')
         self.assertLess(len(out.getvalue().encode()), 32768)
+
+    def printed_focus(self, result, extra=()):
+        with mock.patch.object(focus, 'focus', return_value=result), \
+                contextlib.redirect_stdout(io.StringIO()) as out, \
+                contextlib.redirect_stderr(io.StringIO()) as err:
+            code = focus.main([str(self.root), '--run-id', '0000-test', '--role', 'client', *extra])
+        return code, json.loads(out.getvalue()), err.getvalue()
+
+    def quality_fixture(self):
+        return {'event': 'profile_focus', 'status': 'partial', 'raw_stat_unchanged': True,
+                'decode': {'status': 'complete', 'invalid_lines': 0},
+                'inventory': {'matches': True}, 'events': [
+                    {'event': 'cycles:P', 'invalid_samples': 476, 'empty_stack_samples': 476,
+                     'omitted_direct_callers': 257, 'omitted_unknown_addresses': 172}]}
+
+    def test_empty_stacks_are_quality_gap_not_pagination_or_automatic_recapture(self):
+        code, result, text = self.printed_focus(self.quality_fixture())
+        self.assertEqual(code, 2)
+        guide = result['guidance']
+        self.assertTrue(guide['summary_complete'])
+        self.assertGreater(guide['evidence_error_count'], 0)
+        self.assertEqual(guide['actions'], [])
+        self.assertIsNone(guide['sections'][0]['cursor'])
+        self.assertIn('空栈', text)
+        self.assertIn('重复打印同一文件不能补齐', text)
+        self.assertEqual(guide['sections'][0]['detail_omissions']['omitted_direct_callers'], 257)
+
+    def test_budget_recovery_preserves_cache_filters_and_safe_argument_boundaries(self):
+        result = dict(self.quality_fixture(), padding='x' * 40000)
+        term = "malloc'; $(touch BAD); #"
+        cache = self.root / "cache with ' quote"
+        code, output, text = self.printed_focus(result, ['--symbol-contains', term, '--buildid-cache', str(cache)])
+        self.assertEqual(code, 2)
+        self.assertEqual(output['status'], 'output_budget_exceeded')
+        self.assertFalse(output['guidance']['summary_complete'])
+        action = output['guidance']['actions'][0]
+        self.assertEqual(shlex.split(action['command']), action['argv'])
+        self.assertIn(term, action['argv'])
+        self.assertIn(str(cache), action['argv'])
+        self.assertEqual(action['kind'], 'read_only_print')
+        self.assertNotIn('--execute', action['argv'])
+        self.assertEqual(action['argv'][action['argv'].index('--max-bytes') + 1], '65536')
+        self.assertIn('尚未打印完整', text)
+
+    def test_maximum_budget_recovers_by_explicit_smaller_top_not_unbounded_limit(self):
+        _, output, _ = self.printed_focus(dict(self.quality_fixture(), padding='x' * 100000), ['--max-bytes', '65536'])
+        argv = output['guidance']['actions'][0]['argv']
+        self.assertEqual(argv[argv.index('--top-callers') + 1], '1')
+        self.assertEqual(argv[argv.index('--top-addresses') + 1], '1')
+        self.assertEqual(argv[argv.index('--max-bytes') + 1], '65536')
+
+    def test_complete_decode_top_selection_is_not_missing_sample_evidence(self):
+        result = self.quality_fixture()
+        result['status'] = 'complete'
+        result['events'][0]['invalid_samples'] = result['events'][0]['empty_stack_samples'] = 0
+        code, output, text = self.printed_focus(result)
+        self.assertEqual(code, 0)
+        self.assertEqual(output['guidance']['evidence_error_count'], 0)
+        self.assertEqual(output['guidance']['detail_status'], 'known_omissions')
+        self.assertIn('仍有省略', text)
+
+    def test_decode_timeout_offers_diagnosis_without_rerunning_rpc(self):
+        result = self.quality_fixture()
+        result['decode']['status'] = 'timeout'
+        _, output, _ = self.printed_focus(result)
+        action = output['guidance']['actions'][0]
+        self.assertEqual(action['kind'], 'read_only_diagnose')
+        self.assertIn('--inspect', action['argv'])
+        self.assertNotIn('--execute', action['argv'])
+
+    def test_unavailable_focus_prints_copyable_diagnostic(self):
+        with mock.patch.object(focus, 'focus', side_effect=FileNotFoundError('missing raw')), \
+                contextlib.redirect_stdout(io.StringIO()) as out, contextlib.redirect_stderr(io.StringIO()):
+            code = focus.main([str(self.root), '--run-id', '0000-test', '--role', 'client'])
+        output = json.loads(out.getvalue())
+        self.assertEqual(code, 2)
+        self.assertEqual(output['status'], 'unavailable')
+        self.assertEqual(output['guidance']['actions'][0]['kind'], 'read_only_diagnose')
+
+    def test_budget_fallback_is_bounded_even_with_sixteen_event_quality_tables(self):
+        result = self.quality_fixture()
+        result['events'] = [dict(result['events'][0], event='event-' + str(i),
+            malformed_frame_samples=7, depth_limit_exceeded_samples=9, zero_period_samples=2)
+            for i in range(16)]
+        result['padding'] = 'x' * 20000
+        _, output, text = self.printed_focus(result, ['--max-bytes', '8192'])
+        self.assertLessEqual(len(json.dumps(output, ensure_ascii=False, separators=(',', ':')).encode()) + 1, 8192)
+        self.assertEqual(output['status'], 'output_budget_exceeded')
+        self.assertGreater(output['guidance']['sections'][0]['omitted_error_details'], 16)
+        self.assertIn('--max-bytes', text)
 
 
 if __name__ == '__main__':

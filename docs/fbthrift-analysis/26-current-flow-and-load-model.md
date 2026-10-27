@@ -1,6 +1,12 @@
 # 当前处理流程、线程交接与负载模型
 
-最新[59章Y](59-20261027-y-dispatch-and-transport-cost.md)：1055的20对和C256四端record完整。
+最新[60章Z](60-20261027-z-evb-and-print-completeness.md)：C64 EVB回复交接约0.05µs，
+URMA六段总差33.162µs主要在写提交前和完成前。client额外CPU转为user+0.576µs/RPC、system−0.050µs/RPC，
+不能把旧C256 CPU方法的系统态归因直接套用。Core同步Rocket解析、Shared timer串行owner和flush返回边界详见
+[源码审阅](validation/20261027-z-transport-review.md)。当前仅接续候选16对，不改运行时、不重新全量采集。
+以下各日期保留当时结果，当前入口为[19.Z](19-performance-diagnostics-workflow.md#z-retest-and-printing)。
+
+1055历史[59章Y](59-20261027-y-dispatch-and-transport-cost.md)：1055的20对和C256四端record完整。
 CPU/EVB执行位置对照确认公共交接代价；EVB的URMA QPS仍低24.44%、client CPU/RPC高21.76%。
 C256的同请求回复交接TCP/URMA275.200/345.931µs、写提交前177.254/186.535µs，
 提交后10.065/61.705µs；executor wait不足1µs。队列/flush等待是墙钟区间，不是handler CPU。

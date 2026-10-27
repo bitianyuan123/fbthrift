@@ -31,6 +31,7 @@ from next_step import active_runners, cleanup_owned_runner, persist
 from overview_report import canonical, local_path
 from profile_terminal import print_report as print_profile
 from system_terminal import print_report as print_system
+from report_guidance import build_guidance, command_action, diagnostic_action, human_guidance
 from v2_plans import resource_config, set_flag
 
 HERE = Path(__file__).resolve().parent
@@ -779,60 +780,109 @@ def bounded_command(argv, timeout, log):
             raise
 
 
-def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profile_offset=0):
+def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profile_offset=0,
+                  sections=None, cpu_offset=0):
     """Bounded read-only pages. Missing pages retain cursors, never run workloads."""
     output = Path(output).resolve()
     index = load(output / 'workflow-index.json')
     phase = index['convergence_phase']
     suite = 'diagnostic-control' if phase in CONTROL_PHASES else phase
-    cursor, metrics_complete, profile_complete = start_condition, False, phase != 'perf-record'
-    cpu_complete = phase not in CANDIDATE_PHASES
-    ends = []
+    available = ['metrics'] + (['profile'] if phase == 'perf-record' else []) + (
+        ['cpu'] if phase in CANDIDATE_PHASES else [])
+    selected = available if sections is None else sections
+    if not selected or len(set(selected)) != len(selected) or set(selected) - set(available):
+        raise ValueError('print-section is unavailable for this workflow phase')
+    ends, summaries, actions = [], [], []
+    active_section, page_detail_omissions = None, Counter()
     def capture(line):
         print(line)
         value = json.loads(line)
+        # Top/thread limits are recorded on detail rows, not profile_end.
+        # Count only rows emitted in this page; never re-sum prior trailers.
+        if active_section == 'profile':
+            if value.get('event') == 'profile_thread_selection':
+                page_detail_omissions['profile_omitted_tids'] += value.get('omitted_tids', 0)
+            elif value.get('event') == 'perf_thread' and value.get('report') in ('self', 'children'):
+                page_detail_omissions['profile_omitted_' + value['report'] + '_symbol_rows'] += value.get('omitted_symbols', 0)
         if value.get('event') in ('baseline_end', 'profile_end', 'end'):
             ends.append(value)
-    for _ in range(max_pages):
-        print_metrics(output, max_bytes, suite=suite, start_condition=cursor, output=capture)
-        end = ends[-1]
-        next_cursor = end.get('next_condition')
-        if next_cursor is None:
-            metrics_complete = bool(end.get('complete'))
-            break
-        if next_cursor == cursor or end.get('population_error_count'):
-            break
-        cursor = next_cursor
+    for section in selected:
+        active_section = section
+        cursor = {'metrics': start_condition, 'profile': profile_offset, 'cpu': cpu_offset}[section]
+        budget = min(max_bytes, 32768) if section == 'cpu' and sections is None else max_bytes
+        if section == 'cpu':
+            emit('convergence_cpu_section', workflow=str(output), max_bytes_per_page=budget,
+                 max_pages=max_pages, scope='saved client/server process evidence; no new collection')
+        complete, end, errors, omissions, printed_pages = False, {}, 0, Counter(), 0
+        for _ in range(max_pages):
+            page_detail_omissions.clear()
+            before = len(ends)
+            try:
+                if section == 'metrics':
+                    print_metrics(output, budget, suite=suite, start_condition=cursor, output=capture)
+                elif section == 'profile':
+                    result_dir = local_path(output, index['plans'][0]['result_relative'])
+                    print_profile(result_dir, 'perf-record', offset=cursor, limit=1,
+                        max_bytes=budget, top=8, thread_limit=4, symbol_chars=160, compact=True, output=capture)
+                else:
+                    print_system(output, section='cpu', offset=cursor, limit=100,
+                                 max_bytes=budget, output=capture)
+                if len(ends) == before:
+                    raise ValueError('printer returned without a page trailer')
+                end = ends[-1]
+            except (OSError, ValueError, TypeError, KeyError, AttributeError) as error:
+                end = {'error_count': 1, 'stop_reason': 'printer_failed', 'next_offset': None}
+                emit('convergence_section_error', section=section,
+                     error=type(error).__name__ + ': ' + str(error)[:500])
+            printed_pages += 1
+            errors += (end.get('population_error_count', end.get('error_count', 0)) if section == 'metrics'
+                       else max(end.get('error_count', 0), end.get('read_errors', 0)))
+            omissions.update(end.get('omissions', {}))
+            omissions.update(page_detail_omissions)
+            next_cursor = end.get('next_condition' if section == 'metrics' else 'next_offset')
+            if next_cursor is None:
+                complete = not errors and (bool(end.get('complete')) if section == 'metrics' else
+                    end.get('status') == 'page_complete' if section == 'profile' else not end.get('stop_reason'))
+                break
+            if errors or next_cursor <= cursor:
+                break
+            if printed_pages < max_pages:
+                cursor = next_cursor
+        summary = {'section': section, 'summary_complete': complete, 'pages': printed_pages,
+                   'evidence_errors': errors, 'detail_omissions': dict(omissions),
+                   'cursor': next_cursor, 'last_page_start': cursor,
+                   'stop_reason': end.get('stop_reason')}
+        summaries.append(summary)
+        if not complete:
+            if errors or next_cursor is None:
+                actions.append(diagnostic_action(output, section + ' 原件缺失或打印失败；先核对文件，不重跑成功负载。'))
+            else:
+                retry_budget = min(1048576, max(65536, budget * 2)) if next_cursor <= cursor else budget
+                if next_cursor <= cursor and retry_budget == budget:
+                    actions.append(diagnostic_action(output, section + ' 单个完整条件超过1MiB输出上限；不能通过原样重跑或跳过游标解决。'))
+                else:
+                    flag = {'metrics': '--start-condition', 'profile': '--profile-offset', 'cpu': '--cpu-offset'}[section]
+                    actions.append(command_action('continue_' + section,
+                        [sys.executable, '-B', HERE / 'convergence_workflow.py', '--print-existing', output,
+                         '--print-section', section, flag, next_cursor, '--max-bytes', retry_budget,
+                         '--max-pages', max_pages], 'read_only_print',
+                        section + ' 尚有未打印内容；只续印该部分，保留其他已完成输出。'))
+    complete = all(s['summary_complete'] for s in summaries)
+    # Compact profile tables deliberately retain Top rows. Completion concerns
+    # selected pages, not full call trees, all raw spans or causal attribution.
+    notes = ['摘要、原件采集、全部明细和性能验收是四个不同状态；此工具不自动发起补采。',
+             '缺文件或证据错误先检查原件及制品身份；没有可靠合同就不生成重采命令。']
     if phase == 'perf-record':
-        result_dir = local_path(output, index['plans'][0]['result_relative'])
-        cursor = profile_offset
-        for _ in range(max_pages):
-            print_profile(result_dir, 'perf-record', offset=cursor, limit=1,
-                max_bytes=max_bytes, top=8, thread_limit=4, symbol_chars=160, compact=True, output=capture)
-            end = ends[-1]
-            next_cursor = end.get('next_offset')
-            if next_cursor is None:
-                profile_complete = end.get('status') == 'page_complete' and not end.get('read_errors')
-                break
-            if next_cursor == cursor or end.get('read_errors'):
-                break
-            cursor = next_cursor
-    if phase in CANDIDATE_PHASES:
-        cursor = 0
-        emit('convergence_cpu_section', workflow=str(output), max_bytes_per_page=min(max_bytes, 32768),
-             max_pages=max_pages, scope='saved client/server process evidence; no new collection')
-        for _ in range(max_pages):
-            print_system(output, section='cpu', offset=cursor, limit=100,
-                         max_bytes=min(max_bytes, 32768), output=capture)
-            end = ends[-1]
-            next_cursor = end.get('next_offset')
-            if next_cursor is None:
-                cpu_complete = not end.get('error_count') and not end.get('stop_reason')
-                break
-            if next_cursor <= cursor or end.get('error_count'):
-                break
-            cursor = next_cursor
-    complete = metrics_complete and profile_complete and cpu_complete
+        notes.append('profile默认仅Top8/每端4线程；完整self汇总不等于全部调用树已打印。')
+        notes.append('profile省略计数仅覆盖本次打印页：TID按run/role相加；self和children符号行分别统计，仅包括已选线程，不能当唯一函数数或相加解释CPU。明细裁剪不要求重采或重复打印全文。')
+    if phase == 'app' and complete:
+        actions.append(command_action('print_saved_app_details',
+            [sys.executable, '-B', HERE / 'convergence_supplement.py', output.parent,
+             '--app-directory', output, '--section', 'app', '--section', 'app-threads',
+             '--section', 'app-cpu', '--thread-limit', 4], 'read_only_print',
+            '需要阶段、线程和CPU证据时，补印本次已采集原件；不再执行app。'))
+    guidance = build_guidance('selected convergence report sections', index.get('capture_status', 'unknown'),
+                             summaries, actions, notes)
     emit('convergence_print_end', status='complete' if complete else 'incomplete',
         phase=phase, metric_pages=sum(e['event'] == 'baseline_end' for e in ends),
         profile_pages=sum(e['event'] == 'profile_end' for e in ends),
@@ -840,7 +890,9 @@ def print_results(output, max_bytes=65536, max_pages=2, start_condition=0, profi
         next_condition=next((e.get('next_condition') for e in reversed(ends) if e['event'] == 'baseline_end'), None),
         next_offset=next((e.get('next_offset') for e in reversed(ends) if e['event'] == 'profile_end'), None),
         next_cpu_offset=next((e.get('next_offset') for e in reversed(ends) if e['event'] == 'end'), None),
+        guidance=guidance, selected_sections=selected,
         performance_acceptance=index['performance_acceptance'], scope='read-only printing; final page is not performance acceptance')
+    human_guidance(guidance)
     return 0 if complete else 2
 
 
@@ -931,6 +983,9 @@ def main(argv=None):
     parser.add_argument('--print-existing', type=Path)
     parser.add_argument('--start-condition', type=int, default=0)
     parser.add_argument('--profile-offset', type=int, default=0)
+    parser.add_argument('--cpu-offset', type=int, default=0)
+    parser.add_argument('--print-section', choices=('metrics', 'profile', 'cpu'), action='append',
+                        help='print-existing only: continue selected sections without repeating other sections')
     parser.add_argument('--record-frequency', type=int,
                         help='perf-record only: explicit samples/second1..999; default99; separate from control/app')
     parser.add_argument('--max-bytes', type=int, default=65536)
@@ -940,14 +995,16 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         if not (4096 <= args.max_bytes <= 1048576 and 1 <= args.max_pages <= 4
-                and args.start_condition >= 0 and args.profile_offset >= 0
+                and args.start_condition >= 0 and args.profile_offset >= 0 and args.cpu_offset >= 0
                 and 30 <= args.wall_budget_seconds <= 14400):
             raise ValueError('invalid page limits/cursors or wall budget30..14400s')
         if args.print_existing:
             if args.execute or args.output or args.control_plan or args.gate_workflow or args.reference_control or args.record_frequency is not None:
                 raise ValueError('print-existing is read-only and cannot prepare or execute')
             return print_results(args.print_existing, args.max_bytes, args.max_pages,
-                                 args.start_condition, args.profile_offset)
+                                 args.start_condition, args.profile_offset, args.print_section, args.cpu_offset)
+        if args.print_section or args.cpu_offset:
+            raise ValueError('print-section/cpu-offset require read-only print-existing')
         if args.output is None:
             raise ValueError('output directory required')
         plan, index = prepare(args.control_plan, args.output, args.phase,
@@ -955,8 +1012,28 @@ def main(argv=None):
         return execute(args.output.resolve(), plan, index, args.wall_budget_seconds,
                        args.max_bytes, max_pages=args.max_pages) if args.execute else 0
     except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
+        directory = args.print_existing or args.output
+        recovery_actions = [diagnostic_action(directory,
+            '先检查已有目录和结果；不能因为打印失败重新执行成功负载。')] if directory else []
+        capture_status = 'unknown'
+        if args.output:
+            try:
+                existing = load(args.output / 'workflow-index.json')
+                capture_status = existing.get('capture_status', 'unknown')
+                if capture_status == 'completed' and existing.get('convergence_phase') in PHASES:
+                    recovery_actions = [command_action('print_existing_completed_workflow',
+                        [sys.executable, '-B', HERE / 'convergence_workflow.py', '--print-existing',
+                         args.output.resolve(), '--max-bytes', args.max_bytes, '--max-pages', args.max_pages],
+                        'read_only_print', '该目录已有完成记录，只读打印已有结果；不要重新--execute或删除目录。')]
+            except (OSError, ValueError, TypeError, KeyError, AttributeError):
+                pass
+        guidance = build_guidance('convergence command failed', capture_status,
+            [{'section': 'command', 'summary_complete': False, 'evidence_errors': 1}],
+            recovery_actions,
+            ['命令失败不等于原采集失败；此处未生成未经验证的补采任务。'])
         emit('convergence_error', error=type(error).__name__ + ': ' + str(error)[:500],
-             performance_acceptance='not_established')
+             performance_acceptance='not_established', guidance=guidance)
+        human_guidance(guidance)
         return 2
 
 

@@ -90,6 +90,7 @@ DOCS = [
     "57-20261027-w-timer-results-and-baseline-gaps.md",
     "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
     "59-20261027-y-dispatch-and-transport-cost.md",
+    "60-20261027-z-evb-and-print-completeness.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
@@ -309,7 +310,7 @@ with sync_playwright() as p:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>fbthrift 架构与组件性能分析</title><style>' + css + '</style>'
         '<aside><strong>fbthrift</strong><p>架构 · 流程 · 性能 · URMA<br>'
-        '2026 年 10 月 27 日<br>性能基线未验收 · X轮容量成本、回复流程与验收条件</p>' +
+        '2026 年 10 月 27 日<br>性能基线未验收 · Z轮EVB写路径与打印完整性</p>' +
         "".join(navigation) + '</aside><main>' + "".join(sections) +
         '</main></html>'
     )

@@ -1,16 +1,121 @@
 # 性能采集、打印与下一步操作
 
-当前执行[Y：EVB剩余差距和描述符池验证](#y-evb-and-descriptors)。[1055分析59](59-20261027-y-dispatch-and-transport-cost.md)
-确认20对和有限打印完整；EVB下URMA吞吐比TCP低24.44%、client CPU/RPC高21.76%，三次配对稳定。
-C256新record四端29841样本已成功；仅定点补一个调用关系，不重录、不重复全景。
-首版性能基线尚未验收，标准见[49章](49-performance-baseline-acceptance.md#operational-acceptance)。
+当前执行[Z：完成候选对照并明确打印完整性](#z-retest-and-printing)。
+[1156分析60](60-20261027-z-evb-and-print-completeness.md)确认旧制品EVB的2app＋2record已完成，分页闭合；
+随后31标准功能通过，重复同目录的EEXIST不是功能失败。当前仅缺新制品4字节校验＋12control。
+不重建、不重复31功能或4对EVB采集。性能基线仍未验收，见[49章](49-performance-baseline-acceptance.md#operational-acceptance)。
 
-所有目标操作在server1执行，文件只进不出，回传终端文本；更新前确认任务结束且资源空闲。推送不自动部署。
+所有目标操作在server1执行，文件只进不出，回传终端文本。推送不自动部署；更新工具前确认采集结束。
 [构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、
 [计量边界](20-performance-diagnostics-reference.md)按需查阅。
 
+<a id="z-retest-and-printing"></a>
+## Z. 当前下一步：仅执行尚未运行的16对，或打印已有结果
+
+1156中的现有根目录是`/home/bty/fbthrift_diag/urma-y-descriptors-KhMDXjbJ`。
+以下脚本只更新Python工具；先从31功能原件验证并打印两端SHA，再接续`reply-retest`。
+若目录已存在，只核对状态并打印，绝不覆盖结果或重新运行RPC；若曾失败/中断，停止并输出只读诊断。
+不再次执行Y.0创建根目录，也不执行Y.2构建。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  python3 -B - <<'PY_Z_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+if __import__('next_step').active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本工程采集仍在执行；结束后再更新工具，不能重复启动')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后继续')
+PY_Z_IDLE
+  git pull --ff-only
+  timeout 120s scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  python3 -B - <<'PY_Z_CONTINUE'
+from pathlib import Path
+import json, sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+import convergence_workflow as w
+from report_guidance import emit_guidance, diagnostic_action
+root = Path('/home/bty/fbthrift_diag/urma-y-descriptors-KhMDXjbJ')
+reference = Path('/home/bty/fbthrift_diag/urma-x-causal-6BJDK7ra/reply-c64')
+gate_root, output = root / 'functional', root / 'reply-retest'
+try:
+    gate = w.functional_gate(gate_root)
+    w.assert_gate_unchanged(gate)
+    print(json.dumps({'event': 'z_functional_identity', 'status': gate['status'],
+        'runs': gate['runs'], 'root': str(gate_root),
+        'binary_requirements': gate['binary_requirements'],
+        'scope': '从31功能原件核验；本步骤不重跑功能、不把旧SHA当新SHA'}, ensure_ascii=False), flush=True)
+    _, old = w.validated_reference(reference)
+    if any(gate['binary_requirements'][role] == old['functional_gate']['binary_requirements'][role]
+           for role in ('server', 'client')):
+        raise ValueError('至少一端仍是旧a8cb二进制；不能作为描述符修改候选。先核查构建/部署身份，不自动重建')
+    if output.exists():
+        index = w.load(output / 'workflow-index.json')
+        if index.get('convergence_phase') != 'reply-retest' or index.get('capture_status') != 'completed':
+            emit_guidance('候选对照尚未完成，保留已有目录', index.get('capture_status', 'unknown'),
+                [{'section': 'reply-retest', 'summary_complete': False, 'evidence_errors': 1}],
+                [diagnostic_action(output, '检查已有任务和原件；不删除目录或重复运行负载。')])
+            raise SystemExit(2)
+        _, saved = w.validated_reference(output)
+        if (saved['functional_gate']['root'] != str(gate_root)
+                or saved['functional_gate']['binary_requirements'] != gate['binary_requirements']
+                or saved['retest_reference']['root'] != str(reference)):
+            raise ValueError('已有reply-retest不属于本次门禁/旧参考，停止')
+        print('# 已有16对完成；只读打印已有业务、CPU和内存摘要。', flush=True)
+        raise SystemExit(w.print_results(output, max_bytes=65536, max_pages=4))
+    raise SystemExit(w.main(['--phase', 'reply-retest', '--reference-control', str(reference),
+        '--gate-workflow', str(gate_root), '--point', 'capacity-c64',
+        '--output', str(output), '--max-pages', '4', '--execute']))
+except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
+    print(json.dumps({'event': 'z_continue_error', 'status': 'incomplete',
+        'error': str(error)[:500]}, ensure_ascii=False), flush=True)
+    emit_guidance('门禁或候选原件无法验证', 'unknown',
+        [{'section': 'identity_or_retest', 'summary_complete': False, 'evidence_errors': 1}],
+        [diagnostic_action(gate_root, '只读检查31功能原件；不重建或重跑已通过任务。'),
+         diagnostic_action(output, '只读检查候选对照是否已创建、执行或失败。')])
+    raise SystemExit(2)
+PY_Z_CONTINUE
+)
+```
+
+新采集为4对字节校验＋12次control，名义预热/业务206.8秒；runner＋分析上限7200秒，超时清理另30秒。
+默认15秒打印进度。业务最多4×64KiB，CPU/内存最多4×32KiB；原始逐RPC、所有符号/线程表不自动倾倒。
+末尾完整性说明单独限32KiB，另打印中文说明和完整命令；不计入上述数据页预算。
+如摘要未能在上限内打完，终端同时输出明确的`summary_complete=false`、实际游标和**完整可复制的只读命令**；
+执行输出的命令即可，不再手工替换X/Y根目录或猜offset。每条命令独立执行，返回2后先读提示。
+
+### Z.1 怎样判断打印完整
+
+- `capture_status`：任务是否实际执行完成。打印完成不能覆盖采集失败。
+- `summary_complete`：本次选定的业务/CPU/profile摘要是否打印完；缺页给出续印命令。
+- `detail_omissions`：Top限制省略的线程/符号/调用边数量，不能写成“全部明细完整”。
+- `evidence_errors`：缺原件、解析问题、空调用栈等证据问题；与分页分开。能只读恢复的给出诊断命令；
+  无法从现有原件恢复的明确说明，不伪造补采成功或自动重跑成功负载。
+
+输出保留JSON供分析，中文说明与可复制脚本也打印到前台。不要加`2>/dev/null`，不要只保存stdout而丢弃说明。
+没有末尾状态行表示本次终端回传没有证明结束；不能凭看到部分数据判断完整。
+
+1156的旧C256 caller补印已有4191/4191样本头，perf解码成功，但476样本为空栈。
+它是栈证据不完整，不是打印缺页；同一文件重复打印不能补回缺失的链。本轮不要求重录此旧场景。
+本次EVB record的self/children摘要已完整，Top之外的细节保持显式省略，需要具体函数再定点读取。
+
+### Z.2 已完成目录不能用作新的构建输出
+
+1156第二次构建使用同一`functional`目录，入口在创建目录时拒绝；原31功能原件仍在。
+但shell的`> build-functional.log`发生在入口启动前，已可能覆盖第一次外层构建日志。
+后续新构建必须先检查目录/日志不存在，再重定向；本次直接执行Z，不再次构建。
+旧31概要未打印新二进制SHA，Z脚本会补充验证/打印身份，并用该身份约束16对新运行。
+
 <a id="y-evb-and-descriptors"></a>
-## Y. 当前下一步：先保留旧制品解释，再验证总描述符池
+## Y. 历史步骤：1156已完成4对EVB和31功能，当前执行Z
 
 执行顺序：Y.0更新工具并只读打印一端caller → Y.1保持a8cb二进制采EVB的2app＋2record →
 Y.2环境空闲时重建描述符池候选，31标准功能＋4字节校验＋12control＝47对。
@@ -137,6 +242,10 @@ with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
         raise SystemExit('SDK实验仍在执行；结束后再构建部署')
 PY_Y_BUILD_IDLE
   LAB_Y_ROOT=$(cat .fbthrift-lab-results/latest-urma-y-root.txt)
+  if test -e "$LAB_Y_ROOT/functional" || test -e "$LAB_Y_ROOT/build-functional.log"; then
+    printf '%s\n' '已有功能目录或构建日志；停止，不能覆盖或重跑。当前请执行19.Z。' >&2
+    exit 2
+  fi
   if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
       --stages preflight,build,deploy,run,analyze \
       --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \

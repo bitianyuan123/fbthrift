@@ -6,38 +6,32 @@
 [验收标准49](49-performance-baseline-acceptance.md#operational-acceptance)和[逐项状态](performance-baseline-acceptance.json)
 控制判定，历史L48归档一致不等于性能完成。
 
-最新[1055-003](../../tmp_log/20261027/1055-003)见[59章](59-20261027-y-dispatch-and-transport-cost.md)、
-[证据](evidence/20261027-y-results.json)、[复算](validation/20261027-y-results/README.md)。
-C256的2app＋2record，C64 CPU/EVB的4字节验证＋12control，共20对完成，有限打印完整。
-运行仍为a8cb制品；server checkout为clean9f041b9ec4，两端SHA与X一致，不能把更新工具当作更新运行时。
+最新[1156-004](../../tmp_log/20261027/1156-004)见[60章](60-20261027-z-evb-and-print-completeness.md)、
+[证据](evidence/20261027-z-results.json)、[复算](validation/20261027-z-results/README.md)。
+旧a8cb的C64 EVB两对app＋两对record完成，摘要页闭合；record四端17961样本、解码valid。
+随后构建入口的31功能摘要passed，但新SHA未打印；同目录jobs128重复构建报EEXIST，不否定先前功能成功。
+本日志未见新候选4字节验证＋12control，也不能据此判断其他终端是否已开始执行。
 
-- C64/K4/SEND64，CPU→EVB：TCP吞吐+98.89%、URMA+39.18%。同EVB方法下URMA吞吐低24.44%、
-  mean RTT高20.29%、client CPU/RPC高21.76%；三次配对稳定。切换执行位置包含分发、交接、IO竞争和批处理变化，
-  不是纯队列时间实验，也不能推广到长handler。CPU方法额外client CPU仍54.51%。
-- C256 app同请求server回复交接TCP/URMA275.200/345.931µs，提交前177.254/186.535µs，
-  提交后10.065/61.705µs；executor wait仅0.879/0.738µs。回复交接不同于worker队列等待。
-  TCP内核接受与URMA CQE/lease完成语义不同；写后差额不等于设备时间。
-- 当前C256四端record成功，29841样本、表/分页完整、报告lost0、应用DSO匿名self0。
-  libc/vDSO匿名地址仍占21.82%–29.23%；URMA client kernel21.78%、timerfd字面5.46%。
-  这些是采样权重，不能乘其他control的CPU成本。C256 CPU场景不能定量解释C64 EVB差距。
-- 已将maxWrites×maxParts矩阵改为连接内有界总Part/lease池，按txSlots预分配，避免每写重复预留最大分片。
-  描述符是普通堆元数据；进程注册池、每连接TX配额和56MiB/端arena预算不变。目标收益尚未验证。
-  FIFO/DMA寿命、回调重入、耗尽拒绝必须保留，不以热路径扩容兜底；详见59章和本地验证。
+- EVB server回复交接TCP/URMA仅0.0482/0.0530µs；写提交前39.9378/61.7134µs，提交后4.3226/15.5072µs。
+  同请求六段合计46.3138/79.4759µs，主要局部差集中在flush安排和transport完成。提交后语义不同，不称纯网络时间。
+- client app CPU/RPC2.259628/2.785266µs；URMA额外0.525638µs来自user+0.575557µs，而system−0.049919µs。
+  新record kernel self TCP28.19%、URMA15.50%，不能把C256 CPU方法的系统态归因套到C64 EVB。
+- URMA drive/progress children包含同步Rocket解析、handler和编码，不能说URMA本体占72%。
+  CQ64/每16CQ deliver、SharedPollTimer多owner串行是具体待验证边界；turn1不限制单次RPC数，缺实际CQ预算命中分布。
+- 旧C256 caller读取4191/4191样本头、解码成功，但476空栈；partial是栈质量不全，不是缺页，重复打印不能补回。
+- 描述符总池和bulk关闭修复已在上轮源码落地，SDK0.3.0/ABI3；本轮性能仍为旧二进制。
+  31概要不能补齐新身份和新性能，目标RSS/CPU收益仍待验。本轮只修改Python打印与操作指南，不再次改运行时。
 
-**当前操作：[指南19.Y](19-performance-diagnostics-workflow.md#y-evb-and-descriptors)。**
-先保留旧制品，只读补一个URMA client caller，采C64 EVB的2app＋2record；再空闲时重建、部署，
-31标准功能＋4字节验证＋12control＝47对，核验描述符内存、CPU和吞吐。新旧制品分别校验身份/门禁；
-无需重做全景、C256 record或旧12control。
+**当前操作：[19.Z](19-performance-diagnostics-workflow.md#z-retest-and-printing)。**
+更新工具，先核验/打印已完成31功能原件SHA，然后只执行缺失的16对；若候选目录已有完成结果则只读打印，
+失败/中断不覆盖。摘要不足时自动输出具体缺项、游标和可复制的只读命令；不用手工猜根目录或重跑成功负载。
+不再次构建、重复31功能或EVB四对。不覆盖外层构建日志；历史脚本已增加重定向前检查。
 
-归因已有推进：公共执行/回复路径代价明确，EVB下剩余URMA差距稳定暴露；主要问题尚未闭合。
-未关闭：CPU效率和EVB吞吐差距、回复/flush因果、描述符目标复验、同吞吐双端成本、容量及连接扩展、
-C1近一核、SDK历史波动、最终制品全负载。已有零copy/pool miss只排除计数范围。
-
-历史[58章X](58-20261027-x-capacity-bottlenecks-and-acceptance.md)、[57章W](57-20261027-w-timer-results-and-baseline-gaps.md)
-及[L44](44-20261026-l-baseline-results.md)分别保留。[本地整合检查](validation/20261027-y-integration.json)
-不证明目标收益。shared/callback合批/TCP TX池/RX让出默认关闭，gather默认1、turn默认8；候选显式shared/gather8/turn1。
-Core SDK升级0.3.0/ABI3：对象布局变化，C++消费者需同源重建，public write/Provider/Config签名和wire v3不变。
-[通用接入汇报](urma-adaptation-briefing.html)仍为10月24日版；ConnectionDriver与Redis桥尚未交付。
+性能基线仍未验收：1055三重复EVB吞吐低24.44%、client CPU高21.76%未闭合；
+写路径归因、描述符候选目标收益、同吞吐双端成本、连接/容量、C1近一核、SDK波动与最终全负载仍待完成。
+[59章Y](59-20261027-y-dispatch-and-transport-cost.md)、[58章X](58-20261027-x-capacity-bottlenecks-and-acceptance.md)
+保留各自版本，不能把旧成绩拼成当前候选收益。[本轮工具验证](validation/20261027-z-integration.json)不证明目标性能。
+默认策略和wire不变；独立SDK为0.3.0/ABI3，C++消费者需同源重编，ConnectionDriver与Redis桥仍未交付。
 
 ## 2. 已实现的传输与资源机制
 
@@ -84,7 +78,7 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
-最新执行位置/热点以59章Y为准，容量与成本范围见58章X，57章W及更早各轮保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
+最新EVB写路径/热点以60章Z为准，执行位置对照见59章Y，容量与成本范围见58章X，57章W及更早各轮保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
 完整参考表仍不等于已知全部RTT组成或SDK设备极限。原语、Core/adapter、RPC三层分别建账。
 
 K同制品三重复中位：QPS113416.5→121732.8，RTT511.303→459.360µs，P99桶688.127→655.359µs；
@@ -140,9 +134,7 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-执行[19.Y](19-performance-diagnostics-workflow.md#y-evb-and-descriptors)：旧匹配ELF已保存，
-先只读补一端caller和C64 EVB的2app＋2record；不重复1055已完成20对。
-总Part/lease池及bulk乱序关闭修复已实现，本地验证见本轮整合记录；
-新制品需重建部署，31标准功能＋4字节校验＋12control＝47对，分别核验内存、寿命和性能。
-根据EVB热点和阶段选择CQ/回复队列边界对照，不重复全量采集。
-主要问题关闭后再完成同最终制品的全负载、容量、连接扩展及重复性验收；状态继续为not_accepted。
+执行[19.Z](19-performance-diagnostics-workflow.md#z-retest-and-printing)：核验/打印31功能身份后接4字节＋12control，
+已完成则只读打印，不重建/重复31功能或EVB四对。先验证已部署描述符候选的内存、CPU、吞吐和尾部。
+后续针对Core→EventBase返回和flush的实际命中边界开展单变量实验，不能继续仅扫外层turn或用children当URMA独占CPU。
+主要问题关闭后完成同最终制品的全负载、容量、连接扩展及重复性验收；当前保持not_accepted。

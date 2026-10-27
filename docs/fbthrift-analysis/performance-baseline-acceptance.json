@@ -11,27 +11,27 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261027/1055-003",
-  "new_target_executions_this_revision": 20,
+  "latest_target_source": "../../tmp_log/20261027/1156-004",
+  "new_target_executions_this_revision": 35,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "a8cb31standard+6capacity+4CPU_EVBbyte_passed_new_descriptor_close_candidate_pending",
+    "functional_and_resource_lifetime_passed": "post_build31summary_passed_newSHA_pending_print",
     "same_artifact_tcp_urma_comparison_complete": "X18capacity_Y12dispatch_controls_complete_final_scope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "C64_C256_sixstage_and_C64_dispatch_effect_valid_EVB_stages_pending",
-    "cpu_memory_scheduling_network_costs_accounted": "C256_record_complete_EVB_CPUgap_and_descriptor_target_retest_pending",
+    "request_and_local_stage_latency_accounted": "C64_EVB_reply_removed_remaining_preflush_and_completion_attribution_pending",
+    "cpu_memory_scheduling_network_costs_accounted": "EVB_user_CPUgap_identified_single_diagnostics_complete_new_candidate16pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "C64 EVB URMA QPS-24.44percent meanRTT+20.29percent clientCPU/RPC+21.76percent vsTCP; stable three paired repetitions",
-    "CPU-method C64 clientCPU/RPC+54.51percent vsTCP; C256 capacity advantage lost historically; not proven plateau/device limit",
-    "Total Part/staging descriptor pool now implemented locally, old target still maxWrites*maxParts matrix; target memory and regressions pending",
-    "C256 replyReady-to-processEnd345.931us and writeBegin-toSubmitted186.535us URMA; executor wait0.738us; dispatch effect not pure queue attribution",
-    "C256 record29841samples complete/application symbols resolved; libc/vDSO unknown remains; C64 EVB app/profile needed for remaining gap",
-    "C1 near-one-core history, same-throughput dual-end CPU, connection scale, SDK variance and final full workload retest remain open; bulk reordered close fix local only"
+    "Y three-repeat C64EVB URMA QPS-24.44percent CPU/RPC+21.76percent remains; Z single diagnostics corroborate not replace control",
+    "Z EVB userCPU/RPC2.256259us vsTCP1.680702us; system lower; broad timer-only attribution unsupported",
+    "Z server pre-submit61.713442us vs39.937778us and completion15.507183us vs4.322641us; actual CQ/owner/read return budgets not measured",
+    "Total descriptor candidate31summary passed but SHA not printed and16retest absent; target RSS/CPU benefit unproven",
+    "Old C256 caller4191headers complete but476empty stacks; old profile is not new EVB full denominator",
+    "Same-throughput dual-end cost,C1,capacity/connection,SDKvariance andfinal workload remain open"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -48,15 +48,15 @@
     "runtime_scope": "a8cb binary SHAs unchanged; server checkout9f041b9ec4 tool update only; client checkout absent",
     "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
     "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2",
-    "role": "measured_dispatch_capacity_reference_not_final",
-    "scope": "SEND64 K4 C64 CPU/EVB3repeat; C256 app and record; same C256 resource budget",
+    "role": "old_runtime_diagnostic_reference_new_candidate_identity_pending",
+    "scope": "Z C64EVB app/record single pair each; Y repeated CPU/EVB controls remain reference",
     "qps": 181388.33333333334,
     "client_cpu_ns_per_rpc": 3160.1319539
   },
   "latest_analysis": {
-    "report": "59-20261027-y-dispatch-and-transport-cost.md",
-    "evidence": "evidence/20261027-y-results.json",
-    "checks": "validation/20261027-y-results/manifest.json"
+    "report": "60-20261027-z-evb-and-print-completeness.md",
+    "evidence": "evidence/20261027-z-results.json",
+    "checks": "validation/20261027-z-results/manifest.json"
   },
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
@@ -67,11 +67,10 @@
     "Dual-endpoint current-candidate CPU/system accounting and saturation curves incomplete; local empty-progress optimization and instrumentation require target revalidation"
   ],
   "supplemental_record_comparison": {
-    "source": "../../tmp_log/20261027/1055-003",
-    "scope": "2C256pairs all4decodevalid; 29841samples; no app DSO unknown",
-    "report": "59-20261027-y-dispatch-and-transport-cost.md",
-    "latest_readonly_source": "Y.0 existing URMA client caller planned",
-    "focus": "C64 EVB2app+2record needed; current CPU-method hotspots not interchangeable"
+    "source": "../../tmp_log/20261027/1156-004",
+    "scope": "Z C64EVB17961samples valid; old C256 caller476empty stacks partial",
+    "report": "60-20261027-z-evb-and-print-completeness.md",
+    "focus": "No repeated EVB capture needed; new candidate16control absent"
   },
   "historical_blocking_findings_before_R_results": [
     "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
@@ -114,18 +113,16 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261027-y-integration.json",
+  "validation": "validation/20261027-z-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#y-evb-and-descriptors",
-    "old_binary_app_pairs": 2,
-    "old_binary_record_pairs": 2,
-    "new_binary_rebuild": true,
-    "new_standard_gate_pairs": 31,
-    "new_reply_byte_pairs": 4,
-    "new_reply_control_pairs": 12,
-    "new_total_pairs": 47,
-    "reuse_old_gate_for_new_binary": false,
-    "claim": "memory/correctness candidate target pending; not performance acceptance"
+    "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+    "binary_rebuild": false,
+    "reuse_existing_standard_gate_after_identity_validation": true,
+    "new_byte_pairs": 4,
+    "new_control_pairs": 12,
+    "total_if_not_already_completed": 16,
+    "completed_output_behavior": "print_saved_only",
+    "claim": "candidate memory/performance validation, not final acceptance"
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -471,6 +468,64 @@
       "report": "56-20261026-v-current-profile-and-timer-cost.md",
       "latest_readonly_source": "../../tmp_log/20261027/1009-002",
       "focus": "perf success; all29294headers match; partial4913stacks; app ELF mismatch; old capture remains historical"
+    }
+  },
+  "historical_before_Z": {
+    "latest_target_source": "../../tmp_log/20261027/1055-003",
+    "new_target_executions_this_revision": 20,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "a8cb31standard+6capacity+4CPU_EVBbyte_passed_new_descriptor_close_candidate_pending",
+      "same_artifact_tcp_urma_comparison_complete": "X18capacity_Y12dispatch_controls_complete_final_scope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "C64_C256_sixstage_and_C64_dispatch_effect_valid_EVB_stages_pending",
+      "cpu_memory_scheduling_network_costs_accounted": "C256_record_complete_EVB_CPUgap_and_descriptor_target_retest_pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "C64 EVB URMA QPS-24.44percent meanRTT+20.29percent clientCPU/RPC+21.76percent vsTCP; stable three paired repetitions",
+      "CPU-method C64 clientCPU/RPC+54.51percent vsTCP; C256 capacity advantage lost historically; not proven plateau/device limit",
+      "Total Part/staging descriptor pool now implemented locally, old target still maxWrites*maxParts matrix; target memory and regressions pending",
+      "C256 replyReady-to-processEnd345.931us and writeBegin-toSubmitted186.535us URMA; executor wait0.738us; dispatch effect not pure queue attribution",
+      "C256 record29841samples complete/application symbols resolved; libc/vDSO unknown remains; C64 EVB app/profile needed for remaining gap",
+      "C1 near-one-core history, same-throughput dual-end CPU, connection scale, SDK variance and final full workload retest remain open; bulk reordered close fix local only"
+    ],
+    "current_candidate": {
+      "runtime": "a8cb96776672e606f0564ccabae908036647f847",
+      "runtime_scope": "a8cb binary SHAs unchanged; server checkout9f041b9ec4 tool update only; client checkout absent",
+      "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
+      "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2",
+      "role": "measured_dispatch_capacity_reference_not_final",
+      "scope": "SEND64 K4 C64 CPU/EVB3repeat; C256 app and record; same C256 resource budget",
+      "qps": 181388.33333333334,
+      "client_cpu_ns_per_rpc": 3160.1319539
+    },
+    "latest_analysis": {
+      "report": "59-20261027-y-dispatch-and-transport-cost.md",
+      "evidence": "evidence/20261027-y-results.json",
+      "checks": "validation/20261027-y-results/manifest.json"
+    },
+    "validation": "validation/20261027-y-integration.json",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#y-evb-and-descriptors",
+      "old_binary_app_pairs": 2,
+      "old_binary_record_pairs": 2,
+      "new_binary_rebuild": true,
+      "new_standard_gate_pairs": 31,
+      "new_reply_byte_pairs": 4,
+      "new_reply_control_pairs": 12,
+      "new_total_pairs": 47,
+      "reuse_old_gate_for_new_binary": false,
+      "claim": "memory/correctness candidate target pending; not performance acceptance"
+    },
+    "supplemental_record_comparison": {
+      "source": "../../tmp_log/20261027/1055-003",
+      "scope": "2C256pairs all4decodevalid; 29841samples; no app DSO unknown",
+      "report": "59-20261027-y-dispatch-and-transport-cost.md",
+      "latest_readonly_source": "Y.0 existing URMA client caller planned",
+      "focus": "C64 EVB2app+2record needed; current CPU-method hotspots not interchangeable"
     }
   }
 }

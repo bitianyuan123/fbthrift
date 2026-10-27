@@ -3,10 +3,17 @@
 本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
 [构建指南](../../../tools/fbthrift-build/README.md)和
 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
-当前性能收敛命令、下一步和结果检查放在[性能操作指南19.Y](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#y-evb-and-descriptors)；
+当前性能收敛命令、下一步和结果检查放在[性能操作指南19.Z](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#z-retest-and-printing)；
 遇到的问题单独记录在[故障说明](../../../docs/fbthrift-analysis/16-two-host-troubleshooting.md)。
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
+
+## 2026-10-27 Z：EVB诊断完成，只接候选16对
+
+[1156分析60](../../../docs/fbthrift-analysis/60-20261027-z-evb-and-print-completeness.md)将回复交接与flush/完成等待分开；
+旧制品EVB四对完成，31功能摘要通过。新候选16对未见结果，不能把旧RSS算为总描述符池收益。
+[19.Z](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#z-retest-and-printing)核验SHA后接续，
+已有完成只读打印。工具会明确摘要是否完整、Top省略和证据缺项，并输出准确的后续命令。
 
 ## 2026-10-27 Y：EVB剩余差距与有界总描述符池
 
