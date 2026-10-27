@@ -253,14 +253,31 @@ class Aggregator:
         self.events, self.current, self.invalid_lines = {}, None, 0
         self.headers = 0
         self.limit_hit = False
+        self.input_lines = 0
+        self.invalid_line_reasons = {}
+        self.invalid_line_examples = []
+
+    def bad_line(self, line, reason):
+        self.invalid_lines += 1
+        self.invalid_line_reasons[reason] = self.invalid_line_reasons.get(reason, 0) + 1
+        if self.current is not None:
+            self.current['bad'] = True
+            self.current['bad_reasons'].add(reason)
+        if len(self.invalid_line_examples) < 4:
+            self.invalid_line_examples.append({
+                'line_number': self.input_lines, 'reason': reason,
+                'sample_header_number': self.headers if self.current is not None else None,
+                'retained_frames': len(self.current['frames']) if self.current is not None else None,
+                'text': line[:240], 'omitted_chars': max(0, len(line) - 240)})
 
     def line(self, line):
+        self.input_lines += 1
         header = re.fullmatch(r'\s*(\d+)/(\d+)\s+(\d+)\s+(.+):\s*', line)
         if header:
             self.flush()
             self.headers += 1
             self.current = {'pid': int(header[1]), 'tid': int(header[2]), 'period': int(header[3]),
-                            'event': header[4], 'frames': [], 'bad': False}
+                            'event': header[4], 'frames': [], 'bad': False, 'bad_reasons': set()}
         elif not line.strip():
             self.flush()
         elif line.startswith('#'):
@@ -270,10 +287,9 @@ class Aggregator:
             if parsed and len(self.current['frames']) < 127:
                 self.current['frames'].append(parsed)
             else:
-                self.invalid_lines += 1
-                self.current['bad'] = True
+                self.bad_line(line, 'depth_limit_exceeded' if parsed else 'malformed_frame')
         else:
-            self.invalid_lines += 1
+            self.bad_line(line, 'outside_sample')
 
     def flush(self):
         sample, self.current = self.current, None
@@ -285,6 +301,9 @@ class Aggregator:
                 self.limit_hit = True
                 return
             self.events[name] = {'samples': 0, 'period_sum': 0, 'invalid_samples': 0, 'zero_period_samples': 0,
+                                 'invalid_sample_period': 0, 'empty_stack_samples': 0, 'empty_stack_period': 0,
+                                 'malformed_frame_samples': 0, 'malformed_frame_period': 0,
+                                 'depth_limit_exceeded_samples': 0, 'depth_limit_exceeded_period': 0,
                                  'stack_at_depth_limit': 0, 'unknown_leaf_samples': 0, 'unknown_leaf_period': 0,
                                  'resolved_leaf_samples': 0, 'resolved_leaf_period': 0,
                                  'tids': set(), 'unknown': {}, 'edges': {}, 'matched_samples': 0, 'matched_period': 0, 'native_unverified_leaf_samples': 0}
@@ -293,11 +312,19 @@ class Aggregator:
         event['period_sum'] += sample['period']
         event['tids'].add(sample['tid'])
         frames, period = sample['frames'], sample['period']
-        if sample['bad'] or not frames:
-            event['invalid_samples'] += 1
-            return
         if not period:
             event['zero_period_samples'] += 1
+        if sample['bad'] or not frames:
+            event['invalid_samples'] += 1
+            event['invalid_sample_period'] += period
+            if not frames:
+                event['empty_stack_samples'] += 1
+                event['empty_stack_period'] += period
+            for reason in ('malformed_frame', 'depth_limit_exceeded'):
+                if reason in sample['bad_reasons']:
+                    event[reason + '_samples'] += 1
+                    event[reason + '_period'] += period
+            return
         if len(frames) == 127:
             event['stack_at_depth_limit'] += 1
         for item in frames:
@@ -401,20 +428,16 @@ class Aggregator:
         return result
 
 
-def probe_script(perf, diagnostic, environment, timeout):
-    """Read the installed parser's help, not a presumed upstream version string.
-
-    perf's -h normally exits129. Do not interpret that as a data-decode failure.
-    Required fields and no-inline are non-negotiable; optional flags are included
-    only when advertised. An old parser can still print callers without dsoff,
-    but those addresses are explicitly unavailable for ELF interval resolution.
-    """
-    argv = [perf, '--buildid-dir', diagnostic, 'script', '-h']
+def probe_command(argv, environment, deadline):
+    """Bounded metadata-only probe sharing the decode deadline."""
+    if time.monotonic() >= deadline:
+        return {'status': 'probe_timeout', 'returncode': None, 'bytes': 0,
+                'head': '', 'tail': '', 'omitted_bytes': 0}, b''
     process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                env=environment, start_new_session=True)
     selector = selectors.DefaultSelector()
     selector.register(process.stdout, selectors.EVENT_READ)
-    deadline, data, reason = time.monotonic() + timeout, b'', None
+    data, reason = b'', None
     try:
         while selector.get_map():
             remaining = deadline - time.monotonic()
@@ -447,11 +470,25 @@ def probe_script(perf, diagnostic, environment, timeout):
             process.wait(timeout=2)
         selector.close()
         process.stdout.close()
-    state = {'status': reason or 'unsupported_help', 'returncode': returncode,
+    state = {'status': reason or 'complete', 'returncode': returncode,
              'bytes': len(data), 'head': data[:1024].decode('utf-8', errors='replace'),
              'tail': data[-1024:].decode('utf-8', errors='replace'),
              'omitted_bytes': max(0, len(data) - 2048)}
-    if reason:
+    return state, data
+
+
+def probe_script(perf, diagnostic, environment, deadline, raw):
+    """Use help for optional flags, and a real parser probe for hidden dsoff.
+
+    Linux6.6 help concatenates "dsoff" and "addr" without a comma although
+    all_output_options accepts both independently. Missing help text is not a
+    rejection: --header-only validates -F without decoding sample callchains.
+    A successful probe proves parser acceptance, not available sample mappings.
+    """
+    argv = [perf, '--buildid-dir', diagnostic, 'script', '-h']
+    state, data = probe_command(argv, environment, min(deadline, time.monotonic() + 3))
+    returncode = state['returncode']
+    if state['status'] != 'complete':
         return state, None
     text = data.decode('utf-8', errors='replace')
     options = set(re.findall(r'(?m)^\s*(?:-[A-Za-z],\s*)?--([a-z][a-z0-9-]*)(?=[ <\[=,]|$)', text))
@@ -467,9 +504,22 @@ def probe_script(perf, diagnostic, environment, timeout):
     for name, values in (('demangle', []), ('addr2line', ['/bin/false']), ('max-stack', ['127'])):
         if name in options:
             flags.extend(['--' + name, *values])
-    selected_fields = 'pid,tid,event,period,ip,sym,dso' + (',dsoff' if 'dsoff' in fields else '')
+    selected_fields = 'pid,tid,event,period,ip,sym,dso'
+    dsoff = 'dsoff' in fields
+    if not dsoff:
+        field_argv = [perf, '--buildid-dir', diagnostic, 'script', *flags,
+                      '--header-only', '-i', str(raw), '-F', selected_fields + ',dsoff']
+        field_probe, _ = probe_command(field_argv, environment, min(deadline, time.monotonic() + 3))
+        field_probe['argv'] = field_argv[:]
+        field_probe['argv'][2] = '<disposable-private-cache>'
+        field_probe['scope'] = 'field parser and saved data header only; no sample decoding'
+        dsoff = field_probe['status'] == 'complete' and field_probe['returncode'] == 0
+        field_probe['accepted'] = dsoff
+        state['dsoff_parser_probe'] = field_probe
+    if dsoff:
+        selected_fields += ',dsoff'
     state.update(status='supported', optional_flags_omitted=sorted({'demangle', 'addr2line', 'max-stack'} - options),
-                 file_offset_status='available' if 'dsoff' in fields else 'unsupported_no_address_resolution',
+                 file_offset_status='available' if dsoff else 'unverified_no_address_resolution',
                  external_symbolizer='blocked_by_private_PATH_and_no_inline',
                  help_scope='installed parser advertisement; not proof of successful data decode')
     return state, (flags, selected_fields)
@@ -496,13 +546,17 @@ def decode(raw, resolver, terms, timeout):
         environment = dict(os.environ, DEBUGINFOD_URLS='', PERF_CONFIG='/dev/null', PERF_CONFIG_NOSYSTEM='1', PERF_CONFIG_NOGLOBAL='1', LC_ALL='C',
                            PATH=str(blockers) + os.pathsep + os.environ.get('PATH', os.defpath))
         environment.pop('PERF_BUILDID_DIR', None)
-        probe, selected = probe_script(perf, diagnostic, environment, min(3, timeout))
+        probe, selected = probe_script(perf, diagnostic, environment, resolver.deadline, raw)
         state['capability_probe'] = probe
         if selected is None:
             state.update(status=probe['status'], elapsed_seconds=time.monotonic() - started,
                          invalid_lines=0, sample_headers=0, aggregation_limit=False)
             return aggregation, state
         flags, fields = selected
+        if time.monotonic() >= resolver.deadline:
+            state.update(status='timeout', elapsed_seconds=time.monotonic() - started,
+                         invalid_lines=0, sample_headers=0, aggregation_limit=False)
+            return aggregation, state
         argv = [perf, '--buildid-dir', diagnostic, 'script', *flags,
                 '-i', str(raw), '-F', fields]
         state['argv'] = argv[:]
@@ -575,6 +629,9 @@ def decode(raw, resolver, terms, timeout):
             process.stdout.close()
             process.stderr.close()
     state.update(elapsed_seconds=time.monotonic() - started, invalid_lines=aggregation.invalid_lines,
+                 invalid_line_reasons=aggregation.invalid_line_reasons,
+                 invalid_line_examples=aggregation.invalid_line_examples,
+                 omitted_invalid_line_examples=max(0, aggregation.invalid_lines - len(aggregation.invalid_line_examples)),
                  sample_headers=aggregation.headers, aggregation_limit=aggregation.limit_hit)
     return aggregation, state
 
@@ -629,6 +686,8 @@ def focus(directory, run_id, role, timeout=45, top_addresses=12, top_callers=12,
                  'period is the original sample event weight, not ns or CPU utilization. Events never mixed. '
                  'Edges may overlap, are deduplicated per sample, and are not added. '
                  'Leaf period is self; deeper edges are inclusive. Partial streams have null full-event percentages. '
+                 'Empty-stack/malformed/depth-exceeded sample classes can overlap; invalid_samples is their union. '
+                 'Depth-exceeded means this parser retained at most127 frames; it does not prove corrupt captured data. '
                  'Unknown means this isolated decode lacked a name; it need not equal the earlier self-table unknown set. '
                  'ELF resolution requires recorded buildID, executable segment and nonzero-sized FUNC/IFUNC interval; no nearest-symbol guesses. '
                  'Native perf names are not automatically BuildID verified: per-edge identity and DSO status are explicit. '

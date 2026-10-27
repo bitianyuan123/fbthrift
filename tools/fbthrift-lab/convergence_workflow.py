@@ -3,6 +3,8 @@
 
 Default prepares files only. Control has two loads, five arms, three interleaved
 repeats; capacity fixes K4 and one pool budget across C16/64/256 for two arms.
+reply-dispatch reuses one verified capacity point to compare CPU-worker and EVB
+methods on the same executables; four byte checks precede twelve controls.
 app/record require an explicit control reference and two selected arms.
 No build/deployment, SDK dependency, automatic profiler sweep or speedup verdict.
 """
@@ -32,12 +34,14 @@ from v2_plans import resource_config, set_flag
 HERE = Path(__file__).resolve().parent
 ARMS = ('tcp', 'timer', 'fixed', 'shared', 'busy')
 PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield', 'gather12', 'gather8-spin8us', 'gather8-turn1', 'gather8-spin8us-turn1')
+REPLY_DISPATCH_ARMS = ('tcp', 'gather8-spin8us-turn1')
+PROFILE_ARMS += tuple(arm + '-evb' for arm in REPLY_DISPATCH_ARMS)
 POINTS = {'small': (1, 1), 'multi': (64, 4)}
 CAPACITY_POINTS = {f'capacity-c{n}': (n, 4) for n in (16, 64, 256)}
 PROFILE_POINTS = {**POINTS, **CAPACITY_POINTS}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn', 'capacity')
+CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn', 'capacity', 'reply-dispatch')
 CONTROL_PHASES = ('control', 'gather', *CANDIDATE_PHASES)
 PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
@@ -404,6 +408,79 @@ def capacity_plan(reference):
     return plan, functional, index['functional_gate']
 
 
+def dispatch_contract(plan, case):
+    """Compare expanded contracts after removing only the requested RPC method.
+
+    A literal or duplicated --method must fail before capture, and method-driven
+    changes to placement, payload, executable, environment or resources must not
+    masquerade as the dispatch comparison.
+    """
+    contract = workload_contract(plan, case)
+    argv = contract['client']['start']['argv']
+    if flag_values(argv, 'method') != [case['method']]:
+        raise ValueError('reply-dispatch client argv must expand exactly one method')
+    normalized, skip = [], False
+    for arg in argv:
+        if skip:
+            skip = False
+        elif arg == '--method':
+            normalized.append('--method=<dispatch-method>')
+            skip = True
+        elif arg.startswith('--method='):
+            normalized.append('--method=<dispatch-method>')
+        else:
+            normalized.append(arg)
+    contract['client']['start']['argv'] = normalized
+    return contract
+
+
+def reply_dispatch_from_capacity(parent, point):
+    if point not in ('capacity-c64', 'capacity-c256'):
+        raise ValueError('reply-dispatch requires explicit point capacity-c64 or capacity-c256')
+    plan = copy.deepcopy(parent)
+    if (plan.get('repeats') != 3 or plan.get('randomize') or plan.get('matrix') or
+            len(plan.get('cases', [])) != 6 or
+            {(c.get('convergence_point'), c.get('convergence_arm')) for c in plan['cases']} !=
+            {(p, arm) for p in CAPACITY_POINTS for arm in REPLY_DISPATCH_ARMS}):
+        raise ValueError('reply-dispatch requires the complete six-condition capacity contract')
+    sources = {c['convergence_arm']: c for c in plan['cases'] if c['convergence_point'] == point}
+    cases = []
+    for method in ('serialize_cpu', 'serialize_evb'):
+        for arm in REPLY_DISPATCH_ARMS:
+            source = sources[arm]
+            if (source.get('method'), source.get('payload_bytes'), source.get('connections'),
+                    source.get('inflight'), source.get('transport'), source.get('transfer_mode')) != (
+                    'serialize_cpu', 64, 4, CAPACITY_POINTS[point][0],
+                    'tcp' if arm == 'tcp' else 'urma', 'send'):
+                raise ValueError('reply-dispatch requires the saved64B/K4 serialize_cpu TCP/URMA SEND pair')
+            if measurement_signature({'effective_plan': plan, 'parameters': source})['layer'] != 'baseline':
+                raise ValueError('reply-dispatch reference must be uninstrumented control')
+            case = dict(source, method=method, convergence_arm=arm + ('-evb' if method == 'serialize_evb' else ''))
+            if dispatch_contract(plan, case) != dispatch_contract(plan, source):
+                raise ValueError('reply-dispatch changed workload beyond the RPC method')
+            cases.append(case)
+    plan.update(cases=cases, repeats=3, randomize=False,
+        purpose='Same-binary CPU-worker versus EVB serialize dispatch, TCP/URMA interleaved per method; not pure queue-delay attribution',
+        reply_dispatch_contract={
+            'point': point, 'methods': ['serialize_cpu', 'serialize_evb'],
+            'base_arms': list(REPLY_DISPATCH_ARMS),
+            'scope': 'Same fillSerialized workload with different generated method dispatch. '
+                     'Includes scheduling, batching and IO-thread contention changes; '
+                     'the difference is not exclusively CPU-worker queue or reply handoff time.'})
+    return plan, byte_verification_plan(plan)
+
+
+def reply_dispatch_plan(reference, point):
+    plan, index = validated_reference(reference)
+    if index['convergence_phase'] != 'capacity':
+        raise ValueError('reply-dispatch requires completed capacity reference')
+    if any(e.get('status') != 'completed' or e.get('analysis_status') != 'completed'
+           for e in index['plans'] if e.get('selected')):
+        raise ValueError('reply-dispatch capacity reference entries must be completed and analyzed')
+    plan, functional = reply_dispatch_from_capacity(plan, point)
+    return plan, functional, index['functional_gate']
+
+
 def gather_plan(reference, arms):
     if arms is None or len(arms) != 1 or arms[0] not in ('timer', 'fixed', 'shared', 'busy'):
         raise ValueError('gather requires one explicit existing URMA policy arm')
@@ -497,7 +574,13 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
             type(record_frequency) is not int or not 1 <= record_frequency <= 999):
         raise ValueError('record_frequency requires perf-record and an integer in1..999')
     functional = None
-    if phase == 'capacity':
+    if phase == 'reply-dispatch':
+        if reference is None or source is not None or gate_root is not None or arms:
+            raise ValueError('reply-dispatch requires only reference-control and explicit capacity point; no source/gate/arms')
+        reference = Path(reference).resolve()
+        plan, functional, gate = reply_dispatch_plan(reference, point)
+        assert_gate_unchanged(gate)
+    elif phase == 'capacity':
         if point is not None or arms:
             raise ValueError('capacity uses fixed three points and two arms')
         if reference is not None and source is None and gate_root is None:
@@ -560,7 +643,8 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
                     'cpu-candidates': 'explicit TCP/gather8/gather12/gather8-spin8us',
                     'io-turn': 'explicit TCP/selected SG8 spin with8/1 polls per owner turn',
                     'selected-turn': 'explicit TCP/selected SG8 spin with1 progress call per owner turn',
-                    'capacity': 'explicit TCP/selected SG8 fixed C256 resource budget at C16/64/256 K4'}.get(phase, 'explicit gather1/8')) +
+                    'capacity': 'explicit TCP/selected SG8 fixed C256 resource budget at C16/64/256 K4',
+                    'reply-dispatch': 'explicit saved TCP/URMA serialize_cpu/serialize_evb at one capacity point'}.get(phase, 'explicit gather1/8')) +
                 ' byte verification on every selected point'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',

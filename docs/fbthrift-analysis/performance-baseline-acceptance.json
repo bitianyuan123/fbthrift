@@ -11,28 +11,27 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261027/0845-001",
-  "new_target_executions_this_revision": 49,
+  "latest_target_source": "../../tmp_log/20261027/1009-002",
+  "new_target_executions_this_revision": 57,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "W762d_31standard_plus4candidate_passed_new_emptyRX_handshake_targetpending",
-    "same_artifact_tcp_urma_comparison_complete": "W12control_2app_complete_finalscope_pending",
+    "functional_and_resource_lifetime_passed": "a8cb_31standard_plus6capacity_passed",
+    "same_artifact_tcp_urma_comparison_complete": "18capacity_controls_2app_complete_final_scope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "Wserver_sixpart_valid_causal_queue_and_handoff_attribution_open",
-    "cpu_memory_scheduling_network_costs_accounted": "Wdualendlifetime_valid_oldVfocusfailed_alignedserverCPU_capacity_pending",
+    "request_and_local_stage_latency_accounted": "C64_sixstage_valid_semantics_checked_causal_reply_and_flush_open",
+    "cpu_memory_scheduling_network_costs_accounted": "CPUgap_and_metadata_product_identified_current_c256_profile_aligned_server_cost_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "Wmulti client CPU/RPC3.158017us vsTCP2.050389us remains+54.02%; V-to-W totalCPU-0.91% ranges overlap",
-    "Wsmall18.793278usCPU/RPC vsTCP6.678675us, approximately one business core",
-    "Wapp handoff103.159us/beforeSubmitted43.624us/after15.020us need causal software/queue attribution; not device-only",
-    "Four old V focus replays returned129 with zero samples; raw record intact, no new unknown-address/caller evidence",
-    "Client hash2483/2629 retained and0drop; no raw perconnection coverage",
-    "Empty-RX release handshake optimization locally implemented; no target gain or deployed functionality yet",
-    "Server reliable local unit cost/global same-cohort distinction, capacity plateau, SDK SEND64 historical10.71x variance and final whole-load retest remain open"
+    "C64 client CPU/RPC3.129633us vsTCP2.084062us (+50.17%); C2562.994257us vs1.863508us (+60.68%)",
+    "C256 QPS advantage disappears; C64-to256 URMA QPS still+13.85%, no proven plateau or device limit",
+    "MaxWrites*maxParts two metadata matrices plus IOBuf slots predict+249.94MiB per endpoint, matching RSS delta; target sizeof pending; total Part/lease pool not implemented",
+    "C64 reply handoff93.357us and preSubmitted46.025us need causal attribution; TCP vs URMA write completion semantics differ",
+    "Old V29294sample headers recovered with4913incomplete stacks; old application ELF mismatch persists; current C256 record missing",
+    "C1 near-one-core history, same-throughput dual-end CPU, connection scale, SDK10.71x variance and final full workload retest remain open"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -45,20 +44,19 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "runtime": "762d7e1cc42074da91cfb9a92af8b6264ffe7a90",
-    "runtime_scope": "server clean; both binarySHAs printed; clientcheckout absent",
-    "server_sha256": "4fae1d0ed46dfa88e74b5f7996732374be7c45bc5d06c0243b79125479a33359",
-    "client_sha256": "16b85fbc11c4eb088776b6abac6d0832230d503ab41e0433a6047c03244c1b8e",
-    "arm": "SEND64 multi K4/C64 sharedfixed10us SG8 active8us/turn1; smallactive50us",
-    "role": "measured_convergence_candidate_not_final",
-    "qps": 178431.2,
-    "client_cpu_ns_per_rpc": 3158.017,
-    "scope": "3 interleaved controls percondition+2app; no W record; newCoretargetpending"
+    "runtime": "a8cb96776672e606f0564ccabae908036647f847",
+    "runtime_scope": "server clean; both binary SHAs stable across control/app; client checkout absent",
+    "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
+    "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2",
+    "role": "measured_capacity_candidate_not_final",
+    "scope": "SEND64 K4 C16/64/256 fixed C256 pool budget; 3 interleaved controls each; C64 app",
+    "qps": 181547.2,
+    "client_cpu_ns_per_rpc": 3129.6331386
   },
   "latest_analysis": {
-    "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
-    "evidence": "evidence/20261027-w-results.json",
-    "checks": "validation/20261027-w-results/manifest.json"
+    "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
+    "evidence": "evidence/20261027-x-results.json",
+    "checks": "validation/20261027-x-results/manifest.json"
   },
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
@@ -71,7 +69,9 @@
   "supplemental_record_comparison": {
     "source": "../../tmp_log/20261026/2230-015",
     "scope": "Currentfa3152 turn1,4endpoints29294samples,lostreported0;read-only focused attribution next,not freshrecord",
-    "report": "56-20261026-v-current-profile-and-timer-cost.md"
+    "report": "56-20261026-v-current-profile-and-timer-cost.md",
+    "latest_readonly_source": "../../tmp_log/20261027/1009-002",
+    "focus": "perf success; all29294headers match; partial4913stacks; app ELF mismatch; old capture remains historical"
   },
   "historical_blocking_findings_before_R_results": [
     "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
@@ -114,17 +114,18 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261027-w-integration.json",
+  "validation": "validation/20261027-x-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
-    "standard_functional_pairs": 31,
-    "candidate_functional_pairs": 6,
-    "control_pairs": 18,
-    "total_before_diagnostics": 55,
-    "automatic_app_pairs": 0,
-    "automatic_record_pairs": 0,
-    "automatic_record_or_BPF": false,
-    "comparison": "Fixed K4,C16/64/256 and upfront C256 pool budget; optional selected-point app/record follows observed curve; no isolated cross-version speedup claim"
+    "guide": "19-performance-diagnostics-workflow.md#x-causal-attribution",
+    "binary_rebuild": false,
+    "reuse_existing_standard_gate": true,
+    "c256_app_pairs": 2,
+    "c256_record_pairs": 2,
+    "reply_dispatch_byte_pairs": 4,
+    "reply_dispatch_control_pairs": 12,
+    "total_pairs": 20,
+    "record_frequency_hz": 499,
+    "claim": "causal experiments, not acceptance or target gains"
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -341,5 +342,77 @@
       "automatic_record_or_BPF": false,
       "comparison": "Same explicit TCP/turn1 configuration; current timer arm candidate versus sameartifactTCP; priorV crossversion reference is not isolated patch gain"
     }
+  },
+  "historical_before_X": {
+    "latest_target_source": "../../tmp_log/20261027/0845-001",
+    "new_target_executions_this_revision": 49,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "W762d_31standard_plus4candidate_passed_new_emptyRX_handshake_targetpending",
+      "same_artifact_tcp_urma_comparison_complete": "W12control_2app_complete_finalscope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "Wserver_sixpart_valid_causal_queue_and_handoff_attribution_open",
+      "cpu_memory_scheduling_network_costs_accounted": "Wdualendlifetime_valid_oldVfocusfailed_alignedserverCPU_capacity_pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "Wmulti client CPU/RPC3.158017us vsTCP2.050389us remains+54.02%; V-to-W totalCPU-0.91% ranges overlap",
+      "Wsmall18.793278usCPU/RPC vsTCP6.678675us, approximately one business core",
+      "Wapp handoff103.159us/beforeSubmitted43.624us/after15.020us need causal software/queue attribution; not device-only",
+      "Four old V focus replays returned129 with zero samples; raw record intact, no new unknown-address/caller evidence",
+      "Client hash2483/2629 retained and0drop; no raw perconnection coverage",
+      "Empty-RX release handshake optimization locally implemented; no target gain or deployed functionality yet",
+      "Server reliable local unit cost/global same-cohort distinction, capacity plateau, SDK SEND64 historical10.71x variance and final whole-load retest remain open"
+    ],
+    "current_candidate": {
+      "runtime": "762d7e1cc42074da91cfb9a92af8b6264ffe7a90",
+      "runtime_scope": "server clean; both binarySHAs printed; clientcheckout absent",
+      "server_sha256": "4fae1d0ed46dfa88e74b5f7996732374be7c45bc5d06c0243b79125479a33359",
+      "client_sha256": "16b85fbc11c4eb088776b6abac6d0832230d503ab41e0433a6047c03244c1b8e",
+      "arm": "SEND64 multi K4/C64 sharedfixed10us SG8 active8us/turn1; smallactive50us",
+      "role": "measured_convergence_candidate_not_final",
+      "qps": 178431.2,
+      "client_cpu_ns_per_rpc": 3158.017,
+      "scope": "3 interleaved controls percondition+2app; no W record; newCoretargetpending"
+    },
+    "latest_analysis": {
+      "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+      "evidence": "evidence/20261027-w-results.json",
+      "checks": "validation/20261027-w-results/manifest.json"
+    },
+    "validation": "validation/20261027-w-integration.json",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+      "standard_functional_pairs": 31,
+      "candidate_functional_pairs": 6,
+      "control_pairs": 18,
+      "total_before_diagnostics": 55,
+      "automatic_app_pairs": 0,
+      "automatic_record_pairs": 0,
+      "automatic_record_or_BPF": false,
+      "comparison": "Fixed K4,C16/64/256 and upfront C256 pool budget; optional selected-point app/record follows observed curve; no isolated cross-version speedup claim"
+    },
+    "supplemental_record_comparison": {
+      "source": "../../tmp_log/20261026/2230-015",
+      "scope": "Currentfa3152 turn1,4endpoints29294samples,lostreported0;read-only focused attribution next,not freshrecord",
+      "report": "56-20261026-v-current-profile-and-timer-cost.md"
+    }
+  },
+  "operational_acceptance": {
+    "anchor": "49-performance-baseline-acceptance.md#operational-acceptance",
+    "comparison": "same throughput and SLO for both endpoint unit costs, plus separate maximum-throughput curve",
+    "suggested_margins_percent": {
+      "throughput": 5,
+      "mean_rtt": 5,
+      "cpu_per_rpc_each_endpoint": 5,
+      "p99": 10
+    },
+    "margin_status": "proposal_not_user_approved_or_industry_standard; cannot waive identified structural issues",
+    "minimum_final_paired_repeats_per_session": 5,
+    "minimum_final_sessions": 2,
+    "uncertain_interval": "insufficient_evidence_not_pass",
+    "known_metadata_amplification": "must_close_before_acceptance"
   }
 }

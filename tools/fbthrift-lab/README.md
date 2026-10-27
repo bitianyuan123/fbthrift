@@ -1,13 +1,12 @@
 # fbthrift TCP / URMA 测量工具
 
-当前执行[19.W](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#w-capacity-cost)：
-0845的49对功能/control/app已完成；旧record四端只读解码均usage129、0样本，地址及caller仍缺失。
-先用下述兼容修复重新读取旧record，不重采。新传输候选尚无目标性能收益证据；验证主线改为
-31标准功能、6容量字节验证、18次control，共55对，而不是再次只测C1/C64。
-`--phase capacity`在K4、固定线程/绑核下比较C16/64/256，三点共同使用最大C256所需的同一池预算。
-这改变了旧W C64的池容量；新三点之间可对照，旧W只作历史趋势，不能据此认定单项CPU收益。
-容量结果及旧record归因决定是否追加单个app/record工作点，默认不重复全量采集。
-`perf_self_totals`保留原事件分母与字面组重叠；匿名地址、server本地CPU分母、最终全负载仍需分别闭合。
+当前执行[19.X](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#x-causal-attribution)：
+1009已完成57对及有限打印。保持a8cb二进制，先保存匹配ELF，再做C256 app/record和C64 CPU/EVB定点对照。
+`--phase reply-dispatch --reference-control CAPACITY --point capacity-c64 --output NEW_DIR --execute`
+先4次字节验证，再12次交错control；只改变实际method，保持SHA、绑核及资源，复用既有标准门禁。
+后续app/record可以选择`tcp-evb`或`gather8-spin8us-turn1-evb`，一次只比较两个已有条件。
+旧V record读取成功但栈和匹配应用ELF不全，不继续把反复旧解码作为主要采集任务。
+当前C64/256 CPU成本和描述符内存放大尚未关闭，功能或打印完整不表示性能基线验收。
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
@@ -23,7 +22,8 @@
 
 工具先在总预算内用最多3秒的`perf script -h`读取当前parser能力，再运行有界离线解码。
 不按版本字符串猜参数：`--no-inline`和必需输出字段缺失就停止；`--demangle`、`--addr2line`、
-`--max-stack`仅在实际帮助声明支持时传入。缺少`dsoff`时仍可打印caller，但地址解析显式不可用，
+`--max-stack`仅在实际帮助声明支持时传入。帮助未列出`dsoff`时，再用有界`--header-only -F ...dsoff`探针检查实际参数解析；
+这覆盖6.6帮助把`dsoff`和`addr`误拼成`dsoffaddr`的情况。探针未成功时仍可打印caller，但地址解析显式不可用，
 不得把原始运行时IP当作ELF文件偏移。`capability_probe`给出实际选项/字段及省略理由。
 
 0845回传中旧工具四端均usage129、0样本；它无条件传入的`--addr2line`不在本机openEuler6.6
@@ -34,6 +34,7 @@
 45秒预算覆盖能力探针、解码流及ELF符号检查，三者共用解码deadline；ELF另有总128MiB读取及200000函数项上限。
 初始元数据读取、一次有界读取和收尾/临时目录清理可能使整条命令超过该预算；这不是硬实时期限。
 每个事件单独给分母；超时、截断、坏样本、inventory不一致时不给完整事件百分比。
+空栈、格式异常、超出127帧保留上限分别计数，附最多4条坏行示例；分类可能重叠，不能相加替代`invalid_samples`。
 caller来自相邻展开帧，可能受尾调用、内联关闭、DWARF栈深127截断和展开质量影响；
 `leaf_period`是本工具self，其他edge period是包含callee以下栈的权重，多条edge会重叠不能相加。
 这不是调用次数、RPC窗口CPU时间或跨机时延。按各字面组轮流选Top，避免高权重URMA包含边挤掉所有clock/timer边。

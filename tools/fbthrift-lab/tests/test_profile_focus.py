@@ -199,7 +199,9 @@ class FocusTests(unittest.TestCase):
     def test_missing_dsoff_keeps_callers_but_never_maps_runtime_ip(self):
         help_text = (' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso\n'
                      ' --inline inline\n --demangle demangle\n --max-stack <n> depth\n')
-        body = ("import sys\nassert 'dsoff' not in sys.argv[-1]\n"
+        body = ("import sys\n"
+                "if '--header-only' in sys.argv:\n print('Invalid field requested: dsoff', file=sys.stderr); raise SystemExit(129)\n"
+                "assert 'dsoff' not in sys.argv[-1]\n"
                 "print(' 1/2 1 cycles:P:\\n 100 [unknown] ([vdso])\\n 200 caller (/app)\\n')\n")
         with self.fake_perf(body, help_text):
             a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
@@ -207,7 +209,57 @@ class FocusTests(unittest.TestCase):
         event = a.result(True, 12, 12)[0]
         self.assertIsNone(event['unknown_addresses'][0]['file_offset'])
         self.assertEqual(event['unknown_addresses'][0]['resolution']['status'], 'dso_file_offset_missing')
-        self.assertEqual(state['capability_probe']['file_offset_status'], 'unsupported_no_address_resolution')
+        self.assertEqual(state['capability_probe']['file_offset_status'], 'unverified_no_address_resolution')
+        self.assertFalse(state['capability_probe']['dsoff_parser_probe']['accepted'])
+
+    def test_perf66_help_dsoffaddr_typo_requires_successful_field_parser_probe(self):
+        help_text = (' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso,dsoffaddr\n'
+                     ' --inline inline\n --demangle demangle\n --max-stack <n> depth\n')
+        marker = self.root / 'field-probe-accepted'
+        body = ("import sys\nfrom pathlib import Path\n"
+                "assert sys.argv[-1]=='pid,tid,event,period,ip,sym,dso,dsoff'\n"
+                "if '--header-only' in sys.argv:\n"
+                f" Path({str(marker)!r}).write_text('accepted'); print('# data header'); raise SystemExit(0)\n"
+                f"assert Path({str(marker)!r}).exists()\n"
+                "print(' 1/2 1 cycles:P:\\n 100 [unknown] (/lib+0x10)\\n')\n")
+        with self.fake_perf(body, help_text):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        self.assertEqual(state['status'], 'complete')
+        probe = state['capability_probe']
+        self.assertFalse(probe['dsoff_advertised'])
+        self.assertTrue(probe['dsoff_parser_probe']['accepted'])
+        self.assertEqual(probe['file_offset_status'], 'available')
+        self.assertEqual(a.result(True, 12, 12)[0]['unknown_addresses'][0]['file_offset'], '0x10')
+
+    def test_dsoff_parser_probe_uses_total_deadline_and_never_starts_decode_after_timeout(self):
+        help_text = (' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso,dsoffaddr\n'
+                     ' --inline inline\n')
+        marker = self.root / 'must-not-decode'
+        body = ("import sys,time\n"
+                "if '--header-only' in sys.argv:\n time.sleep(10); raise SystemExit(0)\n"
+                f"open({str(marker)!r},'w').write('bad')\n")
+        with self.fake_perf(body, help_text):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), .2)
+        self.assertEqual(state['status'], 'timeout')
+        self.assertEqual(state['capability_probe']['dsoff_parser_probe']['status'], 'probe_timeout')
+        self.assertFalse(state['capability_probe']['dsoff_parser_probe']['accepted'])
+        self.assertFalse(marker.exists())
+        self.assertFalse(a.events)
+        self.assertLess(state['elapsed_seconds'], 3)
+
+    def test_dsoff_parser_probe_output_limit_does_not_certify_field_acceptance(self):
+        help_text = (' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso,dsoffaddr\n'
+                     ' --inline inline\n')
+        body = ("import sys\n"
+                "if '--header-only' in sys.argv:\n print('x'*70000); raise SystemExit(0)\n"
+                "assert 'dsoff' not in sys.argv[-1]\n"
+                "print(' 1/2 1 cycles:P:\\n 100 clock (/lib)\\n')\n")
+        with self.fake_perf(body, help_text):
+            _, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        probe = state['capability_probe']['dsoff_parser_probe']
+        self.assertEqual(probe['status'], 'probe_output_limit')
+        self.assertFalse(probe['accepted'])
+        self.assertLessEqual(probe['bytes'], 65536 + 4096)
 
     def test_no_inline_guard_missing_refuses_decode(self):
         help_text = ' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso,dsoff\n'
@@ -265,6 +317,36 @@ class FocusTests(unittest.TestCase):
         self.assertEqual(event['invalid_samples'], 1)
         self.assertFalse(event['complete_event_period_denominator'])
         self.assertEqual(event['direct_callers'], [])
+
+    def test_empty_malformed_and_depth_exceeded_samples_remain_distinct_and_partial(self):
+        text = ' 1/2 10 cycles:P:\n\n 1/2 20 cycles:P:\n BAD FRAME\n\n'
+        text += ' 1/2 30 cycles:P:\n' + ' 100 clock (/lib+0x10)\n' * 129 + '\n'
+        text += ' 1/2 40 cycles:P:\n' + ' 100 clock (/lib+0x10)\n' * 127 + '\n'
+        a = self.aggregate(text, ('clock',))
+        event = a.result(True, 12, 12)[0]
+        self.assertEqual((event['samples'], event['period_sum']), (4, 100))
+        self.assertEqual((event['invalid_samples'], event['invalid_sample_period']), (3, 60))
+        self.assertEqual((event['empty_stack_samples'], event['empty_stack_period']), (2, 30))
+        self.assertEqual((event['malformed_frame_samples'], event['malformed_frame_period']), (1, 20))
+        self.assertEqual((event['depth_limit_exceeded_samples'], event['depth_limit_exceeded_period']), (1, 30))
+        self.assertEqual(event['stack_at_depth_limit'], 1)
+        self.assertEqual(a.invalid_line_reasons, {'malformed_frame': 1, 'depth_limit_exceeded': 2})
+        self.assertFalse(event['complete_event_period_denominator'])
+        self.assertTrue(all(edge['percent_of_complete_event_period'] is None for edge in event['direct_callers']))
+        self.assertEqual({edge['period'] for edge in event['direct_callers']}, {40})
+
+    def test_bad_line_diagnostics_are_bounded_and_do_not_join_across_unknown_lines(self):
+        text = 'unowned text\n 1/2 20 cycles:P:\n' + (' BAD ' + 'x' * 1000 + '\n') * 8
+        a = self.aggregate(text)
+        self.assertEqual(a.invalid_lines, 9)
+        self.assertEqual(a.invalid_line_reasons, {'outside_sample': 1, 'malformed_frame': 8})
+        self.assertEqual(len(a.invalid_line_examples), 4)
+        self.assertEqual(a.invalid_line_examples[0]['line_number'], 1)
+        self.assertIsNone(a.invalid_line_examples[0]['sample_header_number'])
+        self.assertEqual(a.invalid_line_examples[1]['sample_header_number'], 1)
+        self.assertEqual(a.invalid_line_examples[1]['omitted_chars'], 765)
+        self.assertTrue(all(len(row['text']) <= 240 for row in a.invalid_line_examples))
+        self.assertEqual(a.result(False, 12, 12)[0]['direct_callers'], [])
 
     def test_end_to_end_source_unchanged_inventory_and_output_budget(self):
         directory = self.root / '0000-test'

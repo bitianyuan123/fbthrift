@@ -1,15 +1,196 @@
 # 性能采集、打印与下一步操作
 
-当前执行[W：成本归因与固定资源容量测试](#w-capacity-cost)。[0845分析57](57-20261027-w-timer-results-and-baseline-gaps.md)
-确认49对负载及有限打印完整；multi client CPU/RPC仍比TCP高54.02%。旧record四端补充解码返回129，
-没有新增样本，先修复工具后只读重解。首版性能基线尚未验收，标准见[49章](49-performance-baseline-acceptance.md)。
+当前执行[X：保持制品，定点归因](#x-causal-attribution)。[1009分析58](58-20261027-x-capacity-bottlenecks-and-acceptance.md)
+确认57对及有限打印完整；C64/256 client CPU/RPC仍高50.17%/60.68%，另有约250MiB的描述符预分配放大。
+旧record已成功读出样本，但部分栈和匹配应用ELF缺失，不再把反复重解作为主线。
+首版性能基线尚未验收，标准见[49章](49-performance-baseline-acceptance.md#operational-acceptance)。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本；更新前确认任务结束且资源空闲。推送不自动部署。
 [构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、
 [计量边界](20-performance-diagnostics-reference.md)按需查阅。
 
+<a id="x-causal-attribution"></a>
+## X. 当前下一步：同制品C256诊断和C64回复执行位置对照
+
+本轮保持已安装的a8cb制品。更新Python工具，不重建、不部署新benchmark、不重复31功能或55对容量。
+先保留匹配ELF，避免后续覆盖导致历史应用符号无法恢复；然后C256做2app＋2record，
+C64做TCP/URMA × CPU/EVB的4对字节正确性验证＋12control，共20对。
+新工作流复用已完成的capacity原件，逐对校验双端可执行文件SHA；身份改变就停止，不用旧门禁验证新制品。
+
+### X.1 一次准备：保留当前ELF并更新工具
+
+以下在server1执行，所有备份留在测试环境，无需回传文件。确认环境没有其他人在跑性能测试。
+它仅检查本工程runner/SDK锁，不能自动发现其他人的所有负载。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_X_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+if __import__('next_step').active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('采集仍在执行；结束且环境空闲后更新')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_X_IDLE
+  LAB_X_REFERENCE=/home/bty/fbthrift_diag/urma-w-capacity-FlUEo8Tz/capacity
+  test -d "$LAB_X_REFERENCE"
+  LAB_X_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-x-causal-XXXXXXXX)
+  mkdir "$LAB_X_ROOT/elf"
+  cp --reflink=auto --dereference install/bin/fbthrift_transport_lab_server "$LAB_X_ROOT/elf/server"
+  cp --reflink=auto --dereference install/bin/fbthrift_transport_lab_client "$LAB_X_ROOT/elf/client"
+  python3 -B - "$LAB_X_ROOT/elf" <<'PY_X_ELF'
+import hashlib, json, pathlib, subprocess, sys
+p = pathlib.Path(sys.argv[1])
+expected = {
+    'server': '68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e',
+    'client': '40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2',
+}
+for role, wanted in expected.items():
+    h = hashlib.sha256()
+    with (p / role).open('rb') as f:
+        for block in iter(lambda: f.read(1024 * 1024), b''): h.update(block)
+    if h.hexdigest() != wanted:
+        raise SystemExit(f'{role}与1009制品不同，停止；不能重建后复用旧reference')
+    (p / role).chmod(0o444)
+    subprocess.run(['perf', '--buildid-dir', str(p / 'debug'),
+                    'buildid-cache', '--add', str(p / role)], check=True, timeout=60)
+    print(json.dumps({'event': 'x_elf_saved', 'role': role,
+                      'sha256': h.hexdigest(), 'path': str(p / role)}))
+PY_X_ELF
+  printf '%s\n' "$LAB_X_ROOT" > .fbthrift-lab-results/latest-urma-x-root.txt
+  git pull --ff-only
+  timeout 120s scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  printf 'URMA_X_ROOT=%s\n' "$LAB_X_ROOT"
+)
+```
+
+`cp`独立复制或文件系统COW，不能改成硬链接。专用build-ID缓存指向只读副本，不修改原全局缓存。
+若server1本地client副本不是已运行client的SHA，停止并从已部署位置在测试环境内保存正确副本；
+不要因此重建或跳过身份检查。SDK/系统库本轮保持版本不变，后续若升级也先保存匹配文件。
+新目录保留路径文件后，X.2/X.3均从它读取，操作中断可单独续下一段，不重复已经成功的负载。
+
+### X.2 C256：2app＋2record，回答吞吐优势为何消失
+
+先执行app。若返回2，检查`capture_status`：只有`completed`且仅有未打印游标时，
+按下文X.4续印，再继续补印和record；失败或`possibly_active`先处理，不启动下一负载。
+各段独立执行，已经生成过的output目录不能整段重跑。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_X_ROOT=$(cat .fbthrift-lab-results/latest-urma-x-root.txt)
+  LAB_X_REFERENCE=/home/bty/fbthrift_diag/urma-w-capacity-FlUEo8Tz/capacity
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase app --reference-control "$LAB_X_REFERENCE" \
+    --point capacity-c256 --arm tcp --arm gather8-spin8us-turn1 \
+    --output "$LAB_X_ROOT/app-c256" --execute
+)
+```
+
+app执行完成后只读补印；分页返回2只需续印该section，不重新启动app。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_X_ROOT=$(cat .fbthrift-lab-results/latest-urma-x-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_supplement.py "$LAB_X_ROOT" \
+    --app-directory "$LAB_X_ROOT/app-c256" \
+    --section app --section app-threads --section app-cpu --thread-limit 4
+)
+```
+
+上述采集确认完成、资源空闲后，单独执行record；只读打印是否尚有页面不改变已完成的app负载状态。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_X_ROOT=$(cat .fbthrift-lab-results/latest-urma-x-root.txt)
+  LAB_X_REFERENCE=/home/bty/fbthrift_diag/urma-w-capacity-FlUEo8Tz/capacity
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase perf-record --reference-control "$LAB_X_REFERENCE" \
+    --point capacity-c256 --arm tcp --arm gather8-spin8us-turn1 \
+    --record-frequency 499 --output "$LAB_X_ROOT/record-c256" --execute
+)
+```
+
+app和record各两对的名义业务＋预热均为34秒（每对15秒业务＋2秒预热）；
+record每对请求10秒perf采样，另有建链/排空及每端60秒解码预算。
+每个phase runner/分析总预算7200秒、15秒进度、超时清理另30秒；这是上限，不是预计耗时。
+不自动追加BPF。采样单独解释，不把record权重直接乘control CPU/RPC。
+app/线程/CPU每节最多2页×32KiB；正常record仅紧凑Top/覆盖。返回2先查看capture和游标：
+若只是分页，按真实next值打印，不重新启动负载；若失败则保留失败并回传摘要。
+
+### X.3 C64：4条件、3次配对，验证跨线程回复路径
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_X_ROOT=$(cat .fbthrift-lab-results/latest-urma-x-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase reply-dispatch \
+    --reference-control /home/bty/fbthrift_diag/urma-w-capacity-FlUEo8Tz/capacity \
+    --point capacity-c64 --output "$LAB_X_ROOT/reply-c64" --execute
+)
+```
+
+每轮顺序为TCP CPU、URMA CPU、TCP EVB、URMA EVB；除方法和标签外负载、资源、线程数、绑核保持一致。
+两方法都调用`fillSerialized`；64B/work=0适合做执行位置实验，不推荐将重计算普遍放进IO线程。
+前置4次字节校验失败即停止，成功后12control；名义总负载206.8秒，phase上限7200秒。
+输出业务最多2页×64KiB、CPU最多2页×32KiB；回传终端文本即可。
+比较整个执行位置的净效果，包含IO竞争和batch变化，不把CPU/EVB差额命名为纯queue时延。
+
+### X.4 根据结果只选择下一项
+
+仅缺页时，将N替换为实际非空游标；下列命令只读。业务页使用`next_condition`，
+补印section和profile使用各自`next_offset`，CPU使用`next_cpu_offset`。
+不需要的命令不执行；不得用其他section的游标，也不要将N原样输入。
+
+```bash
+cd /home/bty/dev_fbthrift
+LAB_X_ROOT=$(cat .fbthrift-lab-results/latest-urma-x-root.txt)
+python3 -B tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_X_ROOT/app-c256" --start-condition N
+# 某个补印section缺页时只保留该section，例如app-threads：
+python3 -B tools/fbthrift-lab/convergence_supplement.py "$LAB_X_ROOT" \
+  --app-directory "$LAB_X_ROOT/app-c256" --section app-threads --offset N --thread-limit 4
+# record的profile缺页：
+python3 -B tools/fbthrift-lab/profile_terminal.py "$LAB_X_ROOT/record-c256" \
+  --mode perf-record --offset N --compact --max-bytes 32768
+# reply-c64的CPU缺页；业务缺页使用上面print-existing并替换目录：
+python3 -B tools/fbthrift-lab/system_terminal.py "$LAB_X_ROOT/reply-c64" \
+  --section cpu --offset N --max-bytes 32768
+```
+
+| 结果 | 下一步；不自动全量采集 |
+|---|---|
+| EVB使RTT/QPS明显改善，且两传输均改善 | 只选CPU/EVB一个传输补app，或同EVB两传输；核对回复阶段与IO负荷，随后针对reply消费和flush预算 |
+| EVB不改善或使URMA更差 | 保留反证，检查IO执行/轮询竞争，不能直接推广EVB执行 |
+| C256具名self/caller确认timer/poll/重复推进占主要成本 | 实施对应单变量候选；同时测吞吐、CPU与尾部，不只看计数下降 |
+| 仍有大比例未知栈/符号 | 对已录原件用新focus工具打印分类，传`--buildid-cache "$LAB_X_ROOT/elf/debug"`；只重解需要的端点 |
+| 缺失边界导致无法归因 | 加reply入出队、批次flush或post/CQE边界的有界仪表；不继续无依据微改 |
+
+后续app/record可引用`--reference-control "$LAB_X_ROOT/reply-c64"`，
+选择`tcp`/`tcp-evb`、`gather8-spin8us-turn1`/`gather8-spin8us-turn1-evb`，或两种EVB传输。
+一次仍只选两个已有条件。旧V缺少匹配ELF的应用帧不再反复重解。
+描述符总Part池是已确认的工程待办，完成后独立验证预测内存下降、无热路申请、寿命正确和吞吐/CPU，
+不能用本次同旧制品的20对实验将它关闭。最终全负载验收只在主要问题收敛后执行。
+
 <a id="w-capacity-cost"></a>
-## W. 当前下一步：先补归因，再以固定资源寻找吞吐平台
+## W. 历史步骤：1009已完成容量与C64 app；当前执行X
 
 不再重复small/multi两点的49对循环。此次仅在没有已交付且尚未由Core collect的RX lease时省去无用通知原子操作，需要新制品功能验证；
 主线为31标准功能→6容量条件字节验证→18交错control，共55对。

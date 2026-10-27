@@ -2,46 +2,42 @@
 
 核对日期：2026-10-27，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-**首版性能基线尚未验收。** 目标是完整性能、时延、系统和瓶颈分析，主要性能问题收敛，
-在约定负载/资源内不存在相对TCP显著的URMA引入瓶颈。
-[验收标准49](49-performance-baseline-acceptance.md)、[逐项状态](performance-baseline-acceptance.json)
-控制完成判定；L48次归档校验成功不表示性能通过。
+**首版性能基线尚未验收。** 主要性能问题须收敛，在约定负载/资源内不存在相对TCP显著的URMA附加瓶颈。
+[验收标准49](49-performance-baseline-acceptance.md#operational-acceptance)和[逐项状态](performance-baseline-acceptance.json)
+控制判定，历史L48归档一致不等于性能完成。
 
-最新回传[0845-001](../../tmp_log/20261027/0845-001)，详见[分析57](57-20261027-w-timer-results-and-baseline-gaps.md)、
-[逐次证据](evidence/20261027-w-results.json)、[复算检查](validation/20261027-w-results/README.md)。
-W轮49对完成：31标准功能、4候选功能、12交错control、2app，业务/线程/CPU有限打印完整。
-server源码`762d7e1cc42074da91cfb9a92af8b6264ffe7a90`、clean；双端二进制SHA见证据，client checkout未打印。
+最新[1009-002](../../tmp_log/20261027/1009-002)见[58章](58-20261027-x-capacity-bottlenecks-and-acceptance.md)、
+[证据](evidence/20261027-x-results.json)、[复算](validation/20261027-x-results/README.md)。
+31标准功能＋6容量字节验证＋18control＋2个C64 app，共57对完成，业务/CPU/app有限分页闭合；
+线程Top4仍省略36条明细。server clean `a8cb96776672e606f0564ccabae908036647f847`；
+双端运行SHA一致于control/app，client checkout未独立打印。
 
-- small active50µs/turn1：URMA/TCP QPS53053.53/17785.20，mean17.994/55.882µs，
-  client CPU/RPC18.793278/6.678675µs；URMA业务窗约0.997核。
-- multi active8µs/turn1：URMA/TCP QPS178431.20/165150.53，mean315.312/357.274µs，
-  P99桶上界401.407/442.367µs，client CPU/RPC3.158017/2.050389µs，仍高54.02%。
-- V→W共享timer after-loop已在目标生效，client settime减少6.01%，system/RPC减少8.06%，
-  总CPU/RPC只减少0.91%、QPS增加0.44%，范围重叠；不能称主要性能问题已收敛。
-- app同请求server六段有效：TCP/URMA回复交接102.548/103.159µs，提交前36.667/43.624µs，
-  提交后4.623/15.020µs，总区间148.525/167.377µs。提交后不是纯设备时延。
-- client hash样本TCP2483/URMA2629、drop0，sample/full均值偏差−0.095%/+0.257%；
-  尚无逐连接分布，不能以均值接近保证代表性。
-- 本轮没有新record。旧V四端focus均返回129、0样本，错误头被usage尾部挤掉；
-  原29294样本record和self仍有效。已修选项能力探测与头尾诊断，只需只读重解旧原件。
-- 新Core优化只省略没有已交付且尚未collect的RX lease时的通知握手原子操作；真实跨线程lease归还的
-  release/acquire发布、arm后复查与DMA寿命保持；旧armed状态残留时入口仍清理。目标收益待测，本地验证与实测分别记录。
+- SEND64/K4闭环异步，C16/64/256的TCP/URMA QPS为117265/126090、166230/181547、211854/206693。
+  client CPU/RPC分别2.855/4.283、2.084/3.130、1.864/2.994µs。C64/256额外CPU约50.17%/60.68%。
+- C256吞吐优势消失，逐对−8.57/−2.44/+0.04%，不能说每次必然回退。C64→256仍增吞吐13.85%，未证明平台或设备极限。
+- C64同请求server回复交接TCP/URMA104.017/93.357µs，写提交前36.668/46.025µs、提交后4.558/18.135µs。
+  TCP内核接受完成与URMA CQE/lease完成语义不同，写后差额不等于网络差额。
+- 容量参数统一maxWrites512/maxParts1040。两份描述符矩阵与IOBuf槽理论每端比W增249.94MiB，
+  与RSS增250.89/249.56MiB吻合；目标sizeof待核验。注册HugeTLB每端56MiB另计，不从RSS差额减去。
+  总Part/lease池是已确认的主要优化，尚未实现，不以池化为理由豁免乘积放大。
+- 空RX通知握手修改已随a8cb目标功能通过；池预算同时变化，不能从跨版小幅成绩分离其独立收益。
+- 本轮没有新record。旧V四端perf均成功、29294样本头与inventory匹配，4913个栈不完整，应用ELF身份不符。
+  已修dsoff实际参数探针、坏栈分类；不将partial归一成完整比例，旧ELF缺失不能靠重复解码恢复。
 
-**当前操作：[指南19.W](19-performance-diagnostics-workflow.md#w-capacity-cost)。**
-只读补旧record归因；新制品31标准功能→6容量字节验证→18control，共55对，
-K4固定C16/64/256、固定线程/绑核/策略、三点统一C256资源预算。按容量结果只补一个点app/record，
-不重复全景/BPF。新C64池预算大于W，跨版差额不能全部归因给Core修改。
+**当前操作：[指南19.X](19-performance-diagnostics-workflow.md#x-causal-attribution)。**
+保持当前二进制并保存匹配ELF，只更新Python工具；C256补2app＋2record，C64做4对字节正确性验证＋12control的CPU/EVB对照，
+共20对，复用已通过标准门禁，不重建、不重跑31功能或55容量。新工具尚未目标执行。
 
-尚未关闭：multi CPU+54.02%、C1约一核、回复交接/写等待因果归因、未知地址、
-双端可信业务成本、容量边界、SDK SEND64历史10.71倍波动，以及最终制品全负载复验。
-全负载READ/WRITE/大包参考仍为L；功能、采集通过不能代替性能验收。
+主成本归因确实出现停滞，改用有区分能力的实验；不再以局部微改数量代替主要问题闭合。
+未关闭：显著CPU效率差距、回复/flush因果、描述符内存、同吞吐双端成本、容量及连接扩展、C1近一核、
+SDK SEND64历史波动和最终制品全负载复验。已有零copy/pool miss只排除计数范围，不能证明没有URMA瓶颈。
 
-历史：[V56](56-20261026-v-current-profile-and-timer-cost.md)、[U55](55-20261026-u-selected-turn-and-cost-attribution.md)、
-[T54](54-20261026-t-turn-budget-and-write-stages.md)、[L44](44-20261026-l-baseline-results.md)。
-shared、callback合批、TCP TX池、RX让出默认关闭，gather默认1、turn默认8；候选显式shared/gather8/turn1。
-Core SDK仍0.2.0/ABI2；新Core私有实现没有公开布局变化，消费者与框架随制品重建。
-[本地整合检查](validation/20261027-w-integration.json)不证明目标设备收益。
-[通用接入汇报](urma-adaptation-briefing.html)仍为2026-10-24版，不能替代当前性能；ConnectionDriver与Redis桥尚未交付。
+历史[57章W](57-20261027-w-timer-results-and-baseline-gaps.md)、[56章V](56-20261026-v-current-profile-and-timer-cost.md)、
+[L44](44-20261026-l-baseline-results.md)分别保留，不拼成当前同批成绩。
+本轮仅工具/文档，无C++运行时修改；[本地整合检查](validation/20261027-x-integration.json)不证明目标收益。
+shared/callback合批/TCP TX池/RX让出默认关闭，gather默认1、turn默认8；候选显式shared/gather8/turn1。
+Core SDK仍0.2.0/ABI2；[通用接入汇报](urma-adaptation-briefing.html)仍为10月24日版，不能替代当前性能，
+ConnectionDriver与Redis桥尚未交付。
 
 ## 2. 已实现的传输与资源机制
 
@@ -88,7 +84,7 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
-最新小包收敛以57章W为准，56章V、55章U、54章T、53章S、52章R、51章Q及50章P保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
+最新小包容量与成本以58章X为准，57章W及更早各轮保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
 完整参考表仍不等于已知全部RTT组成或SDK设备极限。原语、Core/adapter、RPC三层分别建账。
 
 K同制品三重复中位：QPS113416.5→121732.8，RTT511.303→459.360µs，P99桶688.127→655.359µs；
@@ -144,7 +140,9 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-执行[19.W](19-performance-diagnostics-workflow.md#w-capacity-cost)：修复工具后只读补旧record；
-新制品31标准+6容量字节+18control，共55对。不再固定重复两点49对；只按容量/成本证据补一个点app/record。
-server本地CPU与回复计数的共同窗口、真正客户端同cohort的阶段屏障是不同仪表，不能用跨机单调时钟替代。
-SDK稳定性、双端成本、容量与最终全负载复验完成前，首版性能基线保持未验收。
+执行[19.X](19-performance-diagnostics-workflow.md#x-causal-attribution)：保存匹配ELF，保持已安装a8cb制品，
+仅更新Python工具；C256的2app＋2record和C64 CPU/EVB的4对字节正确性验证＋12control，共20对。
+复用已有标准功能与容量原件，不重新构建或重跑31/55对。
+根据当前热点与执行位置净效应选择改动；仍不能区分时增加缺失边界或隔离实验，不重复全量采集。
+总Part/lease池是已确认待实现的主要资源优化，需完整寿命、预算及内存/性能验证。
+主要问题关闭后再完成同最终制品的全负载、容量、连接扩展及重复性验收；状态继续为not_accepted。

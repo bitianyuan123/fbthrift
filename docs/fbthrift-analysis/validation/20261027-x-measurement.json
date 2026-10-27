@@ -1,0 +1,416 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-27",
+  "status": "local_fix_validated_no_target_redecode_or_capture",
+  "source_log": {
+    "path": "tmp_log/20261027/1009-002",
+    "sha256": "61ba7134c9b72b5c13fde6a27a492686191ede4bc9e362bd84804657cab2faf1",
+    "focus_endpoints": [
+      {
+        "line": 37,
+        "run_id": "0000-6fa8ccdb72",
+        "role": "server",
+        "transport": "tcp",
+        "status": "partial",
+        "decode": {
+          "status": "complete",
+          "returncode": 0,
+          "bytes_read": 13220506,
+          "stderr_bytes": 0,
+          "invalid_lines": 52,
+          "sample_headers": 10212,
+          "aggregation_limit": false
+        },
+        "inventory": {
+          "recorded_sample_count": 10212,
+          "observed_samples": 10212,
+          "matches": true
+        },
+        "raw_stat_unchanged": true,
+        "event": {
+          "event": "cycles:P",
+          "samples": 10212,
+          "period_sum": 31191026524,
+          "invalid_samples": 1603,
+          "zero_period_samples": 0,
+          "stack_at_depth_limit": 0,
+          "unknown_leaf_samples": 6417,
+          "unknown_leaf_period": 20051859450,
+          "resolved_leaf_samples": 0,
+          "native_unverified_leaf_samples": 7009,
+          "complete_event_period_denominator": false
+        },
+        "application_identity": [
+          {
+            "dso": "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_server",
+            "status": "current_DSO_buildid_mismatch",
+            "recorded_buildid": "b60df05c4fcef9bcf52520d4fe26fc4db668d0fe",
+            "current_elf_buildids": [
+              "16df2fe4ef031dfe79dd5a94523bd19ea1f99d2c"
+            ]
+          }
+        ]
+      },
+      {
+        "line": 38,
+        "run_id": "0000-6fa8ccdb72",
+        "role": "client",
+        "transport": "tcp",
+        "status": "partial",
+        "decode": {
+          "status": "complete",
+          "returncode": 0,
+          "bytes_read": 5884838,
+          "stderr_bytes": 0,
+          "invalid_lines": 0,
+          "sample_headers": 3349,
+          "aggregation_limit": false
+        },
+        "inventory": {
+          "recorded_sample_count": 3349,
+          "observed_samples": 3349,
+          "matches": true
+        },
+        "raw_stat_unchanged": true,
+        "event": {
+          "event": "cycles:P",
+          "samples": 3349,
+          "period_sum": 8994937848,
+          "invalid_samples": 372,
+          "zero_period_samples": 0,
+          "stack_at_depth_limit": 4,
+          "unknown_leaf_samples": 1920,
+          "unknown_leaf_period": 5250674699,
+          "resolved_leaf_samples": 0,
+          "native_unverified_leaf_samples": 2311,
+          "complete_event_period_denominator": false
+        },
+        "application_identity": [
+          {
+            "dso": "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client",
+            "status": "current_DSO_buildid_mismatch",
+            "recorded_buildid": "6e44ad44caa57a08b0fb39cb779383e6f32b9833",
+            "current_elf_buildids": [
+              "2e545242bc8ea536909034e8ea24b867387b7e93"
+            ]
+          }
+        ]
+      },
+      {
+        "line": 39,
+        "run_id": "0001-23de0b0442",
+        "role": "server",
+        "transport": "urma",
+        "status": "partial",
+        "decode": {
+          "status": "complete",
+          "returncode": 0,
+          "bytes_read": 38780909,
+          "stderr_bytes": 0,
+          "invalid_lines": 3870,
+          "sample_headers": 11783,
+          "aggregation_limit": false
+        },
+        "inventory": {
+          "recorded_sample_count": 11783,
+          "observed_samples": 11783,
+          "matches": true
+        },
+        "raw_stat_unchanged": true,
+        "event": {
+          "event": "cycles:P",
+          "samples": 11783,
+          "period_sum": 36552219759,
+          "invalid_samples": 2050,
+          "zero_period_samples": 0,
+          "stack_at_depth_limit": 2005,
+          "unknown_leaf_samples": 7748,
+          "unknown_leaf_period": 24625858509,
+          "resolved_leaf_samples": 0,
+          "native_unverified_leaf_samples": 7966,
+          "complete_event_period_denominator": false
+        },
+        "application_identity": [
+          {
+            "dso": "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_server",
+            "status": "current_DSO_buildid_mismatch",
+            "recorded_buildid": "b60df05c4fcef9bcf52520d4fe26fc4db668d0fe",
+            "current_elf_buildids": [
+              "16df2fe4ef031dfe79dd5a94523bd19ea1f99d2c"
+            ]
+          }
+        ]
+      },
+      {
+        "line": 40,
+        "run_id": "0001-23de0b0442",
+        "role": "client",
+        "transport": "urma",
+        "status": "partial",
+        "decode": {
+          "status": "complete",
+          "returncode": 0,
+          "bytes_read": 21588429,
+          "stderr_bytes": 0,
+          "invalid_lines": 3286,
+          "sample_headers": 3950,
+          "aggregation_limit": false
+        },
+        "inventory": {
+          "recorded_sample_count": 3950,
+          "observed_samples": 3950,
+          "matches": true
+        },
+        "raw_stat_unchanged": true,
+        "event": {
+          "event": "cycles:P",
+          "samples": 3950,
+          "period_sum": 14161617172,
+          "invalid_samples": 888,
+          "zero_period_samples": 0,
+          "stack_at_depth_limit": 1171,
+          "unknown_leaf_samples": 2014,
+          "unknown_leaf_period": 7335014885,
+          "resolved_leaf_samples": 0,
+          "native_unverified_leaf_samples": 2254,
+          "complete_event_period_denominator": false
+        },
+        "application_identity": [
+          {
+            "dso": "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client",
+            "status": "current_DSO_buildid_mismatch",
+            "recorded_buildid": "6e44ad44caa57a08b0fb39cb779383e6f32b9833",
+            "current_elf_buildids": [
+              "2e545242bc8ea536909034e8ea24b867387b7e93"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "diagnosis": {
+    "complete_streams": "All four perf commands exited0, sample header counts match original saved inventory, raw stat unchanged, no stderr or aggregation limit. This does not prove usable callchains for every sample.",
+    "partial_reason": "Existing aggregator marks a sample invalid for no parsed frames, malformed lines or >127 retained frames. Original output did not distinguish these; TCP client has372 invalid samples and0 invalid lines, so all372 have empty parsed stacks. Remaining invalid classes cannot be reconstructed from this terminal alone.",
+    "not_causes_of_outer_partial": "Missing dsoff and mismatched application ELF prevent address/name attribution, but do not directly drive the old outer complete predicate.",
+    "dsoff": "Installed help prints dsoffaddr. Local6.6 source demonstrates a missing comma in help, not an unsupported dsoff field; new metadata-only probe verifies installed field parser rather than assuming based on source/version.",
+    "old_ELF": "Recorded application Build IDs differ from installed executables; server original-cache candidate also mismatched. Re-decoding cannot recreate missing original executable bytes. Finding a preserved exact-build-ID ELF may recover names/unwind; success is not assumed.",
+    "recoverable_subset": "Matching libc/SDK ELF may support exact file-offset/sized-function resolution after dsoff is enabled. Kernel identity and malformed/empty callchains remain separately incomplete.",
+    "recommendation": "Do not make repeated old-record decode a baseline prerequisite. Preserve exact installed binaries/DSOs before the next focused capture; root workflow chooses one current-artifact app/record point from the measured capacity curve."
+  },
+  "changes": [
+    "Help without an exact dsoff token triggers --header-only -F required_fields,dsoff parser probe, at most3s and65536+4096 captured bytes within the shared decode deadline; only clean return0 enables field.",
+    "At most4 invalid-line examples, each240characters with source line/sample ordinal and omitted count.",
+    "Per-event empty_stack/malformed_frame/depth_limit_exceeded sample counts and original period sums; classes can overlap, invalid_samples and invalid_sample_period remain union; discarded samples never create caller edges or full-event percentages.",
+    "No source capture, benchmark, transport, app ABI or target resource changes."
+  ],
+  "tests": {
+    "command": "python3 -B -m unittest discover -s tools/fbthrift-lab/tests -p 'test_profile_focus*.py' -v",
+    "passed": 35,
+    "main_tests": 23,
+    "independent_review_tests": 12,
+    "added_coverage": [
+      "Real-parser acceptance despite dsoffaddr help typo",
+      "Actual field rejection keeps offsets unavailable",
+      "Header probe shares timeout and never starts decode afterward",
+      "Probe output cap cannot certify field support",
+      "Empty/malformed/overdepth overlap, event union period, valid127 frame boundary and null complete percentages",
+      "Bounded malformed examples and no joining across bad frames"
+    ]
+  },
+  "real_local_saved_record_check": {
+    "perf_version": "perf version 6.12.107",
+    "fixture": ".fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server",
+    "source_hashes": {
+      "run.json": "c5a699fcc8c51ac3117f00acdbb646c2d5a02166d23c445bb4fcfe9af0ece2bd",
+      "server/server.perf-record.data": "4665a85db11145bf97aa94b01be415de4cb9dd7bdb273155525539ac625cb981",
+      "server/server.perf-record.script.txt": "96dd5ac7f360ae694910e6699aa4876d6c62a687a651d01d4fd6cf5a49e9bddc",
+      "server/server_profiler.stderr": "42e6b0d1a618f1a48848ad05bf35830ba2475580fedc6e349929c48bd9e0f087",
+      "server/server.perf-record.children.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "server/server.perf-record.inventory.txt": "ac948d8690fc3ef9671be2df1060d46bb10709292aad43e72153425897792bd8",
+      "server/server.perf-record.inventory.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "server/server.perf-record.buildids.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "server/server.perf-record.header.txt": "1f2e097a35a9ef492502ef334f121afd19bc8f0c16d80adc5fc8cad0833a3799",
+      "server/server.perf-record.script.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "server/server.perf-record.self.txt": "f76e9e891995b199ed175f046163b2df22ab98c4a6986be1adde9f8d748a4ce8",
+      "server/server.perf-record.buildids.txt": "2bed6b4157178ee3bde5c254aa7a178ec5db44cc756831e7996288210502c3f7",
+      "server/server.perf-record.children.txt": "9fbe552fc604871ee09d53437cc5265361573d9bf56e42e5688296f1a01bac9b",
+      "server/server.perf-record.header.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "server/server.perf-record.decode.json": "7290596840571ff1c1981c25c3470f137337a7d7f5fcf9557ce14f32c4c26166",
+      "server/server.perf-record.self.stderr": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "source_hashes_unchanged": true,
+    "runs": [
+      {
+        "mode": "native",
+        "status": "complete",
+        "inventory": {
+          "recorded_sample_count": 664,
+          "observed_samples": 664,
+          "matches": true
+        },
+        "raw_stat_unchanged": true,
+        "json_bytes": 20557,
+        "events": [
+          {
+            "samples": 664,
+            "period_sum": 6707070640,
+            "invalid_samples": 0,
+            "zero_period_samples": 0,
+            "invalid_sample_period": 0,
+            "empty_stack_samples": 0,
+            "empty_stack_period": 0,
+            "malformed_frame_samples": 0,
+            "malformed_frame_period": 0,
+            "depth_limit_exceeded_samples": 0,
+            "depth_limit_exceeded_period": 0,
+            "stack_at_depth_limit": 0,
+            "unknown_leaf_samples": 272,
+            "unknown_leaf_period": 2747474720,
+            "resolved_leaf_samples": 133,
+            "resolved_leaf_period": 1343434330,
+            "matched_samples": 20,
+            "matched_period": 202020200,
+            "native_unverified_leaf_samples": 377,
+            "event": "cpu-clock",
+            "complete_event_period_denominator": true,
+            "omitted_unknown_addresses": 144,
+            "omitted_unknown_address_period": 1575757560,
+            "omitted_direct_callers": 139,
+            "omitted_edge_period": 1909090890
+          }
+        ],
+        "decode": {
+          "status": "complete",
+          "returncode": 0,
+          "elapsed_seconds": 0.4693939959979616,
+          "invalid_lines": 0,
+          "invalid_line_reasons": {},
+          "sample_headers": 664,
+          "capability_probe": {
+            "status": "supported",
+            "dsoff_advertised": true,
+            "file_offset_status": "available"
+          }
+        }
+      },
+      {
+        "mode": "help_dsoffaddr_typo_wrapper",
+        "status": "complete",
+        "inventory": {
+          "recorded_sample_count": 664,
+          "observed_samples": 664,
+          "matches": true
+        },
+        "raw_stat_unchanged": true,
+        "json_bytes": 23212,
+        "events": [
+          {
+            "samples": 664,
+            "period_sum": 6707070640,
+            "invalid_samples": 0,
+            "zero_period_samples": 0,
+            "invalid_sample_period": 0,
+            "empty_stack_samples": 0,
+            "empty_stack_period": 0,
+            "malformed_frame_samples": 0,
+            "malformed_frame_period": 0,
+            "depth_limit_exceeded_samples": 0,
+            "depth_limit_exceeded_period": 0,
+            "stack_at_depth_limit": 0,
+            "unknown_leaf_samples": 272,
+            "unknown_leaf_period": 2747474720,
+            "resolved_leaf_samples": 133,
+            "resolved_leaf_period": 1343434330,
+            "matched_samples": 20,
+            "matched_period": 202020200,
+            "native_unverified_leaf_samples": 377,
+            "event": "cpu-clock",
+            "complete_event_period_denominator": true,
+            "omitted_unknown_addresses": 144,
+            "omitted_unknown_address_period": 1575757560,
+            "omitted_direct_callers": 139,
+            "omitted_edge_period": 1909090890
+          }
+        ],
+        "decode": {
+          "status": "complete",
+          "returncode": 0,
+          "elapsed_seconds": 0.5657397169852629,
+          "invalid_lines": 0,
+          "invalid_line_reasons": {},
+          "sample_headers": 664,
+          "capability_probe": {
+            "status": "supported",
+            "dsoff_advertised": false,
+            "file_offset_status": "available",
+            "dsoff_parser_probe": {
+              "status": "complete",
+              "returncode": 0,
+              "bytes": 2983,
+              "accepted": true,
+              "scope": "field parser and saved data header only; no sample decoding",
+              "argv": [
+                "perf",
+                "--buildid-dir",
+                "<disposable-private-cache>",
+                "script",
+                "--no-inline",
+                "--demangle",
+                "--max-stack",
+                "127",
+                "--header-only",
+                "-i",
+                "/root/redis_dev/fbthrift/.fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.data",
+                "-F",
+                "pid,tid,event,period,ip,sym,dso,dsoff"
+              ]
+            }
+          }
+        }
+      }
+    ]
+  },
+  "limits": [
+    "Local perf is6.12; wrapper modifies only help presentation/removes addr2line option advertisement then delegates real header/data decode. This is not native target AArch64 perf6.6 execution.",
+    "No old target ELF was recovered; old source terminal was not changed.",
+    "Sampled callchains do not establish RPC cohort timing or CPU-window alignment.",
+    "Depth-exceeded samples remain excluded rather than silently claiming valid full stacks."
+  ],
+  "kernel_source_reference": {
+    "root": "/root/redis_dev/kernel",
+    "head": "b4dd2fe430c3639bee54ae12d50b7db124211a04",
+    "scope": "Local6.6 source explains observed help spelling and mapping; installed vendor binary still requires probe.",
+    "files": [
+      {
+        "path": "tools/perf/builtin-script.c",
+        "lines": "178;3916–3917;3005;4243–4247",
+        "finding": "dsoff is a real field; help string omits comma before addr; argument parser runs before header-only early return",
+        "sha256": "3aeea41d6bdb018ab55ca6910c3dd49ec61bf89241ca948af9b573938f76e555"
+      },
+      {
+        "path": "tools/perf/util/map.c",
+        "lines": "473–487;634–637",
+        "finding": "dsoff prints mapped address; ordinary DSO mapping is runtime ip minus map start plus mmap file offset",
+        "sha256": "adebe0e0e68bc95ab25eba6a4335dd7578037ccb58e69243aae4a9d328812944"
+      },
+      {
+        "path": "tools/perf/util/machine.c",
+        "lines": "3182–3213",
+        "finding": "sampled callchain and DWARF unwind each get max_stack before appending to one cursor; output frame count need not be <=127",
+        "sha256": "6b7abf487ecf001fbd950cdbf94374c3d2cd58b454a6465e6abb2807ce748e6b"
+      },
+      {
+        "path": "tools/perf/util/evsel_fprintf.c",
+        "lines": "111–202;216–249",
+        "finding": "callchain printing can have an empty cursor; it is not a guarantee of a sampled leaf line",
+        "sha256": "3add24c1a7d8fb0886caa63fda12a757b9aa9817ff65c94f0b759651991e0d2e"
+      }
+    ]
+  },
+  "files_sha256": {
+    "tools/fbthrift-lab/profile_focus.py": "c93b9fcbbda2ef81fe69e638fc4a4b9a8fe11fb74bbf298926939bdd5b5d3230",
+    "tools/fbthrift-lab/tests/test_profile_focus.py": "1b6a223e5aabc58a2b3178414afd66202908a7b905064c5d6dafd738a5a94ecc",
+    "tools/fbthrift-lab/tests/test_profile_focus_review.py": "16a1e19dfe1ed955821d2abc9cfdad606bde372a0ddf61d18acb55a331faae2e",
+    "tools/fbthrift-lab/README.md": "d4fd90a0601b1c25b08d4cb6fdee267468e4715bf6bbc3df709ad175060ae0f7"
+  }
+}

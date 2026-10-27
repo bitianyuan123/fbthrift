@@ -334,6 +334,168 @@ class ConvergenceTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, 'arm label differs'):
                 workflow.capacity_from_selected(changed)
 
+    def complete_capacity(self):
+        output = self.root / 'capacity-reference'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'capacity', self.gate)
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output / entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output / 'workflow-index.json').write_text(json.dumps(index))
+        return output, plan, index
+
+    def complete_reply_dispatch(self):
+        reference, _, _ = self.complete_capacity()
+        output = self.root / 'reply-dispatch'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, output, 'reply-dispatch',
+                reference=reference, point='capacity-c64')
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output / entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output / 'workflow-index.json').write_text(json.dumps(index))
+        return output, plan, index
+
+    def test_reply_dispatch_reuses_gate_and_changes_only_method_at_explicit_capacity_point(self):
+        reference, parent, parent_index = self.complete_capacity()
+        before = copy.deepcopy(parent)
+        expected_arms = ['tcp', 'gather8-spin8us-turn1', 'tcp-evb', 'gather8-spin8us-turn1-evb']
+        for point in ('capacity-c64', 'capacity-c256'):
+            output = self.root / ('dispatch-' + point)
+            with contextlib.redirect_stdout(io.StringIO()):
+                plan, index = workflow.prepare(None, output, 'reply-dispatch', reference=reference, point=point)
+            self.assertEqual([e['process_pair_runs'] for e in index['plans']], [4, 12])
+            self.assertEqual([e['suite'] for e in index['plans']], ['functional', 'diagnostic-control'])
+            self.assertAlmostEqual(index['workload_seconds_lower_bound'], 206.8)
+            self.assertEqual(index['functional_gate'], parent_index['functional_gate'])
+            self.assertEqual(plan['binary_requirements'], self.hashes)
+            self.assertIsNone(index['source_plan'])
+            for role in ('server', 'client'):
+                self.assertEqual(plan[role], parent[role])
+            for repeat in range(3):
+                self.assertEqual([c['convergence_arm'] for r, c in run.matrix(plan) if r == repeat], expected_arms)
+            cases = {c['convergence_arm']: c for c in plan['cases']}
+            for arm in workflow.REPLY_DISPATCH_ARMS:
+                cpu, evb = cases[arm], cases[arm + '-evb']
+                self.assertEqual({k for k in cpu if cpu[k] != evb[k]}, {'method', 'convergence_arm'})
+                self.assertEqual(workflow.dispatch_contract(plan, cpu), workflow.dispatch_contract(plan, evb))
+                self.assertIn('--method=serialize_cpu', argv_for(plan, 'client', cpu))
+                self.assertIn('--method=serialize_evb', argv_for(plan, 'client', evb))
+            functional = workflow.load(output / 'reply-dispatch-functional.json')
+            self.assertEqual(functional['binary_requirements'], self.hashes)
+            for case in functional['cases']:
+                self.assertIn('--verify_payload=true', argv_for(functional, 'client', case))
+                self.assertIn('--verify_request=true', argv_for(functional, 'server', case))
+            self.assertIn('not exclusively', plan['reply_dispatch_contract']['scope'])
+        self.assertEqual(parent, before)
+
+    def test_reply_dispatch_rejects_noncapacity_incomplete_failed_or_changed_reference(self):
+        selected, _, _ = self.complete_selected_turn()
+        with self.assertRaisesRegex(ValueError, 'completed capacity'):
+            workflow.reply_dispatch_plan(selected, 'capacity-c64')
+        reference, _, index = self.complete_capacity()
+        index_path = reference / 'workflow-index.json'
+        index['capture_status'] = 'running'
+        index_path.write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'completed convergence'):
+            workflow.reply_dispatch_plan(reference, 'capacity-c64')
+        index['capture_status'] = 'completed'
+        index['plans'][0]['status'] = 'failed'
+        index_path.write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'functional evidence missing'):
+            workflow.reply_dispatch_plan(reference, 'capacity-c64')
+        index['plans'][0]['status'] = 'completed'
+        index['plans'][1]['analysis_status'] = 'running'
+        index_path.write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'completed and analyzed'):
+            workflow.reply_dispatch_plan(reference, 'capacity-c64')
+        index['plans'][1]['analysis_status'] = 'completed'
+        index_path.write_text(json.dumps(index))
+        host = next((reference / 'results/convergence-diagnostic-control').glob('*/server-host.json'))
+        host.write_text(host.read_text().replace('a' * 64, 'c' * 64))
+        with self.assertRaisesRegex(ValueError, 'executable differs'):
+            workflow.reply_dispatch_plan(reference, 'capacity-c64')
+
+    def test_reply_dispatch_rejects_arbitrary_source_gate_arms_and_implicit_points(self):
+        reference, parent, _ = self.complete_capacity()
+        for point in (None, 'small', 'multi', 'capacity-c16'):
+            with self.assertRaisesRegex(ValueError, 'explicit point'):
+                workflow.reply_dispatch_from_capacity(parent, point)
+        for source, kwargs in ((self.source, {}), (None, {'gate_root': self.gate}),
+                (None, {'arms': ['tcp']}), (None, {'arms': ['tcp', 'gather8-spin8us-turn1']})):
+            with self.assertRaisesRegex(ValueError, 'no source/gate/arms'):
+                workflow.prepare(source, self.root / 'rejected', 'reply-dispatch',
+                    reference=reference, point='capacity-c64', **kwargs)
+        with self.assertRaisesRegex(ValueError, 'reference-control'):
+            workflow.prepare(None, self.root / 'rejected', 'reply-dispatch', point='capacity-c64')
+
+    def test_reply_dispatch_rejects_literal_duplicate_method_and_method_dependent_workload(self):
+        selected, _ = workflow.selected_turn_plan(self.base)
+        parent, _ = workflow.capacity_from_selected(selected)
+        split_option = copy.deepcopy(parent)
+        index = split_option['client']['argv'].index('--method={method}')
+        split_option['client']['argv'][index:index + 1] = ['--method', '{method}']
+        split_plan, _ = workflow.reply_dispatch_from_capacity(split_option, 'capacity-c64')
+        self.assertEqual([workflow.flag_values(argv_for(split_plan, 'client', c), 'method')
+                          for c in split_plan['cases']],
+                         [['serialize_cpu'], ['serialize_cpu'], ['serialize_evb'], ['serialize_evb']])
+        for literal in ('serialize_cpu', 'serialize_evb'):
+            changed = copy.deepcopy(parent)
+            workflow.set_flag(changed, 'client', 'method', literal)
+            with self.assertRaisesRegex(ValueError, 'exactly one method'):
+                workflow.reply_dispatch_from_capacity(changed, 'capacity-c64')
+        changed = copy.deepcopy(parent)
+        changed['client']['argv'].append('--method={method}')
+        with self.assertRaisesRegex(ValueError, 'exactly one method'):
+            workflow.reply_dispatch_from_capacity(changed, 'capacity-c64')
+        # The label may expand correctly while secretly changing an environment
+        # or placement contract; only the client RPC method is allowed to vary.
+        changed = copy.deepcopy(parent)
+        changed['server'].setdefault('env', {})['DISPATCH_DEPENDENT'] = '{method}'
+        with self.assertRaisesRegex(ValueError, 'beyond the RPC method'):
+            workflow.reply_dispatch_from_capacity(changed, 'capacity-c64')
+
+    def test_reply_dispatch_diagnostics_select_cpu_evb_or_same_method_transport_pair(self):
+        reference, _, index = self.complete_reply_dispatch()
+        for phase in ('app', 'perf-record'):
+            for arms in (['tcp', 'tcp-evb'], ['gather8-spin8us-turn1', 'gather8-spin8us-turn1-evb'],
+                         ['tcp-evb', 'gather8-spin8us-turn1-evb']):
+                plan, gate = workflow.profile_plan(reference, phase, 'capacity-c64', arms)
+                self.assertEqual([c['convergence_arm'] for c in plan['cases']], arms)
+                self.assertEqual(len(run.matrix(plan)), 2)
+                self.assertEqual(gate['binary_requirements'], self.hashes)
+                for case in plan['cases']:
+                    method = 'serialize_evb' if case['convergence_arm'].endswith('-evb') else 'serialize_cpu'
+                    self.assertEqual(case['method'], method)
+                    self.assertIn('--method=' + method, argv_for(plan, 'client', case))
+            if phase == 'app':
+                self.assertIn('--observer_records=200000', argv_for(plan, 'server', plan['cases'][0]))
+        index['plans'][0]['status'] = 'failed'
+        (reference / 'workflow-index.json').write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'functional evidence missing'):
+            workflow.profile_plan(reference, 'app', 'capacity-c64', ['tcp', 'tcp-evb'])
+
+    def test_reply_dispatch_failed_byte_gate_blocks_control_and_prints_cpu_section(self):
+        reference, _, _ = self.complete_capacity()
+        output = self.root / 'reply-failure'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, output, 'reply-dispatch', reference=reference, point='capacity-c64')
+        calls = []
+        def command(argv, timeout, log):
+            calls.append(argv)
+            return 2
+        with mock.patch.object(workflow, 'active_runners', return_value=[]), \
+                mock.patch.object(workflow, 'print_system', wraps=workflow.print_system) as cpu_print, \
+                contextlib.redirect_stdout(io.StringIO()):
+            result = workflow.execute(output, plan, index, command_runner=command)
+        self.assertEqual(result, 2)
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(index['plans'][1]['status'], 'blocked')
+        self.assertNotEqual(index['capture_status'], 'completed')
+        self.assertTrue(any(c.kwargs.get('section') == 'cpu' for c in cpu_print.call_args_list))
+
     def test_thirty_interleaved_controls_keep_threads_placement_and_single_variable_chain(self):
         before = copy.deepcopy(self.base)
         _, plan, index = self.prepare()

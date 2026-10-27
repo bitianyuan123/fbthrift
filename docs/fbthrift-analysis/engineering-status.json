@@ -2,11 +2,11 @@
   "schema_version": 24,
   "updated_date": "2026-10-27",
   "timezone": "Asia/Shanghai",
-  "status": "performance_baseline_not_accepted_W_CPU_gap54percent_focus_compatibility_fix_capacity_next",
+  "status": "performance_baseline_not_accepted_X_CPU50to61percent_metadata_amplification_causal_next",
   "development_branch": "dev/urma-two-host-perf-20261021",
-  "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+  "guide": "19-performance-diagnostics-workflow.md#x-causal-attribution",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261027-w-integration.json",
+  "validation": "validation/20261027-x-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "W0845 operator terminal49 pairs complete on762d7e1c; no direct target access this turn; terminal-only return workflow retained"
+    "current_availability": "X1009 operator terminal57 pairs completed on a8cb; no direct target access this turn; terminal-only evidence return"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -78,7 +78,7 @@
     "pre_optimization_hardware_execution_observed": true,
     "post_optimization_hardware_validated": true,
     "complete_capability_matrix_hardware_validated": false,
-    "hardware_validation_scope": "V fa3152d808:31 standard+4 candidate functional,12 control,2 app,2 current turn1 record; new after-loop arm target pending",
+    "hardware_validation_scope": "X a8cb 37functional+18control+2C64app; no new record; performance not accepted",
     "cq_watcher_policy_gated": true,
     "bounded_batch_jfce_wait_ack": true,
     "cold_cq_and_submission_scratch": true,
@@ -143,8 +143,8 @@
     "shared_timer_after_loop_arm_coalescing": true,
     "shared_timer_after_loop_arm_target_validated": false,
     "latest_target_validation": {
-      "source": "../../tmp_log/20261027/0845-001",
-      "scope": "W after-loop timer validated,35functional+12control+2app; new empty-RX optimization target pending"
+      "source": "../../tmp_log/20261027/1009-002",
+      "scope": "a8cb emptyRX handshake functionality passed31standard+6capacity checks;18controls+2app; independent gain not isolated from pool budget change"
     }
   },
   "workflow": {
@@ -174,24 +174,26 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "path": "validation/20261027-w-integration.json",
-    "scope": "Local677 labPython; Core68 scenarios in5 Release and7 native shim sanitizer tests;41adapter Release/ASanUBSan;15TCP smoke; fulltreebuild;27evidence checks. Target optimization/capacity/redecode pending.",
-    "status": "passed_local_software_target_pending"
+    "path": "validation/20261027-x-integration.json",
+    "scope": "local Python tools and saved evidence checks; no C++ build necessary because runtime unchanged; target new experiments pending",
+    "python_tests": 688,
+    "evidence_tests": 28,
+    "guide_bash_blocks": 6
   },
   "hardware_execution": {
-    "latest": "../../tmp_log/20261027/0845-001",
-    "new_pairs": 49,
+    "latest": "../../tmp_log/20261027/1009-002",
+    "new_pairs": 57,
     "direct_target_access_this_turn": false,
     "local_changes_target_validated": false,
-    "scope": "W includes after-loop timer arm coalescing. New empty-RX handshake optimization not deployed."
+    "scope": "a8cb emptyRX handshake functionality now passed; new Python workflow not target executed"
   },
   "next_steps": [
-    "Repair old V focused replay; four bounded read-only outputs, no new target workload for this step.",
-    "New artifact31 standard functional then6 capacity byte checks and18 interleaved controls;55pairs, not repeated two-point49.",
-    "Keep K4/threads/CPU/policy fixed; all C16/64/256 points get one upfront C256 resource budget. C64 differs from W pool.",
-    "Use curve and caller evidence to choose only one app/record point; distinguish resource pressure, software queues and CPU saturation.",
-    "Add server-local CPU plus local reply-handoff count interval if needed; same global cohort requires explicit stage barriers, not cross-host monotonic subtraction.",
-    "Close CPU/latency attribution, capacity, SDK variance and final whole-load validation before accepting baseline."
+    "Preserve immutable matching current ELF and private build-ID cache; update Python only after active work ends.",
+    "Reuse completed capacity reference; C2562app+2record, C64 CPU/EVB4byte+12control;20pairs, no repeated31/55.",
+    "Use current callers and dispatch experiment to choose queue/timer/IO optimization or add missing boundary; no blind micro-change loop.",
+    "Replace maxWrites*maxParts descriptor matrices with a bounded total Part/lease pool; preserve stable Flight pointers, DMA lifetime and no hot allocation.",
+    "Establish same-throughput dual endpoint costs, capacity and connection boundary; close SDK reference variance separately.",
+    "Only after major issues close, run final artifact full workload and repeated acceptance; margins are proposals, not waivers."
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -237,15 +239,15 @@
     "scope": "Previous operator execution, not hardware validation of the SSH report fix."
   },
   "latest_smoke_validation": "validation/20261027-w-integration.json",
-  "operation_guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+  "operation_guide": "19-performance-diagnostics-workflow.md#x-causal-attribution",
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "source": "../../tmp_log/20261027/0845-001",
+    "source": "../../tmp_log/20261027/1009-002",
     "status": "completed",
-    "new_pairs": 49,
-    "source_commit": "762d7e1cc42074da91cfb9a92af8b6264ffe7a90",
-    "focus_supplement": "four_old_V_endpoints_failed_usage129_zero_samples"
+    "new_pairs": 57,
+    "source_commit": "a8cb96776672e606f0564ccabae908036647f847",
+    "focus_supplement": "oldV perf success29294headers; partial stacks and application ELF mismatch"
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -395,13 +397,13 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+  "latest_results_report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
   "latest_hardware_validation": {
-    "functional_pairs": 35,
-    "control_pairs": 12,
+    "functional_pairs": 37,
+    "control_pairs": 18,
     "app_pairs": 2,
     "record_pairs": 0,
-    "scope": "W762d artifact; functionality and bounded print complete, performance not accepted"
+    "scope": "a8cb capacity and C64app; performance not accepted"
   },
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
@@ -444,29 +446,35 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "source": "../../tmp_log/20261027/0845-001",
-    "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
-    "evidence": "evidence/20261027-w-results.json",
-    "multi": {
-      "tcp_qps": 165150.53333333333,
-      "urma_qps": 178431.2,
-      "tcp_mean_us": 357.274,
-      "urma_mean_us": 315.312,
-      "tcp_client_cpu_us_per_rpc": 2.050389,
-      "urma_client_cpu_us_per_rpc": 3.158017,
-      "urma_cpu_gap_percent": 54.0204
+    "source": "../../tmp_log/20261027/1009-002",
+    "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
+    "evidence": "evidence/20261027-x-results.json",
+    "c64": {
+      "tcp_qps": 166229.6,
+      "urma_qps": 181547.2,
+      "tcp_client_cpu_us_per_rpc": 2.0840615621,
+      "urma_client_cpu_us_per_rpc": 3.1296331386,
+      "urma_cpu_gap_percent": 50.17
     },
-    "window": "client getrusage approximate business window; server lifetime costs not normalized to client window"
+    "c256": {
+      "tcp_qps": 211854.4667,
+      "urma_qps": 206692.7333,
+      "tcp_client_cpu_us_per_rpc": 1.8635078735,
+      "urma_client_cpu_us_per_rpc": 2.9942571759,
+      "urma_cpu_gap_percent": 60.68
+    },
+    "boundary": "client approximate business window; server lifetime not same cohort"
   },
   "performance_diagnostics": {
-    "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+    "guide": "19-performance-diagnostics-workflow.md#x-causal-attribution",
     "reference": "20-performance-diagnostics-reference.md",
-    "validation": "validation/20261027-w-integration.json",
-    "status": "W49complete_oldfocusfailed_capacity_cost_next",
-    "recommended_first_point": "Read-only Vrecord re-decode then fixed K4 C16/64/256 capacity",
+    "validation": "validation/20261027-x-integration.json",
+    "status": "capacity_complete_causal_current_binary_next",
+    "recommended_first_point": "C256 app/record then C64 CPU/EVB reply dispatch",
     "recommended_first_suites": [
-      "functional",
-      "capacity"
+      "app",
+      "perf-record",
+      "reply-dispatch"
     ],
     "automatic_uninstrumented_control": true,
     "hardware_profile_evidence_observed": true,
@@ -479,8 +487,8 @@
     ],
     "design": "21-performance-panorama.md",
     "continue_after_incomplete_capture": true,
-    "hardware_profile_evidence_scope": "No new W record; original V four endpoints29294 samples retained",
-    "target_evidence": "../../tmp_log/20261027/0845-001",
+    "hardware_profile_evidence_scope": "No new Xrecord; oldV29294headers complete, caller partial",
+    "target_evidence": "../../tmp_log/20261027/1009-002",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
     "latest_local_validation": "validation/20261027-w-integration.json",
     "recovery": "Bounded perf option probe, head+tail stderr, no-inline/external-symbolizer suppression; replay old raw only",
@@ -575,27 +583,23 @@
     "hardware_free_handshake": 6
   },
   "current_context": {
-    "objective": "Performance baseline, not archive completeness",
-    "latest_source": "../../tmp_log/20261027/0845-001",
-    "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
-    "finding": "Multi URMA CPU/RPC3.158017us vsTCP2.050389us (+54.02%); timer settime-6.01% but totalCPU-0.91% ranges overlap",
-    "timing_boundary": "Server local six-stage valid; reply handoff103.159us, beforeSubmitted43.624us, after15.020us include software/queues",
-    "sampling_boundary": "Hash valid2483/2629,drop0; perconnection distribution not printed",
-    "resource_clock_boundary": "Server lifetime CPU is not client business-window CPU/RPC",
-    "next": "19-performance-diagnostics-workflow.md#w-capacity-cost"
+    "objective": "close major performance issues, not archive completeness",
+    "latest_source": "../../tmp_log/20261027/1009-002",
+    "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
+    "finding": "C64/256 CPUgap50.17/60.68%; metadata product predicts about250MiB extra per endpoint",
+    "timing_boundary": "reply and batch waits need causal tests; TCP kernel acceptance differs from URMA CQ/lease completion",
+    "next": "19-performance-diagnostics-workflow.md#x-causal-attribution",
+    "scope": "no new C++ runtime change; tools and docs only"
   },
   "knowledge_review": {
-    "updated_date": "2026-10-27",
-    "basis": [
-      "../../tmp_log/20261027/0845-001",
-      "evidence/20261027-w-results.json",
-      "57-20261027-w-timer-results-and-baseline-gaps.md"
-    ],
+    "source": "../../tmp_log/20261027/1009-002",
+    "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
     "corrections": [
-      "Outer transport counters.pollCalls increments around Core Provider::poll; nested poll_policy.poll_calls counts afterPoll observations. They are not interchangeable.",
-      "Failed V focus supplemental decoding does not invalidate original V record or mean zero hotspots.",
-      "Timer syscall reduction does not prove totalCPU convergence.",
-      "New capacity C64 uses a larger fixed pool than W; do not attribute cross-round change solely to Core patch."
+      "old focus perf succeeded but caller partial",
+      "capacity not proven plateau",
+      "memory amplification is cold metadata product, not registration leak",
+      "write completion semantics differ",
+      "micro changes have not closed major CPU gap"
     ]
   },
   "historical_repeated_baseline_1630": {
@@ -739,18 +743,18 @@
     }
   },
   "terminal_evidence_workflow": {
-    "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
-    "standard_functional_gate_pairs": 31,
-    "candidate_pairs": 6,
-    "control_pairs": 18,
-    "automatic_app_pairs": 0,
-    "automatic_record_pairs": 0,
-    "total_mainline": 55,
-    "readonly_old_record_endpoints": 4,
+    "guide": "19-performance-diagnostics-workflow.md#x-causal-attribution",
+    "binary_rebuild": false,
+    "standard_gate": "reuse validated a8cb reference",
+    "app_pairs": 2,
+    "record_pairs": 2,
+    "reply_dispatch_byte_pairs": 4,
+    "reply_dispatch_control_pairs": 12,
+    "total_mainline": 20,
     "phase_timeout_seconds": 7200,
-    "automatic_record_bpf": false,
-    "capacity": "K4/C16,64,256; one C256 upfront pool budget; selected diagnostics only",
-    "optional_same_old_binary_reference_pairs": 24
+    "record_frequency_hz": 499,
+    "automatic_bpf": false,
+    "old_V_replay": "no longer mainline; preserve missing ELF boundary"
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1011,11 +1015,8 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "source": "../../tmp_log/20261027/0845-001",
-    "status": "completed",
-    "pairs": 49,
-    "record": "no_new_capture; oldfocusfourfailed",
-    "notes": "No target task launched by agent this turn"
+    "source": "../../tmp_log/20261027/1009-002",
+    "status": "57pairs completed; no claim of currently active workload"
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1714,16 +1715,16 @@
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
   "latest_supplemental_evidence": {
-    "source": "../../tmp_log/20261027/0845-001",
-    "control_CPU_endpoints": 24,
-    "app_CPU_endpoints": 4,
-    "app_and_thread_print": "complete_bounded_pages",
-    "old_record_focus": "failed_four_endpoints; original preserved"
+    "source": "../../tmp_log/20261027/1009-002",
+    "finite_pages": "complete",
+    "thread_rows_omitted": 36,
+    "new_record_pairs": 0,
+    "old_record_focus": "all29294sample headers match;4913invalid stacks; no complete caller percent"
   },
   "latest_analysis_validation": {
-    "path": "validation/20261027-w-results/manifest.json",
-    "tests": 27,
-    "scope": "Independent saved-terminal recomputation; no target execution"
+    "path": "validation/20261027-x-results/manifest.json",
+    "tests": 28,
+    "scope": "saved terminal recomputation, no new target execution"
   },
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
@@ -2714,8 +2715,8 @@
     "endpoints": 4,
     "samples": 29294,
     "status": "original_capture_valid",
-    "latest_readonly_attempt": "../../tmp_log/20261027/0845-001",
-    "supplement_status": "four_perf_usage129_zero_samples; no new W record",
+    "latest_readonly_attempt": "../../tmp_log/20261027/1009-002",
+    "supplement_status": "perf_return0_headers29294match_invalid_stacks4913_application_ELF_mismatch; no new X record",
     "caution": "Old event weights not current W CPU seconds; current-path DSO may have been replaced; require recorded build-ID match"
   },
   "i_followup_20261023": {
@@ -6955,5 +6956,310 @@
     "focus_fix": "validation/20261027-w-measurement.json",
     "transport_review": "validation/20261027-w-transport-review.md",
     "capacity_workflow": "../../tools/fbthrift-lab/convergence_workflow.py"
+  },
+  "historical_before_X": {
+    "status": "performance_baseline_not_accepted_W_CPU_gap54percent_focus_compatibility_fix_capacity_next",
+    "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+    "operation_guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+    "validation": "validation/20261027-w-integration.json",
+    "latest_validation": {
+      "path": "validation/20261027-w-integration.json",
+      "scope": "Local677 labPython; Core68 scenarios in5 Release and7 native shim sanitizer tests;41adapter Release/ASanUBSan;15TCP smoke; fulltreebuild;27evidence checks. Target optimization/capacity/redecode pending.",
+      "status": "passed_local_software_target_pending"
+    },
+    "latest_smoke_validation": "validation/20261027-w-integration.json",
+    "latest_operator_run": {
+      "source": "../../tmp_log/20261027/0845-001",
+      "status": "completed",
+      "new_pairs": 49,
+      "source_commit": "762d7e1cc42074da91cfb9a92af8b6264ffe7a90",
+      "focus_supplement": "four_old_V_endpoints_failed_usage129_zero_samples"
+    },
+    "latest_performance_run": {
+      "source": "../../tmp_log/20261027/0845-001",
+      "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+      "evidence": "evidence/20261027-w-results.json",
+      "multi": {
+        "tcp_qps": 165150.53333333333,
+        "urma_qps": 178431.2,
+        "tcp_mean_us": 357.274,
+        "urma_mean_us": 315.312,
+        "tcp_client_cpu_us_per_rpc": 2.050389,
+        "urma_client_cpu_us_per_rpc": 3.158017,
+        "urma_cpu_gap_percent": 54.0204
+      },
+      "window": "client getrusage approximate business window; server lifetime costs not normalized to client window"
+    },
+    "latest_hardware_validation": {
+      "functional_pairs": 35,
+      "control_pairs": 12,
+      "app_pairs": 2,
+      "record_pairs": 0,
+      "scope": "W762d artifact; functionality and bounded print complete, performance not accepted"
+    },
+    "hardware_execution": {
+      "latest": "../../tmp_log/20261027/0845-001",
+      "new_pairs": 49,
+      "direct_target_access_this_turn": false,
+      "local_changes_target_validated": false,
+      "scope": "W includes after-loop timer arm coalescing. New empty-RX handshake optimization not deployed."
+    },
+    "current_context": {
+      "objective": "Performance baseline, not archive completeness",
+      "latest_source": "../../tmp_log/20261027/0845-001",
+      "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+      "finding": "Multi URMA CPU/RPC3.158017us vsTCP2.050389us (+54.02%); timer settime-6.01% but totalCPU-0.91% ranges overlap",
+      "timing_boundary": "Server local six-stage valid; reply handoff103.159us, beforeSubmitted43.624us, after15.020us include software/queues",
+      "sampling_boundary": "Hash valid2483/2629,drop0; perconnection distribution not printed",
+      "resource_clock_boundary": "Server lifetime CPU is not client business-window CPU/RPC",
+      "next": "19-performance-diagnostics-workflow.md#w-capacity-cost"
+    },
+    "performance_diagnostics": {
+      "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+      "reference": "20-performance-diagnostics-reference.md",
+      "validation": "validation/20261027-w-integration.json",
+      "status": "W49complete_oldfocusfailed_capacity_cost_next",
+      "recommended_first_point": "Read-only Vrecord re-decode then fixed K4 C16/64/256 capacity",
+      "recommended_first_suites": [
+        "functional",
+        "capacity"
+      ],
+      "automatic_uninstrumented_control": true,
+      "hardware_profile_evidence_observed": true,
+      "unimplemented": [
+        "SDK cold-path operation latency breakdown",
+        "exact profiler and application-window synchronization",
+        "per-WR software post-to-CQE latency",
+        "same-window URMA transport-counter deltas",
+        "target UB NIC/TP/uncore counters and cold-path profiler campaign"
+      ],
+      "design": "21-performance-panorama.md",
+      "continue_after_incomplete_capture": true,
+      "hardware_profile_evidence_scope": "No new W record; original V four endpoints29294 samples retained",
+      "target_evidence": "../../tmp_log/20261027/0845-001",
+      "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
+      "latest_local_validation": "validation/20261027-w-integration.json",
+      "recovery": "Bounded perf option probe, head+tail stderr, no-inline/external-symbolizer suppression; replay old raw only",
+      "latest_report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+      "full_matrix_scope": "31standard+6capacitybyte+18controls=55; selected diagnostics only after results",
+      "current_process_pairs": 49
+    },
+    "next_steps": [
+      "Repair old V focused replay; four bounded read-only outputs, no new target workload for this step.",
+      "New artifact31 standard functional then6 capacity byte checks and18 interleaved controls;55pairs, not repeated two-point49.",
+      "Keep K4/threads/CPU/policy fixed; all C16/64/256 points get one upfront C256 resource budget. C64 differs from W pool.",
+      "Use curve and caller evidence to choose only one app/record point; distinguish resource pressure, software queues and CPU saturation.",
+      "Add server-local CPU plus local reply-handoff count interval if needed; same global cohort requires explicit stage barriers, not cross-host monotonic subtraction.",
+      "Close CPU/latency attribution, capacity, SDK variance and final whole-load validation before accepting baseline."
+    ],
+    "latest_results_report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+    "latest_supplemental_evidence": {
+      "source": "../../tmp_log/20261027/0845-001",
+      "control_CPU_endpoints": 24,
+      "app_CPU_endpoints": 4,
+      "app_and_thread_print": "complete_bounded_pages",
+      "old_record_focus": "failed_four_endpoints; original preserved"
+    },
+    "latest_analysis_validation": {
+      "path": "validation/20261027-w-results/manifest.json",
+      "tests": 27,
+      "scope": "Independent saved-terminal recomputation; no target execution"
+    },
+    "terminal_evidence_workflow": {
+      "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
+      "standard_functional_gate_pairs": 31,
+      "candidate_pairs": 6,
+      "control_pairs": 18,
+      "automatic_app_pairs": 0,
+      "automatic_record_pairs": 0,
+      "total_mainline": 55,
+      "readonly_old_record_endpoints": 4,
+      "phase_timeout_seconds": 7200,
+      "automatic_record_bpf": false,
+      "capacity": "K4/C16,64,256; one C256 upfront pool budget; selected diagnostics only",
+      "optional_same_old_binary_reference_pairs": 24
+    },
+    "latest_profile_run": {
+      "source": "../../tmp_log/20261026/2230-015",
+      "runtime": "fa3152d8088c3debef20407d54a37ff15da01266",
+      "pairs": 2,
+      "endpoints": 4,
+      "samples": 29294,
+      "status": "original_capture_valid",
+      "latest_readonly_attempt": "../../tmp_log/20261027/0845-001",
+      "supplement_status": "four_perf_usage129_zero_samples; no new W record",
+      "caution": "Old event weights not current W CPU seconds; current-path DSO may have been replaced; require recorded build-ID match"
+    },
+    "operator_reported_current_capture": {
+      "source": "../../tmp_log/20261027/0845-001",
+      "status": "completed",
+      "pairs": 49,
+      "record": "no_new_capture; oldfocusfourfailed",
+      "notes": "No target task launched by agent this turn"
+    },
+    "knowledge_review": {
+      "updated_date": "2026-10-27",
+      "basis": [
+        "../../tmp_log/20261027/0845-001",
+        "evidence/20261027-w-results.json",
+        "57-20261027-w-timer-results-and-baseline-gaps.md"
+      ],
+      "corrections": [
+        "Outer transport counters.pollCalls increments around Core Provider::poll; nested poll_policy.poll_calls counts afterPoll observations. They are not interchangeable.",
+        "Failed V focus supplemental decoding does not invalidate original V record or mean zero hotspots.",
+        "Timer syscall reduction does not prove totalCPU convergence.",
+        "New capacity C64 uses a larger fixed pool than W; do not attribute cross-round change solely to Core patch."
+      ]
+    },
+    "target_environment": {
+      "reuse": "Redis server1 / agent1",
+      "server": "root@76.53.151.39",
+      "client": "root@76.53.151.40",
+      "device": "bonding_dev_0",
+      "eid_index": 0,
+      "transport_path": "CTP",
+      "bonding": "standalone-iodie",
+      "server_cpus": "48-51",
+      "client_cpus": "0-3",
+      "server_numa_node": 1,
+      "client_numa_node": 0,
+      "direct_ssh_from_development_host": "timeout",
+      "historical_execution": "operator executes on server1 and returns logs",
+      "user_confirmed_reuse": true,
+      "connectivity_last_checked": "2026-10-22",
+      "configuration_source": "Prior Redis raw inventories and two-host execution logs, 2026-10-17 through 2026-10-19",
+      "server_expected_eid": "4245:4944:0000:0000:0000:0000:0100:0000",
+      "client_expected_eid": "4245:4944:0000:0000:0000:0000:0200:0000",
+      "server_urma_include": "/usr/include/ub/umdk/urma",
+      "client_urma_include": "/usr/include/ub/umdk/urma",
+      "runtime_entry": "/usr/lib64/liburma.so",
+      "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
+      "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
+      "manual_inventory_required": false,
+      "current_availability": "W0845 operator terminal49 pairs complete on762d7e1c; no direct target access this turn; terminal-only return workflow retained"
+    },
+    "native_capabilities": {
+      "batch_tx_rx_post": true,
+      "selective_cqe_with_signaled_batch_tail": true,
+      "notification_moderation": true,
+      "busy_adaptive_event_polling": true,
+      "send_registered_source_segmentation": true,
+      "write_imm": true,
+      "read": true,
+      "registered_serialization_binary_payload": true,
+      "strict_iobuf_serialize_copy": true,
+      "configurable_max_parts": true,
+      "two_phase_stop_quiesced_shutdown": true,
+      "automatic_size_based_mode_selection": false,
+      "zero_allocation_entire_rpc_proven": false,
+      "copy_scope": "adapter staging counters; ordinary encoding writes and application allocations remain",
+      "process_registered_pool": true,
+      "process_context": true,
+      "shared_cq": false,
+      "global_tx_slot_leases": true,
+      "per_connection_rx_control_window": true,
+      "bounded_remote_segment_import_cache": true,
+      "pool_epoch_and_window_handshake_v3": true,
+      "prepared_unbound_connections": true,
+      "async_event_dispatch_per_context": true,
+      "known_async_consumer_death_quarantines_resources": true,
+      "shared_mode_default": false,
+      "prepared_connections_default": 0,
+      "whole_rpc_zero_allocation": false,
+      "explicit_hugetlb_arena": true,
+      "recorded_hugetlb_fallback": true,
+      "memory_modes": [
+        "system",
+        "hugetlb",
+        "prefer_hugetlb"
+      ],
+      "memory_default": "system",
+      "workflow_recommended_memory_mode": "prefer_hugetlb",
+      "hugetlb_hardware_validated": true,
+      "quick_functional_matrix_hardware_validated": true,
+      "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit.",
+      "pre_optimization_hardware_execution_observed": true,
+      "post_optimization_hardware_validated": true,
+      "complete_capability_matrix_hardware_validated": false,
+      "hardware_validation_scope": "V fa3152d808:31 standard+4 candidate functional,12 control,2 app,2 current turn1 record; new after-loop arm target pending",
+      "cq_watcher_policy_gated": true,
+      "bounded_batch_jfce_wait_ack": true,
+      "cold_cq_and_submission_scratch": true,
+      "unsubmitted_operation_cursor": true,
+      "sdk_lock_free_enabled": false,
+      "core_completion_scratch_reentry_safe": true,
+      "paired_iobuf_metadata_slots": true,
+      "fixed_width_network_integers": true,
+      "retirement_stage_and_retry_counters": true,
+      "latest_wire_retirement_patch_hardware_validated": true,
+      "owner_turn_release_batch": true,
+      "ready_rx_iobuf_chain": true,
+      "bounded_retirement_notification_cq_flush_progress": true,
+      "latest_owner_rx_retirement_progress_hardware_validated": true,
+      "standalone_core_native_sdk": true,
+      "progress_aware_retirement_target_validated": true,
+      "optional_shared_eventbase_poll_timer": true,
+      "shared_poll_timer_default": false,
+      "shared_poll_timer_hardware_validated": true,
+      "null_jfce_enabled": false,
+      "shared_timer_due_continuation_hardware_validated": true,
+      "callback_scope_write_batching": true,
+      "callback_scope_write_batching_default": false,
+      "callback_scope_write_batching_target_validated": false,
+      "callback_scope_write_batching_default_scope": "Current Core and benchmark source false since2363d10; target84c prior default true; M explicit0/1 tested, hit0",
+      "send_ready_part_scatter_gather": true,
+      "send_gather_parts_default": 1,
+      "send_gather_parts_maximum": 12,
+      "send_gather_hardware_validated": true,
+      "send_gather_scope": "Consecutive registered Parts already available in one SEND Core write; no waiting, payload staging or new protocol messages; WRITE/READ require1",
+      "accepted_post_and_input_part_accounting": true,
+      "send_gather_hardware_scope": "S0a13aad explicit8/12 small/multi functionality and3repeat controls; client WR/Part decreases but SG12 multi CPU gain only0.70percent; default remains1",
+      "empty_progress_lightweight_wrappers": true,
+      "empty_progress_lightweight_target_validated": true,
+      "optional_rx_delivery_next_turn_yield": true,
+      "rx_delivery_next_turn_yield_default": false,
+      "rx_delivery_next_turn_yield_target_validated": true,
+      "empty_transferred_lease_reset_avoidance": true,
+      "rx_delivery_next_turn_yield_performance_scope": "small/multi SEND64; branch hit; multi client CPU/RPC median -0.2405percent with mixed per-repeat direction; default remains off",
+      "private_completed_tx_bitmap_batch_release": true,
+      "private_completed_tx_bitmap_batch_release_target_validated": true,
+      "direct_lease_move_constructor": true,
+      "same_request_reply_ready_timestamp": true,
+      "same_request_reply_ready_target_validated": true,
+      "direct_lease_move_constructor_target_validated": true,
+      "private_completed_tx_batch_and_move_performance_scope": "Present in S0a13aad functional/control runs; no isolated per-patch gain comparison",
+      "same_request_write_submitted_timestamp": true,
+      "same_request_write_submitted_target_validated": true,
+      "native_complete_sge_initialization": true,
+      "private_txSafe_write_avoidance": true,
+      "native_sge_and_private_txSafe_target_validated": true,
+      "active_spin_8us_target_scope": "SEND64 multi reduces clientCPU/RPC15.01percent vs50us but remains59.46percent aboveTCP; smallQPS drops39.40percent, not global default",
+      "native_sge_and_private_txSafe_performance_scope": "Present in Tbb29b00 functional/control runs; no isolated per-patch performance attribution",
+      "same_request_write_submitted_target_scope": "Tturn8 app TCP2826/URMA3097 same-server samples; ordered timestamps and exact write partition valid; not a turn1 sample or network/device-only measurement",
+      "shared_timer_schedule_error_only_keepalive": true,
+      "shared_timer_schedule_error_only_keepalive_target_validated": true,
+      "poll_turn1_target_scope": "Tsmall active50us QPS+6.88percent/CPUperRPC-6.47percent but approximately0.997business cores remain;multi active8us CPUperRPC-3.69percent andQPS-1.65percent versus turn8,CPUperRPC still56.26percent aboveTCP; default count remains8",
+      "rx_owner_relaxed_state": true,
+      "rx_owner_relaxed_state_target_validated": true,
+      "shared_timer_dispatch_clock_reuse": true,
+      "shared_timer_dispatch_clock_reuse_target_validated": true,
+      "shared_timer_after_loop_arm_coalescing": true,
+      "shared_timer_after_loop_arm_target_validated": false,
+      "latest_target_validation": {
+        "source": "../../tmp_log/20261027/0845-001",
+        "scope": "W after-loop timer validated,35functional+12control+2app; new empty-RX optimization target pending"
+      }
+    }
+  },
+  "x_current_analysis": {
+    "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
+    "evidence": "evidence/20261027-x-results.json",
+    "validation": "validation/20261027-x-integration.json",
+    "measurement": "validation/20261027-x-measurement.json",
+    "transport_review": "validation/20261027-x-transport-review.md",
+    "runtime_changed": false,
+    "total_part_pool": "required_not_implemented",
+    "reply_dispatch_workflow": "implemented_local_tested_target_pending",
+    "performance_accepted": false
   }
 }

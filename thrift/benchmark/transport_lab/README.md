@@ -3,22 +3,26 @@
 本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
 [构建指南](../../../tools/fbthrift-build/README.md)和
 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
-当前性能收敛命令、下一步和结果检查放在[性能操作指南19.W](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#w-capacity-cost)；
+当前性能收敛命令、下一步和结果检查放在[性能操作指南19.X](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#x-causal-attribution)；
 遇到的问题单独记录在[故障说明](../../../docs/fbthrift-analysis/16-two-host-troubleshooting.md)。
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
-## 2026-10-27 W：固定资源容量与成本
+## 2026-10-27 X：容量已测，保持制品做因果对照
 
-[0845分析](../../../docs/fbthrift-analysis/57-20261027-w-timer-results-and-baseline-gaps.md)的49对完整；
-multi URMA QPS比TCP高8.04%、mean低11.75%，client CPU/RPC仍高54.02%。
-[19.W](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#w-capacity-cost)改用固定K4和C16/64/256三点，
-6次字节验证+18次control；新制品此前需31标准功能，共55对。线程/绑核及8µs/turn1策略固定。
-三点均按C256预算预注册（TX/RX各1040槽、maxParts1040/maxWrites512），不动态扩池；
-新C64与旧W C64的池预算不同，不能把跨轮变化单独归因给Core优化。
-server准入显式至少256；最大池预算只消除预设容量混淆，不证明运行时不会回压。
-capacity点app观察器预留200000条，旧small/multi仍4096；采样cap/drop和仪表内存代价仍单列。
-按平台/成本证据只选一处app/record，默认不追加全景或BPF。三点未见平台时继续加点，不能称硬件极限。
+[1009分析58](../../../docs/fbthrift-analysis/58-20261027-x-capacity-bottlenecks-and-acceptance.md)的57对完整；
+C64/256的URMA client CPU/RPC仍高50.17%/60.68%，C256吞吐优势消失但尚未证明平台。
+三点K4/C16、64、256固定C256资源：TX/RX1040、maxParts1040/maxWrites512。
+这消除了三点间按并发扩池的混淆，却暴露描述符乘积预留；每端RSS比W旧预算增约250MiB，需独立优化。
+
+[19.X](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#x-causal-attribution)保持a8cb制品，
+保存匹配ELF后，只做C2562app＋2record、C64CPU/EVB的4对字节验证＋12control，共20对。
+两种方法共用`fillSerialized`，区别是CPU worker与EventBase执行；线程配置、资源和负载保持一致。
+这是执行位置净效应，含IO竞争和batch变化，不是纯queue时延实验，不自动推广到重计算handler。
+后续按结果仅选两个条件采app/record；不重建、不重复标准门禁、不补全景BPF。
+capacity点app observer预留200000条、旧small/multi4096，仍核验cap/drop及仪表内存。
+写完成语义详见[源码审阅](../../../docs/fbthrift-analysis/validation/20261027-x-transport-review.md)：
+TCP内核接受与URMA CQE/lease完成不同，不以局部写后差额代替设备时延。
 
 client原`sequence%sample_every`会与连接轮转重合，N1000/K4只命中一条连接。
 新[RequestSampling](RequestSampling.h)使用可复现hash，N>1预计约1/N概率，N1全采、N0关闭；
@@ -32,7 +36,7 @@ hash消除确定性连接重合，仍需比较样本和完整cohort，不能保�
 V目标已验证RX owner状态relaxed、首次dispatch复用cutoff和hash采样；2463/2611条样本全部保留，无drop。
 `poll_timer_dispatch_clock_reuses`已命中，但整体CPU成本未收敛，不能按计数换算性能收益。
 新共享timer只在自身after-loop回调合并此前的deadline更新；已到期且无旧物理arm时使用next-turn续跑。
-这项修改尚待目标复测，不改公开布局、Core SDK0.2.0/ABI2或业务参数。
+该timer修改已由W目标验证，独立收益边界见57章；未改公开布局、Core SDK0.2.0/ABI2或业务参数。
 
 ## 2026-10-26 T历史：保留选定配置，只补定点证据
 

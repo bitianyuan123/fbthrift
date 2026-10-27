@@ -1,0 +1,5 @@
+PYTHONPATH=tools/fbthrift-lab python3 -B -m unittest discover -s tools/fbthrift-lab/tests
+Ran 688 tests in 21.318s
+
+OK
+Full local transcript SHA256: 5f4500dc88a3763cfc5fc41f2bac0fadbe5e296c21af73cee2506a7f34d4aa5f

@@ -1,14 +1,15 @@
 # 当前处理流程、线程交接与负载模型
 
-最新实测见[57章W](57-20261027-w-timer-results-and-baseline-gaps.md)：0845目标`762d7e1cc4`的49对及有限打印完整。
-64B/C64/K4、turn1下URMA QPS178.43k、mean315.31µs、client CPU/RPC3.158µs，较TCP仍高54.02%。
-server同请求六段URMA3.482/1.405/103.159/.686/43.624/15.020µs，TCP2.922/1.105/102.548/.660/36.667/4.623µs。
-各本机同请求均值可相加，提交后含软件与CQ/回调；不跨机相减，不将P99相加。
-共享timer after-loop已目标验证，client settime−6.01%，总CPU−0.91%且范围重叠；不是问题收敛证明。
-本轮旧record四端focus参数失败，不覆盖原record29294样本，也没有新增caller证据。
-新Core只省略没有未归还RX lease时的通知原子握手，真实lease的发布/arm复查合同保留；目标收益待测。
-[19.W](19-performance-diagnostics-workflow.md#w-capacity-cost)采用固定资源C16/64/256寻找平台，不再重复两点49对。
-当前流程、精确测点和系统证据以57章为准；[56章V](56-20261026-v-current-profile-and-timer-cost.md)保留上一版完整record。
+最新实测见[58章X](58-20261027-x-capacity-bottlenecks-and-acceptance.md)：1009目标a8cb的57对和有限打印完整。
+SEND64B/K4的C16/64/256下，URMA client CPU/RPC仍高约50%/50%/61%；C256吞吐优势消失，尚未证明平台。
+C64服务端同请求六段TCP/URMA为2.969/3.340、1.105/1.393、104.017/93.357、0.687/0.690、
+36.668/46.025、4.558/18.135µs。共同回复队列和WriteBatcher等待待因果隔离；这些是墙钟时间。
+TCP内核接受完成与URMA CQE/lease完成的语义不同，不以提交后差额命名纯设备耗时。
+maxWrites×maxParts两份描述符矩阵及IOBuf元数据理论每端增约250MiB，吻合RSS增量，须改总Part预算。
+旧record29294样本头可读但栈partial、旧应用ELF缺失；新定点前保留匹配文件。
+[19.X](19-performance-diagnostics-workflow.md#x-causal-attribution)使用现有CPU/EVB方法和C256 app/record，
+不再无依据重复微改。详细源码边界见[审阅](validation/20261027-x-transport-review.md)。
+[57章W](57-20261027-w-timer-results-and-baseline-gaps.md)及以下保留各版本历史，不能混成当前成绩。
 
 T历史见[54章](54-20261026-t-turn-budget-and-write-stages.md)：2020目标`bb29b00d4d`已完成
 31标准功能、6候选功能、18control、2app和2新record。每turn的progress次数8→1在small使QPS+6.88%、
