@@ -1616,10 +1616,117 @@ void sharedTimerMigratesBetweenEventBases() {
   REQUIRE(liveTimerFds() == initialFds);
 }
 
+std::unique_ptr<folly::IOBuf> stagingTestChain(
+    UrmaAsyncTransport& transport, bool registered, size_t count, char value) {
+  std::unique_ptr<folly::IOBuf> chain;
+  for (size_t i = 0; i < count; ++i) {
+    auto node = registered ? transport.allocateRegisteredIOBuf() : folly::IOBuf::create(64);
+    REQUIRE(node != nullptr);
+    std::memset(node->writableData(), value, 64);
+    node->append(64);
+    if (chain) chain->appendToChain(std::move(node));
+    else chain = std::move(node);
+  }
+  return chain;
+}
+
+void stagingChainsStayDistinctAcrossStartingAndReleaseReentry() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    for (bool registered : {false, true}) for (bool releaseReentry : {false, true}) {
+      Config config{17, 64, 64, 32};
+      config.transferMode = mode;
+      if (mode == TransferMode::Send) config.sendGatherParts = 8;
+      Pair pair(config);
+      Reader reader;
+      pair.right->setReadCB(&reader);
+      struct Nested : Writer, folly::AsyncTransport::ReleaseIOBufCallback {
+        UrmaAsyncTransport* transport{nullptr};
+        Writer* child{nullptr};
+        std::unique_ptr<folly::IOBuf> input;
+        bool fromRelease{false};
+        void nested() noexcept {
+          if (input) transport->writeChain(child, std::move(input));
+        }
+        void writeStarting() noexcept override { if (!fromRelease) nested(); }
+        folly::AsyncTransport::ReleaseIOBufCallback* getReleaseIOBufCallback() noexcept override {
+          return fromRelease ? this : nullptr;
+        }
+        void releaseIOBuf(std::unique_ptr<folly::IOBuf> buffer) noexcept override {
+          buffer.reset();
+          nested();
+        }
+      } outer, middle;
+      Writer inner;
+      outer.transport = middle.transport = pair.left.get();
+      outer.child = &middle; middle.child = &inner;
+      outer.fromRelease = releaseReentry;
+      std::string expected;
+      for (unsigned round = 0; round < 128; ++round) {
+        outer.input = stagingTestChain(*pair.left, registered, 4, 'b');
+        middle.input = stagingTestChain(*pair.left, registered, 2, 'c');
+        pair.left->writeChain(&outer, stagingTestChain(*pair.left, registered, 3, 'a'));
+        expected += std::string(128, 'c') + std::string(256, 'b') + std::string(192, 'a');
+        for (unsigned spin = 0; spin < 100 && outer.success != round + 1; ++spin) pair.tick();
+        pair.tick();
+        REQUIRE(outer.success == round + 1 && middle.success == round + 1 && inner.success == round + 1);
+        REQUIRE(!outer.errors && !middle.errors && !inner.errors);
+        REQUIRE(reader.bytes == expected);
+        REQUIRE(pair.left->counters().txHeldSlots == 0);
+      }
+      pair.left->closeGracefully(); pair.right->closeGracefully();
+      for (unsigned spin = 0; spin < 100 && (!pair.left->shutdownComplete() || !pair.right->shutdownComplete()); ++spin) pair.tick();
+      REQUIRE(pair.left->shutdownComplete() && pair.right->shutdownComplete());
+      REQUIRE(!pair.left->error() && !pair.right->error());
+    }
+  }
+}
+
+void partialStagingFailureReleasesReservationsBeforeUserReentry() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    Config config{8, 32, 64, 8};
+    config.transferMode = mode;
+    Pair pair(config);
+    Reader reader;
+    pair.right->setReadCB(&reader);
+    struct Release : Writer, folly::AsyncTransport::ReleaseIOBufCallback {
+      UrmaAsyncTransport* transport{nullptr};
+      std::vector<std::unique_ptr<folly::IOBuf>> held;
+      Writer nested;
+      size_t released{0};
+      folly::AsyncTransport::ReleaseIOBufCallback* getReleaseIOBufCallback() noexcept override { return this; }
+      void releaseIOBuf(std::unique_ptr<folly::IOBuf> input) noexcept override {
+        input.reset();
+        held.clear();
+        ++released;
+        // The failed outer write borrowed one TX lease then hit capacity.
+        // Reentry must be able to use every TX/node immediately, not wait for
+        // the outer error callback to release empty reservations.
+        transport->writeChain(&nested, stagingTestChain(*transport, true, 8, 'r'));
+      }
+    } writer;
+    writer.transport = pair.left.get();
+    for (unsigned i = 0; i < 7; ++i)
+      writer.held.push_back(pair.left->allocateRegisteredIOBuf());
+    pair.left->writeChain(&writer, stagingTestChain(*pair.left, false, 5, 'f'));
+    for (unsigned spin = 0; spin < 100 && !writer.nested.success; ++spin) pair.tick();
+    pair.tick();
+    REQUIRE(writer.released == 1 && writer.errors == 1 && !writer.success);
+    REQUIRE(writer.nested.success == 1 && !writer.nested.errors);
+    REQUIRE(reader.bytes == std::string(512, 'r'));
+    REQUIRE(pair.left->counters().txHeldSlots == 0);
+    pair.left->closeGracefully(); pair.right->closeGracefully();
+      for (unsigned spin = 0; spin < 100 && (!pair.left->shutdownComplete() || !pair.right->shutdownComplete()); ++spin) pair.tick();
+      REQUIRE(pair.left->shutdownComplete() && pair.right->shutdownComplete());
+      REQUIRE(!pair.left->error() && !pair.right->error());
+  }
+}
+
 } // namespace
 int main(int argc, char** argv) {
   folly::Init init(&argc, &argv);
   registeredFactoryAndCrossThreadRelease();
+  stagingChainsStayDistinctAcrossStartingAndReleaseReentry();
+  partialStagingFailureReleasesReservationsBeforeUserReentry();
   asynchronousRegisteredChainAlreadyPostsAsOneBatch();
   concurrentMetadataReuse();
   metadataWaitsForNodeAfterPayloadRelease();
@@ -1660,5 +1767,5 @@ int main(int argc, char** argv) {
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "41 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "43 AsyncTransport scenarios passed (fake provider)\n";
 }

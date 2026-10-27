@@ -1,6 +1,13 @@
 # URMA 内存分配、大页与失败回退
 
-当前双机继续测试，执行[操作指南第 2 步](16-two-host-workflow.md#2-更新代码构建部署并做功能测试)。其中已选择“大页优先，失败后回退”，无需先为功能测试预留大页。本页解释配置、分配证据和大页专项测试。
+当前操作见[19.Y](19-performance-diagnostics-workflow.md#y-evb-and-descriptors)。
+2026-10-27新增总描述符池：Core的Part按连接txSlots预分配，Operation保存固定地址环中的区间；
+adapter的staging lease按txSlots建立有界链池，Pending只持有链首/数量。元数据由
+`O(maxWrites × maxParts)`降为`O(txSlots + maxWrites)`，maxParts仍限制单写分片数。
+这不改变注册数据池或每连接TX/RX配额，不新增热路径分配/注册；不足明确拒绝。
+1055目标仍是旧a8cb，实际RSS和性能收益待新制品复验；源码/寿命边界见[59章](59-20261027-y-dispatch-and-transport-cost.md)。
+
+本页其余部分解释大页配置、分配证据和专项测试。HugeTLB与普通堆描述符分别记账。
 
 ## 1. 选择分配模式
 

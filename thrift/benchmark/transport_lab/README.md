@@ -3,10 +3,19 @@
 本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
 [构建指南](../../../tools/fbthrift-build/README.md)和
 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
-当前性能收敛命令、下一步和结果检查放在[性能操作指南19.X](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#x-causal-attribution)；
+当前性能收敛命令、下一步和结果检查放在[性能操作指南19.Y](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#y-evb-and-descriptors)；
 遇到的问题单独记录在[故障说明](../../../docs/fbthrift-analysis/16-two-host-troubleshooting.md)。
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
+
+## 2026-10-27 Y：EVB剩余差距与有界总描述符池
+
+[1055分析59](../../../docs/fbthrift-analysis/59-20261027-y-dispatch-and-transport-cost.md)完成20对。
+CPU→EVB使TCP吞吐+98.89%、URMA+39.18%；EVB下URMA仍比TCP低24.44%，client CPU/RPC高21.76%。
+当前C256 CPU方法record完整，不能用其热点比例直接解释C64 EVB差距。
+[19.Y](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#y-evb-and-descriptors)只补旧制品4对EVB app/record，
+再验证总Part/lease池。新`reply-retest`以旧参考保留负载/资源，以新31功能门禁核验新SHA，
+执行4字节正确性＋12control；不复用旧二进制功能结论，不把跨版变化自动归因给内存修改。
 
 ## 2026-10-27 X：容量已测，保持制品做因果对照
 

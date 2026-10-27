@@ -1,5 +1,12 @@
 # 14. URMA v2：大块传输、完成与资源寿命
 
+2026-10-27 Y：[1055分析59](59-20261027-y-dispatch-and-transport-cost.md)区分当前目标性能与新代码。
+Core使用按txSlots预分配的固定Part环，Operation持区间，FIFO整体释放；Flight/SG引用不因环复用失效。
+adapter使用独立在途staging链，回调重入及部分借用失败先回收节点，避免假耗尽；不足仍明确拒绝，不热路扩容。
+新增bulk关闭修复：提前观察到QUIESCED时保存offset，匹配STOP到达后才确认对端静默，
+重复/不匹配/未发本端STOP仍报错。原反例在旧Core软件provider中也复现，并非本轮SEND瓶颈证据。
+SDK0.3.0/ABI3要求C++消费者重建，wire v3不变；本地软件验证与目标复测分别记账。
+
 2026-10-26 T更新：[2020结果54](54-20261026-t-turn-budget-and-write-stages.md)已验证`bb29b00d4d`的
 31标准功能、6候选功能、18control、2app及2record。small turn1同时改善吞吐和CPU/RPC；multi turn1
 以QPS−1.65%换CPU/RPC−3.69%、P99−5.66%，仍比TCP多56.26% client CPU/RPC，不能称基线收敛。

@@ -1,0 +1,17 @@
+{
+  "local_links_checked": 1532,
+  "bad_links": [],
+  "external_workspace_references": 248,
+  "diagrams": 43,
+  "bad_diagrams": [],
+  "browser": {
+    "title": "fbthrift 架构与组件性能分析",
+    "headings": 829,
+    "diagrams": 43,
+    "documentWidth": 1600,
+    "viewportWidth": 1600,
+    "brokenAnchors": [],
+    "missingImages": 0,
+    "errors": []
+  }
+}

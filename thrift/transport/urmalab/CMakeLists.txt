@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.24)
-project(fbthrift_urmalab VERSION 0.2.0 LANGUAGES CXX)
-set(URMALAB_ABI_GENERATION 2)
+project(fbthrift_urmalab VERSION 0.3.0 LANGUAGES CXX)
+set(URMALAB_ABI_GENERATION 3)
 option(URMALAB_NATIVE "Build the real liburma provider (dlopen runtime)" OFF)
 option(URMALAB_FOLLY "Build the Folly AsyncTransport adapter" OFF)
 option(URMALAB_TESTS "Build deterministic state-machine tests" ON)

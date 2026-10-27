@@ -403,6 +403,8 @@ UrmaAsyncTransport::UrmaAsyncTransport(
       local_(std::move(local)),
       peer_(std::move(peer)),
       pending_(core_->config().maxWrites),
+      stagingLeases_(core_->config().txSlots),
+      stagingNext_(core_->config().txSlots, UINT32_MAX),
       cqWatcher_(this, evb, core_->eventFd(), 1),
       releaseWatcher_(this, evb, core_->releaseFd(), 4),
       asyncWatcher_(this, evb, core_->asyncFd(), 2),
@@ -415,12 +417,12 @@ UrmaAsyncTransport::UrmaAsyncTransport(
     throw std::invalid_argument(
         "UrmaAsyncTransport requires connected Core and owner EventBase");
   assertOwner();
-  for (auto& pending : pending_) {
-    pending.leases.resize(core_->maxParts());
-  }
   freePending_.reserve(pending_.size());
   for (size_t i = pending_.size(); i > 0; --i)
     freePending_.push_back(i - 1);
+  freeStaging_.reserve(stagingLeases_.size());
+  for (size_t i = stagingLeases_.size(); i > 0; --i)
+    freeStaging_.push_back(uint32_t(i - 1));
   core_->bindOwner();
   if ((polling_.config().usesCqEvents() && core_->eventFd() >= 0 &&
        !cqWatcher_.registerHandler(
@@ -508,10 +510,33 @@ UrmaAsyncTransport::PendingWrite* UrmaAsyncTransport::claimPending(WriteCallback
   p->callback = cb;
   return p;
 }
+bool UrmaAsyncTransport::claimPendingLeases(
+    PendingWrite* p, size_t count) noexcept {
+  assert(p->active && !p->leaseCount && p->firstLease == UINT32_MAX);
+  if (count > freeStaging_.size()) return false;
+  uint32_t* link = &p->firstLease;
+  for (size_t i = 0; i < count; ++i) {
+    auto slot = freeStaging_.back();
+    freeStaging_.pop_back();
+    assert(!stagingLeases_[slot]);
+    *link = slot;
+    link = &stagingNext_[slot];
+  }
+  *link = UINT32_MAX;
+  p->leaseCount = count;
+  return true;
+}
 void UrmaAsyncTransport::releasePending(PendingWrite* p) noexcept {
   assert(p->active);
-  for (size_t i = 0; i < p->leaseCount; ++i)
-    p->leases[i].reset();
+  auto slot = p->firstLease;
+  for (size_t i = 0; i < p->leaseCount; ++i) {
+    assert(slot < stagingLeases_.size());
+    stagingLeases_[slot].reset();
+    freeStaging_.push_back(slot);
+    slot = stagingNext_[slot];
+  }
+  assert(slot == UINT32_MAX);
+  p->firstLease = UINT32_MAX;
   p->leaseCount = 0;
   p->active = false;
   p->callback = nullptr;
@@ -646,32 +671,43 @@ void UrmaAsyncTransport::writeChain(
     rejectInput(good() ? Status::Exhausted : Status::Closed);
     return;
   }
-  auto& leases = pending->leases;
-  size_t used = 0;
+  if (!claimPendingLeases(pending, required)) {
+    releasePending(pending);
+    rejectInput(Status::Exhausted);
+    return;
+  }
+  auto& leases = stagingLeases_;
+  auto slot = pending->firstLease;
   if (registered) {
     node = input.get();
     do {
-      if (node->length())
-        leases[used++] = metadata_->take(*node);
+      if (node->length()) {
+        leases[slot] = metadata_->take(*node);
+        slot = stagingNext_[slot];
+      }
       node = node->next();
     } while (node != input.get());
-    pending->leaseCount = used;
   } else {
     for (size_t i = 0; i < required; ++i) {
-      leases[i] = core_->acquireTx();
-      if (!leases[i]) {
+      leases[slot] = core_->acquireTx();
+      if (!leases[slot]) {
+        // The reserved suffix has no TX leases. Reclaim the partial input
+        // and every node before releaseIOBuf can reenter and obtain newly
+        // freed caller buffers; otherwise empty reservations could cause a
+        // false staging-pool exhaustion in that nested write.
+        releasePending(pending);
         if (release) {
           release->releaseIOBuf(std::move(input));
         } else {
           input.reset();
         }
-        writeDone(pending, {Status::Exhausted, 0});
+        reject(cb, Status::Exhausted);
         return;
       }
-      ++pending->leaseCount;
+      slot = stagingNext_[slot];
     }
-    used = required;
-    size_t dst = 0, offset = 0;
+    auto dst = pending->firstLease;
+    size_t offset = 0;
     node = input.get();
     do {
       for (size_t src = 0; src < node->length();) {
@@ -683,7 +719,7 @@ void UrmaAsyncTransport::writeChain(
         src += n;
         leases[dst].resize(offset);
         if (offset == leases[dst].capacity()) {
-          ++dst;
+          dst = stagingNext_[dst];
           offset = 0;
         }
       }
@@ -703,11 +739,13 @@ void UrmaAsyncTransport::writeChain(
     writeDone(pending, {Status::Closed, 0});
     return;
   }
-  // Core consumes every lease before invoking the callback, including on
-  // rejection. The pending entry no longer owns them. Clear before write():
-  // a synchronous callback may release and reuse this entry.
-  pending->leaseCount = 0;
-  core_->write(leases.data(), used, writeDone, pending);
+  // Core consumes every lease before any write callback. Keep the empty
+  // staging nodes reserved until writeDone releases this operation; nested
+  // writeStarting/releaseIOBuf callbacks must never share its live staging.
+  // No pending/node access after the call: synchronous callbacks can reuse it.
+  core_->writeInput(
+      leases.data(), stagingNext_.data(), pending->firstLease, required,
+      writeDone, pending);
   updateBufferState();
   scheduleProgress();
 }

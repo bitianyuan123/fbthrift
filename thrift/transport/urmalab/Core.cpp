@@ -35,8 +35,7 @@ Config checkedConfig(Config c, bool processPool = false) {
     throw std::invalid_argument("invalid URMA submission bounds");
   if (!c.txSlots || !c.rxSlots || !c.maxWrites || c.slotBytes < 64 ||
       c.slotBytes > 16 * 1024 * 1024 || c.txSlots > 65536 ||
-      c.rxSlots > 65536 || c.maxWrites > 65536 ||
-      uint64_t(c.maxWrites) * c.maxParts > 4 * 1024 * 1024)
+      c.rxSlots > 65536 || c.maxWrites > 65536)
     throw std::invalid_argument("invalid URMA pool bounds");
   const uint64_t stride =
       (uint64_t(c.slotBytes) + kWireHeader + 63) & ~uint64_t(63);
@@ -325,6 +324,7 @@ Core::Core(Config c, std::unique_ptr<Provider> p,
     : config_(c),
       resources_(std::make_shared<Resources>(c, std::move(p), std::move(pool))),
       operations_(c.maxWrites),
+      parts_(c.txSlots),
       copyScratch_(c.txSlots),
       flights_(c.txSlots),
       rxOffsets_(c.rxSlots),
@@ -348,7 +348,6 @@ Core::Core(Config c, std::unique_ptr<Provider> p,
     pendingReadOffers_.reserve(config_.rxSlots);
     for (uint32_t i = config_.rxSlots; i; --i) freeReadRx_.push_back(i - 1);
   }
-  for (auto& op : operations_) op.parts.resize(config_.maxParts);
   resources_->retired.store(false, std::memory_order_release);
   try {
     const bool prepared = resources_->pool
@@ -476,6 +475,11 @@ Counters Core::snapshotCounters() const noexcept {
 
 Status Core::write(
     Lease* parts, size_t n, WriteCallback cb, void* ctx) noexcept {
+  return writeInput(parts, nullptr, 0, n, cb, ctx);
+}
+Status Core::writeInput(
+    Lease* parts, const uint32_t* next, uint32_t first, size_t n,
+    WriteCallback cb, void* ctx) noexcept {
   assertOwner();
   Status status = Status::Ok;
   size_t bytes = 0;
@@ -487,19 +491,30 @@ Status Core::write(
            (config_.transferMode != TransferMode::Send &&
             (nextId_ > kWatermarkLimit || n > kWatermarkLimit - nextId_ + 1)))
     status = Status::Exhausted;
+  uint32_t input = first;
   if (status == Status::Ok)
     for (size_t i = 0; i < n; ++i) {
-      if (!parts[i] || parts[i].receive_ ||
-          parts[i].resources_.get() != resources_.get() || !parts[i].size()) {
+      const auto& lease = parts[input];
+      if (!lease || lease.receive_ ||
+          lease.resources_.get() != resources_.get() || !lease.size()) {
         status = Status::Invalid;
         break;
       }
-      bytes += parts[i].size();
+      bytes += lease.size();
+      input = next ? next[input] : input + 1;
     }
+  // Real leases already enforce this bound. Keep an explicit admission check
+  // so a future input extension cannot silently overwrite Flight references.
+  if (status == Status::Ok && n > parts_.size() - retainedWriteSlots_)
+    status = Status::Exhausted;
   if (status != Status::Ok) {
-    if (parts)
-      for (size_t i = 0; i < n; ++i)
-        parts[i].reset();
+    input = first;
+    if (parts) {
+      for (size_t i = 0; i < n; ++i) {
+        parts[input].reset();
+        input = next ? next[input] : input + 1;
+      }
+    }
     ++counters_.writeErrors;
     if (cb)
       cb(ctx, {status, 0});
@@ -507,6 +522,9 @@ Status Core::write(
   }
   auto& op = operations_[tail_];
   assert(!op.active);
+  op.firstPart = partTail_;
+  partTail_ += n;
+  if (partTail_ >= parts_.size()) partTail_ -= parts_.size();
   op.count = n;
   op.nextUnsubmittedPart = 0;
   op.nextIncompletePart = 0;
@@ -515,9 +533,12 @@ Status Core::write(
   op.context = ctx;
   op.active = true;
   op.cancelled = false;
+  input = first;
   for (size_t i = 0; i < n; ++i) {
-    auto& part = op.parts[i];
-    part.lease = std::move(parts[i]);
+    auto& part = operationPart(op, i);
+    assert(!part.lease);
+    part.lease = std::move(parts[input]);
+    input = next ? next[input] : input + 1;
     // Only global-pool leases consult txSafe when deciding between reuse and
     // quarantine. Private arenas retain the whole resource closure on failure.
     if (resources_->pool)
@@ -610,7 +631,7 @@ void Core::advanceSubmission() noexcept {
   while (unsubmittedOperations_) {
     auto& op = operations_[submissionHead_];
     while (op.nextUnsubmittedPart < op.count) {
-      const auto& part = op.parts[op.nextUnsubmittedPart];
+      const auto& part = operationPart(op, op.nextUnsubmittedPart);
       if (part.postedBytes != part.lease.size()) return;
       ++op.nextUnsubmittedPart;
     }
@@ -714,7 +735,7 @@ void Core::pump() noexcept {
   for (size_t o = 0; o < pending; ++o) {
     auto& op = operations_[(firstPending + o) % operations_.size()];
     for (size_t p = op.nextUnsubmittedPart; p < op.count; ++p) {
-      auto& part = op.parts[p];
+      auto& part = operationPart(op, p);
       while (part.postedBytes < part.lease.size()) {
         if (freeFlights_.empty()) { (void)post(); return; }
         if (nextWrId_ > (UINT64_MAX >> 16)) { fail(Status::Exhausted); return; }
@@ -748,7 +769,7 @@ void Core::pump() noexcept {
           auto* gathered = sendGather_.data() + size_t(index) * config_.sendGatherParts;
           for (size_t q = p; q < op.count &&
                f.gatherCount < config_.sendGatherParts && f.bytes < capacity; ++q) {
-            auto& source = op.parts[q];
+            auto& source = operationPart(op, q);
             assert(source.streamOffset + source.postedBytes == offset + f.bytes);
             const auto bytes = std::min<size_t>(capacity - f.bytes,
                 source.lease.size() - source.postedBytes);
@@ -815,7 +836,7 @@ void Core::applyWatermark(uint64_t value) noexcept {
     for (size_t o = 0; o < count_; ++o) {
       auto& op = operations_[(head_ + o) % operations_.size()];
       for (size_t p = 0; p < op.count; ++p) {
-        auto& part = op.parts[p];
+        auto& part = operationPart(op, p);
         // IDs increase in stream order; later parts cannot be acknowledged
         // by this watermark either.
         if (part.id > value) return;
@@ -1018,7 +1039,7 @@ void Core::pumpBulk() noexcept {
   for (size_t o = 0; o < pending && !creditBlocked; ++o) {
     auto& op = operations_[(firstPending + o) % operations_.size()];
     for (size_t p = op.nextUnsubmittedPart; p < op.count; ++p) {
-      auto& part = op.parts[p];
+      auto& part = operationPart(op, p);
       if (part.postedBytes) continue;
       if (part.id > kWatermarkLimit || bulkSequence_ >= kWatermarkLimit) {
         fail(Status::ProtocolError); return;
@@ -1197,15 +1218,35 @@ void Core::completeBulk(const Completion& c) noexcept {
              (type == 4 && config_.transferMode == TransferMode::Read)) {
     if (bytes || c.bytes != kWireHeader) { fail(Status::ProtocolError); return; }
   } else if (type == 5 && !bytes && c.bytes == kWireHeader) {
-    if (peerStop_ || offset < receiveOffset_) { fail(Status::ProtocolError); return; }
+    if (peerStop_ || offset < receiveOffset_ ||
+        (peerFinPending_ && offset != peerStopOffset_)) {
+      fail(Status::ProtocolError); return;
+    }
     peerStop_ = true;
     peerStopOffset_ = offset;
     if (state_ == State::Ready) {
       state_ = State::Draining;
       resources_->acceptTx.store(false, std::memory_order_release);
     }
+    if (peerFinPending_) {
+      peerFinPending_ = false;
+      peerFin_ = true;
+      resources_->provider->peerQuiesced();
+      finishBulkClose();
+    }
   } else if (type == 1 && !bytes && c.bytes == kWireHeader) {
-    if (peerFin_ || !peerStop_ || offset != peerStopOffset_) { fail(Status::ProtocolError); return; }
+    if (peerFin_ || peerFinPending_ || !stopPosted_ ||
+        offset < receiveOffset_ || (peerStop_ && offset != peerStopOffset_)) {
+      fail(Status::ProtocolError); return;
+    }
+    if (!peerStop_) {
+      // CQ observation may put QUIESCED before an already sent STOP. Retain
+      // one bounded notice; do not tell the provider DMA is safe or finish
+      // closing until that STOP arrives with the same final stream offset.
+      peerFinPending_ = true;
+      peerStopOffset_ = offset;
+      return;
+    }
     peerFin_ = true;
     resources_->provider->peerQuiesced();
     finishBulkClose();
@@ -1628,7 +1669,7 @@ void Core::finish() noexcept {
     // Completion is monotonic, even when CQEs arrive out of order. A later
     // progress call need not revisit the prefix already known to be complete.
     while (op.nextIncompletePart < op.count) {
-      const auto& part = op.parts[op.nextIncompletePart];
+      const auto& part = operationPart(op, op.nextIncompletePart);
       if (!part.completed || !part.successful) return;
       ++op.nextIncompletePart;
     }
@@ -1639,8 +1680,8 @@ void Core::finish() noexcept {
       // Global pool slots have a separate allocation and DMA quarantine
       // contract. Preserve Lease::reset's full release path for them.
       for (size_t i = 0; i < op.count; ++i) {
-        resources_->txSafe[op.parts[i].lease.slot_].store(true, std::memory_order_release);
-        op.parts[i].lease.reset();
+        resources_->txSafe[operationPart(op, i).lease.slot_].store(true, std::memory_order_release);
+        operationPart(op, i).lease.reset();
       }
     } else {
       // These Parts are all successfully complete and use this connection's
@@ -1649,7 +1690,7 @@ void Core::finish() noexcept {
       size_t word = FreeSlotBitmap::npos;
       uint64_t mask = 0;
       for (size_t i = 0; i < op.count; ++i) {
-        auto& lease = op.parts[i].lease;
+        auto& lease = operationPart(op, i).lease;
         const auto slot = lease.slot_;
         const size_t nextWord = slot / 64;
         if (mask && nextWord != word) {
@@ -1708,7 +1749,7 @@ void Core::close(Status reason) noexcept {
     op.cancelled = true;
     size_t prefix = 0;
     for (size_t p = 0; p < op.count; ++p) {
-      auto& part = op.parts[p];
+      auto& part = operationPart(op, p);
       if (!part.completed || !part.successful)
         break;
       prefix += part.lease.size();
@@ -1750,11 +1791,8 @@ bool Core::retire() noexcept {
     return false;
   if (!retireResources(resources_))
     return false;
-  for (auto& op : operations_) {
-    for (auto& p : op.parts)
-      p.lease.reset();
-    op.active = false;
-  }
+  for (auto& part : parts_) part.lease.reset();
+  for (auto& op : operations_) op.active = false;
   count_ = 0;
   retainedWriteSlots_ = 0;
   finLease_.reset();

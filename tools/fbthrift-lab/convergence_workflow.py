@@ -5,6 +5,8 @@ Default prepares files only. Control has two loads, five arms, three interleaved
 repeats; capacity fixes K4 and one pool budget across C16/64/256 for two arms.
 reply-dispatch reuses one verified capacity point to compare CPU-worker and EVB
 methods on the same executables; four byte checks precede twelve controls.
+reply-retest preserves those four saved C64 conditions on a newly gated artifact;
+the old and new executable identities remain separate, without a speedup verdict.
 app/record require an explicit control reference and two selected arms.
 No build/deployment, SDK dependency, automatic profiler sweep or speedup verdict.
 """
@@ -41,7 +43,7 @@ CAPACITY_POINTS = {f'capacity-c{n}': (n, 4) for n in (16, 64, 256)}
 PROFILE_POINTS = {**POINTS, **CAPACITY_POINTS}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn', 'capacity', 'reply-dispatch')
+CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn', 'capacity', 'reply-dispatch', 'reply-retest')
 CONTROL_PHASES = ('control', 'gather', *CANDIDATE_PHASES)
 PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
@@ -238,20 +240,25 @@ def control_plan(base):
     return plan
 
 
-def validated_reference(reference):
+def validated_reference(reference, *, source_hashes=None):
     index = load(reference / 'workflow-index.json')
     if index.get('convergence_phase') not in CONTROL_PHASES or index.get('capture_status') != 'completed':
         raise ValueError('reference must be completed convergence control/gather/candidate')
     entries = [e for e in index['plans'] if e['suite'] == 'diagnostic-control']
     if len(entries) != 1:
         raise ValueError('reference requires exactly one control plan')
-    verify_saved_entry(reference, entries[0], index['functional_gate']['binary_requirements'])
+    _, files = verify_saved_entry(reference, entries[0], index['functional_gate']['binary_requirements'])
+    if source_hashes is not None:
+        source_hashes.update(files)
+        source_hashes['workflow-index.json'] = digest(reference / 'workflow-index.json')
     plan = load(local_path(reference, entries[0]['result_relative']) / 'plan.json')
     if index['convergence_phase'] in ('gather', *CANDIDATE_PHASES):
         functional = [e for e in index['plans'] if e.get('selected') and e['suite'] == 'functional']
         if len(functional) != 1 or functional[0].get('status') != 'completed':
             raise ValueError('reference candidate-specific functional evidence missing')
-        verify_saved_entry(reference, functional[0], index['functional_gate']['binary_requirements'])
+        _, files = verify_saved_entry(reference, functional[0], index['functional_gate']['binary_requirements'])
+        if source_hashes is not None:
+            source_hashes.update(files)
         gate_plan = load(local_path(reference, functional[0]['result_relative']) / 'plan.json')
         if (gate_plan.get('repeats') != 1 or
                 Counter(canonical(case) for _, case in run.matrix(gate_plan)) != Counter(canonical(case) for case in plan['cases'])):
@@ -261,6 +268,9 @@ def validated_reference(reference):
             for role, flag in (('server', 'verify_request'), ('client', 'verify_payload')):
                 if flag_values(contract[role]['start']['argv'], flag) not in (['true'], ['1']):
                     raise ValueError('candidate-specific byte verification missing')
+    if index['convergence_phase'] == 'reply-retest':
+        assert_retest_reference_unchanged(index.get('retest_reference'))
+        assert_gate_unchanged(index['functional_gate'])
     return plan, index
 
 
@@ -481,6 +491,79 @@ def reply_dispatch_plan(reference, point):
     return plan, functional, index['functional_gate']
 
 
+def assert_retest_reference_unchanged(reference):
+    if (not isinstance(reference, dict) or reference.get('phase') not in ('reply-dispatch', 'reply-retest')
+            or reference.get('point') != 'capacity-c64' or not reference.get('source_sha256')
+            or reference.get('binary_requirements') != reference.get('functional_gate', {}).get('binary_requirements')):
+        raise ValueError('reply-retest saved reference identity/evidence missing')
+    assert_gate_unchanged(reference['functional_gate'])
+    root = Path(reference['root'])
+    if any(digest(local_path(root, path)) != sha for path, sha in reference['source_sha256'].items()):
+        raise ValueError('reply-retest reference evidence changed after preparation')
+
+
+def reply_retest_plan(reference, gate_root, point):
+    if point != 'capacity-c64':
+        raise ValueError('reply-retest requires explicit point capacity-c64')
+    files = {}
+    # Original runs must be checked using their original gate, never the new SHA.
+    plan, index = validated_reference(reference, source_hashes=files)
+    if index['convergence_phase'] not in ('reply-dispatch', 'reply-retest'):
+        raise ValueError('reply-retest requires completed reply-dispatch or reply-retest reference')
+    if (len(index['plans']) != 2 or
+            [e.get('suite') for e in index['plans']] != ['functional', 'diagnostic-control'] or
+            any(e.get('selected') is not True for e in index['plans'])):
+        raise ValueError('reply-retest reference requires exactly the selected byte/control plans')
+    if any(e.get('status') != 'completed' or e.get('analysis_status') != 'completed'
+           for e in index['plans'] if e.get('selected')):
+        raise ValueError('reply-retest reference entries must be completed and analyzed')
+    old_gate = index['functional_gate']
+    assert_gate_unchanged(old_gate)
+    expected = [(arm + ('-evb' if method == 'serialize_evb' else ''), method, transport)
+                for method in ('serialize_cpu', 'serialize_evb')
+                for arm, transport in zip(REPLY_DISPATCH_ARMS, ('tcp', 'urma'))]
+    cases = plan.get('cases', [])
+    if (plan.get('repeats') != 3 or plan.get('randomize') or plan.get('matrix') or len(cases) != 4
+            or plan.get('reply_dispatch_contract', {}).get('point') != point
+            or [(c.get('convergence_arm'), c.get('method'), c.get('transport')) for c in cases] != expected
+            or any((c.get('convergence_point'), c.get('payload_bytes'), c.get('connections'),
+                    c.get('inflight'), c.get('transfer_mode')) != (point, 64, 4, 64, 'send') for c in cases)):
+        raise ValueError('reply-retest requires the saved four-condition C64 CPU/EVB contract')
+    for position, case in enumerate(cases):
+        if measurement_signature({'effective_plan': plan, 'parameters': case})['layer'] != 'baseline':
+            raise ValueError('reply-retest reference must be uninstrumented control')
+        if dispatch_contract(plan, case) != dispatch_contract(plan, cases[position % 2]):
+            raise ValueError('reply-retest CPU/EVB workload differs beyond RPC method')
+    gate = functional_gate(gate_root)
+    assert_gate_unchanged(gate)
+    # Preserve executable argv and declared capture paths; a new gate at another
+    # install location cannot authorize launching the old path implicitly.
+    for case in cases:
+        variables = {**plan.get('variables', {}), **case, 'run_id': 'identity-check',
+                     'repeat_index': 0, 'artifact_dir': '/identity-check',
+                     **{k: plan.get(k) for k in ('warmup_ms', 'duration_ms', 'drain_ms')}}
+        for role in ('server', 'client'):
+            endpoint = plan[role]
+            declared = run.expand(endpoint.get('binaries', [endpoint['argv'][0]]), variables)
+            if (endpoint_executable(plan, case, role) not in gate['binary_requirements'][role]
+                    or not set(gate['binary_requirements'][role]).issubset(declared)):
+                raise ValueError('reply-retest new gate does not cover unchanged executable/capture paths: ' + role)
+    snapshot = {'root': str(reference), 'phase': index['convergence_phase'], 'point': point,
+                'binary_requirements': copy.deepcopy(old_gate['binary_requirements']),
+                'functional_gate': copy.deepcopy(old_gate), 'source_sha256': files,
+                'scope': 'Original four byte checks and twelve controls verified with original executable SHA256.'}
+    assert_retest_reference_unchanged(snapshot)
+    plan = copy.deepcopy(plan)
+    plan['purpose'] = 'Retest saved C64 CPU/EVB TCP/URMA conditions on newly gated executables; no cross-version single-cause speedup claim'
+    plan['retest_contract'] = {'point': point, 'reference_control': str(reference),
+        'reference_binary_requirements': copy.deepcopy(old_gate['binary_requirements']),
+        'new_binary_requirements': copy.deepcopy(gate['binary_requirements']),
+        'binary_identity_changed': old_gate['binary_requirements'] != gate['binary_requirements'],
+        'scope': 'Workload/resources/placement retained; executable identity may change. '
+                 'Cross-version differences are trends, not isolated causality or baseline acceptance.'}
+    return plan, byte_verification_plan(plan), gate, snapshot
+
+
 def gather_plan(reference, arms):
     if arms is None or len(arms) != 1 or arms[0] not in ('timer', 'fixed', 'shared', 'busy'):
         raise ValueError('gather requires one explicit existing URMA policy arm')
@@ -573,8 +656,13 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
     if record_frequency is not None and (phase != 'perf-record' or
             type(record_frequency) is not int or not 1 <= record_frequency <= 999):
         raise ValueError('record_frequency requires perf-record and an integer in1..999')
-    functional = None
-    if phase == 'reply-dispatch':
+    functional, retest_reference = None, None
+    if phase == 'reply-retest':
+        if reference is None or gate_root is None or source is not None or arms:
+            raise ValueError('reply-retest requires reference-control, gate-workflow and explicit C64 point; no source/arms')
+        reference = Path(reference).resolve()
+        plan, functional, gate, retest_reference = reply_retest_plan(reference, gate_root, point)
+    elif phase == 'reply-dispatch':
         if reference is None or source is not None or gate_root is not None or arms:
             raise ValueError('reply-dispatch requires only reference-control and explicit capacity point; no source/gate/arms')
         reference = Path(reference).resolve()
@@ -644,7 +732,8 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
                     'io-turn': 'explicit TCP/selected SG8 spin with8/1 polls per owner turn',
                     'selected-turn': 'explicit TCP/selected SG8 spin with1 progress call per owner turn',
                     'capacity': 'explicit TCP/selected SG8 fixed C256 resource budget at C16/64/256 K4',
-                    'reply-dispatch': 'explicit saved TCP/URMA serialize_cpu/serialize_evb at one capacity point'}.get(phase, 'explicit gather1/8')) +
+                    'reply-dispatch': 'explicit saved TCP/URMA serialize_cpu/serialize_evb at one capacity point',
+                    'reply-retest': 'newly gated executable, unchanged saved C64 TCP/URMA CPU/EVB conditions'}.get(phase, 'explicit gather1/8')) +
                 ' byte verification on every selected point'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',
@@ -655,10 +744,17 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
             (len(run.matrix(functional)) * (functional['warmup_ms'] + functional['duration_ms']) / 1000 if functional else 0),
         ordering='repeat outer loop; selected arms interleaved inside each point in every repeat',
         scope='Same executable hashes, source placement/thread budgets; busy actual CPU consumption is measured, not assumed equal. SDK-independent. Not final all-load acceptance.')
+    if retest_reference is not None:
+        index['retest_reference'] = retest_reference
+        index['scope'] = ('New functional gate SHA256 applies to every new pair; original reference remains verified '
+                          'under its old SHA256. Unchanged workload/resources/placement; cross-version changes '
+                          'are not single-cause speedup proof or final all-load acceptance.')
     persist(output / 'workflow-index.json', index)
     emit('convergence_prepared', phase=phase, output=str(output), runs=sum(e['process_pair_runs'] for e in entries),
          workload_seconds_lower_bound=index['workload_seconds_lower_bound'],
-         binary_requirements=gate['binary_requirements'], performance_acceptance=index['performance_acceptance'])
+         binary_requirements=gate['binary_requirements'], performance_acceptance=index['performance_acceptance'],
+         **({'reference_binary_requirements': retest_reference['binary_requirements'],
+             'comparison_scope': index['scope']} if retest_reference is not None else {}))
     return plan, index
 
 
@@ -752,6 +848,8 @@ def execute(output, plan, index, wall_budget=7200, max_bytes=65536, command_runn
     if active_runners(HERE):
         raise ValueError('owned runner active; wait before convergence')
     assert_gate_unchanged(index['functional_gate'])
+    if index.get('convergence_phase') == 'reply-retest':
+        assert_retest_reference_unchanged(index.get('retest_reference'))
     if not isinstance(index.get('plans'), list) or not index['plans']:
         raise ValueError('convergence requires a nonempty plan list')
     deadline = time.monotonic() + wall_budget

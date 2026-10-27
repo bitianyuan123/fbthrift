@@ -1,0 +1,10 @@
+{
+  "commit": "86958db08d0df4a251a257a391309b07acd9ee14",
+  "files": {
+    "Core.h": "5e06ef5b62906757bb2baf54413be99e21d3fd727b482ca39dc2943ed633f3a1",
+    "Core.cpp": "680e1c77c4297549de021892047c6b2f3d4409bf37e3e44b593a8d45707e1612",
+    "UrmaAsyncTransport.h": "814cfd4570707d129b0e6f195b2b859859862222c14ed7e372299c6453a2e4b6",
+    "UrmaAsyncTransport.cpp": "bac3fa1e31456849968230c38eab46a236492c52916bf2938b167ce0d2268d64"
+  },
+  "close_failure": "same new mixed test on old HEAD; origin log adds only fail-location fprintf; minimal reproduction compiled independently by v_evidence"
+}

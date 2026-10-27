@@ -89,6 +89,7 @@ DOCS = [
     "56-20261026-v-current-profile-and-timer-cost.md",
     "57-20261027-w-timer-results-and-baseline-gaps.md",
     "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
+    "59-20261027-y-dispatch-and-transport-cost.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"

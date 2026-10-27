@@ -319,7 +319,7 @@ class Core {
     size_t bytes{0};
   };
   struct Operation {
-    std::vector<Part> parts;
+    size_t firstPart{0};
     size_t count{0};
     size_t nextUnsubmittedPart{0};
     size_t nextIncompletePart{0};
@@ -328,6 +328,16 @@ class Core {
     void* context{nullptr};
     bool active{false}, cancelled{false};
   };
+  // The adapter keeps bounded, reentrant staging chains. This private entry
+  // preserves the public contiguous-input contract without a second matrix.
+  friend class UrmaAsyncTransport;
+  Status writeInput(Lease*, const uint32_t* next, uint32_t first, size_t,
+                    WriteCallback, void*) noexcept;
+  Part& operationPart(const Operation& op, size_t i) noexcept {
+    size_t index = op.firstPart + i;
+    if (index >= parts_.size()) index -= parts_.size();
+    return parts_[index];
+  }
   void assertOwner() const noexcept;
   void beginProgressBatch() noexcept;
   void endProgressBatch() noexcept;
@@ -360,6 +370,11 @@ class Core {
   Config config_;
   std::shared_ptr<Resources> resources_;
   std::vector<Operation> operations_;
+  // Every accepted nonempty Part owns a distinct local TX slot, including in
+  // process-pool mode. Operations retire FIFO and keep all leases until then.
+  // A fixed ring therefore cannot fragment; Flight/SG pointers never move.
+  std::vector<Part> parts_;
+  size_t partTail_{0};
   // Owner-thread scratch. Only pump's used prefix is initialized; an idle
   // progress call must not clear a maximum-sized batch of WRs.
   std::array<WorkRequest, kPostBatch> submissionScratch_;
@@ -398,7 +413,9 @@ class Core {
   uint64_t readAckWatermark_{0}, advertisedWatermark_{0};
   uint32_t peerRxSlots_{0};
   bool peerFin_{false}, localFinCompleted_{false};
-  bool stopPosted_{false}, peerStop_{false};
+  bool stopPosted_{false}, peerStop_{false}, peerFinPending_{false};
+  // Before peerStop_, this may hold an early QUIESCED offset. It authorizes
+  // neither resource retirement nor completion until the matching STOP.
   uint64_t peerStopOffset_{0};
   std::thread::id owner_;
   State state_{State::Prepared};

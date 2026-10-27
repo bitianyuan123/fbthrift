@@ -1,16 +1,195 @@
 # 性能采集、打印与下一步操作
 
-当前执行[X：保持制品，定点归因](#x-causal-attribution)。[1009分析58](58-20261027-x-capacity-bottlenecks-and-acceptance.md)
-确认57对及有限打印完整；C64/256 client CPU/RPC仍高50.17%/60.68%，另有约250MiB的描述符预分配放大。
-旧record已成功读出样本，但部分栈和匹配应用ELF缺失，不再把反复重解作为主线。
+当前执行[Y：EVB剩余差距和描述符池验证](#y-evb-and-descriptors)。[1055分析59](59-20261027-y-dispatch-and-transport-cost.md)
+确认20对和有限打印完整；EVB下URMA吞吐比TCP低24.44%、client CPU/RPC高21.76%，三次配对稳定。
+C256新record四端29841样本已成功；仅定点补一个调用关系，不重录、不重复全景。
 首版性能基线尚未验收，标准见[49章](49-performance-baseline-acceptance.md#operational-acceptance)。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本；更新前确认任务结束且资源空闲。推送不自动部署。
 [构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、
 [计量边界](20-performance-diagnostics-reference.md)按需查阅。
 
+<a id="y-evb-and-descriptors"></a>
+## Y. 当前下一步：先保留旧制品解释，再验证总描述符池
+
+执行顺序：Y.0更新工具并只读打印一端caller → Y.1保持a8cb二进制采EVB的2app＋2record →
+Y.2环境空闲时重建描述符池候选，31标准功能＋4字节校验＋12control＝47对。
+两阶段各自保存制品身份：Y.1旧制品不含内存优化，Y.2新制品不能沿用旧功能门禁。
+实际内存、CPU、吞吐和尾部各自报告，不从描述符减少推导CPU必然改善。
+
+### Y.0 只读补一端现有record，更新工具不构建
+
+1055已保存旧应用ELF，不再复制一次。以下在server1执行；确认其他人的测试也已停止，
+本脚本只能识别本工程runner和SDK锁。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_Y_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+if __import__('next_step').active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('采集仍在执行；结束且环境空闲后更新')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_Y_IDLE
+  git pull --ff-only
+  timeout 120s scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  LAB_Y_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-y-descriptors-XXXXXXXX)
+  printf '%s\n' "$LAB_Y_ROOT" > .fbthrift-lab-results/latest-urma-y-root.txt
+  printf 'URMA_Y_ROOT=%s\n' "$LAB_Y_ROOT"
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_Y_OLD=/home/bty/fbthrift_diag/urma-x-causal-6BJDK7ra
+  python3 -B tools/fbthrift-lab/profile_focus.py "$LAB_Y_OLD/record-c256" \
+    --run-id 0001-fa88f14d3b --role client --timeout-seconds 45 \
+    --buildid-cache "$LAB_Y_OLD/elf/debug" \
+    --symbol-contains urmalab --symbol-contains SharedPollTimer \
+    --symbol-contains clock_gettime --symbol-contains timerfd \
+    --symbol-contains malloc --top-addresses 8 --top-callers 12 --max-bytes 32768
+)
+```
+
+只解码该URMA client原件，45秒共用预算、最多32KiB；初始读取和收尾可略超预算。
+返回2先看坏栈分类和身份，保留partial；它不表示1055采集失败，也不要求重录。
+专用缓存保存了应用ELF，未证明包含vDSO；未知地址可能仍保留，不反复执行直到强行complete。
+Y.0与Y.1独立，准备和路径保存成功后，即使focus为partial也可继续Y.1。
+
+### Y.1 旧制品C64 EVB：2app＋2record
+
+先app，不构建。参考为1055完成的`reply-c64`，每对按旧SHA核验已安装文件。
+如果已经部署新制品，身份校验会停止；不要跳过它或把新结果加入旧对照。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_Y_ROOT=$(cat .fbthrift-lab-results/latest-urma-y-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase app --reference-control /home/bty/fbthrift_diag/urma-x-causal-6BJDK7ra/reply-c64 \
+    --point capacity-c64 --arm tcp-evb --arm gather8-spin8us-turn1-evb \
+    --output "$LAB_Y_ROOT/app-evb" --execute
+)
+```
+
+采集完成后只读补应用/线程/CPU。若仅分页返回2，续印缺页，不重跑app。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  LAB_Y_ROOT=$(cat .fbthrift-lab-results/latest-urma-y-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_supplement.py "$LAB_Y_ROOT" \
+    --app-directory "$LAB_Y_ROOT/app-evb" \
+    --section app --section app-threads --section app-cpu --thread-limit 4
+)
+```
+
+确认app `capture_status=completed`且环境空闲后，单独执行record。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_Y_ROOT=$(cat .fbthrift-lab-results/latest-urma-y-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase perf-record --reference-control /home/bty/fbthrift_diag/urma-x-causal-6BJDK7ra/reply-c64 \
+    --point capacity-c64 --arm tcp-evb --arm gather8-spin8us-turn1-evb \
+    --record-frequency 499 --output "$LAB_Y_ROOT/record-evb" --execute
+)
+```
+
+两对app、两对record各名义34秒预热＋业务；每对record请求10秒采样，每端解码预算60秒。
+每phase runner/分析预算7200秒、15秒进度、超时清理另30秒；不是预计要运行两小时。
+打印每类最多两页，应用补印每节2×32KiB，record默认紧凑Top与全self汇总；不追加BPF。
+需要回答：EVB后回复交接是否消失、写入队/flush与完成等待是否成为主要项，
+以及URMA client的timer/poll/时钟/分配成本是否仍明显。CPU方法C256的热点不能替代这些结果。
+
+### Y.2 新制品：总Part/lease池的功能、内存与CPU复验
+
+只在Y.1采集完成、资源空闲后执行。Core对象布局改变，独立SDK升为0.3.0/ABI3，C++消费者须重建。
+旧record和ELF原件保留；增量构建复用Folly/URMA依赖，
+不在线重下载依赖。构建RPC库、Core/adapter、生成代码与benchmark，并双端部署。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  python3 -B - <<'PY_Y_BUILD_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+if __import__('next_step').active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('采集仍在执行；结束后再构建部署')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后再构建部署')
+PY_Y_BUILD_IDLE
+  LAB_Y_ROOT=$(cat .fbthrift-lab-results/latest-urma-y-root.txt)
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_Y_ROOT/functional" >"$LAB_Y_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_Y_ROOT/functional"
+  else
+    tail -n 80 "$LAB_Y_ROOT/build-functional.log"
+    exit 2
+  fi
+)
+```
+
+31标准功能完成后执行同资源CPU/EVB四条件。`reply-retest`读取旧参考时按旧SHA校验原件，
+新运行按新31门禁SHA启动；不把旧功能证据借给新二进制。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_Y_ROOT=$(cat .fbthrift-lab-results/latest-urma-y-root.txt)
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase reply-retest \
+    --reference-control /home/bty/fbthrift_diag/urma-x-causal-6BJDK7ra/reply-c64 \
+    --gate-workflow "$LAB_Y_ROOT/functional" --point capacity-c64 \
+    --output "$LAB_Y_ROOT/reply-retest" --execute
+)
+```
+
+前置4对字节正确性验证成功后12control，名义206.8秒，phase预算7200秒；31标准功能和构建不在此预算。
+复用旧参数：C64/K4、TX/RX1040、maxParts1040/maxWrites512、相同绑核和轮询策略，
+只改变制品；记录TCP自身变化，不能将跨版小差额全部归为内存优化。
+业务最多2×64KiB、CPU/内存最多2×32KiB。检查两端RSS、实际HugeTLB另账、错误、pool miss、copy、
+吞吐/CPU/尾部。总描述符改变应显著减少普通堆预留，不改变56MiB/端的注册arena预算。
+没有热路扩容/临时注册才符合设计；RSS下降不能代替寿命和性能检查。
+
+### Y.3 分页、失败和停止条件
+
+打印返回2不自动表示负载失败：先读`capture_status/reporting_status`及游标。
+仅缺页时，复用[X.4](#x-causal-attribution)中的只读命令，**同时把根目录读取改为
+`LAB_Y_ROOT=$(cat .fbthrift-lab-results/latest-urma-y-root.txt)`，所有`LAB_X_ROOT`替换成`LAB_Y_ROOT`**，
+包括supplement的首个根目录参数；子目录改为`app-evb`、`record-evb`或`reply-retest`。
+使用本次真实的`next_condition/next_offset/next_cpu_offset`。已有output目录不整段重跑，不删除失败原件。
+若`possibly_active`或功能失败，先停止后续步骤并回传错误摘要。
+
+回传Y.0单条focus、Y.1摘要及有限页面、Y.2标准功能摘要与CPU/EVB页面即可。
+已知描述符开销完成目标复验后单独关闭；CPU/EVB差距仍大时按新EVB阶段选择poll/timer或队列边界实验，
+不自动重跑全矩阵，不将只减少内存称为性能基线已达成。
+
 <a id="x-causal-attribution"></a>
-## X. 当前下一步：同制品C256诊断和C64回复执行位置对照
+## X. 历史步骤：1055已完成20对；当前执行Y
 
 本轮保持已安装的a8cb制品。更新Python工具，不重建、不部署新benchmark、不重复31功能或55对容量。
 先保留匹配ELF，避免后续覆盖导致历史应用符号无法恢复；然后C256做2app＋2record，

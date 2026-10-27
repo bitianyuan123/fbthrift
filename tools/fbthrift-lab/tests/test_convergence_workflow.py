@@ -5,6 +5,7 @@ import io
 import json
 import re
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -495,6 +496,198 @@ class ConvergenceTests(unittest.TestCase):
         self.assertEqual(index['plans'][1]['status'], 'blocked')
         self.assertNotEqual(index['capture_status'], 'completed')
         self.assertTrue(any(c.kwargs.get('section') == 'cpu' for c in cpu_print.call_args_list))
+
+    def new_gate(self, name='new-functional', chars=('c', 'd'), move_paths=False):
+        destination = self.root / name
+        shutil.copytree(self.gate, destination)
+        old = copy.deepcopy(self.hashes)
+        hashes = {role: {(path.replace('/test/bin/', '/new/bin/') if move_paths else path): char * 64
+                         for path in self.hashes[role]}
+                  for role, char in zip(('server', 'client'), chars)}
+        for path in destination.rglob('*.json'):
+            text = path.read_text()
+            for role in ('server', 'client'):
+                for binary, value in old[role].items():
+                    text = text.replace(value, next(iter(hashes[role].values())))
+                    if move_paths:
+                        text = text.replace(binary, binary.replace('/test/bin/', '/new/bin/'))
+            if move_paths:
+                text = text.replace('"/test/bin"', '"/new/bin"')
+            path.write_text(text)
+        return destination, hashes
+
+    def test_reply_retest_preserves_four_contracts_with_separate_old_and_new_identities(self):
+        reference, old_plan, old_index = self.complete_reply_dispatch()
+        new_gate, new_hashes = self.new_gate()
+        before = {str(p): p.read_bytes() for p in reference.rglob('*') if p.is_file()}
+        output = self.root / 'retest'
+        with mock.patch.object(workflow, 'execute') as start, contextlib.redirect_stdout(io.StringIO()) as stdout:
+            code = workflow.main(['--phase', 'reply-retest', '--reference-control', str(reference),
+                '--gate-workflow', str(new_gate), '--point', 'capacity-c64', '--output', str(output)])
+        self.assertEqual(code, 0)
+        start.assert_not_called()
+        index, plan = workflow.load(output / 'workflow-index.json'), workflow.load(output / 'plan.json')
+        self.assertEqual([e['process_pair_runs'] for e in index['plans']], [4, 12])
+        self.assertAlmostEqual(index['workload_seconds_lower_bound'], 206.8)
+        self.assertEqual(index['capture_status'], 'not_executed')
+        self.assertTrue(index['performance_acceptance'].startswith('pending'))
+        self.assertEqual(index['functional_gate']['runs'], 31)
+        self.assertEqual(index['functional_gate']['binary_requirements'], new_hashes)
+        self.assertEqual(index['retest_reference']['binary_requirements'], self.hashes)
+        self.assertEqual(index['retest_reference']['functional_gate'], old_index['functional_gate'])
+        self.assertEqual(plan['binary_requirements'], new_hashes)
+        self.assertTrue(plan['retest_contract']['binary_identity_changed'])
+        self.assertEqual(plan['cases'], old_plan['cases'])
+        functional = workflow.load(output / 'reply-retest-functional.json')
+        self.assertEqual(functional['binary_requirements'], new_hashes)
+        for case in plan['cases']:
+            self.assertEqual(workflow.workload_contract(plan, case), workflow.workload_contract(old_plan, case))
+            self.assertEqual(workflow.measurement_signature({'effective_plan': plan, 'parameters': case}),
+                             workflow.measurement_signature({'effective_plan': old_plan, 'parameters': case}))
+            self.assertIn('--verify_request=true', argv_for(functional, 'server', case))
+            self.assertIn('--verify_payload=true', argv_for(functional, 'client', case))
+        for repeat in range(3):
+            self.assertEqual([c['convergence_arm'] for r, c in run.matrix(plan) if r == repeat],
+                             ['tcp', 'gather8-spin8us-turn1', 'tcp-evb', 'gather8-spin8us-turn1-evb'])
+        prepared = json.loads(stdout.getvalue().splitlines()[-1])
+        self.assertEqual(prepared['reference_binary_requirements'], self.hashes)
+        self.assertEqual(prepared['binary_requirements'], new_hashes)
+        self.assertIn('not single-cause', prepared['comparison_scope'])
+        self.assertEqual(before, {str(p): p.read_bytes() for p in reference.rglob('*') if p.is_file()})
+
+    def test_reply_retest_accepts_only_explicit_c64_reference_and_new_standard_gate(self):
+        reference, _, _ = self.complete_reply_dispatch()
+        new_gate, _ = self.new_gate()
+        for kwargs in ({'source': self.source}, {'arms': ['tcp']}, {'gate_root': None},
+                       {'reference': None}, {'point': None}, {'point': 'capacity-c256'}):
+            options = dict(source=None, output=self.root/'invalid', phase='reply-retest',
+                           reference=reference, gate_root=new_gate, point='capacity-c64')
+            options.update(kwargs)
+            with self.subTest(options=kwargs), self.assertRaises(ValueError):
+                workflow.prepare(**options)
+            self.assertFalse((self.root/'invalid').exists())
+        with self.assertRaisesRegex(ValueError, 'completed reply-dispatch or reply-retest'):
+            workflow.reply_retest_plan(self.root/'capacity-reference', new_gate, 'capacity-c64')
+        moved_gate, _ = self.new_gate('moved-functional', move_paths=True)
+        with self.assertRaisesRegex(ValueError, 'unchanged executable/capture paths'):
+            workflow.reply_retest_plan(reference, moved_gate, 'capacity-c64')
+        victim = next((new_gate/'results/v2-functional').glob('*/run.json'))
+        victim.unlink()
+        with self.assertRaisesRegex(ValueError, 'population mismatch'):
+            workflow.reply_retest_plan(reference, new_gate, 'capacity-c64')
+
+    def test_reply_retest_rejects_failed_reference_and_old_identity_replaced_with_new_sha(self):
+        reference, _, index = self.complete_reply_dispatch()
+        new_gate, new_hashes = self.new_gate()
+        path = reference/'workflow-index.json'
+        for status_field, value in (('capture_status', 'running'), ('analysis_status', 'failed'), ('selected', False)):
+            changed = copy.deepcopy(index)
+            if status_field == 'capture_status': changed[status_field] = value
+            else: changed['plans'][1][status_field] = value
+            path.write_text(json.dumps(changed))
+            with self.assertRaises(ValueError):
+                workflow.reply_retest_plan(reference, new_gate, 'capacity-c64')
+        path.write_text(json.dumps(index))
+        saved = reference/'results/convergence-diagnostic-control/plan.json'
+        before = saved.read_text()
+        changed = json.loads(before)
+        changed['reply_dispatch_contract']['point'] = 'capacity-c256'
+        saved.write_text(json.dumps(changed))
+        with self.assertRaisesRegex(ValueError, 'four-condition C64'):
+            workflow.reply_retest_plan(reference, new_gate, 'capacity-c64')
+        saved.write_text(before)
+        host = next((reference/'results/convergence-diagnostic-control').glob('*/server-host.json'))
+        host.write_text(host.read_text().replace('a'*64, next(iter(new_hashes['server'].values()))))
+        with self.assertRaisesRegex(ValueError, 'executable differs'):
+            workflow.reply_retest_plan(reference, new_gate, 'capacity-c64')
+
+    def test_reply_retest_uses_saved_plan_not_edited_top_level_and_rejects_missing_byte_original(self):
+        reference, original, _ = self.complete_reply_dispatch()
+        new_gate, _ = self.new_gate()
+        edited = workflow.load(reference/'plan.json')
+        edited['server']['cpu_set'] = '99'
+        (reference/'plan.json').write_text(json.dumps(edited))
+        plan, _, _, _ = workflow.reply_retest_plan(reference, new_gate, 'capacity-c64')
+        self.assertEqual(plan['server']['cpu_set'], original['server']['cpu_set'])
+        raw = next((reference/'results/convergence-reply-dispatch-functional').glob('*/run.json'))
+        raw.unlink()
+        with self.assertRaisesRegex(ValueError, 'population mismatch'):
+            workflow.reply_retest_plan(reference, new_gate, 'capacity-c64')
+
+    def test_reply_retest_rechecks_old_reference_old_gate_and_new_gate_before_execution(self):
+        reference, _, _ = self.complete_reply_dispatch()
+        new_gate, _ = self.new_gate()
+        output = self.root/'retest'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, output, 'reply-retest', new_gate,
+                                          reference=reference, point='capacity-c64')
+        victims = [next((reference/'results/convergence-diagnostic-control').glob('*/run.json')),
+                   next((self.gate/'results/v3-functional').glob('*/run.json')),
+                   next((new_gate/'results/v3-functional').glob('*/run.json'))]
+        for victim in victims:
+            before = victim.read_bytes()
+            victim.write_bytes(before + b' ')
+            command = mock.Mock(return_value=0)
+            with self.subTest(victim=str(victim)), mock.patch.object(workflow, 'active_runners', return_value=[]), \
+                    self.assertRaisesRegex(ValueError, 'evidence changed'):
+                workflow.execute(output, plan, index, command_runner=command)
+            command.assert_not_called()
+            victim.write_bytes(before)
+
+    def test_reply_retest_runs_new_identity_then_supports_profiles_and_next_retest(self):
+        reference, _, _ = self.complete_reply_dispatch()
+        new_gate, new_hashes = self.new_gate()
+        output = self.root/'retest'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, output, 'reply-retest', new_gate,
+                                          reference=reference, point='capacity-c64')
+        old_hashes = copy.deepcopy(self.hashes)
+        self.hashes = new_hashes
+        calls = []
+        def command(argv, timeout, log):
+            calls.append(argv)
+            if any(arg.endswith('/run.py') for arg in argv):
+                entry = next(e for e in index['plans'] if str(output/e['plan_relative']) in argv)
+                self.save_runs(output, entry, workflow.load(output/entry['plan_relative']))
+            return 0
+        with mock.patch.object(workflow, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+            code = workflow.execute(output, plan, index, command_runner=command)
+        self.assertEqual(code, 0)
+        self.assertEqual(len(calls), 4)
+        for phase in ('app', 'perf-record'):
+            profile, gate = workflow.profile_plan(output, phase, 'capacity-c64', ['tcp-evb', 'gather8-spin8us-turn1-evb'])
+            self.assertEqual(len(run.matrix(profile)), 2)
+            self.assertEqual(gate['binary_requirements'], new_hashes)
+        self.hashes = old_hashes  # new_gate copies the original standard fixture.
+        next_gate, next_hashes = self.new_gate('next-functional', chars=('e', 'f'))
+        with contextlib.redirect_stdout(io.StringIO()):
+            next_plan, next_index = workflow.prepare(None, self.root/'next-retest', 'reply-retest', next_gate,
+                                                    reference=output, point='capacity-c64')
+        self.assertEqual(next_plan['binary_requirements'], next_hashes)
+        self.assertEqual(next_index['retest_reference']['binary_requirements'], new_hashes)
+
+    def test_reply_retest_old_binary_or_failed_byte_gate_blocks_controls(self):
+        reference, _, _ = self.complete_reply_dispatch()
+        new_gate, _ = self.new_gate()
+        for stale_binary in (False, True):
+            output = self.root / ('retest-stale' if stale_binary else 'retest-fail')
+            with contextlib.redirect_stdout(io.StringIO()):
+                plan, index = workflow.prepare(None, output, 'reply-retest', new_gate,
+                                              reference=reference, point='capacity-c64')
+            calls = []
+            def command(argv, timeout, log):
+                calls.append(argv)
+                if stale_binary:
+                    if any(arg.endswith('/run.py') for arg in argv):
+                        self.save_runs(output, index['plans'][0], workflow.load(output/index['plans'][0]['plan_relative']))
+                    return 0
+                return 2
+            with mock.patch.object(workflow, 'active_runners', return_value=[]), contextlib.redirect_stdout(io.StringIO()):
+                result = workflow.execute(output, plan, index, command_runner=command)
+            self.assertEqual(result, 2)
+            self.assertEqual(len(calls), 2 if stale_binary else 1)
+            self.assertEqual(index['plans'][1]['status'], 'blocked')
+            self.assertNotEqual(index['capture_status'], 'completed')
 
     def test_thirty_interleaved_controls_keep_threads_placement_and_single_variable_chain(self):
         before = copy.deepcopy(self.base)

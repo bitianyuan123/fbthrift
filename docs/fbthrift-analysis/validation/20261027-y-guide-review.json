@@ -1,0 +1,202 @@
+{
+  "schema_version": 1,
+  "review": "20261027 Y guide and standalone SDK package read-only review",
+  "reviewer": "p_measurement",
+  "status": "passed",
+  "source_sha256": {
+    "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md": "81e6dbe75fd57985ef517b9c12c94a8da93bc89e051825c1090a2a416acdd455",
+    "tools/fbthrift-lab/convergence_workflow.py": "faaafe3b826d01d7227a30c0febdc14e395b6e12e479540ba3cbbac28db591fc",
+    "tools/fbthrift-lab/tests/test_convergence_workflow.py": "33f0a8f212d04b5b2fe52d8581f10385f0bde7458ba444f6fc6ec5d29de79763",
+    "tools/fbthrift-lab/convergence_supplement.py": "4e1c6568851c6fa6c5d3d3e8fcd8f7c833cbfeb818df03960ea62d6f997c42ab",
+    "tools/fbthrift-lab/profile_focus.py": "c93b9fcbbda2ef81fe69e638fc4a4b9a8fe11fb74bbf298926939bdd5b5d3230",
+    "tools/urma-package/package.py": "44b2d2b3eab1c4f87051cf1895f7c30afba7cea924304e6de7a5ce6f7afc0dd8",
+    "tools/urma-package/README.md": "80a8cb86af11211cb1216339289b0d6f7ff3e72fef21dcf57aaf1b0d74977690",
+    "thrift/transport/urmalab/CMakeLists.txt": "5b9b749706dc8baedce67690275a67ae5fb67242da22d267e0e9f85a73e42547",
+    "thrift/transport/urmalab/SDK.md": "f92fd1d33f4a3675b8a8e2ca3c3ff99e24d5fd7211eb818cf0283a4c83da8281",
+    "thrift/transport/urmalab/examples/consumer/CMakeLists.txt": "47de41f2d03dd40520f88a462796206764db8c8da8aed37311527829978a018c",
+    "thrift/transport/urmalab/examples/stream_consumer/CMakeLists.txt": "e7bb9dd2709a4c22bda136bc2fbfb649fd828d5b0a691ce241bc499479999019",
+    "tmp_log/20261027/1055-003": "736f64e0ac2d0f9a04d9c3181d6d7490e0ce97ba075d493e81906950551390c7"
+  },
+  "scope": {
+    "modified": [
+      "docs/fbthrift-analysis/validation/20261027-y-guide-review.json"
+    ],
+    "target_execution": false,
+    "sdk_build_executed": false,
+    "new_test_capture": false,
+    "guide_or_tool_edits": false,
+    "method": "Read source and1055 terminal; bash -n each fenced Y Bash block; ast.parse each quoted Python heredoc and package.py. No script body executed."
+  },
+  "syntax": {
+    "bash_blocks": [
+      {
+        "block": 1,
+        "first_code_line": 26,
+        "bash_n_returncode": 0,
+        "stderr": "",
+        "python_heredocs": [
+          {
+            "delimiter": "PY_Y_IDLE",
+            "ast_parse": "passed"
+          }
+        ]
+      },
+      {
+        "block": 2,
+        "first_code_line": 69,
+        "bash_n_returncode": 0,
+        "stderr": "",
+        "python_heredocs": []
+      },
+      {
+        "block": 3,
+        "first_code_line": 84,
+        "bash_n_returncode": 0,
+        "stderr": "",
+        "python_heredocs": []
+      },
+      {
+        "block": 4,
+        "first_code_line": 97,
+        "bash_n_returncode": 0,
+        "stderr": "",
+        "python_heredocs": []
+      },
+      {
+        "block": 5,
+        "first_code_line": 122,
+        "bash_n_returncode": 0,
+        "stderr": "",
+        "python_heredocs": [
+          {
+            "delimiter": "PY_Y_BUILD_IDLE",
+            "ast_parse": "passed"
+          }
+        ]
+      },
+      {
+        "block": 6,
+        "first_code_line": 158,
+        "bash_n_returncode": 0,
+        "stderr": "",
+        "python_heredocs": []
+      }
+    ],
+    "bash_passed": 6,
+    "python_heredocs_passed": 2,
+    "package_python_ast": "passed",
+    "y3_transformed_x4_commands": {
+      "bash_n_returncode": 0,
+      "stderr": "",
+      "old_root_references_remaining": false,
+      "scope": "Apply all explicit Y.3 root and child substitutions to X.4; keep literal N as a documented cursor placeholder. Syntax only; not executed."
+    }
+  },
+  "guide_contract": {
+    "old_reference": {
+      "path": "/home/bty/fbthrift_diag/urma-x-causal-6BJDK7ra/reply-c64",
+      "phase": "reply-dispatch",
+      "prepared_source_line": 416,
+      "completed_source_line": 592,
+      "capture_status": "completed",
+      "reporting_status": "complete",
+      "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
+      "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2"
+    },
+    "focus": {
+      "source": "/home/bty/fbthrift_diag/urma-x-causal-6BJDK7ra/record-c256",
+      "run_id": "0001-fa88f14d3b",
+      "role": "client",
+      "timeout_seconds": 45,
+      "max_bytes": 32768,
+      "scope": "Only saved C256 CPU-method record; partial status does not invalidate original capture. Budget shared by probe/stream/ELF; bounded initialization/read/cleanup can overrun."
+    },
+    "old_artifact_profiles": {
+      "point": "capacity-c64",
+      "arms": [
+        "tcp-evb",
+        "gather8-spin8us-turn1-evb"
+      ],
+      "method": "serialize_evb",
+      "app_pairs": 2,
+      "record_pairs": 2,
+      "nominal_warmup_and_measure_seconds_per_phase": 34,
+      "perf_requested_duration_seconds_per_pair": 10,
+      "perf_requested_frequency_hz": 499,
+      "decode_budget_seconds_per_endpoint": 60,
+      "source_unchanged_before_profiles": true
+    },
+    "new_artifact_retest": {
+      "new_gate_directory": "$LAB_Y_ROOT/functional",
+      "required_standard_functional_pairs": 31,
+      "phase": "reply-retest",
+      "explicit_point": "capacity-c64",
+      "source_and_arm_overrides": false,
+      "byte_pairs": 4,
+      "control_pairs": 12,
+      "new_artifact_total_pairs": 47,
+      "nominal_retest_warmup_and_measure_seconds": 206.8,
+      "control_nominal_seconds": 204.0,
+      "byte_nominal_seconds": 2.8,
+      "resource_parameters": {
+        "connections": 4,
+        "inflight": 64,
+        "payload_bytes": 64,
+        "slot_bytes": 8192,
+        "tx_slots": 1040,
+        "rx_slots": 1040,
+        "max_parts": 1040,
+        "max_writes": 512
+      },
+      "scope": "Old reference originals remain checked under old gate SHA; new31 gate replaces only runtime identity. Original executable/capture paths, placement, workload and resources retained. New byte failure blocks all12controls. Cross-version changes are trends, not isolated memory optimization proof."
+    },
+    "phase_wall_budget_seconds": 7200,
+    "progress_interval_seconds": 15,
+    "timeout_cleanup_extra_seconds": 30,
+    "printing_outside_phase_wall_budget": true,
+    "pagination": "Separate subshells prevent app reporting return2 from silently starting record/build. Only capture completed permits next workload. Continue actual condition/section/profile/CPU cursors read-only; never rerun existing output directory."
+  },
+  "findings": [
+    {
+      "id": "Y-PAGING-ROOT",
+      "severity": "operational",
+      "description": "Initial Y.3 referenced X.4 and instructed replacing only child directories; X.4 still reads latest-urma-x-root.txt, producing wrong roots for app-evb/record-evb/reply-retest.",
+      "reported_to_root": true,
+      "status": "resolved_by_root",
+      "resolution_required": "Y.3 must explicitly read latest-urma-y-root.txt and use LAB_Y_ROOT for every path, including supplement positional root."
+    }
+  ],
+  "sdk_readonly_review": {
+    "status": "no_blocking_issue_found",
+    "version": "0.3.0",
+    "cxx_abi_generation": 3,
+    "python_ast": "passed",
+    "cmake_version_and_abi_constants_consistent": true,
+    "example_exact_versions_consistent": true,
+    "library_basenames": [
+      "urmalab_core_v3",
+      "urmalab_native_v3"
+    ],
+    "shared_sonames": [
+      "liburmalab_core_v3.so.3",
+      "liburmalab_native_v3.so.3"
+    ],
+    "legacy_exact_requests_rejected_by_script": [
+      "0.1.0",
+      "0.2.0"
+    ],
+    "checks_present": [
+      "Current source snapshots carry individual SHA256 and dirty state.",
+      "CMake ExactVersion and renamed basenames isolate incompatible Core object layout.",
+      "Script checks no old unversioned or_v2 basename aliases.",
+      "Shared readelf checks core/native SONAME, native-to-core NEEDED and external consumers core NEEDED.",
+      "Renamed install prefix is consumed by separate configure/build/CTest.",
+      "Standalone build-tree consumer and installed examples use matching0.3.0 headers.",
+      "SDK vendor headers remain native-private; curated export excludes Folly adapter."
+    ],
+    "limits": [
+      "Actual core/native static/shared builds are owned by root and were not executed in this review.",
+      "Checks establish package consistency and local ABI naming, not URMA device behavior or target performance."
+    ]
+  }
+}

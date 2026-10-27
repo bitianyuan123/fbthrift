@@ -169,10 +169,11 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
     UrmaAsyncTransport* owner{nullptr};
     WriteCallback* callback{nullptr};
     bool active{false};
-    std::vector<Lease> leases;
+    uint32_t firstLease{UINT32_MAX};
     size_t leaseCount{0};
   };
   PendingWrite* claimPending(WriteCallback*);
+  bool claimPendingLeases(PendingWrite*, size_t) noexcept;
   void releasePending(PendingWrite*) noexcept;
   PendingWrite* begin(WriteCallback*);
   static void writeDone(void*, WriteResult) noexcept;
@@ -214,6 +215,11 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   folly::SocketAddress local_, peer_;
   std::vector<PendingWrite> pending_;
   std::vector<size_t> freePending_;
+  // Owner-only staging; nested releaseIOBuf/writeStarting callbacks retain
+  // their own chains. Every occupied chain represents distinct local TX
+  // leases, either here or moved into its Core operation until writeDone.
+  std::vector<Lease> stagingLeases_;
+  std::vector<uint32_t> stagingNext_, freeStaging_;
   Watcher cqWatcher_, releaseWatcher_, asyncWatcher_;
   struct TimerFd {
     explicit TimerFd(bool enabled = true);

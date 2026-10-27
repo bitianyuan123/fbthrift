@@ -1,14 +1,20 @@
-# UrmaLab core/native SDK 0.2.0
+# UrmaLab core/native SDK 0.3.0
 
 Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，保留
 `apache::thrift::urmalab` 命名空间以兼容现有代码；core/native 没有 Thrift、Folly 或 Redis 链接依赖。
 当前交付是 C++ 接口原型，要求匹配编译器/标准库 ABI；不承诺跨版本二进制兼容、C ABI 或与 Redis 线上协议互通。
 
-本次`Config`、`WorkRequest`、`Counters`布局变化，包升级为0.2.0，ABI代号2。
-安装库改用`liburmalab_core_v2`和`liburmalab_native_v2`名称，共享库SONAME后缀`.so.2`；
-不提供旧`liburmalab_core.so`/`liburmalab_native.so`别名。旧0.1.0的CMake EXACT请求明确失败，
-旧无版本动态依赖也不会误绑定新库。所有消费者须使用本版本头文件重新编译；
-导出目标仍为`UrmaLab::core/native`，业务不应硬编码库文件名。
+2026-10-27：Core/adapter将每操作最大Part矩阵改为有界总描述符池，Core对象布局改变，
+包升级为0.3.0、ABI代号3。Provider、Config及public write签名不变，wire保持v3，
+但旧Core头编译的消费者不能直接链接新库。安装库使用`liburmalab_core_v3`和`liburmalab_native_v3`，
+共享库SONAME后缀`.so.3`；不提供无版本或`_v2`别名。
+旧0.1.0/0.2.0的CMake EXACT请求均拒绝；所有C++消费者必须使用同版本头重新编译。
+导出目标仍为`UrmaLab::core/native`，业务不应硬编码文件名。
+
+Core按连接TX租约配额预分配固定地址Part环；Operation仅保存区间，FIFO完成回收。
+不增加Folly依赖，不改变注册arena、协议或每连接TX配额。Folly adapter的暂存lease链池不包含在
+独立core/native包内；描述符池不是进程注册池，两者作用不同。性能与目标验证在fbthrift仓库
+`docs/fbthrift-analysis/59-20261027-y-dispatch-and-transport-cost.md`记录，独立源码包不携带RPC性能报告。
 
 2026-10-26：`Config::callbackBatchWrites`当前默认false；显式true可开启。在一次已poll CQ前缀触发的同步完成/接收回调内，
 `write`先排入有序队列，回调范围结束立即pump；独立write、递归progress和peer FIN前需要的flush仍即时推进。
@@ -92,7 +98,7 @@ native 增加 `-DURMALAB_NATIVE=ON -DURMA_INCLUDE_DIR=/path/to/deployed-sdk/incl
 ## 消费者只依赖安装目录
 
 ```cmake
-find_package(UrmaLab 0.2.0 EXACT CONFIG REQUIRED COMPONENTS core native)
+find_package(UrmaLab 0.3.0 EXACT CONFIG REQUIRED COMPONENTS core native)
 target_link_libraries(my_app PRIVATE UrmaLab::native) # 传递依赖 core、Threads 和 dl
 ```
 
@@ -120,7 +126,7 @@ Redis 是 C 的 ConnectionType/ae 接口，后续接本 SDK 需要 C ABI wrapper
 ## 产物与验收范围
 
 - `include/urmalab/`：core/pool/policy 与可选 native 头。
-- `lib*/liburmalab_core_v2.a`或`liburmalab_core_v2.so.0.2.0`（SONAME `.so.2`），可选native同规则。
+- `lib*/liburmalab_core_v3.a`或`liburmalab_core_v3.so.0.3.0`（SONAME `.so.3`），可选native同规则。
 - `lib*/cmake/UrmaLab/`：可迁移安装目录的 CMake package/targets。
 - `share/urmalab/`：本文、Apache-2.0 license、外部消费者例子。
 - 源码归档、制品归档及 SHA256/构建配置；并非独立仓库发布或稳定 ABI 版本。

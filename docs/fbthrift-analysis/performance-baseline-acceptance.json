@@ -11,27 +11,27 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261027/1009-002",
-  "new_target_executions_this_revision": 57,
+  "latest_target_source": "../../tmp_log/20261027/1055-003",
+  "new_target_executions_this_revision": 20,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "a8cb_31standard_plus6capacity_passed",
-    "same_artifact_tcp_urma_comparison_complete": "18capacity_controls_2app_complete_final_scope_pending",
+    "functional_and_resource_lifetime_passed": "a8cb31standard+6capacity+4CPU_EVBbyte_passed_new_descriptor_close_candidate_pending",
+    "same_artifact_tcp_urma_comparison_complete": "X18capacity_Y12dispatch_controls_complete_final_scope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "C64_sixstage_valid_semantics_checked_causal_reply_and_flush_open",
-    "cpu_memory_scheduling_network_costs_accounted": "CPUgap_and_metadata_product_identified_current_c256_profile_aligned_server_cost_pending",
+    "request_and_local_stage_latency_accounted": "C64_C256_sixstage_and_C64_dispatch_effect_valid_EVB_stages_pending",
+    "cpu_memory_scheduling_network_costs_accounted": "C256_record_complete_EVB_CPUgap_and_descriptor_target_retest_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "C64 client CPU/RPC3.129633us vsTCP2.084062us (+50.17%); C2562.994257us vs1.863508us (+60.68%)",
-    "C256 QPS advantage disappears; C64-to256 URMA QPS still+13.85%, no proven plateau or device limit",
-    "MaxWrites*maxParts two metadata matrices plus IOBuf slots predict+249.94MiB per endpoint, matching RSS delta; target sizeof pending; total Part/lease pool not implemented",
-    "C64 reply handoff93.357us and preSubmitted46.025us need causal attribution; TCP vs URMA write completion semantics differ",
-    "Old V29294sample headers recovered with4913incomplete stacks; old application ELF mismatch persists; current C256 record missing",
-    "C1 near-one-core history, same-throughput dual-end CPU, connection scale, SDK10.71x variance and final full workload retest remain open"
+    "C64 EVB URMA QPS-24.44percent meanRTT+20.29percent clientCPU/RPC+21.76percent vsTCP; stable three paired repetitions",
+    "CPU-method C64 clientCPU/RPC+54.51percent vsTCP; C256 capacity advantage lost historically; not proven plateau/device limit",
+    "Total Part/staging descriptor pool now implemented locally, old target still maxWrites*maxParts matrix; target memory and regressions pending",
+    "C256 replyReady-to-processEnd345.931us and writeBegin-toSubmitted186.535us URMA; executor wait0.738us; dispatch effect not pure queue attribution",
+    "C256 record29841samples complete/application symbols resolved; libc/vDSO unknown remains; C64 EVB app/profile needed for remaining gap",
+    "C1 near-one-core history, same-throughput dual-end CPU, connection scale, SDK variance and final full workload retest remain open; bulk reordered close fix local only"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -45,18 +45,18 @@
   ],
   "current_candidate": {
     "runtime": "a8cb96776672e606f0564ccabae908036647f847",
-    "runtime_scope": "server clean; both binary SHAs stable across control/app; client checkout absent",
+    "runtime_scope": "a8cb binary SHAs unchanged; server checkout9f041b9ec4 tool update only; client checkout absent",
     "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
     "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2",
-    "role": "measured_capacity_candidate_not_final",
-    "scope": "SEND64 K4 C16/64/256 fixed C256 pool budget; 3 interleaved controls each; C64 app",
-    "qps": 181547.2,
-    "client_cpu_ns_per_rpc": 3129.6331386
+    "role": "measured_dispatch_capacity_reference_not_final",
+    "scope": "SEND64 K4 C64 CPU/EVB3repeat; C256 app and record; same C256 resource budget",
+    "qps": 181388.33333333334,
+    "client_cpu_ns_per_rpc": 3160.1319539
   },
   "latest_analysis": {
-    "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
-    "evidence": "evidence/20261027-x-results.json",
-    "checks": "validation/20261027-x-results/manifest.json"
+    "report": "59-20261027-y-dispatch-and-transport-cost.md",
+    "evidence": "evidence/20261027-y-results.json",
+    "checks": "validation/20261027-y-results/manifest.json"
   },
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
@@ -67,11 +67,11 @@
     "Dual-endpoint current-candidate CPU/system accounting and saturation curves incomplete; local empty-progress optimization and instrumentation require target revalidation"
   ],
   "supplemental_record_comparison": {
-    "source": "../../tmp_log/20261026/2230-015",
-    "scope": "Currentfa3152 turn1,4endpoints29294samples,lostreported0;read-only focused attribution next,not freshrecord",
-    "report": "56-20261026-v-current-profile-and-timer-cost.md",
-    "latest_readonly_source": "../../tmp_log/20261027/1009-002",
-    "focus": "perf success; all29294headers match; partial4913stacks; app ELF mismatch; old capture remains historical"
+    "source": "../../tmp_log/20261027/1055-003",
+    "scope": "2C256pairs all4decodevalid; 29841samples; no app DSO unknown",
+    "report": "59-20261027-y-dispatch-and-transport-cost.md",
+    "latest_readonly_source": "Y.0 existing URMA client caller planned",
+    "focus": "C64 EVB2app+2record needed; current CPU-method hotspots not interchangeable"
   },
   "historical_blocking_findings_before_R_results": [
     "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
@@ -114,18 +114,18 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261027-x-integration.json",
+  "validation": "validation/20261027-y-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#x-causal-attribution",
-    "binary_rebuild": false,
-    "reuse_existing_standard_gate": true,
-    "c256_app_pairs": 2,
-    "c256_record_pairs": 2,
-    "reply_dispatch_byte_pairs": 4,
-    "reply_dispatch_control_pairs": 12,
-    "total_pairs": 20,
-    "record_frequency_hz": 499,
-    "claim": "causal experiments, not acceptance or target gains"
+    "guide": "19-performance-diagnostics-workflow.md#y-evb-and-descriptors",
+    "old_binary_app_pairs": 2,
+    "old_binary_record_pairs": 2,
+    "new_binary_rebuild": true,
+    "new_standard_gate_pairs": 31,
+    "new_reply_byte_pairs": 4,
+    "new_reply_control_pairs": 12,
+    "new_total_pairs": 47,
+    "reuse_old_gate_for_new_binary": false,
+    "claim": "memory/correctness candidate target pending; not performance acceptance"
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -414,5 +414,63 @@
     "minimum_final_sessions": 2,
     "uncertain_interval": "insufficient_evidence_not_pass",
     "known_metadata_amplification": "must_close_before_acceptance"
+  },
+  "historical_before_Y": {
+    "latest_target_source": "../../tmp_log/20261027/1009-002",
+    "new_target_executions_this_revision": 57,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "a8cb_31standard_plus6capacity_passed",
+      "same_artifact_tcp_urma_comparison_complete": "18capacity_controls_2app_complete_final_scope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "C64_sixstage_valid_semantics_checked_causal_reply_and_flush_open",
+      "cpu_memory_scheduling_network_costs_accounted": "CPUgap_and_metadata_product_identified_current_c256_profile_aligned_server_cost_pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "C64 client CPU/RPC3.129633us vsTCP2.084062us (+50.17%); C2562.994257us vs1.863508us (+60.68%)",
+      "C256 QPS advantage disappears; C64-to256 URMA QPS still+13.85%, no proven plateau or device limit",
+      "MaxWrites*maxParts two metadata matrices plus IOBuf slots predict+249.94MiB per endpoint, matching RSS delta; target sizeof pending; total Part/lease pool not implemented",
+      "C64 reply handoff93.357us and preSubmitted46.025us need causal attribution; TCP vs URMA write completion semantics differ",
+      "Old V29294sample headers recovered with4913incomplete stacks; old application ELF mismatch persists; current C256 record missing",
+      "C1 near-one-core history, same-throughput dual-end CPU, connection scale, SDK10.71x variance and final full workload retest remain open"
+    ],
+    "current_candidate": {
+      "runtime": "a8cb96776672e606f0564ccabae908036647f847",
+      "runtime_scope": "server clean; both binary SHAs stable across control/app; client checkout absent",
+      "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
+      "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2",
+      "role": "measured_capacity_candidate_not_final",
+      "scope": "SEND64 K4 C16/64/256 fixed C256 pool budget; 3 interleaved controls each; C64 app",
+      "qps": 181547.2,
+      "client_cpu_ns_per_rpc": 3129.6331386
+    },
+    "latest_analysis": {
+      "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
+      "evidence": "evidence/20261027-x-results.json",
+      "checks": "validation/20261027-x-results/manifest.json"
+    },
+    "validation": "validation/20261027-x-integration.json",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#x-causal-attribution",
+      "binary_rebuild": false,
+      "reuse_existing_standard_gate": true,
+      "c256_app_pairs": 2,
+      "c256_record_pairs": 2,
+      "reply_dispatch_byte_pairs": 4,
+      "reply_dispatch_control_pairs": 12,
+      "total_pairs": 20,
+      "record_frequency_hz": 499,
+      "claim": "causal experiments, not acceptance or target gains"
+    },
+    "supplemental_record_comparison": {
+      "source": "../../tmp_log/20261026/2230-015",
+      "scope": "Currentfa3152 turn1,4endpoints29294samples,lostreported0;read-only focused attribution next,not freshrecord",
+      "report": "56-20261026-v-current-profile-and-timer-cost.md",
+      "latest_readonly_source": "../../tmp_log/20261027/1009-002",
+      "focus": "perf success; all29294headers match; partial4913stacks; app ELF mismatch; old capture remains historical"
+    }
   }
 }

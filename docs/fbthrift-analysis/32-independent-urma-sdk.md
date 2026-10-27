@@ -1,5 +1,10 @@
 # URMA 传输组件的独立交付：现有代码、接口与应用接入
 
+2026-10-27 Y：总Part池改变Core对象布局，当前SDK为0.3.0/ABI3。公共Provider/Config/write签名和wire v3保持，
+C++消费者仍须同版本头/库重建；库名`urmalab_core_v3`/`urmalab_native_v3`、SONAME3，
+0.1.0和0.2.0 EXACT请求均拒绝。Folly adapter的staging池留在RPC工程，未增加core/native依赖。
+见[59章](59-20261027-y-dispatch-and-transport-cost.md)与[SDK说明](../../thrift/transport/urmalab/SDK.md)；以下按日期保留历史。
+
 2026-10-26 P结果更新：已有注册Part的多源SEND已在fbthrift双机命中，详见[50章](50-20261026-p-results-and-convergence.md)。
 本轮Core空推进轻入口新增两个私有非virtual函数，不改对象布局/公共接口，SDK仍0.2.0/ABI2；
 独立安装与消费者已本地验证。RPC硬件收益不能直接算作通用Redis桥或Core独立设备bench的收益。
@@ -39,7 +44,7 @@ SDK升级0.2.0/ABI2，C++消费者需同源重建；wire不变，默认gather=1�
 | 对象直接搬运 API | registered region、对象 descriptor、完成回调 | 对象寻址、权限和已有控制面 | 尚未实现通用 API；现有 Core READ/WRITE 是字节流协议 |
 
 独立部署仍需匹配 Linux 架构、编译器、标准库 ABI、SDK/runtime/provider。
-当前使用`find_package(UrmaLab 0.2.0 EXACT ...)`；库名为`urmalab_core_v2`/`urmalab_native_v2`，共享库SONAME主版本2。
+当前使用`find_package(UrmaLab 0.3.0 EXACT ...)`；库名为`urmalab_core_v3`/`urmalab_native_v3`，共享库SONAME主版本3。
 旧0.1.0包没有版本化SONAME，本次也改变库基名以避免旧消费者通过无版本名静默载入新ABI；不承诺跨版本C++兼容。
 当前 `apache::thrift::urmalab` 名称是兼容既有调用方的历史命名，不产生 Thrift 链接依赖。
 

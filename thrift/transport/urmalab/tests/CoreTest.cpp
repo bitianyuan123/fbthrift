@@ -2269,6 +2269,148 @@ void callbackResponsesArePostedBeforeFollowingSendFin() {
   }
 }
 
+void fixedPartRingWrapsMixedWritesWithoutMovingFlightSources() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    for (uint32_t gather : {1u, 8u}) {
+      if (mode != TransferMode::Send && gather != 1) continue;
+      Config config{17, 64, 64, 32};
+      config.transferMode = mode;
+      config.sendGatherParts = gather;
+      config.signalEvery = 4;
+      Pair pair(config);
+      std::string actual, expected;
+      pair.right.setReadCallback(readString, nullptr, &actual);
+      uint32_t random = 0x2742026;
+      auto next = [&] { random = random * 1664525u + 1013904223u; return random; };
+      for (unsigned round = 0; round < 512; ++round) {
+        // Non-power-of-two capacity, mixed operation/part sizes and varying
+        // total occupancy force independent Operation and Part ring wrap.
+        size_t remaining = 1 + next() % config.txSlots;
+        const auto occupancy = remaining;
+        std::array<Result, 17> results;
+        size_t writes = 0;
+        pair.leftProvider->blockSend = round % 5 == 0;
+        pair.leftProvider->reverseCq = round % 2;
+        pair.rightProvider->reverseCq = round % 3 == 0;
+        while (remaining) {
+          size_t count = 1 + next() % remaining;
+          std::array<Lease, 17> input;
+          for (size_t i = 0; i < count; ++i) {
+            input[i] = pair.left.acquireTx();
+            REQUIRE(input[i]);
+            size_t bytes = 1 + next() % 47;
+            char value = char('a' + next() % 26);
+            std::memset(input[i].mutableData(), value, bytes);
+            REQUIRE(input[i].resize(bytes));
+            expected.append(bytes, value);
+          }
+          REQUIRE(pair.left.write(input.data(), count, written, &results[writes++]) == Status::Ok);
+          for (size_t i = 0; i < count; ++i) REQUIRE(!input[i]);
+          remaining -= count;
+        }
+        REQUIRE(pair.left.snapshotCounters().txHeldSlots == occupancy);
+        pair.leftProvider->blockSend = false;
+        for (unsigned spin = 0; spin < 1000 &&
+             (results[writes - 1].called == 0 || actual.size() != expected.size()); ++spin) {
+          pair.right.progress(1 + next() % 7);
+          pair.left.progress(1 + next() % 7);
+        }
+        for (size_t i = 0; i < writes; ++i)
+          REQUIRE(results[i].called == 1 && results[i].result.status == Status::Ok);
+        REQUIRE(actual == expected);
+        REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+      }
+    }
+  }
+}
+
+void wrappedPartRingKeepsUncertainDmaUntilRetirement() {
+  Config config{13, 32, 64, 16};
+  config.sendGatherParts = 8;
+  Pair pair(config);
+  std::string received;
+  pair.right.setReadCallback(readString, nullptr, &received);
+  std::array<Lease, 11> warm;
+  for (auto& lease : warm) {
+    lease = pair.left.acquireTx();
+    REQUIRE(lease.resize(1));
+    *lease.mutableData() = std::byte{'w'};
+  }
+  Result first;
+  REQUIRE(pair.left.write(warm.data(), warm.size(), written, &first) == Status::Ok);
+  pair.right.progress(); pair.left.progress();
+  REQUIRE(first.called == 1 && first.result.status == Status::Ok);
+  std::array<Lease, 5> wrap;
+  for (auto& lease : wrap) {
+    lease = pair.left.acquireTx();
+    REQUIRE(lease.resize(1));
+    *lease.mutableData() = std::byte{'u'};
+  }
+  pair.leftProvider->uncertainSend = true;
+  Result uncertain;
+  REQUIRE(pair.left.write(wrap.data(), wrap.size(), written, &uncertain) == Status::Ok);
+  REQUIRE(uncertain.called == 1 && uncertain.result.status == Status::ProviderError);
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 5);
+  REQUIRE(!pair.left.acquireTx());
+  pair.leftProvider->failRetire = true;
+  REQUIRE(!pair.left.retire());
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 5);
+  pair.leftProvider->failRetire = false;
+  REQUIRE(pair.left.retire());
+  REQUIRE(pair.left.snapshotCounters().txHeldSlots == 0);
+  REQUIRE(uncertain.called == 1);
+}
+
+void bulkClosingControlsMayBeObservedInReverseOrder() {
+  for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+    for (size_t budget : {size_t(1), size_t(64)}) {
+      Config config{4, 4, 64, 8}; config.transferMode = mode;
+      Pair pair(config);
+      pair.leftProvider->reverseCq = true;
+      pair.left.drain(); pair.right.drain();
+      for (unsigned i = 0; i < 100; ++i) {
+        pair.left.progress(budget); pair.right.progress(budget);
+      }
+      REQUIRE(pair.left.state() == State::Closed && pair.right.state() == State::Closed);
+      REQUIRE(!pair.left.counters().protocolErrors && !pair.right.counters().protocolErrors);
+    }
+  }
+}
+
+void earlyQuiescedRequiresMatchingStopBeforeRetirement() {
+  for (auto mode : {TransferMode::WriteImm, TransferMode::Read}) {
+    for (unsigned invalid : {0u, 1u, 2u}) {
+      Config config{4, 4, 64, 8}; config.transferMode = mode;
+      auto lp = std::make_unique<FakeProvider>(), rp = std::make_unique<FakeProvider>();
+      auto* l = lp.get(); auto* r = rp.get(); l->pair(r); r->pair(l);
+      Core left(config, std::move(lp)), right(config, std::move(rp));
+      REQUIRE(left.connect(right.endpoint()) && right.connect(left.endpoint()));
+      auto inject = [&](uint32_t kind, uint64_t offset) {
+        std::array<std::byte, kWireHeader> h{};
+        put32(h.data(), 0x55425231); put64(h.data() + 8, offset);
+        put64(h.data() + 16, kind); l->inject(h); left.progress();
+      };
+      if (invalid != 2) { left.drain(); left.progress(); }
+      inject(1, 0); // QUIESCED, with no peer STOP observed.
+      if (invalid == 2) {
+        REQUIRE(left.state() == State::Failed); // We never sent our STOP.
+      } else {
+        REQUIRE(left.state() == State::Draining);
+        REQUIRE(!l->retire()); // Pending notice is not a DMA retirement proof.
+        if (invalid == 0) inject(1, 0); // Duplicate pending notice.
+        else inject(5, 1); // STOP disagrees with pending final offset.
+        REQUIRE(left.state() == State::Failed);
+      }
+      REQUIRE(left.counters().protocolErrors == 1);
+      REQUIRE(!l->retire());
+      // These injected controls never had DMA. Explicitly quiesce the fake
+      // peers solely for teardown after testing the production rejection.
+      left.close(); right.close(); l->peerQuiesced(); r->peerQuiesced();
+      REQUIRE(left.retire() && right.retire());
+    }
+  }
+}
+
 } // namespace
 int main(int argc, char** argv) {
   if (argc == 2 && std::string_view(argv[1]) == "--rx-scan-cost") {
@@ -2280,6 +2422,10 @@ int main(int argc, char** argv) {
     return 0;
   }
   callbackWritesFlushBeforeProgressReturns();
+  fixedPartRingWrapsMixedWritesWithoutMovingFlightSources();
+  wrappedPartRingKeepsUncertainDmaUntilRetirement();
+  bulkClosingControlsMayBeObservedInReverseOrder();
+  earlyQuiescedRequiresMatchingStopBeforeRetirement();
   writeCompletionCallbacksShareCurrentBatch();
   nestedProgressFlushesCallbackWritesAndRestoresOuterBatch();
   callbackBatchUnpostedRetriesAndUncertainDoesNotReplay();
@@ -2348,5 +2494,5 @@ int main(int argc, char** argv) {
   retirementProgressHintNeverAuthorizesRelease();
   retirementProgressIsFairAndNoProgressBacksOff();
   std::cout
-      << "68 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "72 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

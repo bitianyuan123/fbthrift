@@ -1,0 +1,6 @@
+{"event":"fake_callback_batch","callback_batch_writes":false,"ready_read_callbacks":8,"post_calls":8,"send_wrs":8,"signaled_wrs":8,"send_cqes":8,"callback_batched_writes":0}
+{"event":"fake_callback_batch","callback_batch_writes":true,"ready_read_callbacks":8,"post_calls":1,"send_wrs":8,"signaled_wrs":1,"send_cqes":1,"callback_batched_writes":8}
+RX index visits mode=0 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=1 slots=64/4096: 192/192 for 64 writes
+RX index visits mode=2 slots=64/4096: 256/256 for 64 writes
+72 core scenarios passed (deterministic fake; not URMA hardware validation)

@@ -1,15 +1,14 @@
 # 当前处理流程、线程交接与负载模型
 
-最新实测见[58章X](58-20261027-x-capacity-bottlenecks-and-acceptance.md)：1009目标a8cb的57对和有限打印完整。
-SEND64B/K4的C16/64/256下，URMA client CPU/RPC仍高约50%/50%/61%；C256吞吐优势消失，尚未证明平台。
-C64服务端同请求六段TCP/URMA为2.969/3.340、1.105/1.393、104.017/93.357、0.687/0.690、
-36.668/46.025、4.558/18.135µs。共同回复队列和WriteBatcher等待待因果隔离；这些是墙钟时间。
-TCP内核接受完成与URMA CQE/lease完成的语义不同，不以提交后差额命名纯设备耗时。
-maxWrites×maxParts两份描述符矩阵及IOBuf元数据理论每端增约250MiB，吻合RSS增量，须改总Part预算。
-旧record29294样本头可读但栈partial、旧应用ELF缺失；新定点前保留匹配文件。
-[19.X](19-performance-diagnostics-workflow.md#x-causal-attribution)使用现有CPU/EVB方法和C256 app/record，
-不再无依据重复微改。详细源码边界见[审阅](validation/20261027-x-transport-review.md)。
-[57章W](57-20261027-w-timer-results-and-baseline-gaps.md)及以下保留各版本历史，不能混成当前成绩。
+最新[59章Y](59-20261027-y-dispatch-and-transport-cost.md)：1055的20对和C256四端record完整。
+CPU/EVB执行位置对照确认公共交接代价；EVB的URMA QPS仍低24.44%、client CPU/RPC高21.76%。
+C256的同请求回复交接TCP/URMA275.200/345.931µs、写提交前177.254/186.535µs，
+提交后10.065/61.705µs；executor wait不足1µs。队列/flush等待是墙钟区间，不是handler CPU。
+当前Core的每turn外层次数不能中断一次progress(64)内部的CQE→Rocket工作；
+不凭turn1就称每turn只处理一个CQE。详见[流程审阅](validation/20261027-y-transport-review.md)。
+总Part/lease池替代每操作最大分片矩阵，保留FIFO、DMA寿命和回调重入；目标仍旧a8cb，不混入新实现收益。
+[19.Y](19-performance-diagnostics-workflow.md#y-evb-and-descriptors)先补EVB定点证据，再验证新内存候选。
+[58章X](58-20261027-x-capacity-bottlenecks-and-acceptance.md)及以下保存各版本历史。
 
 T历史见[54章](54-20261026-t-turn-budget-and-write-stages.md)：2020目标`bb29b00d4d`已完成
 31标准功能、6候选功能、18control、2app和2新record。每turn的progress次数8→1在small使QPS+6.88%、
