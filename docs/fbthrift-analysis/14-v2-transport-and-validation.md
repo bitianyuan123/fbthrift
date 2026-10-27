@@ -803,3 +803,43 @@ after_loop() {
 这是共享timer内部的合并，不改变active/idle预算，不引入周期性常驻timer，不创建新线程，也不改变单连接私有timer。
 控制实验检查`settimeCalls/readCalls/dueContinuations`和业务CPU、吞吐、尾部是否同时改善。
 系统调用数量降低并不自动证明总CPU降低；新增实现的目标收益仍待[19.V](19-performance-diagnostics-workflow.md#v-timer-arm)复测。
+
+## 14.20 W：没有未归还RX lease时省去通知握手RMW
+
+[0845实测57](57-20261027-w-timer-results-and-baseline-gaps.md)确认共享timer合并已部署，但multi CPU仍比TCP高54.02%。
+本轮审阅[Core](../../thrift/transport/urmalab/Core.cpp)发现：外层progress batch无条件对`releaseArmed`
+做false/true两次exchange，即便没有任何应用持有或已发布待消费的RX lease。
+
+私有`Resources::outstandingRxLeases`只由owner读写，`deliver()`交付lease前增加；
+`collectReleased()`取得releaseHead的acquire发布后减少。因此生产者只负责原队列和通知，不修改此计数。
+它包括已经发布到releaseHead、但owner还没有collect的lease；计数为0时不存在新的lease归还节点发布者。
+
+```cpp
+beginProgressBatch() {
+  if (outermost && (outstandingRxLeases || releaseArmed.load(relaxed)))
+    releaseArmed.exchange(false, acq_rel);
+  consume_pending_release_events_if_needed();
+}
+endProgressBatch() {
+  if (outermost) {
+    if (outstandingRxLeases) releaseArmed.exchange(true, acq_rel);
+    repostReleased(); // 保留最终drain；无lease也可能有背压/READ/WRITE控制工作
+    retry_pending_data_or_control();
+  }
+}
+```
+
+真实lease存在时仍使用原acquire/release握手；RX归还的releaseHead发布、eventfd、最后复查、
+READ源寿命、WRITE信用、CQ/DMA条件不变。producer可能在节点已被collect后才完成旧exchange/eventfd写，
+因此原有通知计数与eventfd消费保留。end先arm、随后final drain将计数降为0时可能留下true，
+begin仍执行一次exchange清理这个旧armed状态。nested batch只在最外层处理。
+`setReadCallback()`恢复读回调时可能在`progress()`之外直接交付缓存RX；这一路径在存在ready数据时
+也建立外层ProgressBatch，从而在返回前arm并复查。空安装、暂停和已经嵌套的交付不增加scope。
+测试已使遗漏此入口的中间补丁在外线程归还后的releaseFd可读性断言失败；最终实现保留该回归用例。
+计数位于cpp私有Resources，公开Core配置、计数和ABI不变，Core SDK仍0.2.0/ABI2。
+
+[本地传输验证](validation/20261027-w-transport.json)包含空scope、真实lease、归还并发压力、直接交付入口反例、跨线程归还、
+close/retire、SEND/WRITE_IMM/READ及sanitizer检查；并发压力不是CAS后/RMW前暂停的穷举。
+独立测试副本统计原交换次数，生产代码没有新测量开销。
+减少指令是本地结构证据，目标单项成本占比及整体收益待[19.W](19-performance-diagnostics-workflow.md#w-capacity-cost)验证。
+同EventBase再加共享active driver没有采用：Folly已有批量loop callback和RequestContext保存，新增一层并无已证成本收益。

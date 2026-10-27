@@ -1,15 +1,14 @@
 # 当前处理流程、线程交接与负载模型
 
-最新实测见[56章V](56-20261026-v-current-profile-and-timer-cost.md)：2230目标`fa3152d808`的51对执行和有限打印完整。
-64B/C64/K4、turn1下URMA QPS177.65k、mean315.74µs、client CPU/RPC3.187µs；
-相对同制品TCP CPU仍高54.35%。server同请求六段为URMA3.696/1.319/107.826/1.520/42.304/14.036µs，
-TCP3.246/1.056/106.185/1.504/38.675/4.724µs。提交后含软件队列和回调，不是设备独占时间。
-client hash采样已部署，sample/full均值偏差TCP+0.259%、URMA+0.316%，尚无终端连接分布明细。
-新的四端record请求499Hz、实际cycles:P，29294样本、报告lost0；匿名地址影响完整归因，children不能相加。
-本轮合并共享timer的物理arm到after-loop末尾决策，已经到期时走原next-turn续跑，详见[14.19](14-v2-transport-and-validation.md#1419-v在本轮事件循环结束时合并共享timer的物理设定)。
-不改变绝对deadline、忙轮询预算、批量、CQ完成或DMA寿命；私有timer路径保持。
-下一步[19.V](19-performance-diagnostics-workflow.md#v-timer-arm)只补已有record定点证据及49对新制品功能/control/app。
-U历史与采样修正见[55章](55-20261026-u-selected-turn-and-cost-attribution.md)。
+最新实测见[57章W](57-20261027-w-timer-results-and-baseline-gaps.md)：0845目标`762d7e1cc4`的49对及有限打印完整。
+64B/C64/K4、turn1下URMA QPS178.43k、mean315.31µs、client CPU/RPC3.158µs，较TCP仍高54.02%。
+server同请求六段URMA3.482/1.405/103.159/.686/43.624/15.020µs，TCP2.922/1.105/102.548/.660/36.667/4.623µs。
+各本机同请求均值可相加，提交后含软件与CQ/回调；不跨机相减，不将P99相加。
+共享timer after-loop已目标验证，client settime−6.01%，总CPU−0.91%且范围重叠；不是问题收敛证明。
+本轮旧record四端focus参数失败，不覆盖原record29294样本，也没有新增caller证据。
+新Core只省略没有未归还RX lease时的通知原子握手，真实lease的发布/arm复查合同保留；目标收益待测。
+[19.W](19-performance-diagnostics-workflow.md#w-capacity-cost)采用固定资源C16/64/256寻找平台，不再重复两点49对。
+当前流程、精确测点和系统证据以57章为准；[56章V](56-20261026-v-current-profile-and-timer-cost.md)保留上一版完整record。
 
 T历史见[54章](54-20261026-t-turn-budget-and-write-stages.md)：2020目标`bb29b00d4d`已完成
 31标准功能、6候选功能、18control、2app和2新record。每turn的progress次数8→1在small使QPS+6.88%、

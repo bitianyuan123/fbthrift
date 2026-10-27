@@ -1,11 +1,13 @@
 # fbthrift TCP / URMA 测量工具
 
-当前执行[19.V](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#v-timer-arm)：
-2230的51对已完成。先从同批已有record只读补地址和调用者，再构建新制品并执行47对功能/control、2app，共49对。
-默认不再启动record。新制品改变共享timerfd重设时机；控制吞吐与CPU收益必须以新对照测量确认。
-本轮旧record实际事件为`cycles:P`，499Hz是请求频率，报告丢失样本0不证明符号与展开质量已通过。
-`perf_self_totals`保留全部self行、原事件分母与字面组重叠；`free`可含kernel/NIC，
-`ThrottledLifoSem`可含queue模板。新的`profile_focus.py`补相邻展开帧和匿名地址，仍不称互斥模块账单。
+当前执行[19.W](../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#w-capacity-cost)：
+0845的49对功能/control/app已完成；旧record四端只读解码均usage129、0样本，地址及caller仍缺失。
+先用下述兼容修复重新读取旧record，不重采。新传输候选尚无目标性能收益证据；验证主线改为
+31标准功能、6容量字节验证、18次control，共55对，而不是再次只测C1/C64。
+`--phase capacity`在K4、固定线程/绑核下比较C16/64/256，三点共同使用最大C256所需的同一池预算。
+这改变了旧W C64的池容量；新三点之间可对照，旧W只作历史趋势，不能据此认定单项CPU收益。
+容量结果及旧record归因决定是否追加单个app/record工作点，默认不重复全量采集。
+`perf_self_totals`保留原事件分母与字面组重叠；匿名地址、server本地CPU分母、最终全负载仍需分别闭合。
 
 双机实验先按[操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行，其第 1 步已填好双机环境。本文仅作为 runner、计划和数据字段参考，无需先读完再运行测试。历史静态模板不代替当前生成的计划。
 
@@ -19,8 +21,18 @@
 `buildids.txt`、`self.txt`和`decode.json`；缺项保留状态，不要求重跑负载。
 应在覆盖原可执行文件前执行，其他DSO也按Build ID核对。
 
-工具重新运行有界`perf script --no-inline --demangle`，读取`dsoff`文件偏移、原sample period和调用链。
-45秒是解码流预算，ELF有总128MiB读取及200000函数项上限，结束检查/临时目录清理另计，非硬实时期限。
+工具先在总预算内用最多3秒的`perf script -h`读取当前parser能力，再运行有界离线解码。
+不按版本字符串猜参数：`--no-inline`和必需输出字段缺失就停止；`--demangle`、`--addr2line`、
+`--max-stack`仅在实际帮助声明支持时传入。缺少`dsoff`时仍可打印caller，但地址解析显式不可用，
+不得把原始运行时IP当作ELF文件偏移。`capability_probe`给出实际选项/字段及省略理由。
+
+0845回传中旧工具四端均usage129、0样本；它无条件传入的`--addr2line`不在本机openEuler6.6
+源码的script选项表中。旧stderr只保留尾部，不能从回传独立确认具体首行错误；新版保留头尾各1024字节，
+并标明重叠/遗漏。无论该选项是否支持，私有PATH中的`addr2line`和`llvm-addr2line`均指向`/bin/false`；
+不展开inline、不请求srcline。能力探针成功不等于数据解码成功，仍核验实际退出码、样本数和原inventory。
+旧记录保持完好；只读重新解码，不重新采集。
+45秒预算覆盖能力探针、解码流及ELF符号检查，三者共用解码deadline；ELF另有总128MiB读取及200000函数项上限。
+初始元数据读取、一次有界读取和收尾/临时目录清理可能使整条命令超过该预算；这不是硬实时期限。
 每个事件单独给分母；超时、截断、坏样本、inventory不一致时不给完整事件百分比。
 caller来自相邻展开帧，可能受尾调用、内联关闭、DWARF栈深127截断和展开质量影响；
 `leaf_period`是本工具self，其他edge period是包含callee以下栈的权重，多条edge会重叠不能相加。
@@ -40,6 +52,7 @@ caller来自相邻展开帧，可能受尾调用、内联关闭、DWARF栈深127
 | 工具 | 输入与输出 | 是否启动负载 |
 |---|---|---|
 | `profile_focus.py RECORD_DIR --run-id ID --role server` | 单事件period、有限匿名地址/Build ID与相邻caller；默认每端45秒解码预算、32KiB终端输出 | 否；仅旧perf.data离线解码，临时缓存隔离 |
+| `convergence_workflow.py CONTROL_PLAN --phase capacity --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | K4/C16、64、256，两臂三重复；一次按最大C计算池/准入预算，点间不动态扩池 | `--execute`先6项字节验证再18次control；须与功能门禁制品相同 |
 | `convergence_workflow.py CONTROL_PLAN --phase selected-turn --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 两工作点TCP与已测SG8-turn1，同版制品/实际窗口/turn预算校验 | `--execute`先4项字节验证再12次交错control；后续app只选两个已有条件 |
 | `convergence_workflow.py CONTROL_PLAN --phase io-turn --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；small50µs/multi8µs各自TCP/SG8-turn8/SG8-turn1；实际active/min/polls_per_turn/poll_turn_ns双端校验 | `--execute`先6项字节验证再18项交错control，默认有限双端CPU打印 |
 | `convergence_workflow.py CONTROL_PLAN --phase cpu-candidates --gate-workflow NEW_FUNCTIONAL --output NEW_DIR` | 新31项门禁；TCP/SG8/SG12/SG8-spin8us两点，每臂yield关闭；实际双端active/min字段校验 | `--execute`先8项功能再24项交错control，默认有限双端CPU打印；SGE不足直接失败 |

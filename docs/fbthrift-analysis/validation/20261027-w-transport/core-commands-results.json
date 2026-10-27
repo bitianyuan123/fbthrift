@@ -1,0 +1,64 @@
+[
+  {
+    "name": "core-release",
+    "phase": "build",
+    "argv": [
+      "cmake",
+      "--build",
+      "/root/redis_dev/.build-core-batch-release",
+      "--parallel",
+      "2"
+    ],
+    "cwd": "/root/redis_dev/fbthrift",
+    "environment": {},
+    "returncode": 0,
+    "log": "core-release-build.log"
+  },
+  {
+    "name": "core-release",
+    "phase": "test",
+    "argv": [
+      "ctest",
+      "--test-dir",
+      "/root/redis_dev/.build-core-batch-release",
+      "--output-on-failure"
+    ],
+    "cwd": "/root/redis_dev/fbthrift",
+    "environment": {},
+    "returncode": 0,
+    "log": "core-release-test.log"
+  },
+  {
+    "name": "core-native-asan-ubsan",
+    "phase": "build",
+    "argv": [
+      "cmake",
+      "--build",
+      "/root/redis_dev/.build-core-wire-sanitize",
+      "--parallel",
+      "2"
+    ],
+    "cwd": "/root/redis_dev/fbthrift",
+    "environment": {},
+    "returncode": 0,
+    "log": "core-native-asan-ubsan-build.log"
+  },
+  {
+    "name": "core-native-asan-ubsan",
+    "phase": "test",
+    "argv": [
+      "ctest",
+      "--test-dir",
+      "/root/redis_dev/.build-core-wire-sanitize",
+      "--output-on-failure"
+    ],
+    "cwd": "/root/redis_dev/fbthrift",
+    "environment": {
+      "LD_PRELOAD": "/usr/lib/gcc/x86_64-linux-gnu/14/libasan.so",
+      "ASAN_OPTIONS": "detect_leaks=1:abort_on_error=1",
+      "UBSAN_OPTIONS": "halt_on_error=1:print_stacktrace=1"
+    },
+    "returncode": 0,
+    "log": "core-native-asan-ubsan-test.log"
+  }
+]

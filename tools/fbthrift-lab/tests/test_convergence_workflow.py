@@ -241,6 +241,99 @@ class ConvergenceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'population mismatch'):
             workflow.functional_gate(self.gate)
 
+    def complete_selected_turn(self):
+        output = self.root / 'selected-turn'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'selected-turn', self.gate)
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output / entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output / 'workflow-index.json').write_text(json.dumps(index))
+        return output, plan, index
+
+    def test_capacity_reuses_verified_artifact_and_fixes_maximum_resource_budget(self):
+        reference, parent, _ = self.complete_selected_turn()
+        output = self.root / 'capacity'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(None, output, 'capacity', reference=reference)
+        self.assertEqual([p['process_pair_runs'] for p in index['plans']], [6, 18])
+        self.assertAlmostEqual(index['workload_seconds_lower_bound'], 310.2)
+        self.assertEqual(plan['binary_requirements'], self.hashes)
+        self.assertEqual(plan['capacity_contract']['pool_budget_inflight'], 256)
+        self.assertEqual(plan['client'], parent['client'])
+        server = copy.deepcopy(plan['server'])
+        server['argv'] = [a for a in server['argv'] if not a.startswith('--max_requests=')]
+        self.assertEqual(server, parent['server'])
+        for arm in ('tcp', 'gather8-spin8us-turn1'):
+            cases = [c for c in plan['cases'] if c['convergence_arm'] == arm]
+            self.assertEqual([c['inflight'] for c in cases], [16, 64, 256])
+            baseline = {k: v for k, v in cases[0].items() if k not in ('inflight', 'convergence_point')}
+            for case in cases:
+                self.assertEqual({k: v for k, v in case.items() if k not in ('inflight', 'convergence_point')}, baseline)
+                self.assertEqual(case['connections'], 4)
+                self.assertEqual(case['tx_slots'], 1040)
+                self.assertEqual(case['rx_slots'], 1040)
+                self.assertEqual(case['max_writes'], 512)
+                self.assertEqual(workflow.measurement_signature({'effective_plan': plan, 'parameters': case})['layer'], 'baseline')
+        for entry in index['plans']:
+            self.save_runs(output, entry, workflow.load(output / entry['plan_relative']))
+            entry.update(status='completed', analysis_status='completed')
+        index['capture_status'] = 'completed'
+        (output / 'workflow-index.json').write_text(json.dumps(index))
+        diagnostic, gate = workflow.profile_plan(output, 'app', 'capacity-c256', ['tcp', 'gather8-spin8us-turn1'])
+        self.assertEqual([c['inflight'] for c in diagnostic['cases']], [256, 256])
+        self.assertIn('--observer_records=200000', argv_for(diagnostic, 'server', diagnostic['cases'][0]))
+        self.assertEqual(gate['binary_requirements'], self.hashes)
+        index['plans'][0]['status'] = 'failed'
+        (output / 'workflow-index.json').write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'functional evidence missing'):
+            workflow.profile_plan(output, 'app', 'capacity-c256', ['tcp', 'gather8-spin8us-turn1'])
+
+    def test_capacity_rejects_incomplete_or_wrong_reference_and_changed_binaries(self):
+        reference, _, _ = self.complete_control()
+        with self.assertRaisesRegex(ValueError, 'selected-turn'):
+            workflow.capacity_plan(reference)
+        reference, _, index = self.complete_selected_turn()
+        index['capture_status'] = 'running'
+        (reference / 'workflow-index.json').write_text(json.dumps(index))
+        with self.assertRaisesRegex(ValueError, 'completed convergence'):
+            workflow.capacity_plan(reference)
+        index['capture_status'] = 'completed'
+        (reference / 'workflow-index.json').write_text(json.dumps(index))
+        host = next((reference / 'results/convergence-diagnostic-control').glob('*/client-host.json'))
+        host.write_text(host.read_text().replace('b' * 64, 'c' * 64))
+        with self.assertRaisesRegex(ValueError, 'executable differs'):
+            workflow.capacity_plan(reference)
+
+    def test_capacity_new_artifact_uses_standard_gate_without_redundant_control_runs(self):
+        output = self.root / 'capacity-new'
+        with contextlib.redirect_stdout(io.StringIO()):
+            plan, index = workflow.prepare(self.source, output, 'capacity', self.gate)
+        self.assertEqual([p['process_pair_runs'] for p in index['plans']], [6, 18])
+        self.assertEqual(index['functional_gate']['runs'], 31)
+        self.assertEqual(plan['binary_requirements'], self.hashes)
+        self.assertIsNone(index['reference_control'])
+        for kwargs in ({'reference': self.gate}, {'point': 'multi'}, {'arms': ['tcp']}):
+            with self.assertRaises(ValueError):
+                workflow.prepare(self.source, self.root / 'invalid', 'capacity', self.gate, **kwargs)
+
+    def test_capacity_rejects_hidden_literal_concurrency_resources_and_low_admission(self):
+        selected, _ = workflow.selected_turn_plan(self.base)
+        for role, flag, value, reason in (
+                ('client', 'inflight', 64, 'does not expand inflight'),
+                ('server', 'urma_tx_slots', 272, 'does not expand server urma_tx_slots'),
+                ('server', 'max_requests', 128, 'max_requests at least256')):
+            changed = copy.deepcopy(selected)
+            workflow.set_flag(changed, role, flag, value)
+            with self.assertRaisesRegex(ValueError, reason):
+                workflow.capacity_from_selected(changed)
+        for key, value in (('transport', 'tcp'), ('transfer_mode', 'read'), ('polls_per_turn', 8)):
+            changed = copy.deepcopy(selected)
+            next(c for c in changed['cases'] if c['convergence_arm'] == 'gather8-spin8us-turn1')[key] = value
+            with self.assertRaisesRegex(ValueError, 'arm label differs'):
+                workflow.capacity_from_selected(changed)
+
     def test_thirty_interleaved_controls_keep_threads_placement_and_single_variable_chain(self):
         before = copy.deepcopy(self.base)
         _, plan, index = self.prepare()

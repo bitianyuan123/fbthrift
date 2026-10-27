@@ -1,0 +1,4 @@
+mode=0 empty_turns=1024 rmw=0
+mode=1 empty_turns=1024 rmw=0
+mode=2 empty_turns=1024 rmw=0
+release-arm probe passed: three modes; idle=0, held=2, stale=1 RMW

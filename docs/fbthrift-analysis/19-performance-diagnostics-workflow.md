@@ -1,16 +1,196 @@
 # 性能采集、打印与下一步操作
 
-当前执行[V：共享timer物理arm合并](#v-timer-arm)。[2230分析56](56-20261026-v-current-profile-and-timer-cost.md)
-确认51对与四端当前record完整；multi client CPU/RPC仍比TCP高54.35%。
-先有限补印已有record的地址/caller归因，再验证新制品49对；默认不再录record或BPF。
-首版性能基线仍未验收，标准见[49章](49-performance-baseline-acceptance.md)。
+当前执行[W：成本归因与固定资源容量测试](#w-capacity-cost)。[0845分析57](57-20261027-w-timer-results-and-baseline-gaps.md)
+确认49对负载及有限打印完整；multi client CPU/RPC仍比TCP高54.02%。旧record四端补充解码返回129，
+没有新增样本，先修复工具后只读重解。首版性能基线尚未验收，标准见[49章](49-performance-baseline-acceptance.md)。
 
 所有目标操作在server1执行，文件只进不出，回传终端文本；更新前确认任务结束且资源空闲。推送不自动部署。
 [构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、
 [计量边界](20-performance-diagnostics-reference.md)按需查阅。
 
+<a id="w-capacity-cost"></a>
+## W. 当前下一步：先补归因，再以固定资源寻找吞吐平台
+
+不再重复small/multi两点的49对循环。此次仅在没有已交付且尚未由Core collect的RX lease时省去无用通知原子操作，需要新制品功能验证；
+主线为31标准功能→6容量条件字节验证→18交错control，共55对。
+容量实验固定K4、线程、CPU/NUMA和轮询策略，只改变总在途C16/64/256；每个条件各三次。
+它寻找当前资源下的吞吐平台和排队变化，不能直接称为设备极限或性能验收。
+
+### W.0 修复旧record补印，不运行RPC、不重建
+
+工具先有界检查本机perf支持的选项；旧版没有`--addr2line`时省去该选项，仍禁用inline/源码行解析，
+并通过临时PATH阻止外部addr2line慢路径。错误同时保留头和尾，避免usage把真正原因挤掉。
+若缺少地址偏移能力，会明确标记缺失，不将运行时虚拟地址猜成ELF偏移。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  python3 -B - <<'PY_W_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('采集仍在执行；结束且资源空闲后更新')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_W_IDLE
+  git pull --ff-only
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_W_RECORD=/home/bty/fbthrift_diag/urma-u-owner-060u568q/record-multi-tcp-turn1
+  LAB_W_FOCUS_STATUS=0
+  for LAB_W_RUN in 0000-6fa8ccdb72 0001-23de0b0442; do
+    for LAB_W_ROLE in server client; do
+      if python3 -B tools/fbthrift-lab/profile_focus.py "$LAB_W_RECORD" \
+          --run-id "$LAB_W_RUN" --role "$LAB_W_ROLE" --timeout-seconds 45 \
+          --symbol-contains urmalab --symbol-contains SharedPollTimer \
+          --symbol-contains clock_gettime --symbol-contains timerfd; then
+        :
+      else
+        LAB_W_FOCUS_STATUS=2
+      fi
+    done
+  done
+  exit "$LAB_W_FOCUS_STATUS"
+)
+```
+
+四端每端选项探针、流分析与ELF解析共用45秒deadline；初始metadata读取、一次有界读取及退出清理可能使实际总时长稍超预算。每端输出最多32KiB。
+某端返回2仍继续其余端，最后统一返回2。不删除缓存或原件，不重录record。
+该数据属于V/fa3152，不拿它证明新补丁收益；成功解码也不等于未知符号全部解决。
+旧路径的可执行文件可能已被新部署替换：必须检查DSO/build-ID身份；只相信匹配旧build-ID的缓存解析，
+身份不符的具名帧保持unverified。`urmalab`字面也覆盖部分未demangle的C++名字，字面命中仍可能重叠。
+W.0与W.1是独立命令，W.0失败可保留诊断继续新功能/容量测试，不用反复跑旧RPC。
+
+### W.1 新制品功能和容量：55对
+
+资源空闲后执行。增量复用Folly/URMA依赖和构建树，编译RPC库、IDL生成代码、adapter和benchmark，
+双端部署；不重新在线下载依赖。W.0已更新checkout且任务仍空闲时可以直接执行本段。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  python3 -B - <<'PY_W_BUILD_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+from next_step import active_runners
+if active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('采集仍在执行；结束后再构建部署')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后更新')
+PY_W_BUILD_IDLE
+  git pull --ff-only
+  LAB_W_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-w-capacity-XXXXXXXX)
+  printf '%s\n' "$LAB_W_ROOT" > .fbthrift-lab-results/latest-urma-w-root.txt
+  printf 'URMA_W_ROOT=%s\n' "$LAB_W_ROOT"
+  LAB_W_SOURCE=/home/bty/fbthrift_diag/urma-baseline-pEtrrjlW/rpc/plans/focus-diagnostic-control.json
+  test -f "$LAB_W_SOURCE"
+  scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  if bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+      --stages preflight,build,deploy,run,analyze \
+      --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+      --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+      --urma-shared-poll-timer 1 \
+      --output "$LAB_W_ROOT/functional" >"$LAB_W_ROOT/build-functional.log" 2>&1; then
+    python3 -B tools/fbthrift-lab/overview_report.py "$LAB_W_ROOT/functional"
+  else
+    tail -n 80 "$LAB_W_ROOT/build-functional.log"
+    exit 2
+  fi
+  python3 -B tools/fbthrift-lab/convergence_workflow.py "$LAB_W_SOURCE" \
+    --phase capacity --gate-workflow "$LAB_W_ROOT/functional" \
+    --output "$LAB_W_ROOT/capacity" --execute
+)
+```
+
+容量负载为64B `serialize_cpu`、闭环异步，C是跨连接的总在途上限；不是每连接并发。
+URMA使用SEND/SG8、shared固定10µs、active/min8µs、turn1/25µs、CQ budget64、post/signal16、yield0、callback合批0。
+client1个IO、server1个IO+3个CPU worker及原绑核不变；server准入至少256，省略时显式固定当前默认4096。
+
+容量三点统一按C256预留：每连接TX/RX各1040槽、maxParts1040、maxWrites512，TX slot8192B；
+HugeTLB候选每连接14MiB注册arena（含数据、固定控制区和页对齐），K4每端56MiB；堆描述符和provider资源另计。
+这是一次启动前固定预算，运行中不按C扩池。它比W旧C64的每连接4MiB大；
+新C64必须与新C16/256互比，不能把新旧C64差额全归于原子操作优化。TCP不分配这些URMA arena。
+actual页型、pool miss、credit stall、copy与错误仍须核验；资源耗尽与CPU/队列瓶颈分开记账。
+
+6字节验证+18control名义负载310.2秒，另加31标准功能、构建部署、建链与排空。
+容量runner/分析预算7200秒，15秒进度，超时退出清理另30秒；前置构建/标准功能和打印不在该预算。
+每条件2秒预热+15秒业务，3次按TCP/URMA交错；业务最多2页×64KiB、CPU最多2页×32KiB。
+失败先看错误和capture状态，不能为得到完整曲线跳过失败或自动放大资源。
+
+仅更新Python、保持W原二进制时，工具也支持`--phase capacity --reference-control /home/bty/fbthrift_diag/urma-v-timer-QCM8IHhz/control`：
+只运行6+18对，复用原标准功能并在每对启动前核对双端SHA。该方式测的是旧制品，不能验证此次Core修改；
+与上述新制品主线二选一，不能把两者混作同制品实验。
+
+### W.2 如何决定下一项，不默认增加全量日志
+
+先回传W.0四条JSON和W.1的功能摘要、`convergence_end`以及业务/CPU页面。
+完整性以cursor和错误为准，不以终端最后出现“完成”为准。
+
+| 容量结果 | 判读与下一项 |
+|---|---|
+| C增加、QPS基本不增而RTT增长 | 有平台候选；检查最忙线程核数、CPU/RPC、队列/写等待和资源计数，不能立即称硬件饱和 |
+| C256仍显著增吞吐 | 尚未找到容量边界；下一次单独扩C并重新固定资源预算，不能宣布极限 |
+| pool/credit/准入出错或明显停顿 | 先定位资源/回压限制；不把失败吞吐用于正常容量对比，不自动扩池掩盖问题 |
+| URMA CPU/RPC差距依旧大 | 结合W.0 caller/地址定位路径；新制品只对平台附近一个点补app及必要record，不重跑全景/BPF |
+| 两端CPU开销仍无法同窗比较 | server需本机CPU+本机回复计数的有界仪表；不能将client单调时钟套到server或用生命周期均值替代 |
+
+确需补app时，下面默认取C64以衔接既有六段；若容量证据明确C256才出现瓶颈，仅将
+`LAB_W_POINT=capacity-c256`，保留其对应reference。两对名义34秒；三节打印每节最多2页×32KiB。
+capacity app的server observer预留200000条（旧两点为4096），避免高QPS时提前截断；仍检查cap/drop，不能假设必完整。
+这是诊断缓冲区，计入app内存，control不启用；这是按结果选取的补充步骤，不是W.1自动追加的全量采集。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  LAB_W_ROOT=$(cat .fbthrift-lab-results/latest-urma-w-root.txt)
+  LAB_W_POINT=capacity-c64
+  python3 -B tools/fbthrift-lab/convergence_workflow.py \
+    --phase app --reference-control "$LAB_W_ROOT/capacity" \
+    --point "$LAB_W_POINT" --arm tcp --arm gather8-spin8us-turn1 \
+    --output "$LAB_W_ROOT/app-$LAB_W_POINT" --execute
+  python3 -B tools/fbthrift-lab/convergence_supplement.py "$LAB_W_ROOT" \
+    --app-directory "$LAB_W_ROOT/app-$LAB_W_POINT" \
+    --section app --section app-threads --section app-cpu --thread-limit 4
+)
+```
+
+若需要该点当前制品栈，使用同一reference/point/arms，将phase改为`perf-record`、output改为独立`record-$LAB_W_POINT`，
+显式`--record-frequency 499`；只两对，10秒DWARF8192、no-inline、解码每端60秒，phase预算7200秒。
+采样结果与control分开解释，不把样本权重直接乘以无仪表CPU/RPC。
+
+### W.3 仅打印未完页面
+
+W.1退出2先区分capture失败/possibly_active与report分页。前者检查原日志；后者仅按真实游标续印。
+下面N必须换成输出中的`next_condition`或`next_cpu_offset`，不能把N原样执行。
+
+```bash
+LAB_W_ROOT=$(cat /home/bty/dev_fbthrift/.fbthrift-lab-results/latest-urma-w-root.txt)
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/convergence_workflow.py \
+  --print-existing "$LAB_W_ROOT/capacity" --start-condition N
+python3 -B /home/bty/dev_fbthrift/tools/fbthrift-lab/system_terminal.py \
+  "$LAB_W_ROOT/capacity" --section cpu --offset N --max-bytes 32768
+```
+
+首版性能基线剩余条件：CPU显著差距归因与收敛、回复交接/写等待因果验证、容量及SDK波动、
+双端可信系统成本，最后用同一最终制品复验小包、中大包READ/WRITE及连接规模。
+不会因为55对功能/采集成功就自动将`accepted`设为true。
+
 <a id="v-timer-arm"></a>
-## V. 当前下一步：减少共享timer的临时arm
+## V. 历史步骤：0845已完成；当前执行W
 
 2230的51对没有缺页，也没有失败负载需要重跑。现制品`fa3152d808`的multi client CPU/RPC为3.186947µs，
 TCP2.064700µs；timerfd字面self5.63%，生命周期settime1333638次。新改动位于共享timer自身after-loop回调：

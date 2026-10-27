@@ -1,0 +1,388 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-27",
+  "status": "local_fix_validated_target_redecode_pending",
+  "files_sha256": {
+    "tools/fbthrift-lab/profile_focus.py": "ceda65732571c3b67a3d86948522b633381697711f912be6e510d7e16e80dc01",
+    "tools/fbthrift-lab/tests/test_profile_focus.py": "da0c82820d6a65aa7af61f0b2c7122c3e1c4a2233d671b0077bb158752c831b9",
+    "tools/fbthrift-lab/tests/test_profile_focus_review.py": "16a1e19dfe1ed955821d2abc9cfdad606bde372a0ddf61d18acb55a331faae2e",
+    "tools/fbthrift-lab/README.md": "050c8d6365cc2f765ecdc11727820b01b2eb6e49769a9680ba4df4f7c4b29d21"
+  },
+  "source_log": {
+    "path": "tmp_log/20261027/0845-001",
+    "sha256": "01ec1ed3c572a27f095d3634783868ceb2a928cf10148faa3619dca0ea0c7ddc",
+    "focus_failures": [
+      {
+        "line": 35,
+        "run_id": "0000-6fa8ccdb72",
+        "role": "server",
+        "status": "partial",
+        "decode": {
+          "status": "perf_failed",
+          "returncode": 129,
+          "bytes_read": 0,
+          "stderr_bytes": 7824,
+          "stderr_omitted_bytes": 5776,
+          "sample_headers": 0
+        },
+        "raw_stat_unchanged": true,
+        "recorded_sample_count": 10212
+      },
+      {
+        "line": 36,
+        "run_id": "0000-6fa8ccdb72",
+        "role": "client",
+        "status": "partial",
+        "decode": {
+          "status": "perf_failed",
+          "returncode": 129,
+          "bytes_read": 0,
+          "stderr_bytes": 7824,
+          "stderr_omitted_bytes": 5776,
+          "sample_headers": 0
+        },
+        "raw_stat_unchanged": true,
+        "recorded_sample_count": 3349
+      },
+      {
+        "line": 37,
+        "run_id": "0001-23de0b0442",
+        "role": "server",
+        "status": "partial",
+        "decode": {
+          "status": "perf_failed",
+          "returncode": 129,
+          "bytes_read": 0,
+          "stderr_bytes": 7824,
+          "stderr_omitted_bytes": 5776,
+          "sample_headers": 0
+        },
+        "raw_stat_unchanged": true,
+        "recorded_sample_count": 11783
+      },
+      {
+        "line": 38,
+        "run_id": "0001-23de0b0442",
+        "role": "client",
+        "status": "partial",
+        "decode": {
+          "status": "perf_failed",
+          "returncode": 129,
+          "bytes_read": 0,
+          "stderr_bytes": 7824,
+          "stderr_omitted_bytes": 5776,
+          "sample_headers": 0
+        },
+        "raw_stat_unchanged": true,
+        "recorded_sample_count": 3950
+      }
+    ],
+    "hash_sampler": [
+      {
+        "line": 349,
+        "run_id": "0000-d3f32bef4f",
+        "sample_policy": {
+          "status": "valid",
+          "enabled": true,
+          "sample_every": 1000,
+          "samples_dropped": 0,
+          "selected_in_cohort": 2483,
+          "retained": 2483,
+          "max_samples_per_worker": 200000,
+          "name": "splitmix64_threshold_v1",
+          "seed_scope": "fixed_base_worker_and_round",
+          "selection": "issue-time expected 1/N, not periodic or fixed count",
+          "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population",
+          "interpretation": "Expected 1/N selection probability for splitmix64_threshold_v1, not one fixed sample per N attempts; a retention cap and short runs can bias the retained population. Counts alone do not prove representative connections or batches."
+        }
+      },
+      {
+        "line": 353,
+        "run_id": "0001-8edbe1ab8a",
+        "sample_policy": {
+          "status": "valid",
+          "enabled": true,
+          "sample_every": 1000,
+          "samples_dropped": 0,
+          "selected_in_cohort": 2629,
+          "retained": 2629,
+          "max_samples_per_worker": 200000,
+          "name": "splitmix64_threshold_v1",
+          "seed_scope": "fixed_base_worker_and_round",
+          "selection": "issue-time expected 1/N, not periodic or fixed count",
+          "scope": "completed measurement-cohort attempts; retention in completion order; cap may bias retained population",
+          "interpretation": "Expected 1/N selection probability for splitmix64_threshold_v1, not one fixed sample per N attempts; a retention cap and short runs can bias the retained population. Counts alone do not prove representative connections or batches."
+        }
+      }
+    ],
+    "sampling_limit": "per-connection sample distribution not printed; issue-time hash policy and retention verified, not all-connection representativeness"
+  },
+  "compatibility_diagnosis": {
+    "known_defect": "stderr tail-only removed the first error line; original command included optional --addr2line unconditionally",
+    "source": "/root/redis_dev/kernel/tools/perf/builtin-script.c",
+    "source_sha256": "3aeea41d6bdb018ab55ca6910c3dd49ec61bf89241ca948af9b573938f76e555",
+    "source_commit": "b4dd2fe430c3639bee54ae12d50b7db124211a04",
+    "version": "6.6.0",
+    "script_addr2line_option": false,
+    "existing_supported": [
+      "inline",
+      "demangle",
+      "max-stack",
+      "dsoff"
+    ],
+    "target_conclusion": "Usage129/zero samples confirmed; exact rejected flag cannot be proven from old retained tail. Missing --addr2line in local6.6 is a concrete compatible-parser cause, not a claim that the missing target first line was seen."
+  },
+  "fix": {
+    "probe": "installed perf script -h, at most3s within total budget; at most64KiB plus one4KiB read",
+    "required": [
+      "--no-inline",
+      "pid",
+      "tid",
+      "event",
+      "period",
+      "ip",
+      "sym",
+      "dso"
+    ],
+    "optional": [
+      "--demangle",
+      "--addr2line",
+      "--max-stack",
+      "dsoff"
+    ],
+    "missing_dsoff": "caller-only with file offsets unavailable; no runtime-IP mapping guesses",
+    "symbolizer": "private PATH addr2line/llvm-addr2line -> /bin/false; optional --addr2line /bin/false when supported",
+    "stderr": "head1024+tail1024 with overlap/omitted bytes",
+    "capture": "none; offline existing data only"
+  },
+  "tests": {
+    "command": "python3 -m unittest discover -s tools/fbthrift-lab/tests -p 'test_profile_focus*.py' -v",
+    "passed": 30,
+    "main": 18,
+    "independent_existing": 12,
+    "new_cases": [
+      "6.6-style parser without addr2line",
+      "missing dsoff caller-only",
+      "missing inline guard refuses decode",
+      "failure head and tail retained",
+      "bounded oversized help",
+      "help timeout terminates child"
+    ]
+  },
+  "local_real_saved_profile": {
+    "input_sha256": {
+      ".fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/run.json": "c5a699fcc8c51ac3117f00acdbb646c2d5a02166d23c445bb4fcfe9af0ece2bd",
+      ".fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.data": "4665a85db11145bf97aa94b01be415de4cb9dd7bdb273155525539ac625cb981",
+      ".fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.self.txt": "f76e9e891995b199ed175f046163b2df22ab98c4a6986be1adde9f8d748a4ce8",
+      ".fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.buildids.txt": "2bed6b4157178ee3bde5c254aa7a178ec5db44cc756831e7996288210502c3f7",
+      ".fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.decode.json": "7290596840571ff1c1981c25c3470f137337a7d7f5fcf9557ce14f32c4c26166"
+    },
+    "input_unchanged": true,
+    "original_cache_stats_unchanged": true,
+    "native_perf": {
+      "status": "complete",
+      "inventory": {
+        "source": {
+          "source": "/root/redis_dev/fbthrift/.fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.decode.json",
+          "source_path_truncated": false,
+          "read_limit_bytes": 4194304,
+          "status": "read",
+          "file_bytes": 6946,
+          "read_bytes": 6946,
+          "truncated": false
+        },
+        "recorded_sample_count": 664,
+        "observed_samples": 664,
+        "matches": true
+      },
+      "decode": {
+        "status": "complete",
+        "bytes_read": 1441844,
+        "stderr_bytes": 0,
+        "stderr_head": "",
+        "stderr_tail": "",
+        "parse_scope": "all samples streamed; max127 frames; no symbol/TID/event filter",
+        "capability_probe": {
+          "status": "supported",
+          "returncode": 129,
+          "bytes": 7959,
+          "head": "\n Usage: perf script [<options>]\n    or: perf script [<options>] record <script> [<record-options>] <command>\n    or: perf script [<options>] report <script> [script-args]\n    or: perf script [<options>] <script> [<record-options>] <command>\n    or: perf script [<options>] <top-script> [script-args]\n\n    -a, --all-cpus        system-wide collection from all CPUs\n    -c, --comms <comm[,comm...]>\n                          only display events for these comms\n    -C, --cpu <cpu>       list of cpus to profile\n    -d, --debug-mode      do various checks like samples ordering and lost events\n    -D, --dump-raw-trace  dump raw trace in ASCII\n    -F, --fields <str>    comma separated output fields prepend with 'type:'. +field to add and -field to remove.Valid types: hw,sw,trace,raw,synth. Fields: comm,tid,pid,time,cpu,event,trace,ip,sym,dso,dsoff,addr,symoff,srcline,period,iregs,uregs,brstack,brstacksym,flags,data_src,weight,bpf-output,brstackinsn,brstackinsnlen,brstackdisasm,brstackoff,callindent,insn,disasm,insnlen,",
+          "tail": "ow round events (if recorded)\n        --show-switch-events\n                          Show context switch events (if recorded)\n        --show-task-events\n                          Show the fork/comm/exit events\n        --show-text-poke-events\n                          Show text poke related events (if recorded)\n        --stitch-lbr      Enable LBR callgraph stitching approach\n        --stop-bt <symbol[,symbol...]>\n                          Stop display of callgraph at these symbols\n        --switch-off <event>\n                          Stop considering events after the occurrence of this event\n        --switch-on <event>\n                          Consider events after the occurrence of this event\n        --symfs <directory>\n                          Look for files with symbols relative to this directory\n        --tid <tid[,tid...]>\n                          only consider symbols in these tids\n        --time <str>      Time span of interest (start,stop)\n        --xed[=...]       Run xed disassembler on output\n\n",
+          "omitted_bytes": 5911,
+          "advertised_options": [
+            "addr2line",
+            "demangle",
+            "fields",
+            "inline",
+            "max-stack"
+          ],
+          "required_fields_present": [
+            "dso",
+            "event",
+            "ip",
+            "period",
+            "pid",
+            "sym",
+            "tid"
+          ],
+          "dsoff_advertised": true,
+          "optional_flags_omitted": [],
+          "file_offset_status": "available",
+          "external_symbolizer": "blocked_by_private_PATH_and_no_inline",
+          "help_scope": "installed parser advertisement; not proof of successful data decode"
+        },
+        "argv": [
+          "/usr/bin/perf",
+          "--buildid-dir",
+          "<disposable-private-cache>",
+          "script",
+          "--no-inline",
+          "--demangle",
+          "--addr2line",
+          "/bin/false",
+          "--max-stack",
+          "127",
+          "-i",
+          "/root/redis_dev/fbthrift/.fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.data",
+          "-F",
+          "pid,tid,event,period,ip,sym,dso,dsoff"
+        ],
+        "returncode": 0,
+        "stderr_omitted_bytes": 0,
+        "stderr_excerpt_overlap_bytes": 0,
+        "elapsed_seconds": 0.47573341097449884,
+        "invalid_lines": 0,
+        "sample_headers": 664,
+        "aggregation_limit": false
+      },
+      "compact_bytes": 20079,
+      "event_summaries": [
+        {
+          "event": "cpu-clock",
+          "samples": 664,
+          "period_sum": 6707070640,
+          "unknown_leaf_samples": 272,
+          "resolved_leaf_samples": 133,
+          "native_unverified_leaf_samples": 377
+        }
+      ]
+    },
+    "compatibility_wrapper": {
+      "status": "complete",
+      "inventory": {
+        "source": {
+          "source": "/root/redis_dev/fbthrift/.fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.decode.json",
+          "source_path_truncated": false,
+          "read_limit_bytes": 4194304,
+          "status": "read",
+          "file_bytes": 6946,
+          "read_bytes": 6946,
+          "truncated": false
+        },
+        "recorded_sample_count": 664,
+        "observed_samples": 664,
+        "matches": true
+      },
+      "decode": {
+        "status": "complete",
+        "bytes_read": 1441844,
+        "stderr_bytes": 0,
+        "stderr_head": "",
+        "stderr_tail": "",
+        "parse_scope": "all samples streamed; max127 frames; no symbol/TID/event filter",
+        "capability_probe": {
+          "status": "supported",
+          "returncode": 129,
+          "bytes": 7866,
+          "head": "\n Usage: perf script [<options>]\n    or: perf script [<options>] record <script> [<record-options>] <command>\n    or: perf script [<options>] report <script> [script-args]\n    or: perf script [<options>] <script> [<record-options>] <command>\n    or: perf script [<options>] <top-script> [script-args]\n\n    -a, --all-cpus        system-wide collection from all CPUs\n    -c, --comms <comm[,comm...]>\n                          only display events for these comms\n    -C, --cpu <cpu>       list of cpus to profile\n    -d, --debug-mode      do various checks like samples ordering and lost events\n    -D, --dump-raw-trace  dump raw trace in ASCII\n    -F, --fields <str>    comma separated output fields prepend with 'type:'. +field to add and -field to remove.Valid types: hw,sw,trace,raw,synth. Fields: comm,tid,pid,time,cpu,event,trace,ip,sym,dso,dsoff,addr,symoff,srcline,period,iregs,uregs,brstack,brstacksym,flags,data_src,weight,bpf-output,brstackinsn,brstackinsnlen,brstackdisasm,brstackoff,callindent,insn,disasm,insnlen,",
+          "tail": "w round events (if recorded)\n        --show-switch-events\n                          Show context switch events (if recorded)\n        --show-task-events\n                          Show the fork/comm/exit events\n        --show-text-poke-events\n                          Show text poke related events (if recorded)\n        --stitch-lbr      Enable LBR callgraph stitching approach\n        --stop-bt <symbol[,symbol...]>\n                          Stop display of callgraph at these symbols\n        --switch-off <event>\n                          Stop considering events after the occurrence of this event\n        --switch-on <event>\n                          Consider events after the occurrence of this event\n        --symfs <directory>\n                          Look for files with symbols relative to this directory\n        --tid <tid[,tid...]>\n                          only consider symbols in these tids\n        --time <str>      Time span of interest (start,stop)\n        --xed[=...]       Run xed disassembler on output\n\n\n",
+          "omitted_bytes": 5818,
+          "advertised_options": [
+            "demangle",
+            "fields",
+            "inline",
+            "max-stack"
+          ],
+          "required_fields_present": [
+            "dso",
+            "event",
+            "ip",
+            "period",
+            "pid",
+            "sym",
+            "tid"
+          ],
+          "dsoff_advertised": true,
+          "optional_flags_omitted": [
+            "addr2line"
+          ],
+          "file_offset_status": "available",
+          "external_symbolizer": "blocked_by_private_PATH_and_no_inline",
+          "help_scope": "installed parser advertisement; not proof of successful data decode"
+        },
+        "argv": [
+          "/tmp/perf66-parser-compat-xv4n36hj/perf",
+          "--buildid-dir",
+          "<disposable-private-cache>",
+          "script",
+          "--no-inline",
+          "--demangle",
+          "--max-stack",
+          "127",
+          "-i",
+          "/root/redis_dev/fbthrift/.fbthrift-lab-results/profile-terminal-validation-20261022-we9hq2_x/fixture-layer/local-real-server/server/server.perf-record.data",
+          "-F",
+          "pid,tid,event,period,ip,sym,dso,dsoff"
+        ],
+        "returncode": 0,
+        "stderr_omitted_bytes": 0,
+        "stderr_excerpt_overlap_bytes": 0,
+        "elapsed_seconds": 0.5074494690052234,
+        "invalid_lines": 0,
+        "sample_headers": 664,
+        "aggregation_limit": false
+      },
+      "compact_bytes": 20077,
+      "event_summaries": [
+        {
+          "event": "cpu-clock",
+          "samples": 664,
+          "period_sum": 6707070640,
+          "unknown_leaf_samples": 272,
+          "resolved_leaf_samples": 133,
+          "native_unverified_leaf_samples": 377
+        }
+      ]
+    },
+    "wrapper_sha256": "b93579131a258ebba6a01344826db7439955ac36ab0892c19e860f09dee3b639",
+    "compatibility_limit": "A6.6-option-advertisement wrapper delegated actual decoding to local perf6.12; not a native aarch64/perf6.6 execution."
+  },
+  "minimal_capacity_plan": {
+    "fixed_connections": 4,
+    "inflight": [
+      16,
+      64,
+      256
+    ],
+    "arms": [
+      "tcp",
+      "urma_sg8_spin8us_turn1"
+    ],
+    "repeats": 3,
+    "control_pairs": 18,
+    "byte_verify_pairs": 6,
+    "resource_scope": "one budget sized for maximum256 and fixed across all three points; not the old W C64 budget",
+    "new_binary_gate": 31,
+    "new_binary_total_pairs": 55,
+    "followup": "Choose open-loop equal offered rate or targeted app/record from capacity knee and oldrecord attribution; do not mechanically repeat all49 pairs."
+  },
+  "server_local_CPU_design_not_implemented": {
+    "existing_source": "Observer::replies_ is sentReply handoff, not writeSuccess/client success; callCompleted is sampled only",
+    "low_intrusion": "Optional1Hz preallocated snapshots in existing stopThread: local t0, received/admitted/replies before, getrusage, counters after, local t1; print after stop. No per-RPC clocks or new counters.",
+    "denominator_lower": "max(0, replies_before[j] - replies_after[i])",
+    "denominator_upper": "replies_after[j] - replies_before[i]",
+    "scope": "RUSAGE_SELF delta / server-local reply-handoff delta, with read/quantization boundaries; includes background CPU; not successful-RPC cost nor client measurement cohort.",
+    "same_cohort_requirement": "To measure both endpoints over the same cohort, explicitly stop+drain warmup, begin/ACK, measure+drain, end/ACK; report control/barrier overhead. Never subtract or compare independent host monotonic origins.",
+    "current_tools": "client getrusage has local business window; server proc windows independent; analyze.py correctly declines cross-host client-window normalization unless same boot+time namespace proved."
+  }
+}

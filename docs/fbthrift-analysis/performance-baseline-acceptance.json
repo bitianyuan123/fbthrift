@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "updated_date": "2026-10-26",
+  "updated_date": "2026-10-27",
   "objective": "Deliver an optimized fbthrift on URMA performance baseline: performance, latency, system and bottleneck analysis complete; major issues converged; no significant URMA-induced bottleneck relative to TCP within the accepted workload/resource scope.",
   "status": "not_accepted",
   "accepted": false,
@@ -11,28 +11,28 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261026/2230-015",
-  "new_target_executions_this_revision": 51,
+  "latest_target_source": "../../tmp_log/20261027/0845-001",
+  "new_target_executions_this_revision": 49,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "V_fa3152_31standard_plus4candidate_passed_new_afterloop_arm_targetpending",
-    "same_artifact_tcp_urma_comparison_complete": "V12control_2app_2currentrecord_complete_finalscope_pending",
+    "functional_and_resource_lifetime_passed": "W762d_31standard_plus4candidate_passed_new_emptyRX_handshake_targetpending",
+    "same_artifact_tcp_urma_comparison_complete": "W12control_2app_complete_finalscope_pending",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "Vserver_sixpart_valid_clienthash_observed_waiting_attribution_and_connectioncoverage_open",
-    "cpu_memory_scheduling_network_costs_accounted": "Vcurrentrecord_anddualendlifetime_complete_unknownaddresses_alignedserverCPU_capacity_pending",
+    "request_and_local_stage_latency_accounted": "Wserver_sixpart_valid_causal_queue_and_handoff_attribution_open",
+    "cpu_memory_scheduling_network_costs_accounted": "Wdualendlifetime_valid_oldVfocusfailed_alignedserverCPU_capacity_pending",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
     "final_candidate_retested": "not_met"
   },
   "blocking_findings": [
-    "Vmulti clientCPU/RPC3.186947us remains54.35percent aboveTCP2.064700us;U-to-VtotalCPU-.0845percent doesnotclosecost",
-    "Vsmall18.999386usCPU/RPC about2.665timesTCP andapproximatelyonebusinesscore",
-    "Vturn1app writebeforeSubmitted42.304us/after14.036us andhandoff107.826us arestillsoftware/queue intervals",
-    "Currentrecord clienturmalabself8.92percent,timerfd5.63percent,SDKDSO3.62percent;23.40percent unresolvedaddressweight;children includenormalRPC callbacks",
-    "Hashsampling targetobserved valid2463/2611samples no drop; perconnection coverage unprinted, no blanketunbiasedclaim",
-    "After-loop sharedtimer physicalarmcoalescing implemented; newartifacttargetfunctional andperformance pending",
-    "SDK SEND64 historical10.71xvariance,alignedserverCPU,capacityandfinalwholeworkload retest remainpending"
+    "Wmulti client CPU/RPC3.158017us vsTCP2.050389us remains+54.02%; V-to-W totalCPU-0.91% ranges overlap",
+    "Wsmall18.793278usCPU/RPC vsTCP6.678675us, approximately one business core",
+    "Wapp handoff103.159us/beforeSubmitted43.624us/after15.020us need causal software/queue attribution; not device-only",
+    "Four old V focus replays returned129 with zero samples; raw record intact, no new unknown-address/caller evidence",
+    "Client hash2483/2629 retained and0drop; no raw perconnection coverage",
+    "Empty-RX release handshake optimization locally implemented; no target gain or deployed functionality yet",
+    "Server reliable local unit cost/global same-cohort distinction, capacity plateau, SDK SEND64 historical10.71x variance and final whole-load retest remain open"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -45,17 +45,21 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "runtime": "fa3152d8088c3debef20407d54a37ff15da01266",
-    "runtime_scope": "server sourceclean;bothbinarySHAs recorded;clientcheckoutnotprinted",
-    "server_sha256": "acc34d4b5880f0645cb8fcbce506dc13d7d75cbb69c4dd1071f5a63d707acc5c",
-    "client_sha256": "431527ae0841623f66d36ca7ad18db05440b295c94ed663c53417d57e48312f6",
-    "arm": "SEND64 multi sharedfixed10us gather8active8usmin8usyield0pollsPerTurn1;smallactive50us",
+    "runtime": "762d7e1cc42074da91cfb9a92af8b6264ffe7a90",
+    "runtime_scope": "server clean; both binarySHAs printed; clientcheckout absent",
+    "server_sha256": "4fae1d0ed46dfa88e74b5f7996732374be7c45bc5d06c0243b79125479a33359",
+    "client_sha256": "16b85fbc11c4eb088776b6abac6d0832230d503ab41e0433a6047c03244c1b8e",
+    "arm": "SEND64 multi K4/C64 sharedfixed10us SG8 active8us/turn1; smallactive50us",
     "role": "measured_convergence_candidate_not_final",
-    "qps": 177646.4,
-    "client_cpu_ns_per_rpc": 3186.946572029792,
-    "scope": "3 sameartifact interleavedcontrol repeats plus2app and2currentturn1record; newtimerarm targetpending"
+    "qps": 178431.2,
+    "client_cpu_ns_per_rpc": 3158.017,
+    "scope": "3 interleaved controls percondition+2app; no W record; newCoretargetpending"
   },
-  "latest_analysis": "56-20261026-v-current-profile-and-timer-cost.md",
+  "latest_analysis": {
+    "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+    "evidence": "evidence/20261027-w-results.json",
+    "checks": "validation/20261027-w-results/manifest.json"
+  },
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
     "P small adaptive/timer remains near1 CPU with98.56percent empty polls and3.12x TCP client CPU/RPC; avoidable poll cost unresolved",
@@ -110,18 +114,17 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261026-v-integration.json",
+  "validation": "validation/20261027-w-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#v-timer-arm",
+    "guide": "19-performance-diagnostics-workflow.md#w-capacity-cost",
     "standard_functional_pairs": 31,
-    "candidate_functional_pairs": 4,
-    "control_pairs": 12,
-    "total_before_diagnostics": 47,
-    "app_pairs": 2,
-    "record_pairs": 0,
-    "total_with_diagnostics": 49,
+    "candidate_functional_pairs": 6,
+    "control_pairs": 18,
+    "total_before_diagnostics": 55,
+    "automatic_app_pairs": 0,
+    "automatic_record_pairs": 0,
     "automatic_record_or_BPF": false,
-    "comparison": "Same explicit TCP/turn1 configuration; current timer arm candidate versus sameartifactTCP; priorV crossversion reference is not isolated patch gain"
+    "comparison": "Fixed K4,C16/64/256 and upfront C256 pool budget; optional selected-point app/record follows observed curve; no isolated cross-version speedup claim"
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -289,5 +292,54 @@
       "report": "55-20261026-u-selected-turn-and-cost-attribution.md"
     },
     "validation": "validation/20261026-u-integration.json"
+  },
+  "historical_before_W": {
+    "latest_target_source": "../../tmp_log/20261026/2230-015",
+    "new_target_executions_this_revision": 51,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "V_fa3152_31standard_plus4candidate_passed_new_afterloop_arm_targetpending",
+      "same_artifact_tcp_urma_comparison_complete": "V12control_2app_2currentrecord_complete_finalscope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "Vserver_sixpart_valid_clienthash_observed_waiting_attribution_and_connectioncoverage_open",
+      "cpu_memory_scheduling_network_costs_accounted": "Vcurrentrecord_anddualendlifetime_complete_unknownaddresses_alignedserverCPU_capacity_pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "Vmulti clientCPU/RPC3.186947us remains54.35percent aboveTCP2.064700us;U-to-VtotalCPU-.0845percent doesnotclosecost",
+      "Vsmall18.999386usCPU/RPC about2.665timesTCP andapproximatelyonebusinesscore",
+      "Vturn1app writebeforeSubmitted42.304us/after14.036us andhandoff107.826us arestillsoftware/queue intervals",
+      "Currentrecord clienturmalabself8.92percent,timerfd5.63percent,SDKDSO3.62percent;23.40percent unresolvedaddressweight;children includenormalRPC callbacks",
+      "Hashsampling targetobserved valid2463/2611samples no drop; perconnection coverage unprinted, no blanketunbiasedclaim",
+      "After-loop sharedtimer physicalarmcoalescing implemented; newartifacttargetfunctional andperformance pending",
+      "SDK SEND64 historical10.71xvariance,alignedserverCPU,capacityandfinalwholeworkload retest remainpending"
+    ],
+    "current_candidate": {
+      "runtime": "fa3152d8088c3debef20407d54a37ff15da01266",
+      "runtime_scope": "server sourceclean;bothbinarySHAs recorded;clientcheckoutnotprinted",
+      "server_sha256": "acc34d4b5880f0645cb8fcbce506dc13d7d75cbb69c4dd1071f5a63d707acc5c",
+      "client_sha256": "431527ae0841623f66d36ca7ad18db05440b295c94ed663c53417d57e48312f6",
+      "arm": "SEND64 multi sharedfixed10us gather8active8usmin8usyield0pollsPerTurn1;smallactive50us",
+      "role": "measured_convergence_candidate_not_final",
+      "qps": 177646.4,
+      "client_cpu_ns_per_rpc": 3186.946572029792,
+      "scope": "3 sameartifact interleavedcontrol repeats plus2app and2currentturn1record; newtimerarm targetpending"
+    },
+    "latest_analysis": "56-20261026-v-current-profile-and-timer-cost.md",
+    "validation": "validation/20261026-v-integration.json",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#v-timer-arm",
+      "standard_functional_pairs": 31,
+      "candidate_functional_pairs": 4,
+      "control_pairs": 12,
+      "total_before_diagnostics": 47,
+      "app_pairs": 2,
+      "record_pairs": 0,
+      "total_with_diagnostics": 49,
+      "automatic_record_or_BPF": false,
+      "comparison": "Same explicit TCP/turn1 configuration; current timer arm candidate versus sameartifactTCP; priorV crossversion reference is not isolated patch gain"
+    }
   }
 }

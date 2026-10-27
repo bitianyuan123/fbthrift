@@ -6,11 +6,12 @@
 [48章](48-20261026-baseline-v1-and-bottlenecks.md)中的“RPC v1冻结”仅指L48次历史结果归档，
 不能替代性能验收。原始JSON与校验器保留用于复算，不删除或改写原测量；
 `baseline_v1.py --check`成功仅表示归档一致，不表示本章任何性能门槛通过。
-当前判定保存在[验收状态](performance-baseline-acceptance.json)。最新V结果见[56章](56-20261026-v-current-profile-and-timer-cost.md)：
-51对及当前turn1 record完整，但multi client CPU/RPC仍比TCP高54.35%，C1仍约一核。
-上一轮RX/clock改动功能通过且读钟复用命中，不能用它代替整体收益；client hash采样已目标运行。
-六段时延完整但不能消除写入和回复交接归因问题；匿名地址、server同业务窗成本、容量与SDK波动仍未关闭。
-本轮继续优化共享timer物理arm合并，目标收益按[19.V](19-performance-diagnostics-workflow.md#v-timer-arm)验证。
+当前判定保存在[验收状态](performance-baseline-acceptance.json)。最新W见[57章](57-20261027-w-timer-results-and-baseline-gaps.md)：
+49对和有限打印完整，multi client CPU/RPC仍比TCP高54.02%，C1仍约一核。
+共享timer合并已目标验证，settime减少6.01%，整体CPU变化仅−0.91%、范围重叠。
+旧record focus四端参数失败不推翻原record，但没有补到新caller归因；需修工具只读重解。
+下一步按[19.W](19-performance-diagnostics-workflow.md#w-capacity-cost)转入固定资源C16/64/256容量与定点成本分析；
+不能再把单个热路操作省去或功能通过当作54%差距已解释。
 
 ## 1. 什么情况下才能称为首版性能基线
 

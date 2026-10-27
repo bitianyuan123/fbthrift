@@ -1331,43 +1331,148 @@ void releasesAfterFinalPollDriveBulkProgress() {
 }
 
 void receiveReleaseRacingFinalArmIsNeverLost() {
-  Pair p;
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    auto config = Pair::config();
+    config.transferMode = mode;
+    Pair p(config);
+    Lease held;
+    p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+      *static_cast<Lease*>(ptr) = std::move(lease);
+    }, noError, &held);
+    std::atomic<unsigned> phase{0};
+    std::thread releaser([&] {
+      for (;;) {
+        const auto value = phase.load(std::memory_order_acquire);
+        if (value == 3) return;
+        if (value != 1) { std::this_thread::yield(); continue; }
+        held.reset();
+        phase.store(2, std::memory_order_release);
+      }
+    });
+    Result result;
+    for (unsigned round = 0; round < 512; ++round) {
+      copy(p.left, "x", result);
+      for (unsigned turn = 0; turn < 16; ++turn) {
+        p.left.progress(); p.right.progress();
+      }
+      REQUIRE(held);
+      p.right.consumeReleaseEvents();
+      const auto posted = p.right.counters().receivePosts;
+      phase.store(1, std::memory_order_release);
+      { // Race the producer against turn entry, nested progress and final arm.
+        Core::ProgressBatch batch(p.right);
+        p.right.progress(0);
+        p.right.progress(0);
+      }
+      while (phase.load(std::memory_order_acquire) != 2) std::this_thread::yield();
+      pollfd wake{p.right.releaseFd(), POLLIN, 0};
+      REQUIRE(p.right.snapshotCounters().rxHeldSlots == 0 ||
+              (::poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN)));
+      p.right.progress(0);
+      REQUIRE(p.right.snapshotCounters().rxHeldSlots == 0);
+      if (mode == TransferMode::Send)
+        REQUIRE(p.right.counters().receivePosts == posted + 1);
+    }
+    phase.store(3, std::memory_order_release);
+    releaser.join();
+  }
+}
+
+void receiveLeaseRearmsAfterIdleAndNestedConsumption() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    auto config = Pair::config();
+    config.transferMode = mode;
+    Pair p(config);
+    struct Context {
+      Core* owner;
+      Lease held;
+      unsigned calls{0};
+    } context{&p.right, {}, 0};
+    p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+      auto& context = *static_cast<Context*>(ptr);
+      ++context.calls;
+      if (context.calls % 2) context.held = std::move(lease);
+      else lease.reset();
+      // A synchronous consume can take the count back to zero from a nested
+      // progress. The next callback's lease must still re-enable notification.
+      Core::ProgressBatch nested(*context.owner);
+      context.owner->progress(0);
+    }, noError, &context);
+    Result result;
+    for (unsigned round = 0; round < 64; ++round) {
+      for (unsigned idle = 0; idle < 32; ++idle) p.right.progress(0);
+      copy(p.left, "x", result);
+      for (unsigned turn = 0; turn < 16; ++turn) {
+        p.left.progress(); p.right.progress();
+      }
+      REQUIRE(context.calls == round + 1 && result.called == int(round + 1));
+      REQUIRE(p.right.snapshotCounters().rxHeldSlots == (context.calls % 2));
+      if (context.held) {
+        p.right.consumeReleaseEvents();
+        std::thread producer([&] { context.held.reset(); });
+        producer.join();
+        pollfd wake{p.right.releaseFd(), POLLIN, 0};
+        REQUIRE(::poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN));
+        p.right.progress(0);
+        REQUIRE(p.right.snapshotCounters().rxHeldSlots == 0);
+      }
+    }
+  }
+}
+
+void resumedReadCallbackArmsCachedLeaseWithoutAnotherPoll() {
+  for (auto mode : {TransferMode::Send, TransferMode::WriteImm, TransferMode::Read}) {
+    auto config = Pair::config();
+    config.transferMode = mode;
+    Pair p(config);
+    Lease held;
+    Result result;
+    for (unsigned round = 0; round < 32; ++round) {
+      p.right.setReadCallback(nullptr, noError, nullptr);
+      copy(p.left, "cached", result);
+      for (unsigned turn = 0; turn < 16; ++turn) {
+        p.left.progress(); p.right.progress();
+      }
+      REQUIRE(p.right.snapshotCounters().rxHeldSlots == 0);
+      p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+        *static_cast<Lease*>(ptr) = std::move(lease);
+      }, noError, &held);
+      REQUIRE(held); // Synchronous delivery by callback installation, no poll.
+      REQUIRE(std::string_view(reinterpret_cast<const char*>(held.data()), held.size()) == "cached");
+      p.right.consumeReleaseEvents();
+      std::thread producer([&] { held.reset(); });
+      producer.join();
+      pollfd wake{p.right.releaseFd(), POLLIN, 0};
+      REQUIRE(::poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN));
+      p.right.progress(0);
+      REQUIRE(p.right.snapshotCounters().rxHeldSlots == 0);
+    }
+  }
+}
+
+void receiveLeaseReleaseAfterOwnerDestructionKeepsResourcesAlive() {
+  auto pair = std::make_unique<Pair>();
   Lease held;
-  p.right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
+  pair->right.setReadCallback([](void* ptr, Lease&& lease) noexcept {
     *static_cast<Lease*>(ptr) = std::move(lease);
   }, noError, &held);
-  std::atomic<unsigned> phase{0};
-  std::thread releaser([&] {
-    for (;;) {
-      const auto value = phase.load(std::memory_order_acquire);
-      if (value == 3) return;
-      if (value != 1) { std::this_thread::yield(); continue; }
-      held.reset();
-      phase.store(2, std::memory_order_release);
-    }
-  });
   Result result;
-  for (unsigned round = 0; round < 512; ++round) {
-    copy(p.left, "x", result);
-    p.left.progress(); p.right.progress();
-    REQUIRE(held);
-    p.right.consumeReleaseEvents();
-    const auto posted = p.right.counters().receivePosts;
-    phase.store(1, std::memory_order_release);
-    { // Race the producer against turn entry, nested progress and final arm.
-      Core::ProgressBatch batch(p.right);
-      p.right.progress(0);
-      p.right.progress(0);
-    }
-    while (phase.load(std::memory_order_acquire) != 2) std::this_thread::yield();
-    pollfd wake{p.right.releaseFd(), POLLIN, 0};
-    REQUIRE(p.right.counters().receivePosts == posted + 1 ||
-            (::poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN)));
-    p.right.progress(0);
-    REQUIRE(p.right.counters().receivePosts == posted + 1);
-  }
-  phase.store(3, std::memory_order_release);
-  releaser.join();
+  copy(pair->left, "survive", result);
+  pair->left.progress(); pair->right.progress();
+  REQUIRE(held && result.called == 1);
+  const auto resources = std::weak_ptr<Resources>(pair->right.resources());
+  const auto releaseFd = pair->right.releaseFd();
+  pair->right.close();
+  REQUIRE(pair->right.retire());
+  pair.reset();
+  REQUIRE(!resources.expired());
+  REQUIRE(std::string_view(reinterpret_cast<const char*>(held.data()), held.size()) == "survive");
+  // The release writes only Resources, never an owner field after destruction.
+  std::thread producer([&] { held.reset(); });
+  producer.join();
+  REQUIRE(resources.expired());
+  pollfd wake{releaseFd, POLLIN, 0};
+  REQUIRE(::poll(&wake, 1, 0) == 1 && (wake.revents & POLLNVAL));
 }
 
 void progressBatchDefersArmAndDrainsLastRelease() {
@@ -2201,6 +2306,9 @@ int main(int argc, char** argv) {
   readOffersReusePreparedSession();
   releasesAfterFinalPollDriveBulkProgress();
   receiveReleaseRacingFinalArmIsNeverLost();
+  receiveLeaseRearmsAfterIdleAndNestedConsumption();
+  resumedReadCallbackArmsCachedLeaseWithoutAnotherPoll();
+  receiveLeaseReleaseAfterOwnerDestructionKeepsResourcesAlive();
   progressBatchDefersArmAndDrainsLastRelease();
   oversizedPostBatchMakesBoundedReceiveProgress();
   reversedReadOffersCannotExhaustDestinationsBehindGap();
@@ -2240,5 +2348,5 @@ int main(int argc, char** argv) {
   retirementProgressHintNeverAuthorizesRelease();
   retirementProgressIsFairAndNoProgressBacksOff();
   std::cout
-      << "65 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
+      << "68 core scenarios passed (deterministic fake; not URMA hardware validation)\n";
 }

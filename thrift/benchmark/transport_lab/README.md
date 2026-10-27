@@ -3,19 +3,22 @@
 本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
 [构建指南](../../../tools/fbthrift-build/README.md)和
 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
-当前环境可直接执行的命令、下一步和结果检查均放在[双机操作指南](../../../docs/fbthrift-analysis/16-two-host-workflow.md)；
+当前性能收敛命令、下一步和结果检查放在[性能操作指南19.W](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#w-capacity-cost)；
 遇到的问题单独记录在[故障说明](../../../docs/fbthrift-analysis/16-two-host-troubleshooting.md)。
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
 
-## 2026-10-26 V：当前record及共享timer成本
+## 2026-10-27 W：固定资源容量与成本
 
-[2230分析](../../../docs/fbthrift-analysis/56-20261026-v-current-profile-and-timer-cost.md)的51对已完成；
-64B/C64/K4的URMA比TCP QPS高6.63%、mean低10.41%，client CPU/RPC仍高54.35%。
-server同请求写段为提交前42.304µs、提交后14.036µs，回复交接107.826µs，不能只用写段下降宣布总体收益。
-当前turn1 record四端共29294样本、报告lost0；client timerfd字面self5.63%，匿名地址仍占23.40%。
-[19.V](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#v-timer-arm)先只读补已有record归因，
-再验证共享timer物理arm合并：31标准功能+4候选字节+12交错control+2app，共49对，不默认新增record/BPF。
+[0845分析](../../../docs/fbthrift-analysis/57-20261027-w-timer-results-and-baseline-gaps.md)的49对完整；
+multi URMA QPS比TCP高8.04%、mean低11.75%，client CPU/RPC仍高54.02%。
+[19.W](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#w-capacity-cost)改用固定K4和C16/64/256三点，
+6次字节验证+18次control；新制品此前需31标准功能，共55对。线程/绑核及8µs/turn1策略固定。
+三点均按C256预算预注册（TX/RX各1040槽、maxParts1040/maxWrites512），不动态扩池；
+新C64与旧W C64的池预算不同，不能把跨轮变化单独归因给Core优化。
+server准入显式至少256；最大池预算只消除预设容量混淆，不证明运行时不会回压。
+capacity点app观察器预留200000条，旧small/multi仍4096；采样cap/drop和仪表内存代价仍单列。
+按平台/成本证据只选一处app/record，默认不追加全景或BPF。三点未见平台时继续加点，不能称硬件极限。
 
 client原`sequence%sample_every`会与连接轮转重合，N1000/K4只命中一条连接。
 新[RequestSampling](RequestSampling.h)使用可复现hash，N>1预计约1/N概率，N1全采、N0关闭；

@@ -1,0 +1,9 @@
+{
+  "status": "passed",
+  "bash_blocks": 4,
+  "mainline_pairs": 55,
+  "capacity_pairs": 24,
+  "nominal_capacity_workload_seconds": 310.2,
+  "read_only_focus_endpoints": 4,
+  "note": "Target command syntax and plan/unit/review checks; target execution not performed"
+}

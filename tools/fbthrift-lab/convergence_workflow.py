@@ -2,7 +2,8 @@
 """Run a bounded, same-binary small-RPC comparison after saved functional gates.
 
 Default prepares files only. Control has two loads, five arms, three interleaved
-repeats. app/record require an explicit control reference and two selected arms.
+repeats; capacity fixes K4 and one pool budget across C16/64/256 for two arms.
+app/record require an explicit control reference and two selected arms.
 No build/deployment, SDK dependency, automatic profiler sweep or speedup verdict.
 """
 from __future__ import annotations
@@ -26,15 +27,17 @@ from next_step import active_runners, cleanup_owned_runner, persist
 from overview_report import canonical, local_path
 from profile_terminal import print_report as print_profile
 from system_terminal import print_report as print_system
-from v2_plans import set_flag
+from v2_plans import resource_config, set_flag
 
 HERE = Path(__file__).resolve().parent
 ARMS = ('tcp', 'timer', 'fixed', 'shared', 'busy')
 PROFILE_ARMS = (*ARMS, 'gather1', 'gather8', 'gather8-rx-yield', 'gather12', 'gather8-spin8us', 'gather8-turn1', 'gather8-spin8us-turn1')
 POINTS = {'small': (1, 1), 'multi': (64, 4)}
+CAPACITY_POINTS = {f'capacity-c{n}': (n, 4) for n in (16, 64, 256)}
+PROFILE_POINTS = {**POINTS, **CAPACITY_POINTS}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn')
+CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn', 'capacity')
 CONTROL_PHASES = ('control', 'gather', *CANDIDATE_PHASES)
 PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
@@ -328,6 +331,79 @@ def selected_turn_plan(base):
     return plan, byte_verification_plan(plan)
 
 
+def capacity_from_selected(plan):
+    """Vary only closed-loop concurrency, with one upfront maximum pool budget.
+
+    Accept the selected policy contract on a saved reference or a newly gated
+    artifact. All three points have the same C256 resource envelope; C64 is a
+    new resource contract, not a repeat of the smaller-pool parent measurement.
+    """
+    plan = copy.deepcopy(plan)
+    sources = [c for c in plan['cases'] if c.get('convergence_point') == 'multi']
+    if (len(sources) != 2 or {c.get('convergence_arm') for c in sources} !=
+            {'tcp', 'gather8-spin8us-turn1'} or any(
+                (c.get('method'), c.get('payload_bytes'), c.get('connections'), c.get('inflight')) !=
+                ('serialize_cpu', 64, 4, 64) for c in sources)):
+        raise ValueError('capacity requires the verified64B/C64/K4 TCP and selected SEND pair')
+    for case in sources:
+        is_urma = case['convergence_arm'] == 'gather8-spin8us-turn1'
+        expected = {'transport': 'urma' if is_urma else 'tcp', 'transfer_mode': 'send'}
+        if is_urma:
+            expected.update(send_gather_parts=8, active_spin_ns=8000, min_spin_ns=8000,
+                            polls_per_turn=1, shared_poll_timer=1,
+                            idle_poll_min_ns=10000, idle_poll_max_ns=10000,
+                            yield_after_rx=0, callback_batch_writes=0)
+        if any(case.get(k) != v for k, v in expected.items()):
+            raise ValueError('capacity arm label differs from selected SEND transport/policy contract')
+        contract = workload_contract(plan, case)
+        if flag_values(contract['client']['start']['argv'], 'load_model') != ['closed_loop']:
+            raise ValueError('capacity requires explicit closed_loop load')
+        admission = flag_values(contract['server']['start']['argv'], 'max_requests')
+        if admission and (len(admission) != 1 or not admission[0].isdigit() or int(admission[0]) < 256):
+            raise ValueError('capacity requires server max_requests at least256')
+    # Pin the benchmark default when omitted, rather than leaving admission an
+    # implicit unknown in the newly captured contract. Preserve a larger limit.
+    if not admission:
+        set_flag(plan, 'server', 'max_requests', 4096)
+    cases = []
+    resources = {}
+    for point, (inflight, connections) in CAPACITY_POINTS.items():
+        for source in sources:
+            budget = resource_config(64, 256, 'send', source['memory_mode'], source['hugepage_bytes'])
+            case = dict(source, **budget)
+            case.update(inflight=inflight, connections=connections, convergence_point=point)
+            cases.append(case)
+            resources[source['convergence_arm']] = budget
+            contract = workload_contract(plan, case)
+            for name in ('inflight', 'connections'):
+                if flag_values(contract['client']['start']['argv'], name) != [str(case[name])]:
+                    raise ValueError('capacity argv does not expand ' + name)
+            for role in ('server', 'client'):
+                for name in ('slot_bytes', 'tx_slots', 'rx_slots', 'max_parts', 'max_writes', 'transfer_mode'):
+                    if flag_values(contract[role]['start']['argv'], 'urma_' + name) != [str(case[name])]:
+                        raise ValueError('capacity argv does not expand ' + role + ' urma_' + name)
+                if flag_values(contract[role]['start']['argv'], 'transport') != [case['transport']]:
+                    raise ValueError('capacity argv does not expand ' + role + ' transport')
+    plan.update(cases=cases, repeats=3, randomize=False,
+        purpose='Fixed K4/placement/threads/polling; C16/64/256 capacity search, not a hardware-limit verdict',
+        capacity_contract={
+            'inflight_axis': [16, 64, 256], 'connections': 4,
+            'pool_budget_inflight': 256, 'resource_budgets_by_arm': resources,
+            'scope': 'One upfront C256 pool budget for every point; no runtime resizing. '
+                     'C64 pool differs from parent. TCP does not allocate URMA arenas. '
+                     'Actual page mode and allocation/copy/stall counters remain validation evidence. '
+                     'Three points do not establish a plateau or final baseline by themselves.'})
+    return plan, byte_verification_plan(plan)
+
+
+def capacity_plan(reference):
+    plan, index = validated_reference(reference)
+    if index['convergence_phase'] != 'selected-turn':
+        raise ValueError('capacity requires completed selected-turn reference')
+    plan, functional = capacity_from_selected(plan)
+    return plan, functional, index['functional_gate']
+
+
 def gather_plan(reference, arms):
     if arms is None or len(arms) != 1 or arms[0] not in ('timer', 'fixed', 'shared', 'busy'):
         raise ValueError('gather requires one explicit existing URMA policy arm')
@@ -364,7 +440,7 @@ def profile_plan(reference, phase, point, arms, record_frequency=None):
     if record_frequency is not None and (phase != 'perf-record' or
             type(record_frequency) is not int or not 1 <= record_frequency <= 999):
         raise ValueError('record_frequency requires perf-record and an integer in1..999')
-    if point not in POINTS or not arms or len(arms) != 2 or len(set(arms)) != 2 or set(arms) - set(PROFILE_ARMS):
+    if point not in PROFILE_POINTS or not arms or len(arms) != 2 or len(set(arms)) != 2 or set(arms) - set(PROFILE_ARMS):
         raise ValueError('diagnostics require exactly one point and two distinct explicit arms')
     plan, index = validated_reference(reference)
     selected = [c for c in plan['cases'] if c.get('convergence_point') == point and c.get('convergence_arm') in arms]
@@ -400,7 +476,7 @@ def profile_plan(reference, phase, point, arms, record_frequency=None):
             set_flag(plan, 'server', flag, 1000)
         set_flag(plan, 'server', 'profile_contexts', 4096)
         set_flag(plan, 'server', 'profile_records', 200000)
-        set_flag(plan, 'server', 'observer_records', 4096)
+        set_flag(plan, 'server', 'observer_records', 200000 if point in CAPACITY_POINTS else 4096)
         set_flag(plan, 'client', 'sample_every', 1000)
         set_flag(plan, 'client', 'max_samples', 200000)
     else:
@@ -421,7 +497,20 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
             type(record_frequency) is not int or not 1 <= record_frequency <= 999):
         raise ValueError('record_frequency requires perf-record and an integer in1..999')
     functional = None
-    if phase in ('control', *CANDIDATE_PHASES):
+    if phase == 'capacity':
+        if point is not None or arms:
+            raise ValueError('capacity uses fixed three points and two arms')
+        if reference is not None and source is None and gate_root is None:
+            reference = Path(reference).resolve()
+            plan, functional, gate = capacity_plan(reference)
+        elif reference is None and source is not None and gate_root is not None:
+            gate = functional_gate(gate_root)
+            selected, _ = selected_turn_plan(load(source))
+            plan, functional = capacity_from_selected(selected)
+        else:
+            raise ValueError('capacity requires either reference-control or source plus gate-workflow')
+        assert_gate_unchanged(gate)
+    elif phase in ('control', *CANDIDATE_PHASES):
         if gate_root is None or source is None or reference is not None or point is not None or arms:
             raise ValueError('control/candidate requires source plan and functional gate, no profile selection')
         gate = functional_gate(gate_root)
@@ -470,8 +559,9 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
             analysis_status='not_executed', scope=({'candidate': 'explicit TCP/gather8/gather8-rx-yield',
                     'cpu-candidates': 'explicit TCP/gather8/gather12/gather8-spin8us',
                     'io-turn': 'explicit TCP/selected SG8 spin with8/1 polls per owner turn',
-                    'selected-turn': 'explicit TCP/selected SG8 spin with1 progress call per owner turn'}.get(phase, 'explicit gather1/8')) +
-                ' byte verification on both small and multi points'))
+                    'selected-turn': 'explicit TCP/selected SG8 spin with1 progress call per owner turn',
+                    'capacity': 'explicit TCP/selected SG8 fixed C256 resource budget at C16/64/256 K4'}.get(phase, 'explicit gather1/8')) +
+                ' byte verification on every selected point'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',
         functional_gate=gate, source_plan=str(Path(source).resolve()) if source else None,
@@ -652,7 +742,7 @@ def main(argv=None):
     parser.add_argument('--phase', choices=PHASES, default='control')
     parser.add_argument('--gate-workflow', type=Path)
     parser.add_argument('--reference-control', type=Path)
-    parser.add_argument('--point', choices=tuple(POINTS))
+    parser.add_argument('--point', choices=tuple(PROFILE_POINTS))
     parser.add_argument('--arm', choices=PROFILE_ARMS, action='append')
     parser.add_argument('--output', type=Path)
     parser.add_argument('--execute', action='store_true')

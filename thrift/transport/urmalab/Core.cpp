@@ -134,6 +134,10 @@ struct Resources {
   // this state. RX-state atomics are retained for observation, but do not
   // publish payloads or synchronize DMA and need no sequential consistency.
   std::vector<std::atomic<uint8_t>> rx;
+  // Owner-only count. Includes already published releases until collectReleased
+  // acquires their nodes; zero means no application lease can publish new work.
+  // Lease::reset never reads or updates this field on a producer thread.
+  uint32_t outstandingRxLeases{0};
   FreeSlotBitmap freeTx;
   // Each RX slot can be published once before the owner consumes and reposts
   // it. Producers never dereference the head, so recycling detached nodes does
@@ -1216,7 +1220,15 @@ void Core::setReadCallback(
   read_ = config_.transferMode == TransferMode::Send && peerFin_ ? nullptr : cb;
   error_ = error;
   readContext_ = ctx;
-  deliver();
+  // Reinstalling a reader can deliver cached RX outside progress(). Such a
+  // lease also needs the final arm-and-drain before the caller can wait on its
+  // release fd. Empty/paused installs and already nested delivery add no scope.
+  if (!progressBatchDepth_ && read_ && readyCount_) {
+    ProgressBatch batch(*this);
+    deliver();
+  } else {
+    deliver();
+  }
 }
 void Core::queueReadOffer(uint32_t slot) noexcept {
   // Oldest stream range first: consuming the entire RX pool with later ranges
@@ -1263,6 +1275,8 @@ void Core::collectReleased() noexcept {
     const auto next = resources_->releaseNext[slot];
     ++counters_.rxScanSteps;
     assert(resources_->rx[slot].load(std::memory_order_relaxed) == kHeld);
+    assert(resources_->outstandingRxLeases);
+    --resources_->outstandingRxLeases;
     resources_->rx[slot].store(kReleased, std::memory_order_relaxed);
     if (config_.transferMode == TransferMode::Send) queueRepost(slot);
     else if (config_.transferMode == TransferMode::Read) {
@@ -1377,9 +1391,14 @@ Core::ProgressBatch::~ProgressBatch() {
 void Core::beginProgressBatch() noexcept {
   assertOwner();
   if (progressBatchDepth_++) return;
-  // Acquire publications before this turn as well as during it. A store can
-  // overwrite a producer's false RMW without acquiring its queued release.
-  resources_->releaseArmed.exchange(false, std::memory_order_acq_rel);
+  // With no outstanding lease, all previous publications were already
+  // acquired by collectReleased. A late producer may still finish its false
+  // RMW/eventfd write, but cannot publish another node. Keep the RMW if a lease
+  // exists, or an earlier final drain left the notification armed.
+  // A store must not replace this acquire/release handshake with a producer.
+  if (resources_->outstandingRxLeases ||
+      resources_->releaseArmed.load(std::memory_order_relaxed))
+    resources_->releaseArmed.exchange(false, std::memory_order_acq_rel);
   if (resources_->releaseWakeups.load(std::memory_order_acquire) != releaseDrained_)
     consumeReleaseEvents();
 }
@@ -1387,9 +1406,12 @@ void Core::endProgressBatch() noexcept {
   assertOwner();
   assert(progressBatchDepth_);
   if (progressBatchDepth_ == 1) {
-    // Producer before this RMW: acquire its queue publication. Producer after:
-    // it observes true and writes eventfd. The final drain closes the race.
-    resources_->releaseArmed.exchange(true, std::memory_order_acq_rel);
+    // Only an outstanding lease can publish new work after this scope. Its
+    // producer before the RMW: acquire its queue publication. Producer after:
+    // it observes true and writes eventfd. Keep the final drain in either case;
+    // pending reposts or bulk control work need retries without a live lease.
+    if (resources_->outstandingRxLeases)
+      resources_->releaseArmed.exchange(true, std::memory_order_acq_rel);
     if (state_ == State::Ready || state_ == State::Draining) {
       repostReleased();
       // A last release may unblock a READ or return WRITE_IMM credit even if
@@ -1591,6 +1613,8 @@ void Core::deliver() noexcept {
     receiveOffset_ += n;
     counters_.appRxBytes += n;
     resources_->rx[slot].store(kHeld, std::memory_order_relaxed);
+    ++resources_->outstandingRxLeases;
+    assert(resources_->outstandingRxLeases <= config_.rxSlots);
     Lease lease(resources_, slot, true, n);
     read_(readContext_, std::move(lease));
   }

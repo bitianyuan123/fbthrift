@@ -166,11 +166,85 @@ class FocusTests(unittest.TestCase):
         self.assertIn('+file:0x110', event['direct_callers'][0]['callee'])
         self.assertEqual(event['direct_callers'][0]['callee_identity'], 'recorded_buildid_missing_or_ambiguous')
 
-    def fake_perf(self, body):
+    def fake_perf(self, body, help_text=None):
         program = self.root / 'perf'
-        program.write_text('#!/usr/bin/env python3\n' + body)
+        if help_text is None:
+            help_text = ('    -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso,dsoff\n'
+                         '        --inline Show inline function\n'
+                         '        --demangle Enable symbol demangling\n'
+                         '        --addr2line <path> external tool\n'
+                         '        --max-stack <n> depth\n')
+        preamble = ('import sys\n'
+                    'if "-h" in sys.argv:\n'
+                    f' print({help_text!r}, file=sys.stderr)\n'
+                    ' raise SystemExit(129)\n')
+        program.write_text('#!/usr/bin/env python3\n' + preamble + body)
         program.chmod(0o755)
         return mock.patch.dict(os.environ, {'PATH': str(self.root) + os.pathsep + os.environ['PATH']})
+
+    def test_perf66_parser_without_addr2line_uses_blocked_PATH(self):
+        help_text = (' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso,dsoff\n'
+                     ' --inline inline\n --demangle demangle\n --max-stack <n> depth\n')
+        body = ("import os,shutil,sys\n"
+                "assert '--addr2line' not in sys.argv\n"
+                "assert os.path.realpath(shutil.which('addr2line'))=='/usr/bin/false' or os.path.realpath(shutil.which('addr2line'))=='/bin/false'\n"
+                "assert '--no-inline' in sys.argv\n"
+                "print(' 1/2 1 cycles:P:\\n 100 clock (/lib+0x10)\\n')\n")
+        with self.fake_perf(body, help_text):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        self.assertEqual(state['status'], 'complete')
+        self.assertEqual(state['capability_probe']['optional_flags_omitted'], ['addr2line'])
+        self.assertEqual(a.events['cycles:P']['samples'], 1)
+
+    def test_missing_dsoff_keeps_callers_but_never_maps_runtime_ip(self):
+        help_text = (' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso\n'
+                     ' --inline inline\n --demangle demangle\n --max-stack <n> depth\n')
+        body = ("import sys\nassert 'dsoff' not in sys.argv[-1]\n"
+                "print(' 1/2 1 cycles:P:\\n 100 [unknown] ([vdso])\\n 200 caller (/app)\\n')\n")
+        with self.fake_perf(body, help_text):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        self.assertEqual(state['status'], 'complete')
+        event = a.result(True, 12, 12)[0]
+        self.assertIsNone(event['unknown_addresses'][0]['file_offset'])
+        self.assertEqual(event['unknown_addresses'][0]['resolution']['status'], 'dso_file_offset_missing')
+        self.assertEqual(state['capability_probe']['file_offset_status'], 'unsupported_no_address_resolution')
+
+    def test_no_inline_guard_missing_refuses_decode(self):
+        help_text = ' -F, --fields <str> Fields: pid,tid,event,period,ip,sym,dso,dsoff\n'
+        marker = self.root / 'unexpected-decode'
+        with self.fake_perf(f"open({str(marker)!r},'w').write('bad')\n", help_text):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        self.assertEqual(state['status'], 'required_capability_missing')
+        self.assertFalse(marker.exists())
+        self.assertFalse(a.events)
+
+    def test_error_head_preserved_with_large_usage_tail(self):
+        body = "import sys\nsys.stderr.write('Error: unknown option first line\\n' + 'help\\n'*2000 + 'last usage line\\n')\nraise SystemExit(129)\n"
+        with self.fake_perf(body):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        self.assertEqual(state['status'], 'perf_failed')
+        self.assertIn('Error: unknown option first line', state['stderr_head'])
+        self.assertTrue(state['stderr_tail'].endswith('last usage line\n'))
+        self.assertGreater(state['stderr_omitted_bytes'], 0)
+        self.assertEqual(state['stderr_excerpt_overlap_bytes'], 0)
+        self.assertFalse(a.events)
+
+    def test_help_probe_is_bounded_before_data_decode(self):
+        marker = self.root / 'must-not-decode'
+        with self.fake_perf(f"open({str(marker)!r},'w').write('bad')\n", 'x'*70000):
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), 2)
+        self.assertEqual(state['status'], 'probe_output_limit')
+        self.assertFalse(marker.exists())
+        self.assertFalse(a.events)
+        self.assertLessEqual(state['capability_probe']['bytes'], 65536 + 4096)
+
+    def test_hanging_help_probe_ends_within_total_timeout(self):
+        with self.fake_perf('pass\n'):
+            (self.root / 'perf').write_text('#!/usr/bin/env python3\nimport time\ntime.sleep(10)\n')
+            a, state = focus.decode(self.root / 'data', self.resolver(), ('clock',), .1)
+        self.assertEqual(state['status'], 'probe_timeout')
+        self.assertFalse(a.events)
+        self.assertLess(state['elapsed_seconds'], 3)
 
     def test_timeout_discards_partial_sample_and_child_exits(self):
         with self.fake_perf("import time\nprint(' 1/2 1 cycles:P:', flush=True)\ntime.sleep(10)\n"):

@@ -1,0 +1,6 @@
+{
+  "source_sha256": "c2b39168e8f1e0a0ad679218ca37c388594f8ce0fbed3fba5994666a821509d2",
+  "returncode": -6,
+  "stdout": "{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":false,\"ready_read_callbacks\":8,\"post_calls\":8,\"send_wrs\":8,\"signaled_wrs\":8,\"send_cqes\":8,\"callback_batched_writes\":0}\n{\"event\":\"fake_callback_batch\",\"callback_batch_writes\":true,\"ready_read_callbacks\":8,\"post_calls\":1,\"send_wrs\":8,\"signaled_wrs\":1,\"send_cqes\":1,\"callback_batched_writes\":8}\n",
+  "stderr": "failed: ::poll(&wake, 1, 0) == 1 && (wake.revents & POLLIN) at 1446\n"
+}

@@ -4,15 +4,12 @@
 在约定负载/资源下不存在相对TCP显著的URMA引入瓶颈；见[验收标准49](49-performance-baseline-acceptance.md)
 与[逐项状态](performance-baseline-acceptance.json)。[48章](48-20261026-baseline-v1-and-bottlenecks.md)和
 [历史L48归档](baselines/fbthrift-urma-rpc-v1.json)保留测量参考，不能将归档校验当性能完成。
-最新[2230结果56](56-20261026-v-current-profile-and-timer-cost.md)完成51对，包含当前turn1的四端record，
-共29294样本、报告lost=0。multi URMA QPS177646.4、mean315.743µs，client CPU/RPC3.186947µs，
-仍比同版TCP高54.35%；上一轮RX/读钟优化已部署命中，但没有明确整体CPU收益。
-同请求URMA写段拆为42.30+14.04µs，回复交接107.83µs，不能用缩短的写段替代端到端收益。
-client hash采样已在目标运行，采样均值与全量均值接近，但连接分布尚未打印。
-当前record的client timerfd字面组self5.63%，URMA Core/adapter字面组8.92%；匿名地址仍占23.40%。
-新实现将共享timer物理arm合并到事件循环末尾，消除同轮临时deadline产生的部分系统调用。
-按[指南V](19-performance-diagnostics-workflow.md#v-timer-arm)补印既有record的定点证据并复测新制品49对，
-不重采全景、BPF或默认再录record。新修改收益待目标验证。
+最新[0845结果57](57-20261027-w-timer-results-and-baseline-gaps.md)完成49对，control/app/线程/CPU打印完整。
+multi URMA QPS178431.2、mean315.312µs，client CPU/RPC3.158017µs，仍比TCP高54.02%。
+共享timer合并已目标命中，settime−6.01%、总CPU−0.91%，范围重叠；写段43.624+15.020µs、回复交接103.159µs尚需归因。
+旧record四端focus参数失败、没有新增样本；已修兼容探针与头尾诊断，原record保留。
+[指南W](19-performance-diagnostics-workflow.md#w-capacity-cost)改为只读补归因，随后新制品31标准+6容量字节+18control=55对，
+固定K4、线程/绑核、资源预算，变化C16/64/256；按结果只补一个点app/record。新的空RX握手优化目标收益待测。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 
@@ -23,7 +20,7 @@ client hash采样已在目标运行，采样均值与全量均值接近，但连
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
 1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
-2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前下一项为19.V；旧J至U命令只供复现。
+2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前下一项为19.W；旧J至V命令只供复现。
 3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
 5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。

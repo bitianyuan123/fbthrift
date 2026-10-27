@@ -14,6 +14,7 @@ from pathlib import Path
 import re
 import selectors
 import signal
+import shutil
 import struct
 import subprocess
 import sys
@@ -400,25 +401,118 @@ class Aggregator:
         return result
 
 
+def probe_script(perf, diagnostic, environment, timeout):
+    """Read the installed parser's help, not a presumed upstream version string.
+
+    perf's -h normally exits129. Do not interpret that as a data-decode failure.
+    Required fields and no-inline are non-negotiable; optional flags are included
+    only when advertised. An old parser can still print callers without dsoff,
+    but those addresses are explicitly unavailable for ELF interval resolution.
+    """
+    argv = [perf, '--buildid-dir', diagnostic, 'script', '-h']
+    process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                               env=environment, start_new_session=True)
+    selector = selectors.DefaultSelector()
+    selector.register(process.stdout, selectors.EVENT_READ)
+    deadline, data, reason = time.monotonic() + timeout, b'', None
+    try:
+        while selector.get_map():
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                reason = 'probe_timeout'
+                break
+            for key, _ in selector.select(min(.1, remaining)):
+                block = os.read(key.fileobj.fileno(), 4096)
+                if not block:
+                    selector.unregister(key.fileobj)
+                    continue
+                data += block
+                if len(data) > 65536:
+                    reason = 'probe_output_limit'
+                    break
+            if reason:
+                break
+        if reason and process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+        returncode = process.wait(timeout=2)
+    finally:
+        if process.poll() is None:
+            try:
+                os.killpg(process.pid, signal.SIGKILL)
+            except ProcessLookupError:
+                pass
+            process.wait(timeout=2)
+        selector.close()
+        process.stdout.close()
+    state = {'status': reason or 'unsupported_help', 'returncode': returncode,
+             'bytes': len(data), 'head': data[:1024].decode('utf-8', errors='replace'),
+             'tail': data[-1024:].decode('utf-8', errors='replace'),
+             'omitted_bytes': max(0, len(data) - 2048)}
+    if reason:
+        return state, None
+    text = data.decode('utf-8', errors='replace')
+    options = set(re.findall(r'(?m)^\s*(?:-[A-Za-z],\s*)?--([a-z][a-z0-9-]*)(?=[ <\[=,]|$)', text))
+    match = re.search(r'Fields:\s*([^\n]+)', text)
+    fields = {f.strip().rstrip('.') for f in match[1].split(',')} if match else set()
+    required = {'pid', 'tid', 'event', 'period', 'ip', 'sym', 'dso'}
+    state.update(advertised_options=sorted(options & {'inline', 'demangle', 'addr2line', 'max-stack', 'fields'}),
+                 required_fields_present=sorted(required & fields), dsoff_advertised='dsoff' in fields)
+    if returncode not in (0, 129) or not {'inline', 'fields'} <= options or not required <= fields:
+        state['status'] = 'required_capability_missing'
+        return state, None
+    flags = ['--no-inline']
+    for name, values in (('demangle', []), ('addr2line', ['/bin/false']), ('max-stack', ['127'])):
+        if name in options:
+            flags.extend(['--' + name, *values])
+    selected_fields = 'pid,tid,event,period,ip,sym,dso' + (',dsoff' if 'dsoff' in fields else '')
+    state.update(status='supported', optional_flags_omitted=sorted({'demangle', 'addr2line', 'max-stack'} - options),
+                 file_offset_status='available' if 'dsoff' in fields else 'unsupported_no_address_resolution',
+                 external_symbolizer='blocked_by_private_PATH_and_no_inline',
+                 help_scope='installed parser advertisement; not proof of successful data decode')
+    return state, (flags, selected_fields)
+
+
 def decode(raw, resolver, terms, timeout):
     aggregation = Aggregator(resolver, terms)
-    state = {'status': 'starting', 'bytes_read': 0, 'stderr_bytes': 0, 'stderr_tail': '',
+    state = {'status': 'starting', 'bytes_read': 0, 'stderr_bytes': 0, 'stderr_head': '', 'stderr_tail': '',
              'parse_scope': 'all samples streamed; max127 frames; no symbol/TID/event filter'}
     started = time.monotonic()
     resolver.deadline = started + timeout
     with tempfile.TemporaryDirectory(prefix='fbthrift-perf-focus-') as diagnostic:
-        argv = ['perf', '--buildid-dir', diagnostic, 'script', '--no-inline', '--demangle', '--addr2line', '/bin/false',
-                '--max-stack', '127', '-i', str(raw), '-F', 'pid,tid,event,period,ip,sym,dso,dsoff']
+        perf = shutil.which('perf')
+        if not perf:
+            state.update(status='perf_missing', elapsed_seconds=time.monotonic() - started,
+                         invalid_lines=0, sample_headers=0, aggregation_limit=False)
+            return aggregation, state
+        # Older perf script (including the local openEuler6.6 source) does not
+        # expose --addr2line. Never invoke the real external symbolizer anyway.
+        blockers = Path(diagnostic) / 'symbolizer-blockers'
+        blockers.mkdir()
+        for name in ('addr2line', 'llvm-addr2line'):
+            (blockers / name).symlink_to('/bin/false')
+        environment = dict(os.environ, DEBUGINFOD_URLS='', PERF_CONFIG='/dev/null', PERF_CONFIG_NOSYSTEM='1', PERF_CONFIG_NOGLOBAL='1', LC_ALL='C',
+                           PATH=str(blockers) + os.pathsep + os.environ.get('PATH', os.defpath))
+        environment.pop('PERF_BUILDID_DIR', None)
+        probe, selected = probe_script(perf, diagnostic, environment, min(3, timeout))
+        state['capability_probe'] = probe
+        if selected is None:
+            state.update(status=probe['status'], elapsed_seconds=time.monotonic() - started,
+                         invalid_lines=0, sample_headers=0, aggregation_limit=False)
+            return aggregation, state
+        flags, fields = selected
+        argv = [perf, '--buildid-dir', diagnostic, 'script', *flags,
+                '-i', str(raw), '-F', fields]
         state['argv'] = argv[:]
         state['argv'][2] = '<disposable-private-cache>'
-        environment = dict(os.environ, DEBUGINFOD_URLS='', PERF_CONFIG='/dev/null', PERF_CONFIG_NOSYSTEM='1', PERF_CONFIG_NOGLOBAL='1', LC_ALL='C')
-        environment.pop('PERF_BUILDID_DIR', None)
         process = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                    env=environment, start_new_session=True)
         selector = selectors.DefaultSelector()
         selector.register(process.stdout, selectors.EVENT_READ, 'stdout')
         selector.register(process.stderr, selectors.EVENT_READ, 'stderr')
-        pending, tail, reason = b'', b'', None
+        pending, head, tail, reason = b'', b'', b'', None
         try:
             while selector.get_map():
                 remaining = timeout - (time.monotonic() - started)
@@ -432,7 +526,8 @@ def decode(raw, resolver, terms, timeout):
                         continue
                     if key.data == 'stderr':
                         state['stderr_bytes'] += len(chunk)
-                        tail = (tail + chunk)[-2048:]
+                        head = (head + chunk)[:1024]
+                        tail = (tail + chunk)[-1024:]
                         continue
                     state['bytes_read'] += len(chunk)
                     if state['bytes_read'] > MAX_STREAM:
@@ -465,8 +560,10 @@ def decode(raw, resolver, terms, timeout):
             elif aggregation.current is not None:
                 aggregation.current = None  # discard a cut-off final callchain
             state.update(status=reason or ('complete' if returncode == 0 else 'perf_failed'), returncode=returncode,
+                         stderr_head=head.decode('utf-8', errors='replace'),
                          stderr_tail=tail.decode('utf-8', errors='replace'),
-                         stderr_omitted_bytes=max(0, state['stderr_bytes'] - len(tail)))
+                         stderr_omitted_bytes=max(0, state['stderr_bytes'] - len(head) - len(tail)),
+                         stderr_excerpt_overlap_bytes=max(0, len(head) + len(tail) - state['stderr_bytes']))
         finally:
             if process.poll() is None:
                 try:
@@ -536,6 +633,7 @@ def focus(directory, run_id, role, timeout=45, top_addresses=12, top_callers=12,
                  'ELF resolution requires recorded buildID, executable segment and nonzero-sized FUNC/IFUNC interval; no nearest-symbol guesses. '
                  'Native perf names are not automatically BuildID verified: per-edge identity and DSO status are explicit. '
                  'Timeout bounds the streamed subprocess; bounded ELF reads and cleanup may slightly exceed it. '
+                 'Installed perf capabilities are probed first; missing dsoff disables address resolution without VA guesses. '
                  'perf cache is temporary; existing buildID cache and saved evidence are read only; no addr2line/debuginfod.'}
     return result
 
