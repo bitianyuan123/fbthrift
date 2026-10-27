@@ -1,12 +1,12 @@
 {
-  "schema_version": 28,
+  "schema_version": 29,
   "updated_date": "2026-10-27",
   "timezone": "Asia/Shanghai",
-  "status": "AA_known_defect_fallback_frozen_final_candidate_offline_analysis_repair",
+  "status": "AB_release_complete_AA_known_defects_final_candidate_rejected_by_P99",
   "development_branch": "dev/urma-two-host-perf-20261021",
-  "guide": "19-performance-diagnostics-workflow.md#aa-analysis-recovery",
-  "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261027-aa-integration.json",
+  "guide": "19-performance-diagnostics-workflow.md#ab-finalized",
+  "entry": "validation/20261027-ab-delivery/check.py",
+  "validation": "validation/20261027-ab-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "Latest attachment: new31functional done; five byte runs executed but offline analysis rejected first URMA; control/app not started"
+    "current_availability": "1325-007 confirms five saved byte checks revalidated without rerun, original15control and2app completed and printed; no new capture required. Current host availability is not inferred from the completed log."
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -78,7 +78,7 @@
     "pre_optimization_hardware_execution_observed": true,
     "post_optimization_hardware_validated": true,
     "complete_capability_matrix_hardware_validated": false,
-    "hardware_validation_scope": "AA newbinary31standard identity plus4byte12control; descriptorRSS approximately256MiB/endpoint lower; shared dispatch-limit1 not hardware tested",
+    "hardware_validation_scope": "AA descriptor pool31standard identity+4byte+12control remains frozen; final candidate new31standard identity+5saved byte revalidation+15control+2app complete. Dispatch1 mechanism verified but rejected by fixed P99 guard.",
     "cq_watcher_policy_gated": true,
     "bounded_batch_jfce_wait_ack": true,
     "cold_cq_and_submission_scratch": true,
@@ -142,7 +142,7 @@
     "shared_timer_dispatch_clock_reuse_target_validated": true,
     "shared_timer_after_loop_arm_coalescing": true,
     "shared_timer_after_loop_arm_target_validated": false,
-    "latest_target_validation": "evidence/20261027-aa-results.json",
+    "latest_target_validation": "evidence/20261027-ab-closeout-results.json",
     "total_tx_bounded_part_ring": true,
     "total_tx_bounded_adapter_staging_chain": true,
     "total_descriptor_pool_target_validated": true,
@@ -150,7 +150,9 @@
     "reordered_bulk_close_target_validated": false,
     "shared_timer_dispatch_limit_configurable": true,
     "shared_timer_dispatch_limit_default": 16,
-    "shared_timer_dispatch_limit_target_validated": false
+    "shared_timer_dispatch_limit_target_validated": true,
+    "shared_timer_dispatch_limit_performance_adopted": false,
+    "shared_timer_dispatch_limit_target_scope": "Only final candidate SHA a81ac922(server)/47bfa860(client): server1/client16 observed in SEND64B C64 K4 EVB; compared with server16/client16. P99 median+22.36849percent exceeds+5percent; no default or frozen AA replacement."
   },
   "workflow": {
     "default_stages": [
@@ -176,27 +178,38 @@
     "quick_planned_process_pairs": 101,
     "plan_only_accesses_hardware": false,
     "offline_analysis_supports_relocated_result_tree": true,
-    "source_sdk_binary_identity_required_for_reuse": true
+    "source_sdk_binary_identity_required_for_reuse": true,
+    "current_release_actions": [
+      "read_only_delivery_verification"
+    ],
+    "current_release_scope": "Generic default_stages/default_suites remain available engineering capabilities; they are not next actions for this completed release."
   },
   "latest_validation": {
-    "path": "validation/20261027-aa-recovery-validation.json",
-    "scope": "Python analyzer template expansion and guarded continuation of unstarted control; C++ unchanged; target pending",
-    "status": "local_passed_target_reanalysis_pending",
-    "lab_python_tests": 766,
-    "guide_tests": 13,
-    "raw_nested_tests": 6,
-    "raw_recovery_tests": 14
+    "path": "validation/20261027-ab-integration.json",
+    "status": "local_checks_passed_target_final_experiment_completed",
+    "scope": "Evidence and final delivery/documentation checks only; no runtime change or rebuild in this closeout.",
+    "evidence_tests": 30,
+    "delivery_tests": 10,
+    "evidence_manifest": "validation/20261027-ab-results/manifest.json",
+    "delivery_checker": "validation/20261027-ab-delivery/check.py",
+    "target_evidence": "evidence/20261027-ab-closeout-results.json"
   },
   "hardware_execution": {
-    "latest": "../../tmp_log/20261027/1235-005",
-    "new_pairs": 16,
+    "latest": "../../tmp_log/20261027/1325-007",
+    "new_pairs": 17,
+    "control_pairs": 15,
+    "app_pairs": 2,
+    "saved_byte_pairs_revalidated": 5,
+    "byte_pairs_repeated": 0,
+    "prior_standard_functional_pairs": 31,
     "direct_target_access_this_turn": false,
-    "scope": "AA31gate identity verified;4byte+12control complete; last dispatch candidate not target tested"
+    "status": "completed",
+    "scope": "Returned terminal confirms actual feature/identity validation and full selected printing. New candidate tested and rejected; selected release remains AA."
   },
   "next_steps": [
-    "Use19.AA.R: repair saved five-byte analysis with recursive template expansion and preserve originals",
-    "Only after valid raw/identity/contract and zero control execution, continue original15control+2app; no build/deploy or31+5rerun",
-    "Use unchanged closeout_decision thresholds; no extra candidate or repeated failed workload"
+    "Version is finalized with known defects; no new candidate, benchmark or collection is required.",
+    "Use19.AB only for read-only verification of the final manifest, immutable AA snapshot and saved AB evidence.",
+    "Keep AA selected executable hashes separate from the candidate still installed at last capture; selection does not assert deployment rollback."
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -241,18 +254,37 @@
     "next_action": "Update matching tool sources on both Git checkouts; preserve caches and run incremental build, deploy, functional and analysis with a fresh output directory.",
     "scope": "Previous operator execution, not hardware validation of the SSH report fix."
   },
-  "latest_smoke_validation": "validation/20261027-aa-integration.json",
-  "operation_guide": "19-performance-diagnostics-workflow.md#aa-final-dispatch",
+  "latest_smoke_validation": "validation/20261027-ab-integration.json",
+  "operation_guide": "19-performance-diagnostics-workflow.md#ab-finalized",
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "latest": "validation/20261027-aa-recovery/terminal.txt",
-    "new_standard_functional": 31,
-    "byte_executed": 5,
-    "control": 0,
-    "app": 0,
+    "latest": "../../tmp_log/20261027/1325-007",
+    "status": "completed_and_printed",
+    "prior_standard_functional": 31,
+    "byte_executed_previously": 5,
+    "byte_revalidated": 5,
+    "byte_repeated": 0,
+    "control": 15,
+    "app": 2,
     "direct_target_access_this_turn": false,
-    "scope": "new binary gate passed; five byte runs stopped at offline validation; corrected reanalysis pending"
+    "candidate_binary_sha256_requirements": {
+      "server": {
+        "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_server": "a81ac92245cba813f8d9c5de58ed6555cd422c02af15b92989620a39b90e05a0"
+      },
+      "client": {
+        "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client": "47bfa860461046f23119d8932474c94c9ff54d91fdf6220e795ead782c091e9d"
+      }
+    },
+    "selected_binary_sha256_requirements": {
+      "server": {
+        "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_server": "353e45756a82359474f6a63867733a6d53562c3da79bb249b3ba46b8b3331b96"
+      },
+      "client": {
+        "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client": "05486757b6d4f3f3cc49d8ee3c20b73cd7448bf33b0f5a2936dffd681360e45f"
+      }
+    },
+    "scope": "Same last experiment resumed after offline analyzer correction; all15control+2app finished. Candidate performance rejected; no new work required."
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -402,8 +434,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "61-20261027-aa-baseline-closeout.md",
-  "latest_hardware_validation": "evidence/20261027-aa-results.json",
+  "latest_results_report": "62-20261027-ab-final-baseline.md",
+  "latest_hardware_validation": "evidence/20261027-ab-closeout-results.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -445,21 +477,84 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "source": "../../tmp_log/20261027/1235-005",
-    "scope": "AA C64K4 SEND64 CPU/EVB12control",
+    "source": "../../tmp_log/20261027/1325-007",
+    "report": "62-20261027-ab-final-baseline.md",
+    "evidence": "evidence/20261027-ab-closeout-results.json",
+    "scope": "Candidate executable SEND64B C64 K4: five conditions x3 uninstrumented controls; two independent instrumented EVB app runs.",
+    "control_medians": {
+      "gather8-spin8us-turn1": {
+        "client_cpu_us_per_rpc": 3.1346586431798036,
+        "client_system_us_per_rpc": 0.952377214021531,
+        "client_user_us_per_rpc": 2.195511096795873,
+        "max_ms": 2.702314,
+        "mean_us": 309.78975151086496,
+        "p99_upper_us": 397.311,
+        "qps": 181728.13333333333
+      },
+      "gather8-spin8us-turn1-evb": {
+        "client_cpu_us_per_rpc": 2.6691550020510446,
+        "client_system_us_per_rpc": 0.46723584077535685,
+        "client_user_us_per_rpc": 2.2019191612756877,
+        "max_ms": 0.399491,
+        "mean_us": 199.340325710919,
+        "p99_upper_us": 311.295,
+        "qps": 269982.3333333333
+      },
+      "gather8-spin8us-turn1-evb-dispatch1": {
+        "client_cpu_us_per_rpc": 2.633854634690236,
+        "client_system_us_per_rpc": 0.3166300543448825,
+        "client_user_us_per_rpc": 2.326967814278212,
+        "max_ms": 0.498431,
+        "mean_us": 177.1336315311386,
+        "p99_upper_us": 380.927,
+        "qps": 314264.8
+      },
+      "tcp": {
+        "client_cpu_us_per_rpc": 2.06337100058972,
+        "client_system_us_per_rpc": 0.45614824647899094,
+        "client_user_us_per_rpc": 1.607222754110729,
+        "max_ms": 1.848172,
+        "mean_us": 352.271388407213,
+        "p99_upper_us": 438.271,
+        "qps": 166909.33333333334
+      },
+      "tcp-evb": {
+        "client_cpu_us_per_rpc": 2.286116128141047,
+        "client_system_us_per_rpc": 0.681622868109139,
+        "client_user_us_per_rpc": 1.6044932600319082,
+        "max_ms": 0.690001,
+        "mean_us": 173.72752191750354,
+        "p99_upper_us": 274.431,
+        "qps": 341688.06666666665
+      }
+    },
+    "candidate_versus_server_limit16": {
+      "client_cpu_us_per_rpc": -1.3225296894966099,
+      "client_system_us_per_rpc": -32.23335482580934,
+      "client_user_us_per_rpc": 5.679075562886582,
+      "max_ms": 24.766515390834854,
+      "mean_us": -11.140091248764328,
+      "p99_upper_us": 22.368492908655767,
+      "qps": 16.401986796666957
+    },
+    "verdict": "freeze_AA_known_defects",
+    "failed_checks": [
+      "median_p99"
+    ],
     "known_defect_snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
-    "strict_performance_accepted": false
+    "strict_performance_accepted": false,
+    "current_results_are_selected_AA_measurements": false,
+    "tcp_evb_repeat0_retained": true,
+    "app_not_merged_with_control": true
   },
   "performance_diagnostics": {
-    "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+    "guide": "19-performance-diagnostics-workflow.md#ab-finalized",
     "reference": "20-performance-diagnostics-reference.md",
-    "validation": "validation/20261027-z-integration.json",
-    "status": "EVB_diagnostics_completed_new_candidate16pending",
-    "recommended_first_point": "new candidate same-resource C64 CPU/EVB retest",
-    "recommended_first_suites": [
-      "reply-retest"
-    ],
-    "automatic_uninstrumented_control": true,
+    "validation": "validation/20261027-ab-integration.json",
+    "status": "final_experiment_complete_known_defects_release_frozen",
+    "recommended_first_point": null,
+    "recommended_first_suites": [],
+    "automatic_uninstrumented_control": false,
     "hardware_profile_evidence_observed": true,
     "unimplemented": [
       "SDK cold-path operation latency breakdown",
@@ -469,15 +564,16 @@
       "target UB NIC/TP/uncore counters and cold-path profiler campaign"
     ],
     "design": "21-performance-panorama.md",
-    "continue_after_incomplete_capture": true,
-    "hardware_profile_evidence_scope": "Z current EVB4endpoints17961samples valid; old C256 caller476empty stacks partial",
-    "target_evidence": "evidence/20261027-z-results.json",
+    "continue_after_incomplete_capture": false,
+    "hardware_profile_evidence_scope": "Historical Z record only; AB contains15control+2app with process/resource/transport/stage evidence, no new record/PMU/BPF/device counters.",
+    "target_evidence": "evidence/20261027-ab-closeout-results.json",
     "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
-    "latest_local_validation": "validation/20261027-z-integration.json",
+    "latest_local_validation": "validation/20261027-ab-integration.json",
     "recovery": "Bounded perf option probe, head+tail stderr, no-inline/external-symbolizer suppression; replay old raw only",
-    "latest_report": "60-20261027-z-evb-and-print-completeness.md",
-    "full_matrix_scope": "no repeated panorama,EVB4 orfunctional31; only16retest",
-    "current_process_pairs": 35
+    "latest_report": "62-20261027-ab-final-baseline.md",
+    "full_matrix_scope": "No further matrix, candidate, repeat, record or BPF is required for this finalized known-defect release.",
+    "current_process_pairs": 17,
+    "unimplemented_scope": "Recorded analysis limits, not additional release prerequisites or required collections."
   },
   "historical_operator_run_1600": {
     "evidence": "validation/20261021-functional-baseline-1600.json",
@@ -544,8 +640,8 @@
     ]
   },
   "local_hotpath_optimization": {
-    "status": "implemented_target_pending",
-    "validation": "validation/20261027-y-integration.json",
+    "status": "descriptor_pool_target_validated_release_finalized_with_known_defects",
+    "validation": "validation/20261027-ab-integration.json",
     "changes": [
       "Core Part storage bounded by per-connection txSlots; FIFO stable-address ring replaces per-operation maxParts vector",
       "Adapter preallocated total staging Lease/next/free arrays; reentrant callbacks and partial acquire failure return nodes before callback",
@@ -557,7 +653,15 @@
     "sdk_abi_generation": 3,
     "default_polling_changed": false,
     "hardware_speedup_claimed": false,
-    "target_retest": "19-performance-diagnostics-workflow.md#y-evb-and-descriptors"
+    "target_retest": null,
+    "implementation_validation": "validation/20261027-y-integration.json",
+    "runtime_changed_this_closeout": false,
+    "rebuild_required": false,
+    "descriptor_pool_target_validated": true,
+    "descriptor_pool_target_evidence": "evidence/20261027-aa-results.json",
+    "descriptor_RSS_reduction_measured": true,
+    "reordered_bulk_close_target_validated": false,
+    "scope": "Descriptor memory reduction is measured on selected AA artifacts; no isolated throughput gain is claimed. Reordered bulk close remains outside the final measured scope, not a new release prerequisite. No retest is required after final AB decision."
   },
   "historical_workflow_validation": "validation/20261021-workflow.json",
   "historical_workflow_test_counts": {
@@ -569,23 +673,37 @@
     "hardware_free_handshake": 6
   },
   "current_context": {
-    "latest_report": "61-20261027-aa-baseline-closeout.md",
-    "baseline": "frozen AA known-defect fallback; strict original acceptance false",
-    "last_candidate": "server shared dispatch16to1; actual multiple-owner batches proven",
-    "stop_rule": "one decision then version release; no new candidate"
+    "latest_report": "62-20261027-ab-final-baseline.md",
+    "source": "../../tmp_log/20261027/1325-007",
+    "guide": "19-performance-diagnostics-workflow.md#ab-finalized",
+    "final_delivery": "baselines/fbthrift-urma-rpc-v1-final.json",
+    "release_status": "complete",
+    "release_quality": "known_defects",
+    "strict_performance_accepted": false,
+    "baseline": "Immutable AA artifacts selected; remaining CPU/EVB gaps retained as known defects.",
+    "last_candidate": "server shared-timer budget16to1 mechanism verified; QPS/mean/CPU gates pass, P99+22.36849percent fails fixed+5percent guard.",
+    "stop_rule": "Applied: retain AA, zero remaining candidates/captures; no runtime changes or rebuild.",
+    "deployment_boundary": "Candidate was last observed installed; local selection does not claim target rollback."
   },
   "knowledge_review": {
-    "source": "../../tmp_log/20261027/1235-005",
+    "source": "../../tmp_log/20261027/1325-007",
+    "report": "62-20261027-ab-final-baseline.md",
     "closed": [
-      "binary identity",
-      "missing16retest",
-      "descriptor RSS amplification"
+      "offline nested-requirements misvalidation repaired without changing original31+5 evidence",
+      "all15control+2app and selected pages completed",
+      "budget1 actual mechanism verified and final selection completed"
     ],
-    "open": [
-      "C64 EVB throughput/userCPU",
-      "CPU-method CPU cost"
+    "known_defects": [
+      "selected AA CPU-method clientCPU/RPC premium versusTCP",
+      "selected AA EVB throughput/userCPU gap versusTCP",
+      "final budget1 candidate improves mean/throughput but worsens P99 beyond fixed guard"
     ],
-    "scope": "Do not treat old Z app timings as new AA measured stages"
+    "corrections": [
+      "Control/app and page condition indices joined by run_id; TCP EVB repeat0 retained.",
+      "Server six-stage app partition is same-local-sample wall time, not client RTT or device latency.",
+      "Current candidate measurements do not overwrite selected AA metrics or executable identity."
+    ],
+    "scope": "No claim of strict TCP equivalence, no material URMA bottleneck, hardware limit, or source/binary equivalence."
   },
   "historical_repeated_baseline_1630": {
     "output": "/home/bty/fbthrift_diag/baseline-WlxbhkFp/run",
@@ -728,19 +846,24 @@
     }
   },
   "terminal_evidence_workflow": {
-    "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
-    "remaining_byte_pairs": 4,
-    "remaining_control_pairs": 12,
-    "total_new_pairs_if_missing": 16,
+    "guide": "19-performance-diagnostics-workflow.md#ab-finalized",
+    "status": "finalized_selected_evidence_complete",
+    "remaining_byte_pairs": 0,
+    "remaining_control_pairs": 0,
+    "remaining_app_pairs": 0,
+    "total_new_pairs_if_missing": 0,
     "standard_functional_rerun": false,
     "binary_rebuild": false,
-    "existing_completed_behavior": "validated read-only print",
-    "existing_failed_behavior": "diagnose, no overwrite/rerun",
-    "nominal_workload_seconds": 206.8,
-    "phase_budget_seconds": 7200,
-    "cleanup_seconds": 30,
-    "continuation": "exact shell-quoted directory/section/cursor commands; JSON stdout and Chinese foreground stderr; bounded guidance",
-    "automatic_bpf": false
+    "automatic_bpf": false,
+    "existing_completed_behavior": "read-only verification; never repeat completed workloads",
+    "existing_failed_behavior": "preserve historical raw/analysis; nested-analysis error already corrected in archived recovery",
+    "continuation": "none; fixed stop rule applied",
+    "control_metric_pages": 2,
+    "control_cpu_pages": 1,
+    "app_metric_pages": 1,
+    "app_stage_pages": 1,
+    "app_cpu_pages": 1,
+    "scope": "Selected summaries complete; unprinted raw spans/historical profiler details are not additional release requirements."
   },
   "historical_latest_operator_run_before_1215_1310": {
     "output": "/home/bty/fbthrift_diag/panorama-uh0KtPd9/run",
@@ -1001,8 +1124,11 @@
     "target_evidence": "evidence/20261023-f2-performance.json"
   },
   "operator_reported_current_capture": {
-    "source": "../../tmp_log/20261027/1156-004",
-    "status": "no evidence16started; do not infer live state from ended log"
+    "source": "../../tmp_log/20261027/1325-007",
+    "status": "completed_no_capture_required",
+    "capture_running_claimed": false,
+    "remaining_required_captures": 0,
+    "scope": "Final returned log contains completed control/app and freeze decision; no live host-state inference."
   },
   "documentation_synthesis_20261022": {
     "status": "complete",
@@ -1700,8 +1826,8 @@
     "source": "five operator logs, local source reviews/tests/package checks",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
-  "latest_supplemental_evidence": "evidence/20261027-aa-results.json",
-  "latest_analysis_validation": "validation/20261027-aa-results/manifest.json",
+  "latest_supplemental_evidence": "evidence/20261027-ab-closeout-results.json",
+  "latest_analysis_validation": "validation/20261027-ab-results/manifest.json",
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
     "python_tooling": 384,
@@ -2685,18 +2811,23 @@
     "standalone_core_native_sdk": true
   },
   "latest_profile_run": {
-    "source": "../../tmp_log/20261027/1156-004",
-    "report": "60-20261027-z-evb-and-print-completeness.md",
-    "pairs": 2,
-    "samples": 17961,
-    "decode_status": "all_valid",
-    "reported_lost": 0,
-    "scope": "C64 EVB old a8cb; application symbols present; Top details omitted",
-    "old_c256_caller": {
-      "sample_headers": 4191,
-      "empty_stack_samples": 476,
-      "status": "partial_quality_not_missing_page"
-    }
+    "status": "not_collected_in_AB",
+    "source": "../../tmp_log/20261027/1325-007",
+    "historical_reference": {
+      "source": "../../tmp_log/20261027/1156-004",
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "pairs": 2,
+      "samples": 17961,
+      "decode_status": "all_valid",
+      "reported_lost": 0,
+      "scope": "C64 EVB old a8cb; application symbols present; Top details omitted",
+      "old_c256_caller": {
+        "sample_headers": 4191,
+        "empty_stack_samples": 476,
+        "status": "partial_quality_not_missing_page"
+      }
+    },
+    "scope": "Historical Z profile remains diagnostic context only; no additional profiling required by final delivery."
   },
   "i_followup_20261023": {
     "base_commit": "f970a1e87c",
@@ -5885,71 +6016,6 @@
       "acceptance": "not_accepted"
     }
   },
-  "t_current_analysis": {
-    "report": "54-20261026-t-turn-budget-and-write-stages.md",
-    "guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
-    "evidence": "evidence/20261026-t-results.json",
-    "scope": "SEND64serialize_cpu closed-loop smallC1K1/multiC64K4; notdevice saturation proof",
-    "control_medians": {
-      "io-turn/small/gather8-turn1": {
-        "qps": 52182.73333333333,
-        "mean_us": 18.29663982466742,
-        "p99_upper_us": 19.711,
-        "max_ms": 0.436041,
-        "client_cpu_us_per_rpc": 19.10446367316903,
-        "client_user_us_per_rpc": 13.524305152873378,
-        "client_system_us_per_rpc": 5.524500139549287
-      },
-      "io-turn/small/gather8": {
-        "qps": 48824.0,
-        "mean_us": 19.303060109782074,
-        "p99_upper_us": 21.247,
-        "max_ms": 0.659821,
-        "client_cpu_us_per_rpc": 20.425528428641652,
-        "client_user_us_per_rpc": 17.484663280353924,
-        "client_system_us_per_rpc": 2.940865148287727
-      },
-      "io-turn/small/tcp": {
-        "qps": 16374.933333333332,
-        "mean_us": 60.71489651662704,
-        "p99_upper_us": 67.583,
-        "max_ms": 0.572211,
-        "client_cpu_us_per_rpc": 8.427987493078852,
-        "client_user_us_per_rpc": 2.878476858938866,
-        "client_system_us_per_rpc": 5.549510634139986
-      },
-      "io-turn/multi/tcp": {
-        "qps": 164698.2,
-        "mean_us": 359.30663472311824,
-        "p99_upper_us": 442.367,
-        "max_ms": 2.100423,
-        "client_cpu_us_per_rpc": 2.0455110203939246,
-        "client_user_us_per_rpc": 1.6399605797289147,
-        "client_system_us_per_rpc": 0.4310919406931385
-      },
-      "io-turn/multi/gather8-spin8us-turn1": {
-        "qps": 178580.4,
-        "mean_us": 314.65324588443855,
-        "p99_upper_us": 409.599,
-        "max_ms": 2.432343,
-        "client_cpu_us_per_rpc": 3.196213768886918,
-        "client_user_us_per_rpc": 2.2630383402631153,
-        "client_system_us_per_rpc": 0.9333591616786446
-      },
-      "io-turn/multi/gather8-spin8us": {
-        "qps": 181585.13333333333,
-        "mean_us": 311.85567181160576,
-        "p99_upper_us": 434.175,
-        "max_ms": 3.198635,
-        "client_cpu_us_per_rpc": 3.3187581068494225,
-        "client_user_us_per_rpc": 2.4516695214840194,
-        "client_system_us_per_rpc": 0.8633331583312437
-      }
-    },
-    "application_scope": "2app pairs TCPvsURMAactive8us/turn8;writeSubmitted observed; turn1app pending",
-    "local_validation": "validation/20261026-t-integration.json",
-    "acceptance": "not_accepted"
-  },
   "historical_before_U": {
     "status": "performance_baseline_not_accepted_T_turn1_CPU_gap_and_write_wait_unresolved",
     "validation": "validation/20261026-t-integration.json",
@@ -6076,51 +6142,6 @@
     "operation_guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
     "latest_supplemental_evidence": "evidence/20261026-t-results.json",
     "latest_analysis_validation": "validation/20261026-t-results/manifest.json"
-  },
-  "u_current_analysis": {
-    "report": "55-20261026-u-selected-turn-and-cost-attribution.md",
-    "guide": "19-performance-diagnostics-workflow.md#u-owner-cost",
-    "evidence": "evidence/20261026-u-results.json",
-    "control_medians": {
-      "selected-turn/small/gather8-turn1": {
-        "qps": 52360.46666666667,
-        "mean_us": 18.24072984961937,
-        "p99_upper_us": 19.711,
-        "max_ms": 0.592051,
-        "client_cpu_us_per_rpc": 19.029121207221223,
-        "client_user_us_per_rpc": 13.806785526484996,
-        "client_system_us_per_rpc": 5.222335680736229
-      },
-      "selected-turn/small/tcp": {
-        "qps": 16505.466666666667,
-        "mean_us": 60.22652036093093,
-        "p99_upper_us": 66.559,
-        "max_ms": 0.562901,
-        "client_cpu_us_per_rpc": 8.42102414553562,
-        "client_user_us_per_rpc": 2.625950190240001,
-        "client_system_us_per_rpc": 5.795073955295619
-      },
-      "selected-turn/multi/tcp": {
-        "qps": 166452.6,
-        "mean_us": 352.2503134427829,
-        "p99_upper_us": 438.271,
-        "max_ms": 2.049073,
-        "client_cpu_us_per_rpc": 2.0674830752618663,
-        "client_user_us_per_rpc": 1.6302855613932672,
-        "client_system_us_per_rpc": 0.43907314554814203
-      },
-      "selected-turn/multi/gather8-spin8us-turn1": {
-        "qps": 181795.46666666667,
-        "mean_us": 309.7297909848871,
-        "p99_upper_us": 413.695,
-        "max_ms": 2.445763,
-        "client_cpu_us_per_rpc": 3.189641845643334,
-        "client_user_us_per_rpc": 2.3044955546027457,
-        "client_system_us_per_rpc": 0.8851462910405885
-      }
-    },
-    "local_validation": "validation/20261026-u-integration.json",
-    "acceptance": "not_accepted"
   },
   "historical_before_V": {
     "status": "performance_baseline_not_accepted_U_54percent_CPU_gap_sampling_fix_target_pending",
@@ -6422,219 +6443,6 @@
       "report": "55-20261026-u-selected-turn-and-cost-attribution.md"
     }
   },
-  "v_current_analysis": {
-    "report": "56-20261026-v-current-profile-and-timer-cost.md",
-    "guide": "19-performance-diagnostics-workflow.md#v-timer-arm",
-    "evidence": "evidence/20261026-v-results.json",
-    "control_medians": {
-      "selected-turn/small/gather8-turn1": {
-        "qps": {
-          "n": 3,
-          "missing": 0,
-          "median": 52456.333333333336,
-          "min": 52455.86666666667,
-          "max": 52545.2
-        },
-        "mean_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 18.196231676660254,
-          "min": 18.126819325076315,
-          "max": 18.21108946107556
-        },
-        "p99_upper_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 19.711,
-          "min": 19.711,
-          "max": 19.711
-        },
-        "max_ms": {
-          "n": 3,
-          "missing": 0,
-          "median": 0.461801,
-          "min": 0.387161,
-          "max": 0.50934
-        },
-        "client_cpu_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 18.999386156104443,
-          "min": 18.96755555217222,
-          "max": 19.003127708626174
-        },
-        "client_user_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 13.572251445739413,
-          "min": 13.362385904086992,
-          "max": 13.604914563859463
-        },
-        "client_system_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 5.39530410643281,
-          "min": 5.394471592244979,
-          "max": 5.64074180453918
-        }
-      },
-      "selected-turn/small/tcp": {
-        "qps": {
-          "n": 3,
-          "missing": 0,
-          "median": 17462.6,
-          "min": 16724.266666666666,
-          "max": 17796.466666666667
-        },
-        "mean_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 56.91497365798907,
-          "min": 55.82929770703547,
-          "max": 59.44328973866318
-        },
-        "p99_upper_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 62.975,
-          "min": 61.951,
-          "max": 66.559
-        },
-        "max_ms": {
-          "n": 3,
-          "missing": 0,
-          "median": 0.597821,
-          "min": 0.426851,
-          "max": 1.037701
-        },
-        "client_cpu_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 7.129434715716254,
-          "min": 6.7792408230847325,
-          "max": 8.776269213597805
-        },
-        "client_user_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 2.7622118126739434,
-          "min": 2.699734404207577,
-          "max": 3.0335958925951907
-        },
-        "client_system_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 4.367222903042311,
-          "min": 4.0795064188771555,
-          "max": 5.742673321002615
-        }
-      },
-      "selected-turn/multi/tcp": {
-        "qps": {
-          "n": 3,
-          "missing": 0,
-          "median": 166600.4,
-          "min": 165878.0,
-          "max": 167224.86666666667
-        },
-        "mean_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 352.417497080039,
-          "min": 351.6936001802762,
-          "max": 354.2554901756917
-        },
-        "p99_upper_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 438.271,
-          "min": 438.271,
-          "max": 438.271
-        },
-        "max_ms": {
-          "n": 3,
-          "missing": 0,
-          "median": 1.789503,
-          "min": 1.547273,
-          "max": 2.352123
-        },
-        "client_cpu_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 2.064699707738841,
-          "min": 2.0603231844981567,
-          "max": 2.102640092919696
-        },
-        "client_user_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 1.6498342155077828,
-          "min": 1.6353640387613804,
-          "max": 1.6588003390147923
-        },
-        "client_system_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 0.42933566897746067,
-          "min": 0.40152284548336414,
-          "max": 0.4528058774119132
-        }
-      },
-      "selected-turn/multi/gather8-spin8us-turn1": {
-        "qps": {
-          "n": 3,
-          "missing": 0,
-          "median": 177646.4,
-          "min": 176656.53333333333,
-          "max": 178407.73333333334
-        },
-        "mean_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 315.74309168411094,
-          "min": 314.8825033402887,
-          "max": 318.37757343704243
-        },
-        "p99_upper_us": {
-          "n": 3,
-          "missing": 0,
-          "median": 401.407,
-          "min": 393.215,
-          "max": 401.407
-        },
-        "max_ms": {
-          "n": 3,
-          "missing": 0,
-          "median": 2.977994,
-          "min": 2.412203,
-          "max": 3.017784
-        },
-        "client_cpu_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 3.186946572029792,
-          "min": 3.167178104387104,
-          "max": 3.189172798698238
-        },
-        "client_user_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 2.1553490529501302,
-          "min": 2.1399042511117616,
-          "max": 2.2026406927053985
-        },
-        "client_system_us_per_rpc": {
-          "n": 3,
-          "missing": 0,
-          "median": 1.0338237457481076,
-          "min": 0.9645374116817058,
-          "max": 1.0470423209180302
-        }
-      }
-    },
-    "local_validation": "validation/20261026-v-integration.json",
-    "acceptance": false
-  },
   "historical_before_W": {
     "status": "performance_baseline_not_accepted_V_CPU_gap54percent_current_record_complete_timer_arm_pending",
     "guide": "19-performance-diagnostics-workflow.md#v-timer-arm",
@@ -6926,15 +6734,6 @@
       "Compare timer settime/read/due continuations with CPU/RPC,QPS and tails; syscall reduction alone is insufficient.",
       "Keep smallCPU,multiCPU,unknown symbols,alignedserver resources,capacity,SDKvariance and finalwholeworkload open."
     ]
-  },
-  "w_current_analysis": {
-    "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
-    "evidence": "evidence/20261027-w-results.json",
-    "local_integration": "validation/20261027-w-integration.json",
-    "performance_accepted": false,
-    "focus_fix": "validation/20261027-w-measurement.json",
-    "transport_review": "validation/20261027-w-transport-review.md",
-    "capacity_workflow": "../../tools/fbthrift-lab/convergence_workflow.py"
   },
   "historical_before_X": {
     "status": "performance_baseline_not_accepted_W_CPU_gap54percent_focus_compatibility_fix_capacity_next",
@@ -7229,17 +7028,6 @@
         "scope": "W after-loop timer validated,35functional+12control+2app; new empty-RX optimization target pending"
       }
     }
-  },
-  "x_current_analysis": {
-    "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
-    "evidence": "evidence/20261027-x-results.json",
-    "validation": "validation/20261027-x-integration.json",
-    "measurement": "validation/20261027-x-measurement.json",
-    "transport_review": "validation/20261027-x-transport-review.md",
-    "runtime_changed": false,
-    "total_part_pool": "required_not_implemented",
-    "reply_dispatch_workflow": "implemented_local_tested_target_pending",
-    "performance_accepted": false
   },
   "historical_before_Y": {
     "status": "performance_baseline_not_accepted_X_CPU50to61percent_metadata_amplification_causal_next",
@@ -7549,18 +7337,6 @@
       "target_retest": "19-performance-diagnostics-workflow.md#w-capacity-cost"
     }
   },
-  "y_current_analysis": {
-    "report": "59-20261027-y-dispatch-and-transport-cost.md",
-    "evidence": "evidence/20261027-y-results.json",
-    "validation": "validation/20261027-y-integration.json",
-    "transport_review": "validation/20261027-y-transport-review.md",
-    "profile_review": "validation/20261027-y-profile-review.md",
-    "guide_review": "validation/20261027-y-guide-review.json",
-    "runtime_changed": true,
-    "total_part_pool": "implemented_target_pending",
-    "sdk": "0.3.0_ABI3_consumers_rebuild",
-    "performance_accepted": false
-  },
   "historical_before_Z": {
     "status": "performance_baseline_not_accepted_Y_EVB24percent_gap_descriptors_implemented_target_pending",
     "guide": "19-performance-diagnostics-workflow.md#y-evb-and-descriptors",
@@ -7845,14 +7621,6 @@
       "reordered_bulk_close_target_validated": false
     }
   },
-  "z_current_analysis": {
-    "report": "60-20261027-z-evb-and-print-completeness.md",
-    "evidence": "evidence/20261027-z-results.json",
-    "validation": "validation/20261027-z-integration.json",
-    "transport_review": "validation/20261027-z-transport-review.md",
-    "runtime_changed": false,
-    "performance_accepted": false
-  },
   "historical_before_AA": {
     "status": "performance_baseline_not_accepted_Z_EVB_write_stages_user_CPU_gap_retest_pending",
     "latest_validation": {
@@ -8044,27 +7812,740 @@
       "reordered_bulk_close_target_validated": false
     }
   },
-  "aa_current_analysis": {
-    "report": "61-20261027-aa-baseline-closeout.md",
-    "fallback": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
-    "local_candidate_review": "validation/20261027-aa-transport-review.md",
-    "decision_review": "validation/20261027-aa-acceptance-review.md"
-  },
   "aa_analysis_repair": {
-    "source": "validation/20261027-aa-recovery/evidence.json",
+    "source": "../../tmp_log/20261027/1325-007",
     "workflow": "/home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4",
     "functional_runs": 31,
     "byte_runs_executed": 5,
-    "byte_all_valid_after_reanalysis": "target_pending",
-    "control_runs": 0,
-    "app_runs": 0,
+    "byte_all_valid_after_reanalysis": true,
+    "control_runs": 15,
+    "app_runs": 2,
     "root_cause": "offline analyzer did not recursively expand shared_timer_dispatch_limit_by_role",
     "runtime_changed": false,
     "rebuild_required": false,
-    "candidate_performance": "not_measured",
-    "continuation": "only original15control+2app after5saved byte runs validate; no new candidate or rerun",
+    "candidate_performance": "measured_rejected_by_fixed_P99_guard",
+    "continuation": "none; original last experiment complete and AA selected; no new candidate or capture",
     "baseline_fallback_unchanged": true,
     "server_binary_sha256": "a81ac92245cba813f8d9c5de58ed6555cd422c02af15b92989620a39b90e05a0",
-    "client_binary_sha256": "47bfa860461046f23119d8932474c94c9ff54d91fdf6220e795ead782c091e9d"
+    "client_binary_sha256": "47bfa860461046f23119d8932474c94c9ff54d91fdf6220e795ead782c091e9d",
+    "historical_failure_source": "validation/20261027-aa-recovery/evidence.json",
+    "status": "completed",
+    "byte_runs_repeated": 0
+  },
+  "historical_before_AB": {
+    "status": "AA_known_defect_fallback_frozen_final_candidate_offline_analysis_repair",
+    "guide": "19-performance-diagnostics-workflow.md#aa-analysis-recovery",
+    "entry": "../../tools/fbthrift-build/run-server1.sh",
+    "validation": "validation/20261027-aa-integration.json",
+    "latest_validation": {
+      "path": "validation/20261027-aa-recovery-validation.json",
+      "scope": "Python analyzer template expansion and guarded continuation of unstarted control; C++ unchanged; target pending",
+      "status": "local_passed_target_reanalysis_pending",
+      "lab_python_tests": 766,
+      "guide_tests": 13,
+      "raw_nested_tests": 6,
+      "raw_recovery_tests": 14
+    },
+    "hardware_execution": {
+      "latest": "../../tmp_log/20261027/1235-005",
+      "new_pairs": 16,
+      "direct_target_access_this_turn": false,
+      "scope": "AA31gate identity verified;4byte+12control complete; last dispatch candidate not target tested"
+    },
+    "next_steps": [
+      "Use19.AA.R: repair saved five-byte analysis with recursive template expansion and preserve originals",
+      "Only after valid raw/identity/contract and zero control execution, continue original15control+2app; no build/deploy or31+5rerun",
+      "Use unchanged closeout_decision thresholds; no extra candidate or repeated failed workload"
+    ],
+    "latest_smoke_validation": "validation/20261027-aa-integration.json",
+    "operation_guide": "19-performance-diagnostics-workflow.md#aa-final-dispatch",
+    "latest_operator_run": {
+      "latest": "validation/20261027-aa-recovery/terminal.txt",
+      "new_standard_functional": 31,
+      "byte_executed": 5,
+      "control": 0,
+      "app": 0,
+      "direct_target_access_this_turn": false,
+      "scope": "new binary gate passed; five byte runs stopped at offline validation; corrected reanalysis pending"
+    },
+    "latest_results_report": "61-20261027-aa-baseline-closeout.md",
+    "latest_hardware_validation": "evidence/20261027-aa-results.json",
+    "latest_performance_run": {
+      "source": "../../tmp_log/20261027/1235-005",
+      "scope": "AA C64K4 SEND64 CPU/EVB12control",
+      "known_defect_snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+      "strict_performance_accepted": false
+    },
+    "performance_diagnostics": {
+      "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+      "reference": "20-performance-diagnostics-reference.md",
+      "validation": "validation/20261027-z-integration.json",
+      "status": "EVB_diagnostics_completed_new_candidate16pending",
+      "recommended_first_point": "new candidate same-resource C64 CPU/EVB retest",
+      "recommended_first_suites": [
+        "reply-retest"
+      ],
+      "automatic_uninstrumented_control": true,
+      "hardware_profile_evidence_observed": true,
+      "unimplemented": [
+        "SDK cold-path operation latency breakdown",
+        "exact profiler and application-window synchronization",
+        "per-WR software post-to-CQE latency",
+        "same-window URMA transport-counter deltas",
+        "target UB NIC/TP/uncore counters and cold-path profiler campaign"
+      ],
+      "design": "21-performance-panorama.md",
+      "continue_after_incomplete_capture": true,
+      "hardware_profile_evidence_scope": "Z current EVB4endpoints17961samples valid; old C256 caller476empty stacks partial",
+      "target_evidence": "evidence/20261027-z-results.json",
+      "decode": "summary default: no-stack TID inventory first, flat self and cumulative children, no inline expansion; full exports one stack script. Per-step validation, budget reserve, timing/bytes/reasons and separate symbol quality. Raw artifacts and earlier coverage preserved.",
+      "latest_local_validation": "validation/20261027-z-integration.json",
+      "recovery": "Bounded perf option probe, head+tail stderr, no-inline/external-symbolizer suppression; replay old raw only",
+      "latest_report": "60-20261027-z-evb-and-print-completeness.md",
+      "full_matrix_scope": "no repeated panorama,EVB4 orfunctional31; only16retest",
+      "current_process_pairs": 35
+    },
+    "current_context": {
+      "latest_report": "61-20261027-aa-baseline-closeout.md",
+      "baseline": "frozen AA known-defect fallback; strict original acceptance false",
+      "last_candidate": "server shared dispatch16to1; actual multiple-owner batches proven",
+      "stop_rule": "one decision then version release; no new candidate"
+    },
+    "knowledge_review": {
+      "source": "../../tmp_log/20261027/1235-005",
+      "closed": [
+        "binary identity",
+        "missing16retest",
+        "descriptor RSS amplification"
+      ],
+      "open": [
+        "C64 EVB throughput/userCPU",
+        "CPU-method CPU cost"
+      ],
+      "scope": "Do not treat old Z app timings as new AA measured stages"
+    },
+    "latest_supplemental_evidence": "evidence/20261027-aa-results.json",
+    "latest_analysis_validation": "validation/20261027-aa-results/manifest.json",
+    "latest_profile_run": {
+      "source": "../../tmp_log/20261027/1156-004",
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "pairs": 2,
+      "samples": 17961,
+      "decode_status": "all_valid",
+      "reported_lost": 0,
+      "scope": "C64 EVB old a8cb; application symbols present; Top details omitted",
+      "old_c256_caller": {
+        "sample_headers": 4191,
+        "empty_stack_samples": 476,
+        "status": "partial_quality_not_missing_page"
+      }
+    },
+    "operator_reported_current_capture": {
+      "source": "../../tmp_log/20261027/1156-004",
+      "status": "no evidence16started; do not infer live state from ended log"
+    },
+    "terminal_evidence_workflow": {
+      "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+      "remaining_byte_pairs": 4,
+      "remaining_control_pairs": 12,
+      "total_new_pairs_if_missing": 16,
+      "standard_functional_rerun": false,
+      "binary_rebuild": false,
+      "existing_completed_behavior": "validated read-only print",
+      "existing_failed_behavior": "diagnose, no overwrite/rerun",
+      "nominal_workload_seconds": 206.8,
+      "phase_budget_seconds": 7200,
+      "cleanup_seconds": 30,
+      "continuation": "exact shell-quoted directory/section/cursor commands; JSON stdout and Chinese foreground stderr; bounded guidance",
+      "automatic_bpf": false
+    },
+    "aa_analysis_repair": {
+      "source": "validation/20261027-aa-recovery/evidence.json",
+      "workflow": "/home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4",
+      "functional_runs": 31,
+      "byte_runs_executed": 5,
+      "byte_all_valid_after_reanalysis": "target_pending",
+      "control_runs": 0,
+      "app_runs": 0,
+      "root_cause": "offline analyzer did not recursively expand shared_timer_dispatch_limit_by_role",
+      "runtime_changed": false,
+      "rebuild_required": false,
+      "candidate_performance": "not_measured",
+      "continuation": "only original15control+2app after5saved byte runs validate; no new candidate or rerun",
+      "baseline_fallback_unchanged": true,
+      "server_binary_sha256": "a81ac92245cba813f8d9c5de58ed6555cd422c02af15b92989620a39b90e05a0",
+      "client_binary_sha256": "47bfa860461046f23119d8932474c94c9ff54d91fdf6220e795ead782c091e9d"
+    },
+    "target_environment": {
+      "reuse": "Redis server1 / agent1",
+      "server": "root@76.53.151.39",
+      "client": "root@76.53.151.40",
+      "device": "bonding_dev_0",
+      "eid_index": 0,
+      "transport_path": "CTP",
+      "bonding": "standalone-iodie",
+      "server_cpus": "48-51",
+      "client_cpus": "0-3",
+      "server_numa_node": 1,
+      "client_numa_node": 0,
+      "direct_ssh_from_development_host": "timeout",
+      "historical_execution": "operator executes on server1 and returns logs",
+      "user_confirmed_reuse": true,
+      "connectivity_last_checked": "2026-10-22",
+      "configuration_source": "Prior Redis raw inventories and two-host execution logs, 2026-10-17 through 2026-10-19",
+      "server_expected_eid": "4245:4944:0000:0000:0000:0000:0100:0000",
+      "client_expected_eid": "4245:4944:0000:0000:0000:0000:0200:0000",
+      "server_urma_include": "/usr/include/ub/umdk/urma",
+      "client_urma_include": "/usr/include/ub/umdk/urma",
+      "runtime_entry": "/usr/lib64/liburma.so",
+      "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
+      "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
+      "manual_inventory_required": false,
+      "current_availability": "Latest attachment: new31functional done; five byte runs executed but offline analysis rejected first URMA; control/app not started"
+    },
+    "native_capabilities": {
+      "batch_tx_rx_post": true,
+      "selective_cqe_with_signaled_batch_tail": true,
+      "notification_moderation": true,
+      "busy_adaptive_event_polling": true,
+      "send_registered_source_segmentation": true,
+      "write_imm": true,
+      "read": true,
+      "registered_serialization_binary_payload": true,
+      "strict_iobuf_serialize_copy": true,
+      "configurable_max_parts": true,
+      "two_phase_stop_quiesced_shutdown": true,
+      "automatic_size_based_mode_selection": false,
+      "zero_allocation_entire_rpc_proven": false,
+      "copy_scope": "adapter staging counters; ordinary encoding writes and application allocations remain",
+      "process_registered_pool": true,
+      "process_context": true,
+      "shared_cq": false,
+      "global_tx_slot_leases": true,
+      "per_connection_rx_control_window": true,
+      "bounded_remote_segment_import_cache": true,
+      "pool_epoch_and_window_handshake_v3": true,
+      "prepared_unbound_connections": true,
+      "async_event_dispatch_per_context": true,
+      "known_async_consumer_death_quarantines_resources": true,
+      "shared_mode_default": false,
+      "prepared_connections_default": 0,
+      "whole_rpc_zero_allocation": false,
+      "explicit_hugetlb_arena": true,
+      "recorded_hugetlb_fallback": true,
+      "memory_modes": [
+        "system",
+        "hugetlb",
+        "prefer_hugetlb"
+      ],
+      "memory_default": "system",
+      "workflow_recommended_memory_mode": "prefer_hugetlb",
+      "hugetlb_hardware_validated": true,
+      "quick_functional_matrix_hardware_validated": true,
+      "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit.",
+      "pre_optimization_hardware_execution_observed": true,
+      "post_optimization_hardware_validated": true,
+      "complete_capability_matrix_hardware_validated": false,
+      "hardware_validation_scope": "AA newbinary31standard identity plus4byte12control; descriptorRSS approximately256MiB/endpoint lower; shared dispatch-limit1 not hardware tested",
+      "cq_watcher_policy_gated": true,
+      "bounded_batch_jfce_wait_ack": true,
+      "cold_cq_and_submission_scratch": true,
+      "unsubmitted_operation_cursor": true,
+      "sdk_lock_free_enabled": false,
+      "core_completion_scratch_reentry_safe": true,
+      "paired_iobuf_metadata_slots": true,
+      "fixed_width_network_integers": true,
+      "retirement_stage_and_retry_counters": true,
+      "latest_wire_retirement_patch_hardware_validated": true,
+      "owner_turn_release_batch": true,
+      "ready_rx_iobuf_chain": true,
+      "bounded_retirement_notification_cq_flush_progress": true,
+      "latest_owner_rx_retirement_progress_hardware_validated": true,
+      "standalone_core_native_sdk": true,
+      "progress_aware_retirement_target_validated": true,
+      "optional_shared_eventbase_poll_timer": true,
+      "shared_poll_timer_default": false,
+      "shared_poll_timer_hardware_validated": true,
+      "null_jfce_enabled": false,
+      "shared_timer_due_continuation_hardware_validated": true,
+      "callback_scope_write_batching": true,
+      "callback_scope_write_batching_default": false,
+      "callback_scope_write_batching_target_validated": false,
+      "callback_scope_write_batching_default_scope": "Current Core and benchmark source false since2363d10; target84c prior default true; M explicit0/1 tested, hit0",
+      "send_ready_part_scatter_gather": true,
+      "send_gather_parts_default": 1,
+      "send_gather_parts_maximum": 12,
+      "send_gather_hardware_validated": true,
+      "send_gather_scope": "Consecutive registered Parts already available in one SEND Core write; no waiting, payload staging or new protocol messages; WRITE/READ require1",
+      "accepted_post_and_input_part_accounting": true,
+      "send_gather_hardware_scope": "S0a13aad explicit8/12 small/multi functionality and3repeat controls; client WR/Part decreases but SG12 multi CPU gain only0.70percent; default remains1",
+      "empty_progress_lightweight_wrappers": true,
+      "empty_progress_lightweight_target_validated": true,
+      "optional_rx_delivery_next_turn_yield": true,
+      "rx_delivery_next_turn_yield_default": false,
+      "rx_delivery_next_turn_yield_target_validated": true,
+      "empty_transferred_lease_reset_avoidance": true,
+      "rx_delivery_next_turn_yield_performance_scope": "small/multi SEND64; branch hit; multi client CPU/RPC median -0.2405percent with mixed per-repeat direction; default remains off",
+      "private_completed_tx_bitmap_batch_release": true,
+      "private_completed_tx_bitmap_batch_release_target_validated": true,
+      "direct_lease_move_constructor": true,
+      "same_request_reply_ready_timestamp": true,
+      "same_request_reply_ready_target_validated": true,
+      "direct_lease_move_constructor_target_validated": true,
+      "private_completed_tx_batch_and_move_performance_scope": "Present in S0a13aad functional/control runs; no isolated per-patch gain comparison",
+      "same_request_write_submitted_timestamp": true,
+      "same_request_write_submitted_target_validated": true,
+      "native_complete_sge_initialization": true,
+      "private_txSafe_write_avoidance": true,
+      "native_sge_and_private_txSafe_target_validated": true,
+      "active_spin_8us_target_scope": "SEND64 multi reduces clientCPU/RPC15.01percent vs50us but remains59.46percent aboveTCP; smallQPS drops39.40percent, not global default",
+      "native_sge_and_private_txSafe_performance_scope": "Present in Tbb29b00 functional/control runs; no isolated per-patch performance attribution",
+      "same_request_write_submitted_target_scope": "Tturn8 app TCP2826/URMA3097 same-server samples; ordered timestamps and exact write partition valid; not a turn1 sample or network/device-only measurement",
+      "shared_timer_schedule_error_only_keepalive": true,
+      "shared_timer_schedule_error_only_keepalive_target_validated": true,
+      "poll_turn1_target_scope": "Tsmall active50us QPS+6.88percent/CPUperRPC-6.47percent but approximately0.997business cores remain;multi active8us CPUperRPC-3.69percent andQPS-1.65percent versus turn8,CPUperRPC still56.26percent aboveTCP; default count remains8",
+      "rx_owner_relaxed_state": true,
+      "rx_owner_relaxed_state_target_validated": true,
+      "shared_timer_dispatch_clock_reuse": true,
+      "shared_timer_dispatch_clock_reuse_target_validated": true,
+      "shared_timer_after_loop_arm_coalescing": true,
+      "shared_timer_after_loop_arm_target_validated": false,
+      "latest_target_validation": "evidence/20261027-aa-results.json",
+      "total_tx_bounded_part_ring": true,
+      "total_tx_bounded_adapter_staging_chain": true,
+      "total_descriptor_pool_target_validated": true,
+      "reordered_bulk_quiesced_stop_acceptance": true,
+      "reordered_bulk_close_target_validated": false,
+      "shared_timer_dispatch_limit_configurable": true,
+      "shared_timer_dispatch_limit_default": 16,
+      "shared_timer_dispatch_limit_target_validated": false
+    },
+    "local_hotpath_optimization": {
+      "status": "implemented_target_pending",
+      "validation": "validation/20261027-y-integration.json",
+      "changes": [
+        "Core Part storage bounded by per-connection txSlots; FIFO stable-address ring replaces per-operation maxParts vector",
+        "Adapter preallocated total staging Lease/next/free arrays; reentrant callbacks and partial acquire failure return nodes before callback",
+        "Bulk early QUIESCED held until matching STOP, with malformed/duplicate rejection and reversed-CQ regressions"
+      ],
+      "wire_protocol_changed": false,
+      "public_Core_ABI_changed": true,
+      "sdk_version": "0.3.0",
+      "sdk_abi_generation": 3,
+      "default_polling_changed": false,
+      "hardware_speedup_claimed": false,
+      "target_retest": "19-performance-diagnostics-workflow.md#y-evb-and-descriptors"
+    }
+  },
+  "historical_round_analyses_before_AB": {
+    "t_current_analysis": {
+      "report": "54-20261026-t-turn-budget-and-write-stages.md",
+      "guide": "19-performance-diagnostics-workflow.md#t-selected-turn",
+      "evidence": "evidence/20261026-t-results.json",
+      "scope": "SEND64serialize_cpu closed-loop smallC1K1/multiC64K4; notdevice saturation proof",
+      "control_medians": {
+        "io-turn/small/gather8-turn1": {
+          "qps": 52182.73333333333,
+          "mean_us": 18.29663982466742,
+          "p99_upper_us": 19.711,
+          "max_ms": 0.436041,
+          "client_cpu_us_per_rpc": 19.10446367316903,
+          "client_user_us_per_rpc": 13.524305152873378,
+          "client_system_us_per_rpc": 5.524500139549287
+        },
+        "io-turn/small/gather8": {
+          "qps": 48824.0,
+          "mean_us": 19.303060109782074,
+          "p99_upper_us": 21.247,
+          "max_ms": 0.659821,
+          "client_cpu_us_per_rpc": 20.425528428641652,
+          "client_user_us_per_rpc": 17.484663280353924,
+          "client_system_us_per_rpc": 2.940865148287727
+        },
+        "io-turn/small/tcp": {
+          "qps": 16374.933333333332,
+          "mean_us": 60.71489651662704,
+          "p99_upper_us": 67.583,
+          "max_ms": 0.572211,
+          "client_cpu_us_per_rpc": 8.427987493078852,
+          "client_user_us_per_rpc": 2.878476858938866,
+          "client_system_us_per_rpc": 5.549510634139986
+        },
+        "io-turn/multi/tcp": {
+          "qps": 164698.2,
+          "mean_us": 359.30663472311824,
+          "p99_upper_us": 442.367,
+          "max_ms": 2.100423,
+          "client_cpu_us_per_rpc": 2.0455110203939246,
+          "client_user_us_per_rpc": 1.6399605797289147,
+          "client_system_us_per_rpc": 0.4310919406931385
+        },
+        "io-turn/multi/gather8-spin8us-turn1": {
+          "qps": 178580.4,
+          "mean_us": 314.65324588443855,
+          "p99_upper_us": 409.599,
+          "max_ms": 2.432343,
+          "client_cpu_us_per_rpc": 3.196213768886918,
+          "client_user_us_per_rpc": 2.2630383402631153,
+          "client_system_us_per_rpc": 0.9333591616786446
+        },
+        "io-turn/multi/gather8-spin8us": {
+          "qps": 181585.13333333333,
+          "mean_us": 311.85567181160576,
+          "p99_upper_us": 434.175,
+          "max_ms": 3.198635,
+          "client_cpu_us_per_rpc": 3.3187581068494225,
+          "client_user_us_per_rpc": 2.4516695214840194,
+          "client_system_us_per_rpc": 0.8633331583312437
+        }
+      },
+      "application_scope": "2app pairs TCPvsURMAactive8us/turn8;writeSubmitted observed; turn1app pending",
+      "local_validation": "validation/20261026-t-integration.json",
+      "acceptance": "not_accepted"
+    },
+    "u_current_analysis": {
+      "report": "55-20261026-u-selected-turn-and-cost-attribution.md",
+      "guide": "19-performance-diagnostics-workflow.md#u-owner-cost",
+      "evidence": "evidence/20261026-u-results.json",
+      "control_medians": {
+        "selected-turn/small/gather8-turn1": {
+          "qps": 52360.46666666667,
+          "mean_us": 18.24072984961937,
+          "p99_upper_us": 19.711,
+          "max_ms": 0.592051,
+          "client_cpu_us_per_rpc": 19.029121207221223,
+          "client_user_us_per_rpc": 13.806785526484996,
+          "client_system_us_per_rpc": 5.222335680736229
+        },
+        "selected-turn/small/tcp": {
+          "qps": 16505.466666666667,
+          "mean_us": 60.22652036093093,
+          "p99_upper_us": 66.559,
+          "max_ms": 0.562901,
+          "client_cpu_us_per_rpc": 8.42102414553562,
+          "client_user_us_per_rpc": 2.625950190240001,
+          "client_system_us_per_rpc": 5.795073955295619
+        },
+        "selected-turn/multi/tcp": {
+          "qps": 166452.6,
+          "mean_us": 352.2503134427829,
+          "p99_upper_us": 438.271,
+          "max_ms": 2.049073,
+          "client_cpu_us_per_rpc": 2.0674830752618663,
+          "client_user_us_per_rpc": 1.6302855613932672,
+          "client_system_us_per_rpc": 0.43907314554814203
+        },
+        "selected-turn/multi/gather8-spin8us-turn1": {
+          "qps": 181795.46666666667,
+          "mean_us": 309.7297909848871,
+          "p99_upper_us": 413.695,
+          "max_ms": 2.445763,
+          "client_cpu_us_per_rpc": 3.189641845643334,
+          "client_user_us_per_rpc": 2.3044955546027457,
+          "client_system_us_per_rpc": 0.8851462910405885
+        }
+      },
+      "local_validation": "validation/20261026-u-integration.json",
+      "acceptance": "not_accepted"
+    },
+    "v_current_analysis": {
+      "report": "56-20261026-v-current-profile-and-timer-cost.md",
+      "guide": "19-performance-diagnostics-workflow.md#v-timer-arm",
+      "evidence": "evidence/20261026-v-results.json",
+      "control_medians": {
+        "selected-turn/small/gather8-turn1": {
+          "qps": {
+            "n": 3,
+            "missing": 0,
+            "median": 52456.333333333336,
+            "min": 52455.86666666667,
+            "max": 52545.2
+          },
+          "mean_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 18.196231676660254,
+            "min": 18.126819325076315,
+            "max": 18.21108946107556
+          },
+          "p99_upper_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 19.711,
+            "min": 19.711,
+            "max": 19.711
+          },
+          "max_ms": {
+            "n": 3,
+            "missing": 0,
+            "median": 0.461801,
+            "min": 0.387161,
+            "max": 0.50934
+          },
+          "client_cpu_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 18.999386156104443,
+            "min": 18.96755555217222,
+            "max": 19.003127708626174
+          },
+          "client_user_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 13.572251445739413,
+            "min": 13.362385904086992,
+            "max": 13.604914563859463
+          },
+          "client_system_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 5.39530410643281,
+            "min": 5.394471592244979,
+            "max": 5.64074180453918
+          }
+        },
+        "selected-turn/small/tcp": {
+          "qps": {
+            "n": 3,
+            "missing": 0,
+            "median": 17462.6,
+            "min": 16724.266666666666,
+            "max": 17796.466666666667
+          },
+          "mean_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 56.91497365798907,
+            "min": 55.82929770703547,
+            "max": 59.44328973866318
+          },
+          "p99_upper_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 62.975,
+            "min": 61.951,
+            "max": 66.559
+          },
+          "max_ms": {
+            "n": 3,
+            "missing": 0,
+            "median": 0.597821,
+            "min": 0.426851,
+            "max": 1.037701
+          },
+          "client_cpu_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 7.129434715716254,
+            "min": 6.7792408230847325,
+            "max": 8.776269213597805
+          },
+          "client_user_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 2.7622118126739434,
+            "min": 2.699734404207577,
+            "max": 3.0335958925951907
+          },
+          "client_system_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 4.367222903042311,
+            "min": 4.0795064188771555,
+            "max": 5.742673321002615
+          }
+        },
+        "selected-turn/multi/tcp": {
+          "qps": {
+            "n": 3,
+            "missing": 0,
+            "median": 166600.4,
+            "min": 165878.0,
+            "max": 167224.86666666667
+          },
+          "mean_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 352.417497080039,
+            "min": 351.6936001802762,
+            "max": 354.2554901756917
+          },
+          "p99_upper_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 438.271,
+            "min": 438.271,
+            "max": 438.271
+          },
+          "max_ms": {
+            "n": 3,
+            "missing": 0,
+            "median": 1.789503,
+            "min": 1.547273,
+            "max": 2.352123
+          },
+          "client_cpu_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 2.064699707738841,
+            "min": 2.0603231844981567,
+            "max": 2.102640092919696
+          },
+          "client_user_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 1.6498342155077828,
+            "min": 1.6353640387613804,
+            "max": 1.6588003390147923
+          },
+          "client_system_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 0.42933566897746067,
+            "min": 0.40152284548336414,
+            "max": 0.4528058774119132
+          }
+        },
+        "selected-turn/multi/gather8-spin8us-turn1": {
+          "qps": {
+            "n": 3,
+            "missing": 0,
+            "median": 177646.4,
+            "min": 176656.53333333333,
+            "max": 178407.73333333334
+          },
+          "mean_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 315.74309168411094,
+            "min": 314.8825033402887,
+            "max": 318.37757343704243
+          },
+          "p99_upper_us": {
+            "n": 3,
+            "missing": 0,
+            "median": 401.407,
+            "min": 393.215,
+            "max": 401.407
+          },
+          "max_ms": {
+            "n": 3,
+            "missing": 0,
+            "median": 2.977994,
+            "min": 2.412203,
+            "max": 3.017784
+          },
+          "client_cpu_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 3.186946572029792,
+            "min": 3.167178104387104,
+            "max": 3.189172798698238
+          },
+          "client_user_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 2.1553490529501302,
+            "min": 2.1399042511117616,
+            "max": 2.2026406927053985
+          },
+          "client_system_us_per_rpc": {
+            "n": 3,
+            "missing": 0,
+            "median": 1.0338237457481076,
+            "min": 0.9645374116817058,
+            "max": 1.0470423209180302
+          }
+        }
+      },
+      "local_validation": "validation/20261026-v-integration.json",
+      "acceptance": false
+    },
+    "w_current_analysis": {
+      "report": "57-20261027-w-timer-results-and-baseline-gaps.md",
+      "evidence": "evidence/20261027-w-results.json",
+      "local_integration": "validation/20261027-w-integration.json",
+      "performance_accepted": false,
+      "focus_fix": "validation/20261027-w-measurement.json",
+      "transport_review": "validation/20261027-w-transport-review.md",
+      "capacity_workflow": "../../tools/fbthrift-lab/convergence_workflow.py"
+    },
+    "x_current_analysis": {
+      "report": "58-20261027-x-capacity-bottlenecks-and-acceptance.md",
+      "evidence": "evidence/20261027-x-results.json",
+      "validation": "validation/20261027-x-integration.json",
+      "measurement": "validation/20261027-x-measurement.json",
+      "transport_review": "validation/20261027-x-transport-review.md",
+      "runtime_changed": false,
+      "total_part_pool": "required_not_implemented",
+      "reply_dispatch_workflow": "implemented_local_tested_target_pending",
+      "performance_accepted": false
+    },
+    "y_current_analysis": {
+      "report": "59-20261027-y-dispatch-and-transport-cost.md",
+      "evidence": "evidence/20261027-y-results.json",
+      "validation": "validation/20261027-y-integration.json",
+      "transport_review": "validation/20261027-y-transport-review.md",
+      "profile_review": "validation/20261027-y-profile-review.md",
+      "guide_review": "validation/20261027-y-guide-review.json",
+      "runtime_changed": true,
+      "total_part_pool": "implemented_target_pending",
+      "sdk": "0.3.0_ABI3_consumers_rebuild",
+      "performance_accepted": false
+    },
+    "z_current_analysis": {
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "evidence": "evidence/20261027-z-results.json",
+      "validation": "validation/20261027-z-integration.json",
+      "transport_review": "validation/20261027-z-transport-review.md",
+      "runtime_changed": false,
+      "performance_accepted": false
+    },
+    "aa_current_analysis": {
+      "report": "61-20261027-aa-baseline-closeout.md",
+      "fallback": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+      "local_candidate_review": "validation/20261027-aa-transport-review.md",
+      "decision_review": "validation/20261027-aa-acceptance-review.md"
+    }
+  },
+  "release_status": "complete",
+  "release_quality": "known_defects",
+  "strict_performance_accepted": false,
+  "remaining_candidates": 0,
+  "remaining_required_captures": 0,
+  "pending_performance_decision": false,
+  "final_delivery": "baselines/fbthrift-urma-rpc-v1-final.json",
+  "selected_artifacts": {
+    "baseline": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+    "binary_sha256_requirements": {
+      "server": {
+        "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_server": "353e45756a82359474f6a63867733a6d53562c3da79bb249b3ba46b8b3331b96"
+      },
+      "client": {
+        "/home/bty/dev_fbthrift/install/bin/fbthrift_transport_lab_client": "05486757b6d4f3f3cc49d8ee3c20b73cd7448bf33b0f5a2936dffd681360e45f"
+      }
+    },
+    "immutable_snapshot_sha256": "b67935f6abe377f6c97321d4dc2608936efd8148f6a2f3eace76dce578d0dc29",
+    "selection": "AA known-defect fallback; new candidate executables are not selected",
+    "rollback_performed": false,
+    "source_binary_equivalence_asserted": false,
+    "scope": "Release selection is complete; this local update does not deploy, roll back or rebuild target binaries."
+  },
+  "ab_current_analysis": {
+    "report": "62-20261027-ab-final-baseline.md",
+    "evidence": "evidence/20261027-ab-closeout-results.json",
+    "validation": "validation/20261027-ab-integration.json",
+    "final_delivery": "baselines/fbthrift-urma-rpc-v1-final.json",
+    "selected_AA_snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+    "release_status": "complete",
+    "release_quality": "known_defects",
+    "strict_performance_accepted": false,
+    "runtime_changed": false,
+    "rebuild_required": false,
+    "remaining_candidates": 0,
+    "remaining_required_captures": 0,
+    "dispatch_limit_target_validated": true,
+    "dispatch_limit1_adopted": false,
+    "default_dispatch_limit": 16
   }
 }

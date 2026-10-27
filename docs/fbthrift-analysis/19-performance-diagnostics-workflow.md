@@ -1,17 +1,52 @@
 # 性能采集、打印与下一步操作
 
-当前执行[AA.R：修复离线分析并续接同一次实验](#aa-analysis-recovery)。
-新制品31标准功能已通过，5字节已执行；15control和2app尚未启动。不要重跑下方AA初始构建脚本。
-[1235分析61](61-20261027-aa-baseline-closeout.md)确认新制品31功能身份、4字节验证和12control全部闭合；
-描述符RSS放大已关闭，不再重跑Z。当前版本已保存为[带已知缺陷的固定回退基线](baselines/fbthrift-urma-rpc-v1-known-defects.json)。
-严格的“无显著URMA附加瓶颈”尚未通过；现在只允许一次server共享timer派发16→1实验，之后选优或回退定版。
+**首版已按“带已知缺陷”完成定版；本版没有必须继续执行的负载或补印。**
+[1325分析62](62-20261027-ab-final-baseline.md)确认恢复成功、15control＋2app及所需打印完整。
+最后候选吞吐+16.40%、平均RTT−11.14%，但P99+22.37%超过原定5%上限，按既定规则选择AA。
+原严格性能目标仍未通过，已知缺陷保留；不新增候选、不继续扫描预算。
 
-所有目标操作在server1执行，文件只进不出，回传终端文本。推送不自动部署；更新前确认环境空闲。
-[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[负载与线程](../../thrift/benchmark/transport_lab/README.md)、
-[计量边界](20-performance-diagnostics-reference.md)按需查阅。
+<a id="ab-finalized"></a>
+## AB. 定版交付与只读核验
+
+交付入口：[最终清单](baselines/fbthrift-urma-rpc-v1-final.json)、[AA不可变性能快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)、
+[最终分析](62-20261027-ab-final-baseline.md)、[可复算校验](validation/20261027-ab-delivery/README.md)。
+
+```python
+release_status = "complete"
+release_quality = "known_defects"
+selected_artifact = "AA"       # 1235原制品和原性能值
+strict_performance_accepted = False
+remaining_candidates = 0
+required_new_capture_pairs = 0
+```
+
+可在工程目录运行下面的**可选只读核验**，只读取仓库中的日志、快照和交付清单，不连接设备、不执行RPC：
+
+```bash
+python3 -B docs/fbthrift-analysis/validation/20261027-ab-delivery/check.py --check
+```
+
+选定AA制品server SHA为`353e45756a82359474f6a63867733a6d53562c3da79bb249b3ba46b8b3331b96`，
+client为`05486757b6d4f3f3cc49d8ee3c20b73cd7448bf33b0f5a2936dffd681360e45f`。
+已校验备份分别位于两端机器：
+
+```text
+server1: /home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4/fallback/server/fbthrift_transport_lab_server
+agent1:  /home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4/fallback/client/fbthrift_transport_lab_client
+```
+
+最后判定没有替换安装目录。最新观测安装的是新候选server `a81ac922…`、client `47bfa860…`，
+不是已选AA的SHA。清单记录两者，不能把“选择AA”写成“已回滚AA”。当前源码包含显式预算1实验选项，
+默认16保持；重新构建当前源码也不自动产生AA原二进制，构建身份与保存制品分别记录。
+
+1325第59行的stdout预算省略已由60–69行续页补全；末尾control/app/补充摘要与最终判定均完整。
+不要因历史第一页`complete=false`再启动采集。全量perf/BPF、TCP EVB单次低值原因、其他负载和剩余CPU细分
+均不再作为本版交付前置；相关限制已经登记。后续若开展新性能研究，需使用新的实验目标和独立结果目录。
+
+以下AA.R及更早脚本仅保留为历史；当前结果已经完成，不需要再执行这些采集入口。
 
 <a id="aa-analysis-recovery"></a>
-## AA.R 当前：只修复派生分析，继续尚未执行的15control＋2app
+## AA.R 历史恢复步骤（已完成，不再执行）
 
 最新附件根目录`/home/bty/fbthrift_diag/urma-aa-final-A45TJUZ4`。停止原因是离线分析器没有展开嵌套的按端预算要求，
 不是实测性能失败。详见[61.7](61-20261027-aa-baseline-closeout.md#aa-analysis-repair)。

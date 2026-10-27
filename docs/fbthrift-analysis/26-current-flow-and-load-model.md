@@ -1,10 +1,11 @@
 # 当前处理流程、线程交接与负载模型
 
-最新[61章AA](61-20261027-aa-baseline-closeout.md)：新制品描述符RSS下降约256MiB/端，C64 EVB仍有吞吐/用户态CPU差距。
-实际server共享timer每非空批次推进2.35–2.46个owner，普通WriteBatcher loop callback在整个批次返回后才有机会flush。
-唯一最后候选是server派发16→1，client不变；区别于Core CQ预算64、owner turn1及已测RX yield。
-[源码/验证](validation/20261027-aa-transport-review.md)解释返回边界和生命周期；[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)
-完成固定对照后采用或回退AA带缺陷基线，不再追加泛化采集。旧Z阶段仍是旧制品，不与AA RTT相减拼接。
+最新[62章AB](62-20261027-ab-final-baseline.md)已完成唯一最后候选并定版：
+server共享timer每批owner16→1确实缩短提交前区间56.544→37.947µs，但提交后区间19.713→29.989µs，
+control吞吐+16.40%、P99+22.37%，按预定尾部门槛不采用。保留默认16，首版选择带已知缺陷的AA。
+[源码/验证](validation/20261027-aa-transport-review.md)解释返回边界和生命周期；
+[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)为交付入口，不再追加采集。
+这次同请求阶段属于最后候选的新制品，不能回填AA或旧Z的RTT。
 
 以下各日期保留当时结果，不作为当前执行任务。
 

@@ -1,22 +1,26 @@
 # 首版性能基线：验收目标、未关闭问题与工程收敛
 
-2026-10-27更新：本章保留原严格目标，并增加用户本轮明确授权的有限交付规则。
-[1235分析61](61-20261027-aa-baseline-closeout.md)已经关闭描述符RSS和身份/打印缺口，
-剩余C64EVB吞吐−22.81%、client CPU+19.39%，CPU方法client CPU+57.55%。
-[AA固定快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)是带已知缺陷的可交付回退，原严格状态仍`not_accepted`。
+2026-10-27更新：**首版已按用户授权完成带已知缺陷交付，原严格状态仍为`not_accepted`。**
+[1325分析62](62-20261027-ab-final-baseline.md)完成最后候选的15control＋2app对照和最终判定，
+选择[AA固定快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)，由[最终清单](baselines/fbthrift-urma-rpc-v1-final.json)记录定版。
+AA已关闭描述符RSS和身份/打印缺口；其剩余C64EVB吞吐−22.81%、client CPU+19.39%，CPU方法client CPU+57.55%。
+本章第1节及后续历史研究要求不再作为本版交付前置。
 
-## 0. 当前版本交付规则：最多最后一项候选
+## 0. 当前版本已完成：最后一项候选未采用
 
 用户本轮指示：若短期无法推进，承认缺陷完成基线；确有可行优化则尽快验证后定版。
 据此，不再把第1.1节所有研究完备条件无限追加为本次带缺陷版本的前置。
-AA已有明确制品、功能、三重复性能、内存和缺陷快照；只追加已证明命中的server共享timer派发16→1。
-按[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)执行一次53对，
-[61.5](61-20261027-aa-baseline-closeout.md#5-本轮工程与确定停止规则)预先固定选优规则。
-胜出另建实测范围内的新快照；提升不足、回退、未命中、失败或环境不可用均保留AA，不增加第二候选。
+AA已有明确制品、功能、三重复性能、内存和缺陷快照。唯一最后候选为server共享timer派发16→1，
+预定选优规则保留在[61.5](61-20261027-aa-baseline-closeout.md#5-本轮工程与确定停止规则)。
+1325日志证实候选命中，吞吐+16.40%、平均RTT−11.14%、client CPU/RPC−1.32%，
+但P99+22.37%超过事先5%回退上限；三次P99都变差。因此保留AA，不放宽门槛，不增加第二候选。
+原5组字节结果恢复有效，15control＋2app与必要打印均完成；没有待补采集、待补印或待选候选。
+当前操作入口为[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)，仅含可选只读核验。
 
-`version_baseline=frozen_with_known_defects`与`strict_performance_accepted=false`可以同时成立。
+`release_status=complete`、`release_quality=known_defects`与`strict_performance_accepted=false`同时成立。
 不把缺陷从清单删除，不声称无可优化点，不将旧大包/短连接数据升级为当前制品性能。
-本次候选的5%收益、3%CPU/5%P99回退门槛只用于工程选优，不能代替原严格目标或被写成行业标准。
+本次候选的5%收益、3%CPU/5%P99回退门槛只用于此次工程选优，不能代替原严格目标或被写成行业标准。
+定版选择未替换测试机安装文件：选定AA和最近安装的新候选SHA分别记录，不声称已回滚。
 
 以下第1节及1.1节描述原严格目标；两时段×五重复、全容量/扩展和SDK解释等未完成项保留研究范围，
 **不再阻断本次用户授权的带缺陷版本交付**。原L归档仍仅是历史参考，不用其48次替换AA新版本证据。

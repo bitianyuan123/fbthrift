@@ -1,0 +1,99 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-27",
+  "base_commit": "6329cb4b3614ef482efc851b569cb8fe1b893118",
+  "status": "passed_release_complete_with_known_defects",
+  "scope": "Final saved-terminal analysis, immutable AA selection and documentation; production runtime unchanged, no target action by assistant",
+  "target_evidence": "../evidence/20261027-ab-closeout-results.json",
+  "final_manifest": "../baselines/fbthrift-urma-rpc-v1-final.json",
+  "selected_baseline": "../baselines/fbthrift-urma-rpc-v1-known-defects.json",
+  "release_status": "complete",
+  "release_quality": "known_defects",
+  "strict_performance_accepted": false,
+  "remaining_candidates": 0,
+  "remaining_required_captures": 0,
+  "target_observations": {
+    "source": "../../../tmp_log/20261027/1325-007",
+    "new_operator_process_pairs": 17,
+    "control": 15,
+    "app": 2,
+    "saved_byte_runs_reanalyzed": 5,
+    "saved_byte_runs_repeated": 0,
+    "standard_functional_runs_previously_verified": 31,
+    "first_metrics_page_omissions_resolved_by_continuation": true,
+    "decision": "freeze_AA_known_defects",
+    "failed_fixed_gates": [
+      "median_p99"
+    ],
+    "automatic_rollback": false
+  },
+  "checks": {
+    "evidence_recalculation": {
+      "status": "passed",
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261027-ab-results/analyze.py --check"
+    },
+    "evidence_regressions": {
+      "status": "passed",
+      "tests": 30,
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261027-ab-results/test_analysis.py"
+    },
+    "delivery_recalculation": {
+      "status": "passed",
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261027-ab-delivery/check.py --check"
+    },
+    "delivery_regressions": {
+      "status": "passed",
+      "tests": 10,
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261027-ab-delivery/test_check.py -q"
+    },
+    "documentation": {
+      "status": "passed",
+      "command": "PYTHONPATH=/root/redis_dev/.tmp-urma1019/doc-tools python3 -B docs/fbthrift-analysis/build_report.py",
+      "local_links": 1561,
+      "broken_links": 0,
+      "diagrams": 43,
+      "browser_errors": [],
+      "broken_anchors": [],
+      "missing_images": 0,
+      "html_generated_locally": "docs/fbthrift-analysis/fbthrift-analysis.html"
+    },
+    "runtime_build_and_lab_suite": {
+      "status": "not_rerun",
+      "reason": "No production C++ or tools/fbthrift-lab change this revision; historical tests are not reported as newly run"
+    },
+    "independent_status_review": {
+      "status": "passed_after_two_stale_references_corrected",
+      "scope": "CURRENT_STATE latest app stages now AB; top-level historical Z record no longer says control missing; strict acceptance and deployment separation reviewed"
+    },
+    "git_diff_check": {
+      "status": "passed"
+    }
+  },
+  "review": "20261027-ab-mechanism-review.md",
+  "source_sha256": {
+    "AGENTS.md": "1cc1b26ecde9621ee7d68a4907cd32b4d66a280b4377cf66d57c4011d9621fb3",
+    "docs/fbthrift-analysis/19-performance-diagnostics-workflow.md": "774efd70fc31d6c2b4be3eac51145a21f15c419b6b932964deb4a5a07c6f85ec",
+    "docs/fbthrift-analysis/26-current-flow-and-load-model.md": "2f5a81a38f09d7821910f00c27e8d2fb4afac51489da9ed665bfc591c3181c43",
+    "docs/fbthrift-analysis/49-performance-baseline-acceptance.md": "8d3c009594ace8f6af044bb0aca5974add7af818a232c41c8bc0681af2ae1b86",
+    "docs/fbthrift-analysis/61-20261027-aa-baseline-closeout.md": "70cbf9f9b500adf0eb15d70c3f3a1717f626a23193531a16112dd7744467ab2b",
+    "docs/fbthrift-analysis/62-20261027-ab-final-baseline.md": "2eb08d9002742679c34d81f9bd52aa6c99c4deb249a08a938f532ca17d448b27",
+    "docs/fbthrift-analysis/CURRENT_STATE.md": "7e32f4b89dbd8f81c75ea4dcb4e01c3bfea7cacc0076b7d744a685b30cccc54e",
+    "docs/fbthrift-analysis/README.md": "4e0424eda14b09e5d17aba7953946f3a79d6f589a8a082e2cad04236c1ace4ae",
+    "docs/fbthrift-analysis/baselines/fbthrift-urma-rpc-v1-final.json": "e506ba15218dea45c9a16328f6df945c4c17af7beffe8ebeb5f85cdd24a9392e",
+    "docs/fbthrift-analysis/baselines/fbthrift-urma-rpc-v1-known-defects.json": "b67935f6abe377f6c97321d4dc2608936efd8148f6a2f3eace76dce578d0dc29",
+    "docs/fbthrift-analysis/build_report.py": "0fb89570bb133f3913b937f9f5510c59852cf27dcb1d3a72a065c9afc6010391",
+    "docs/fbthrift-analysis/engineering-status.json": "76b42412f886ea0e1ebd18ebd0a0aed82014173bcf9a8a9d51cad5b02caa7f3a",
+    "docs/fbthrift-analysis/evidence/20261027-ab-closeout-results.json": "f11251ae6688d06599866cd053e16e0f27035c579eb0d49066d3223b2a7a786c",
+    "docs/fbthrift-analysis/performance-baseline-acceptance.json": "3c0856114598a9d2d6b2ddfcc9c460bd7dad9887a520e6eaffc32611efc4496d",
+    "docs/fbthrift-analysis/validation/20261027-ab-delivery/README.md": "a3582d2626bf3cc4e32907b283af847730cf5fa8eaadfbfa4d6cb7ea4cfd3235",
+    "docs/fbthrift-analysis/validation/20261027-ab-delivery/check.py": "30a571af0b815697bc10360b6879ba6badb2a1975577412ed6a0048e609faf50",
+    "docs/fbthrift-analysis/validation/20261027-ab-delivery/test_check.py": "adb2885241ca79d8c7d310672dc6a62dc115a51b70dc5a8aa16f02a7ea268f6d",
+    "docs/fbthrift-analysis/validation/20261027-ab-mechanism-review.md": "cc9b2fc72e62589807b33a60ac816693f693a965554b6c33d756e95ce20eeb49",
+    "docs/fbthrift-analysis/validation/20261027-ab-results/README.md": "c422935fc450278665761e1b8883f34f663ec46b5f83d48ca9f4d838a4f0c272",
+    "docs/fbthrift-analysis/validation/20261027-ab-results/analyze.py": "790c2679e54676f2b505cbe228d64601edaf4bdefa465ade6fad1d5d9ffe7bbe",
+    "docs/fbthrift-analysis/validation/20261027-ab-results/manifest.json": "2d458880d51a2b154bf6d63c2a022de222a8591d8387b8b8ad6553cc88a5e3cc",
+    "docs/fbthrift-analysis/validation/20261027-ab-results/test_analysis.py": "8185b0e2720b715780fffbad07f9b1775921cbdd7f339d22b8100c553f931c85",
+    "thrift/benchmark/transport_lab/README.md": "b12bdf7a0a2d541775f47ae1137276fb822e18382a3987513aa920dea11c68b3",
+    "tmp_log/20261027/1325-007": "6789acc16d6130b10adf69cf2c23f023837c2917df4815716f90b5b21ec1945c"
+  }
+}

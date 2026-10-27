@@ -1,13 +1,13 @@
 # fbthrift 架构、传输与双机性能实验
 
-**AA已固定为带已知缺陷的首版回退，严格性能目标仍未通过。**
-[1235分析61](61-20261027-aa-baseline-closeout.md)确认新31功能身份、4字节＋12control及打印全部闭合，
-描述符RSS每端减少约256MiB；C64 EVB仍比TCP吞吐低22.81%、client CPU高19.39%，CPU方法单位CPU高57.55%。
-[固定基线](baselines/fbthrift-urma-rpc-v1-known-defects.json)明确制品、范围和缺陷；[校验](validation/20261027-aa-baseline/README.md)不等于严格性能通过。
-用户允许承认缺陷交付后，只保留一项server派发预算16→1对照。最新执行已完成31功能、运行5字节，因离线嵌套参数展开缺陷停止；
-当前用[19.AA.R](19-performance-diagnostics-workflow.md#aa-analysis-recovery)修复并验证保存原件，之后只续接未执行的15control＋2app。
-候选已有真实多owner命中依据；达到预设收益且无成本回退才采用，否则保留AA，本版不再新增实验。
-[49验收](49-performance-baseline-acceptance.md)保留原目标，当前交付停止规则和原严格目标分别记录。
+**首版已按“带已知缺陷”完成定版，原严格性能目标仍未通过。**
+[1325最终分析62](62-20261027-ab-final-baseline.md)完成最后候选的15control＋2app：
+派发预算16→1吞吐+16.40%、平均RTT−11.14%，但P99+22.37%违反原门槛，选择原AA，默认16不变。
+[最终清单](baselines/fbthrift-urma-rpc-v1-final.json)、[AA快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)、
+[只读校验](validation/20261027-ab-delivery/README.md)分别保存选择、原始性能和可复算证据。
+AA的内存收益已验收，EVB吞吐/CPU和CPU方法单位成本缺陷继续登记；不宣称无URMA瓶颈。
+[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)为当前交付入口，剩余候选与本版采集均0。
+最近安装的新候选制品与选定AA制品不同，判定没有自动回滚；完整SHA/备份路径见清单。
 
 **汇报与经验交流材料：** [当前 12 页 HTML](urma-adaptation-briefing.html)。保留架构、建链、RPC 与 URMA 核心流程，以及三类已验证收益场景的 QPS、RTT 均值、P99 和变化百分比。第 7–10 页改为通用接入设计：已交付 core/native → 拟提取 ConnectionDriver → 框架连接/LoopPort/BufferBridge → 应用协议；以字节、生产者/消费者、提交 token 说明 RPC、Redis 和文件分块的映射。公共驱动尚未独立交付，文件场景仅为设计审阅；详见[独立组件第 32.6 节](32-independent-urma-sdk.md#generic-application-integration)。[前版接入说明备份](urma-adaptation-briefing-20261024-integration.html) · [10 页完整对照备份](urma-adaptation-briefing-20261024-comparison.html) · [13 页原版备份](urma-adaptation-briefing-20261023.html) · [完整指标证据](evidence/20261024-briefing-performance-comparison.json) · [本版校验记录](validation/20261024-urma-briefing-generic.json)。内部完整对照、运行时代码与实测状态不变。
 
@@ -18,7 +18,7 @@
 **2026-10-23 J：共享 timer 的 31 功能和 6 control 已完成。** client CPU/RPC −4.83%，实际 timer 调用减少；QPS 中位 +1.82% 但范围重叠，自愿切换 +160.26%。默认仍关闭，不重复全景采集。
 
 1. [内部共享timer分析38](38-20261023-shared-timer-results.md)、[J逐运行证据](evidence/20261023-j-briefing.json)：收益、代价、身份与窗口。
-2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前入口为19.AA.R；旧J至AA初始命令只供历史参考。
+2. [指南19.J](19-performance-diagnostics-workflow.md)：已完成实验的复现命令；当前入口为19.AB；旧J至AA.R命令只供历史参考。
 3. [当前状态](CURRENT_STATE.md)、[汇报与J校验](validation/20261023-urma-briefing.json)、[工程状态](engineering-status.json)：实现、本地及目标验证分别记账。
 4. [流程26](26-current-flow-and-load-model.md)、[方法28](28-app-on-urma-performance-method.md)：线程/内存/时延合同及新场景复审。
 5. [SDK与Redis复审33](33-generic-sdk-redis-review.md)、[独立交付32](32-independent-urma-sdk.md)：核心与事件循环桥的边界，C++接口消费者需重建。

@@ -11,27 +11,36 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261027/1235-005",
-  "new_target_executions_this_revision": 16,
-  "final_candidate": null,
+  "latest_target_source": "../../tmp_log/20261027/1325-007",
+  "new_target_executions_this_revision": 17,
+  "final_candidate": {
+    "role": "selected_final_known_defect_artifact",
+    "snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+    "server_sha256": "353e45756a82359474f6a63867733a6d53562c3da79bb249b3ba46b8b3331b96",
+    "client_sha256": "05486757b6d4f3f3cc49d8ee3c20b73cd7448bf33b0f5a2936dffd681360e45f",
+    "scope": "SEND64 C64 K4 CPU/EVB three-repeat controls; binary SHA is authoritative, checkout is not a build manifest",
+    "final_manifest": "baselines/fbthrift-urma-rpc-v1-final.json",
+    "strict_performance_accepted": false
+  },
   "gates": {
-    "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "AA31saved_gate_identity_plus4new_byte_passed",
-    "same_artifact_tcp_urma_comparison_complete": "AA12C64_CPU_EVB_controls_complete",
+    "final_artifact_and_runtime_identified": "selected_AA_SHA_and_verified_backup_recorded; latest_installed_candidate_is_different; no_rollback_claim",
+    "functional_and_resource_lifetime_passed": "AA_saved31_gate_identity_plus4_byte; final_experiment_saved31_and5_byte_valid_after_offline_reanalysis",
+    "same_artifact_tcp_urma_comparison_complete": "selected_AA12_C64_CPU_EVB_controls; rejected_candidate15_C64_controls_complete",
     "repeatability_and_capacity_boundary_explained": "not_met",
-    "request_and_local_stage_latency_accounted": "C64_EVB_reply_removed_remaining_preflush_and_completion_attribution_pending",
-    "cpu_memory_scheduling_network_costs_accounted": "descriptor_RSS_closed_EVBCPUgap_open",
+    "request_and_local_stage_latency_accounted": "AB_two_app_runs_show_presubmit_gain_and_postsubmit_cost; precise_CPU_and_tail_cause_open",
+    "cpu_memory_scheduling_network_costs_accounted": "descriptor_RSS_closed; additional_URMA_user_CPU_and_completion_cost_open",
     "material_urma_regressions_closed": "not_met",
-    "material_optimization_candidates_tested": "not_met",
-    "final_candidate_retested": "AAfallback_measured_last_dispatch_candidate_pending"
+    "material_optimization_candidates_tested": "last_authorized_candidate_measured_and_rejected_by_fixed_P99_gate; no_remaining_candidate_for_this_release",
+    "final_candidate_retested": "selected_AA_measured_and_frozen; last_dispatch1_candidate_tested_rejected; no_further_release_capture"
   },
   "blocking_findings": [
-    "Strict original objective still unmet: AA C64EVB QPS-22.81percent,meanRTT+17.76percent,clientCPU+19.39percent versusTCP",
-    "AA CPU-method clientCPU+57.55percent despite QPS+8.31percent",
-    "AA exact write-stage CPU attribution not remeasured; prior Z timing retained as historical",
-    "These block the strict no-material-URMA-bottleneck claim, not user-authorized known-defect version release"
+    "Selected AA: C64 EVB QPS-22.81percent,meanRTT+17.76percent,clientCPU+19.39percent versusTCP",
+    "Selected AA CPU-method clientCPU+57.55percent despite QPS+8.31percent",
+    "Final AB dispatch16-to1 experiment improves QPS16.40percent and meanRTT11.14percent but worsens P99 22.37percent against fixed5percent guard; rejected",
+    "AB app local stages: presubmit-18.597us and postsubmit+10.276us; no exact device-only or P99 causal attribution",
+    "These block the original strict no-material-URMA-bottleneck claim; they are acknowledged defects in the completed user-authorized v1 release"
   ],
-  "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
+  "completion_policy": "Keep original strict acceptance false while defects remain. User-authorized known-defect v1 is complete after the final fixed-gate rejection; no additional candidate, capture or research prerequisite may reopen this delivery.",
   "report": "49-performance-baseline-acceptance.md",
   "historical_blocking_findings_before_P_results": [
     "L default SEND64 C64 K4 achieves44.9percent of same-run TCP QPS with higher RTT and client CPU/RPC",
@@ -42,16 +51,18 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "role": "frozen_measured_known_defect_fallback",
+    "role": "selected_final_known_defect_artifact",
     "snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
     "server_sha256": "353e45756a82359474f6a63867733a6d53562c3da79bb249b3ba46b8b3331b96",
     "client_sha256": "05486757b6d4f3f3cc49d8ee3c20b73cd7448bf33b0f5a2936dffd681360e45f",
     "scope": "SEND64 C64 K4 CPU/EVB three-repeat controls; binary SHA is authoritative, checkout is not a build manifest"
   },
   "latest_analysis": {
-    "report": "61-20261027-aa-baseline-closeout.md",
-    "evidence": "evidence/20261027-aa-results.json",
-    "checks": "validation/20261027-aa-results/manifest.json"
+    "report": "62-20261027-ab-final-baseline.md",
+    "evidence": "evidence/20261027-ab-closeout-results.json",
+    "checks": "validation/20261027-ab-results/manifest.json",
+    "mechanism_review": "validation/20261027-ab-mechanism-review.md",
+    "final_manifest": "baselines/fbthrift-urma-rpc-v1-final.json"
   },
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
@@ -65,7 +76,7 @@
     "source": "../../tmp_log/20261027/1156-004",
     "scope": "Z C64EVB17961samples valid; old C256 caller476empty stacks partial",
     "report": "60-20261027-z-evb-and-print-completeness.md",
-    "focus": "No repeated EVB capture needed; new candidate16control absent"
+    "focus": "Historical Z record only; AB15control+2app completed and no capture remains for v1. Latest app stages are in report62; do not attribute historical record to current binary."
   },
   "historical_blocking_findings_before_R_results": [
     "Q record TCP/SG8 client CPU/RPC2.111434/4.091568us (+93.78percent), despite QPS+7.33percent and mean RTT-10.67percent; same record phase reinforces P control CPU gap",
@@ -108,19 +119,15 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261027-aa-integration.json",
+  "validation": "validation/20261027-ab-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#aa-analysis-recovery",
+    "guide": "19-performance-diagnostics-workflow.md#ab-finalized",
+    "required": false,
+    "remaining_new_pairs": 0,
+    "remaining_candidates": 0,
+    "optional_read_only_command": "python3 -B docs/fbthrift-analysis/validation/20261027-ab-delivery/check.py --check",
     "binary_rebuild": false,
-    "standard_functional_pairs_to_run": 0,
-    "saved_byte_pairs_to_reanalyze": 5,
-    "byte_pairs_to_run": 0,
-    "control_pairs": 15,
-    "app_pairs": 2,
-    "remaining_new_pairs": 17,
-    "record_bpf_pairs": 0,
-    "new_candidates_after_this": 0,
-    "claim": "Continue only unstarted work of original single experiment after verified analyzer repair; strict original acceptance unchanged"
+    "automatic_rollback": false
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -408,7 +415,8 @@
     "minimum_final_paired_repeats_per_session": 5,
     "minimum_final_sessions": 2,
     "uncertain_interval": "insufficient_evidence_not_pass",
-    "known_metadata_amplification": "must_close_before_acceptance"
+    "known_metadata_amplification": "must_close_before_acceptance",
+    "scope": "historical_original_strict_objective_research_criteria; not_required_for_completed_known_defect_v1_release"
   },
   "historical_before_Y": {
     "latest_target_source": "../../tmp_log/20261027/1009-002",
@@ -577,18 +585,118 @@
   },
   "version_delivery": {
     "user_authorized_known_defects": true,
-    "fallback_status": "frozen_with_known_defects",
+    "release_status": "complete",
+    "release_quality": "known_defects",
+    "selected_artifact": "immutable_AA",
     "snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
-    "remaining_candidates": 1,
-    "candidate": "server_shared_timer_dispatch_limit16_to1_EVB_only",
-    "after_one_decision": "promote_scoped_candidate_or_freeze_AA; no additional candidates",
-    "strict_performance_accepted": false
+    "final_manifest": "baselines/fbthrift-urma-rpc-v1-final.json",
+    "remaining_candidates": 0,
+    "remaining_required_captures": 0,
+    "pending_performance_decision": false,
+    "last_candidate": "server_shared_timer_dispatch_limit16_to1_EVB_only",
+    "last_candidate_result": "rejected_fixed_P99_gate",
+    "strict_performance_accepted": false,
+    "deployment_state": "latest_observed_installed_candidate_differs_from_selected_AA; no_rollback_performed"
   },
   "aa_analysis_repair": {
-    "status": "source_defect_fixed_target_reanalysis_pending",
-    "source": "validation/20261027-aa-recovery/evidence.json",
-    "performance_result": "none;15control and2app not started",
+    "status": "completed_five_saved_byte_runs_valid_no_capture_repeated",
+    "source": "../../tmp_log/20261027/1325-007",
+    "root_cause": "offline nested requirements expansion; source fix validated by target reanalysis",
+    "performance_result": "15control_plus2app_completed_with_full_required_prints",
     "strict_acceptance_unchanged": true,
-    "next": "19.AA.R; same single experiment pending work only, gates unchanged"
-  }
+    "next": "none_required;19.AB_optional_read_only_check"
+  },
+  "historical_before_AB": {
+    "schema_version": 1,
+    "updated_date": "2026-10-27",
+    "objective": "Deliver an optimized fbthrift on URMA performance baseline: performance, latency, system and bottleneck analysis complete; major issues converged; no significant URMA-induced bottleneck relative to TCP within the accepted workload/resource scope.",
+    "status": "not_accepted",
+    "accepted": false,
+    "latest_target_source": "../../tmp_log/20261027/1235-005",
+    "new_target_executions_this_revision": 16,
+    "final_candidate": null,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "AA31saved_gate_identity_plus4new_byte_passed",
+      "same_artifact_tcp_urma_comparison_complete": "AA12C64_CPU_EVB_controls_complete",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "C64_EVB_reply_removed_remaining_preflush_and_completion_attribution_pending",
+      "cpu_memory_scheduling_network_costs_accounted": "descriptor_RSS_closed_EVBCPUgap_open",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "AAfallback_measured_last_dispatch_candidate_pending"
+    },
+    "blocking_findings": [
+      "Strict original objective still unmet: AA C64EVB QPS-22.81percent,meanRTT+17.76percent,clientCPU+19.39percent versusTCP",
+      "AA CPU-method clientCPU+57.55percent despite QPS+8.31percent",
+      "AA exact write-stage CPU attribution not remeasured; prior Z timing retained as historical",
+      "These block the strict no-material-URMA-bottleneck claim, not user-authorized known-defect version release"
+    ],
+    "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
+    "report": "49-performance-baseline-acceptance.md",
+    "current_candidate": {
+      "role": "frozen_measured_known_defect_fallback",
+      "snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+      "server_sha256": "353e45756a82359474f6a63867733a6d53562c3da79bb249b3ba46b8b3331b96",
+      "client_sha256": "05486757b6d4f3f3cc49d8ee3c20b73cd7448bf33b0f5a2936dffd681360e45f",
+      "scope": "SEND64 C64 K4 CPU/EVB three-repeat controls; binary SHA is authoritative, checkout is not a build manifest"
+    },
+    "latest_analysis": {
+      "report": "61-20261027-aa-baseline-closeout.md",
+      "evidence": "evidence/20261027-aa-results.json",
+      "checks": "validation/20261027-aa-results/manifest.json"
+    },
+    "supplemental_record_comparison": {
+      "source": "../../tmp_log/20261027/1156-004",
+      "scope": "Z C64EVB17961samples valid; old C256 caller476empty stacks partial",
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "focus": "No repeated EVB capture needed; new candidate16control absent"
+    },
+    "validation": "validation/20261027-aa-integration.json",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#aa-analysis-recovery",
+      "binary_rebuild": false,
+      "standard_functional_pairs_to_run": 0,
+      "saved_byte_pairs_to_reanalyze": 5,
+      "byte_pairs_to_run": 0,
+      "control_pairs": 15,
+      "app_pairs": 2,
+      "remaining_new_pairs": 17,
+      "record_bpf_pairs": 0,
+      "new_candidates_after_this": 0,
+      "claim": "Continue only unstarted work of original single experiment after verified analyzer repair; strict original acceptance unchanged"
+    },
+    "operational_acceptance": {
+      "anchor": "49-performance-baseline-acceptance.md#operational-acceptance",
+      "comparison": "same throughput and SLO for both endpoint unit costs, plus separate maximum-throughput curve",
+      "suggested_margins_percent": {
+        "throughput": 5,
+        "mean_rtt": 5,
+        "cpu_per_rpc_each_endpoint": 5,
+        "p99": 10
+      },
+      "margin_status": "proposal_not_user_approved_or_industry_standard; cannot waive identified structural issues",
+      "minimum_final_paired_repeats_per_session": 5,
+      "minimum_final_sessions": 2,
+      "uncertain_interval": "insufficient_evidence_not_pass",
+      "known_metadata_amplification": "must_close_before_acceptance"
+    },
+    "version_delivery": {
+      "user_authorized_known_defects": true,
+      "fallback_status": "frozen_with_known_defects",
+      "snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+      "remaining_candidates": 1,
+      "candidate": "server_shared_timer_dispatch_limit16_to1_EVB_only",
+      "after_one_decision": "promote_scoped_candidate_or_freeze_AA; no additional candidates",
+      "strict_performance_accepted": false
+    },
+    "aa_analysis_repair": {
+      "status": "source_defect_fixed_target_reanalysis_pending",
+      "source": "validation/20261027-aa-recovery/evidence.json",
+      "performance_result": "none;15control and2app not started",
+      "strict_acceptance_unchanged": true,
+      "next": "19.AA.R; same single experiment pending work only, gates unchanged"
+    }
+  },
+  "status_scope": "original_strict_no_material_URMA_bottleneck_objective; known-defect release tracked separately"
 }

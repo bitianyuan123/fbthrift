@@ -1,0 +1,50 @@
+{
+  "app_runs": 2,
+  "control_runs": 15,
+  "date": "2026-10-27",
+  "deterministic_check": {
+    "command": "PYTHONHASHSEED=137 python3 -B docs/fbthrift-analysis/validation/20261027-ab-results/analyze.py --check",
+    "status": "passed"
+  },
+  "files": [
+    {
+      "bytes": 184372,
+      "path": "tmp_log/20261027/1325-007",
+      "sha256": "6789acc16d6130b10adf69cf2c23f023837c2917df4815716f90b5b21ec1945c"
+    },
+    {
+      "bytes": 65667,
+      "path": "docs/fbthrift-analysis/baselines/fbthrift-urma-rpc-v1-known-defects.json",
+      "sha256": "b67935f6abe377f6c97321d4dc2608936efd8148f6a2f3eace76dce578d0dc29"
+    },
+    {
+      "bytes": 34393,
+      "path": "docs/fbthrift-analysis/validation/20261027-ab-results/analyze.py",
+      "sha256": "790c2679e54676f2b505cbe228d64601edaf4bdefa465ade6fad1d5d9ffe7bbe"
+    },
+    {
+      "bytes": 8596,
+      "path": "docs/fbthrift-analysis/validation/20261027-ab-results/test_analysis.py",
+      "sha256": "8185b0e2720b715780fffbad07f9b1775921cbdd7f339d22b8100c553f931c85"
+    },
+    {
+      "bytes": 6342,
+      "path": "docs/fbthrift-analysis/validation/20261027-ab-results/README.md",
+      "sha256": "c422935fc450278665761e1b8883f34f663ec46b5f83d48ca9f4d838a4f0c272"
+    },
+    {
+      "bytes": 526715,
+      "path": "docs/fbthrift-analysis/evidence/20261027-ab-closeout-results.json",
+      "sha256": "f11251ae6688d06599866cd053e16e0f27035c579eb0d49066d3223b2a7a786c"
+    }
+  ],
+  "schema_version": 1,
+  "scope": "Offline terminal evidence only; AA immutable; no target capture or deployment.",
+  "strict_performance_accepted": false,
+  "tests": {
+    "command": "python3 -B docs/fbthrift-analysis/validation/20261027-ab-results/test_analysis.py",
+    "count": 30,
+    "status": "passed"
+  },
+  "verdict": "freeze_AA_known_defects"
+}

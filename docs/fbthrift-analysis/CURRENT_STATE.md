@@ -2,34 +2,26 @@
 
 核对日期：2026-10-27，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-**AA已固定为第一版带已知缺陷的回退基线；原严格性能目标仍未通过。**
-用户本轮允许无法短期关闭的问题以明确缺陷交付，不再无限扩大验收范围。
-[1235分析61](61-20261027-aa-baseline-closeout.md)、[固定快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)、
-[验收标准49](49-performance-baseline-acceptance.md#operational-acceptance)和[状态](performance-baseline-acceptance.json)区分两种判定。
+**首版已按用户授权完成带已知缺陷的交付；原严格性能目标仍未通过。**
+[1325最终分析62](62-20261027-ab-final-baseline.md)、[最终交付清单](baselines/fbthrift-urma-rpc-v1-final.json)、
+[AA不可变快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)固定选定制品、性能、缺陷与未测范围。
 
-1235新4字节验证＋12control全部完成，metrics/CPU页无缺失；31功能原件已绑定新SHA。
-server为`353e4575…`，client为`05486757…`。旧Z重复构建EEXIST及旧caller空栈保持历史，不再阻塞本轮。
+最后一轮恢复成功：5组原始字节数据重新分析全部有效，未重跑31功能或5字节；
+新15control＋2app全部validated，所需摘要完整。唯一候选server共享timer16→1命中，
+吞吐+16.40%、平均RTT−11.14%、client CPU/RPC−1.32%，但P99+22.37%，三次均回退22%–25%。
+按事先固定的5%P99上限不采用，不新增候选或本版采集。默认16、独立SDK0.3.0/ABI3保持。
 
-- 总描述符池的RSS收益已实测：URMA四个可比端点总体各减少约256MiB；每连接14MiB注册arena和容量不变。
-- C64/K4/SEND64 CPU方法：URMA QPS181309对TCP167400，RTT311.12对351.66µs；client CPU/RPC仍高57.55%。
-- 同负载EVB方法：URMA QPS266320对TCP345018，RTT202.22对171.73µs；client CPU/RPC高19.39%，QPS低22.81%。
-  EVB额外CPU主要在用户态，不能继续全部归timer系统调用。
-- 旧Z写提交前39.94/61.71µs只用于旧版本定位，不填入AA RTT。AA无新app/record，采集不存在漏页。
-- AA已有计数证明server共享timer每非空callback推进2.35–2.46个owner；这与WriteBatcher需返回EventBase后flush对应。
-  本轮只实现一个最后候选：server共享timer派发预算16→1，client保持16。已有计数验证命中，不新增全景观测。
+- 选定AA是1235的原制品：server `353e4575…`、client `05486757…`；不可变快照不被新对照数值覆盖。
+- AA描述符RSS放大已关闭，每端约减少256MiB，容量和注册arena不变。
+- AA C64/K4/SEND64 CPU方法QPS181309对TCP167400，但client CPU/RPC高57.55%。
+- AA同负载EVB QPS266320对TCP345018，RTT202.22对171.73µs；CPU/RPC高19.39%，吞吐低22.81%。
+- 最后候选新制品app提交前56.544→37.947µs、提交后19.713→29.989µs；这是新制品同请求样本，不能填入AA RTT。
+- 剩余用户态CPU、完成观察/尾部、C1、大包、短连接/mesh和同吞吐双端成本保留缺陷/范围限制；不声称不存在优化点。
 
-**当前执行[19.AA.R](19-performance-diagnostics-workflow.md#aa-analysis-recovery)：修复离线分析，续接同一轮未执行部分。**
-最新附件中旧AA两端SHA备份已通过，新制品server `a81ac922…`、client `47bfa860…`已完成31标准功能；
-5字节测试运行后，离线分析因未递归展开按端预算要求而误拒绝第一个URMA结果。15control原件0，app未启动，尚无新性能结论。
-先保留失败分析/索引并从原件重新验证5字节，只允许全部通过且control从未启动时续接原15control＋2app。
-不重新构建、部署或重跑31＋5；不增加候选，不改变固定性能规则。真实失败/身份变化/已有部分control均停止并保留AA。
-[根因与范围](61-20261027-aa-baseline-closeout.md#aa-analysis-repair)、[现场原文](validation/20261027-aa-recovery/terminal.txt)。
-只读判定工具仍输出`promote_for_EVB_scope`或`freeze_AA_known_defects`，原严格性能目标未通过。
-
-默认预算16和wire不变；独立SDK保持0.3.0/ABI3，fbthrift adapter消费者需同源重编。
-当前基线性能范围只包含新制品SEND64/C64/K4的CPU/EVB三重复。C1、大包、短连接/mesh、SDK波动和同吞吐双端成本
-保留为已知问题/未覆盖范围，不能用历史结果冒充当前验收，也不再成为这次带缺陷版本的新增交付前置。
-新budget1尚无目标性能结果；[本轮本地验证](validation/20261027-aa-integration.json)不能证明硬件收益。
+**当前入口[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)：交付物和可选只读核验，无必须运行的下一轮。**
+版本选择并未回滚安装文件；最后观测安装的是新server `a81ac922…`、client `47bfa860…`，
+旧AA副本分别保存在两端`urma-aa-final-A45TJUZ4/fallback/server`、`fallback/client`。
+实现、本地验证、目标实测、选定基线和部署状态分开记录；后续研究不能自动重新打开本版交付前置。
 
 ## 2. 已实现的传输与资源机制
 
@@ -76,7 +68,8 @@ Frozen2、Lazy、IOBufChain 和 FlatBuffers 原位访问属于不同机制。当
 
 ## 4. 当前性能与系统认识
 
-最新EVB写路径/热点以60章Z为准，执行位置对照见59章Y，容量与成本范围见58章X，57章W及更早各轮保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
+最新EVB写阶段与系统计数见62章AB；选定AA性能值见61章。60章Z的record热点是旧制品证据，不能换算成本轮CPU占比。
+执行位置对照见59章Y，容量与成本范围见58章X，57章W及更早各轮保留历史，全负载参考仍以44章L为准；以下K/J/H是历史专项对照。L的c15已由1040补齐；
 完整参考表仍不等于已知全部RTT组成或SDK设备极限。原语、Core/adapter、RPC三层分别建账。
 
 K同制品三重复中位：QPS113416.5→121732.8，RTT511.303→459.360µs，P99桶688.127→655.359µs；
@@ -132,6 +125,6 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-只按[19.AA.R](19-performance-diagnostics-workflow.md#aa-analysis-recovery)修复误拒绝并续接未执行的最后对照；不再重跑19.AA初始构建脚本。之后按固定规则采用或回退。
-AA固定基线不被新结果覆盖。成功候选仅在实测EVB/C64/K4/64B范围推荐；其他负载不自动改预算。
-本版不再增加CQ预算扫描、全景record/BPF、SDK极限或全部扩展研究作为交付条件。
+本版候选验证和交付已经结束，新增候选数与必需采集对数均为0。
+[19.AB](19-performance-diagnostics-workflow.md#ab-finalized)提供交付清单与可选只读核验。
+[第62章](62-20261027-ab-final-baseline.md)保存最后候选的收益、尾部代价和剩余缺陷；不再执行历史AA/AA.R采集入口。
