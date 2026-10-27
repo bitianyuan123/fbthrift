@@ -2,36 +2,32 @@
 
 核对日期：2026-10-27，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
-**首版性能基线尚未验收。** 主要性能问题须收敛，在约定负载/资源内不存在相对TCP显著的URMA附加瓶颈。
-[验收标准49](49-performance-baseline-acceptance.md#operational-acceptance)和[逐项状态](performance-baseline-acceptance.json)
-控制判定，历史L48归档一致不等于性能完成。
+**AA已固定为第一版带已知缺陷的回退基线；原严格性能目标仍未通过。**
+用户本轮允许无法短期关闭的问题以明确缺陷交付，不再无限扩大验收范围。
+[1235分析61](61-20261027-aa-baseline-closeout.md)、[固定快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)、
+[验收标准49](49-performance-baseline-acceptance.md#operational-acceptance)和[状态](performance-baseline-acceptance.json)区分两种判定。
 
-最新[1156-004](../../tmp_log/20261027/1156-004)见[60章](60-20261027-z-evb-and-print-completeness.md)、
-[证据](evidence/20261027-z-results.json)、[复算](validation/20261027-z-results/README.md)。
-旧a8cb的C64 EVB两对app＋两对record完成，摘要页闭合；record四端17961样本、解码valid。
-随后构建入口的31功能摘要passed，但新SHA未打印；同目录jobs128重复构建报EEXIST，不否定先前功能成功。
-本日志未见新候选4字节验证＋12control，也不能据此判断其他终端是否已开始执行。
+1235新4字节验证＋12control全部完成，metrics/CPU页无缺失；31功能原件已绑定新SHA。
+server为`353e4575…`，client为`05486757…`。旧Z重复构建EEXIST及旧caller空栈保持历史，不再阻塞本轮。
 
-- EVB server回复交接TCP/URMA仅0.0482/0.0530µs；写提交前39.9378/61.7134µs，提交后4.3226/15.5072µs。
-  同请求六段合计46.3138/79.4759µs，主要局部差集中在flush安排和transport完成。提交后语义不同，不称纯网络时间。
-- client app CPU/RPC2.259628/2.785266µs；URMA额外0.525638µs来自user+0.575557µs，而system−0.049919µs。
-  新record kernel self TCP28.19%、URMA15.50%，不能把C256 CPU方法的系统态归因套到C64 EVB。
-- URMA drive/progress children包含同步Rocket解析、handler和编码，不能说URMA本体占72%。
-  CQ64/每16CQ deliver、SharedPollTimer多owner串行是具体待验证边界；turn1不限制单次RPC数，缺实际CQ预算命中分布。
-- 旧C256 caller读取4191/4191样本头、解码成功，但476空栈；partial是栈质量不全，不是缺页，重复打印不能补回。
-- 描述符总池和bulk关闭修复已在上轮源码落地，SDK0.3.0/ABI3；本轮性能仍为旧二进制。
-  31概要不能补齐新身份和新性能，目标RSS/CPU收益仍待验。本轮只修改Python打印与操作指南，不再次改运行时。
+- 总描述符池的RSS收益已实测：URMA四个可比端点总体各减少约256MiB；每连接14MiB注册arena和容量不变。
+- C64/K4/SEND64 CPU方法：URMA QPS181309对TCP167400，RTT311.12对351.66µs；client CPU/RPC仍高57.55%。
+- 同负载EVB方法：URMA QPS266320对TCP345018，RTT202.22对171.73µs；client CPU/RPC高19.39%，QPS低22.81%。
+  EVB额外CPU主要在用户态，不能继续全部归timer系统调用。
+- 旧Z写提交前39.94/61.71µs只用于旧版本定位，不填入AA RTT。AA无新app/record，采集不存在漏页。
+- AA已有计数证明server共享timer每非空callback推进2.35–2.46个owner；这与WriteBatcher需返回EventBase后flush对应。
+  本轮只实现一个最后候选：server共享timer派发预算16→1，client保持16。已有计数验证命中，不新增全景观测。
 
-**当前操作：[19.Z](19-performance-diagnostics-workflow.md#z-retest-and-printing)。**
-更新工具，先核验/打印已完成31功能原件SHA，然后只执行缺失的16对；若候选目录已有完成结果则只读打印，
-失败/中断不覆盖。摘要不足时自动输出具体缺项、游标和可复制的只读命令；不用手工猜根目录或重跑成功负载。
-不再次构建、重复31功能或EVB四对。不覆盖外层构建日志；历史脚本已增加重定向前检查。
+**当前执行[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)：**
+备份已测AA制品，增量构建新adapter，31功能＋5字节＋15control＋2app，共53对。
+同制品固定规则选优；提升不足、回退、未命中、失败或环境不可用就保留AA，不再加下一候选。
+只读判定工具输出`promote_for_EVB_scope`或`freeze_AA_known_defects`；缺证据返回2并明确不完整，绝不触发重采。
+摘要不足继续按实际游标打印，不重跑已完成步骤。
 
-性能基线仍未验收：1055三重复EVB吞吐低24.44%、client CPU高21.76%未闭合；
-写路径归因、描述符候选目标收益、同吞吐双端成本、连接/容量、C1近一核、SDK波动与最终全负载仍待完成。
-[59章Y](59-20261027-y-dispatch-and-transport-cost.md)、[58章X](58-20261027-x-capacity-bottlenecks-and-acceptance.md)
-保留各自版本，不能把旧成绩拼成当前候选收益。[本轮工具验证](validation/20261027-z-integration.json)不证明目标性能。
-默认策略和wire不变；独立SDK为0.3.0/ABI3，C++消费者需同源重编，ConnectionDriver与Redis桥仍未交付。
+默认预算16和wire不变；独立SDK保持0.3.0/ABI3，fbthrift adapter消费者需同源重编。
+当前基线性能范围只包含新制品SEND64/C64/K4的CPU/EVB三重复。C1、大包、短连接/mesh、SDK波动和同吞吐双端成本
+保留为已知问题/未覆盖范围，不能用历史结果冒充当前验收，也不再成为这次带缺陷版本的新增交付前置。
+新budget1尚无目标性能结果；[本轮本地验证](validation/20261027-aa-integration.json)不能证明硬件收益。
 
 ## 2. 已实现的传输与资源机制
 
@@ -134,7 +130,6 @@ RetirementService有进展快重试、无进展2ms退避已经在I验收，32次
 
 ## 6. 下一步
 
-执行[19.Z](19-performance-diagnostics-workflow.md#z-retest-and-printing)：核验/打印31功能身份后接4字节＋12control，
-已完成则只读打印，不重建/重复31功能或EVB四对。先验证已部署描述符候选的内存、CPU、吞吐和尾部。
-后续针对Core→EventBase返回和flush的实际命中边界开展单变量实验，不能继续仅扫外层turn或用children当URMA独占CPU。
-主要问题关闭后完成同最终制品的全负载、容量、连接扩展及重复性验收；当前保持not_accepted。
+只执行[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)的最后一项派发对照，之后按固定规则采用或回退。
+AA固定基线不被新结果覆盖。成功候选仅在实测EVB/C64/K4/64B范围推荐；其他负载不自动改预算。
+本版不再增加CQ预算扫描、全景record/BPF、SDK极限或全部扩展研究作为交付条件。

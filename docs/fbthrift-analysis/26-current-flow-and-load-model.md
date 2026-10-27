@@ -1,10 +1,12 @@
 # 当前处理流程、线程交接与负载模型
 
-最新[60章Z](60-20261027-z-evb-and-print-completeness.md)：C64 EVB回复交接约0.05µs，
-URMA六段总差33.162µs主要在写提交前和完成前。client额外CPU转为user+0.576µs/RPC、system−0.050µs/RPC，
-不能把旧C256 CPU方法的系统态归因直接套用。Core同步Rocket解析、Shared timer串行owner和flush返回边界详见
-[源码审阅](validation/20261027-z-transport-review.md)。当前仅接续候选16对，不改运行时、不重新全量采集。
-以下各日期保留当时结果，当前入口为[19.Z](19-performance-diagnostics-workflow.md#z-retest-and-printing)。
+最新[61章AA](61-20261027-aa-baseline-closeout.md)：新制品描述符RSS下降约256MiB/端，C64 EVB仍有吞吐/用户态CPU差距。
+实际server共享timer每非空批次推进2.35–2.46个owner，普通WriteBatcher loop callback在整个批次返回后才有机会flush。
+唯一最后候选是server派发16→1，client不变；区别于Core CQ预算64、owner turn1及已测RX yield。
+[源码/验证](validation/20261027-aa-transport-review.md)解释返回边界和生命周期；[19.AA](19-performance-diagnostics-workflow.md#aa-final-dispatch)
+完成固定对照后采用或回退AA带缺陷基线，不再追加泛化采集。旧Z阶段仍是旧制品，不与AA RTT相减拼接。
+
+以下各日期保留当时结果，不作为当前执行任务。
 
 1055历史[59章Y](59-20261027-y-dispatch-and-transport-cost.md)：1055的20对和C256四端record完整。
 CPU/EVB执行位置对照确认公共交接代价；EVB的URMA QPS仍低24.44%、client CPU/RPC高21.76%。

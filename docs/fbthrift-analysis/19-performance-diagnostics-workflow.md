@@ -1,13 +1,183 @@
 # 性能采集、打印与下一步操作
 
-当前执行[Z：完成候选对照并明确打印完整性](#z-retest-and-printing)。
-[1156分析60](60-20261027-z-evb-and-print-completeness.md)确认旧制品EVB的2app＋2record已完成，分页闭合；
-随后31标准功能通过，重复同目录的EEXIST不是功能失败。当前仅缺新制品4字节校验＋12control。
-不重建、不重复31功能或4对EVB采集。性能基线仍未验收，见[49章](49-performance-baseline-acceptance.md#operational-acceptance)。
+当前执行[AA：最后一项派发预算对照，然后定版](#aa-final-dispatch)。
+[1235分析61](61-20261027-aa-baseline-closeout.md)确认新制品31功能身份、4字节验证和12control全部闭合；
+描述符RSS放大已关闭，不再重跑Z。当前版本已保存为[带已知缺陷的固定回退基线](baselines/fbthrift-urma-rpc-v1-known-defects.json)。
+严格的“无显著URMA附加瓶颈”尚未通过；现在只允许一次server共享timer派发16→1实验，之后选优或回退定版。
 
-所有目标操作在server1执行，文件只进不出，回传终端文本。推送不自动部署；更新工具前确认采集结束。
-[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[benchmark负载与线程](../../thrift/benchmark/transport_lab/README.md)、
+所有目标操作在server1执行，文件只进不出，回传终端文本。推送不自动部署；更新前确认环境空闲。
+[构建依赖/在线离线](../../tools/fbthrift-build/README.md)、[负载与线程](../../thrift/benchmark/transport_lab/README.md)、
 [计量边界](20-performance-diagnostics-reference.md)按需查阅。
+
+<a id="aa-final-dispatch"></a>
+## AA. 一次执行：保存回退制品、增量构建、定点对照、打印结论
+
+已存在的AA参考：`/home/bty/fbthrift_diag/urma-y-descriptors-KhMDXjbJ/reply-retest`。
+新代码默认派发预算仍16，候选仅server显式1、client16；Core CQ预算、spin、SG和线协议均不改。
+本轮不采record/BPF，不扫描其他参数。新制品标准功能31＋字节5＋control15＋app2，共53对。
+其中20对control/字节与2对app的预热/业务合计292.5秒；另有建链/退出、标准功能、增量构建和部署时间。
+每个convergence阶段runner＋分析上限7200秒，清理另30秒；构建入口上限2小时并保留日志，不无限等待。
+
+以下脚本可整体执行。首次生成的根目录记录在`latest-urma-aa-root.txt`；再次执行使用同一目录，
+已完成步骤只读校验/打印，失败或中断停止，不删除原件或启动下一候选。构建前按SHA备份两端已测AA二进制。
+
+```bash
+(
+  set -euo pipefail
+  cd /home/bty/dev_fbthrift
+  source .fbthrift-lab-results/host-args.sh
+  unset LD_PRELOAD LD_AUDIT PYTHONOPTIMIZE
+  python3 -B - <<'PY_AA_IDLE'
+from pathlib import Path
+import sys, fcntl
+sys.path.insert(0, 'tools/fbthrift-lab')
+if __import__('next_step').active_runners(Path('tools/fbthrift-lab').resolve()):
+    raise SystemExit('本工程采集仍在执行；结束后继续，不能重复启动')
+with open('.fbthrift-lab-results/sdk-baseline.lock', 'a') as lock:
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise SystemExit('SDK实验仍在执行；结束后继续')
+PY_AA_IDLE
+  git pull --ff-only
+  timeout 120s scp -q tools/fbthrift-lab/*.py "$LAB_PEER:/home/bty/dev_fbthrift/tools/fbthrift-lab/"
+  if test -f .fbthrift-lab-results/latest-urma-aa-root.txt; then
+    LAB_AA_ROOT=$(cat .fbthrift-lab-results/latest-urma-aa-root.txt)
+  else
+    LAB_AA_ROOT=$(mktemp -d /home/bty/fbthrift_diag/urma-aa-final-XXXXXXXX)
+    printf '%s\n' "$LAB_AA_ROOT" > .fbthrift-lab-results/latest-urma-aa-root.txt
+  fi
+  export LAB_AA_ROOT LAB_PEER
+  printf 'URMA_AA_ROOT=%s\n' "$LAB_AA_ROOT"
+  python3 -B - <<'PY_AA_BACKUP'
+from pathlib import Path
+import hashlib, json, os, shlex, subprocess, sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+import convergence_workflow as w
+root = Path(os.environ['LAB_AA_ROOT']).resolve()
+reference = Path('/home/bty/fbthrift_diag/urma-y-descriptors-KhMDXjbJ/reply-retest')
+_, index = w.validated_reference(reference)
+requirements = index['functional_gate']['binary_requirements']
+code = '''from pathlib import Path
+import hashlib,json,os,shutil,sys
+source,dest,expected=map(str,sys.argv[1:])
+source,dest=Path(source),Path(dest)
+def sha(p):
+    h=hashlib.sha256()
+    with p.open('rb') as f:
+        for b in iter(lambda:f.read(1024*1024),b''): h.update(b)
+    return h.hexdigest()
+if dest.exists():
+    if sha(dest)!=expected: raise SystemExit('已有回退副本SHA错误，停止')
+else:
+    if sha(source)!=expected: raise SystemExit('安装制品已改变且无匹配AA备份，停止；不要覆盖原件')
+    dest.parent.mkdir(parents=True,exist_ok=True)
+    temporary=dest.with_suffix('.copying')
+    with temporary.open('xb') as out, source.open('rb') as inp: shutil.copyfileobj(inp,out)
+    shutil.copystat(source,temporary)
+    if sha(temporary)!=expected: raise SystemExit('回退复制校验失败，保留文件诊断')
+    os.replace(temporary,dest)
+print(json.dumps({'event':'aa_fallback_binary','path':str(dest),'sha256':expected,'status':'verified'}),flush=True)
+'''
+for role in ('server', 'client'):
+    for source, expected in requirements[role].items():
+        dest = root / 'fallback' / role / Path(source).name
+        argv = ['python3', '-B', '-c', code, source, str(dest), expected]
+        if role == 'client':
+            argv = ['ssh', '-o', 'BatchMode=yes', '-o', 'ConnectTimeout=15', os.environ['LAB_PEER'], shlex.join(argv)]
+        subprocess.run(argv, check=True, timeout=120)
+PY_AA_BACKUP
+  if ! test -e "$LAB_AA_ROOT/functional"; then
+    if test -e "$LAB_AA_ROOT/build-functional.log"; then
+      tail -n 60 "$LAB_AA_ROOT/build-functional.log"
+      printf '%s\n' '已有构建失败日志，停止并保留AA基线；不自动再次构建。' >&2
+      exit 2
+    fi
+    if timeout --signal=TERM --kill-after=30s 7200s \
+        bash tools/fbthrift-build/run-server1.sh "${LAB_HOST_ARGS[@]}" \
+        --stages preflight,build,deploy,run,analyze \
+        --compiler clang++-17 --c-compiler clang-17 --linker default --jobs 8 \
+        --suites functional --scale quick --repeats 1 --urma-memory-mode prefer_hugetlb \
+        --urma-shared-poll-timer 1 --output "$LAB_AA_ROOT/functional" \
+        >"$LAB_AA_ROOT/build-functional.log" 2>&1; then
+      printf '%s\n' '增量构建、部署和31标准功能入口完成；下面校验原件并打印身份。'
+    else
+      tail -n 80 "$LAB_AA_ROOT/build-functional.log"
+      printf '%s\n' '构建或功能未完成，停止并保留AA回退；先确认进程退出，不覆盖目录重跑。' >&2
+      exit 2
+    fi
+  fi
+  python3 -B - <<'PY_AA_CAPTURE'
+from pathlib import Path
+import json, os, sys
+sys.path.insert(0, 'tools/fbthrift-lab')
+import convergence_workflow as w
+import convergence_supplement as supplement
+import closeout_decision
+from report_guidance import emit_guidance, diagnostic_action
+root = Path(os.environ['LAB_AA_ROOT']).resolve()
+fallback = Path('/home/bty/fbthrift_diag/urma-y-descriptors-KhMDXjbJ/reply-retest')
+try:
+    gate = w.functional_gate(root / 'functional')
+    w.assert_gate_unchanged(gate)
+    print(json.dumps({'event':'aa_functional_identity','runs':gate['runs'],
+        'binary_requirements':gate['binary_requirements']},ensure_ascii=False),flush=True)
+    for phase, output, arguments in [
+        ('dispatch-limit', root / 'dispatch-limit', ['--reference-control', str(fallback),
+            '--gate-workflow', str(root / 'functional')]),
+        ('app', root / 'app-dispatch', ['--reference-control', str(root / 'dispatch-limit'),
+            '--arm', 'gather8-spin8us-turn1-evb', '--arm', 'gather8-spin8us-turn1-evb-dispatch1'])]:
+        if output.exists():
+            saved = w.load(output / 'workflow-index.json')
+            if (saved.get('convergence_phase') != phase or saved.get('capture_status') != 'completed'
+                    or saved.get('functional_gate', {}).get('binary_requirements') != gate['binary_requirements']):
+                raise ValueError(str(output) + ': 已有结果未完成或身份不同；保留原件，冻结AA回退，不重复执行')
+            code = w.main(['--print-existing', str(output), '--max-pages', '4'])
+        else:
+            code = w.main(['--phase', phase, '--point', 'capacity-c64', '--output', str(output),
+                           '--max-pages', '4', '--execute', *arguments])
+        if code:
+            raise SystemExit(code)  # 先执行工具输出的只读续印/诊断；重进本脚本不会重跑completed阶段。
+    code = supplement.main([str(root), '--app-directory', str(root / 'app-dispatch'),
+        '--section', 'app', '--section', 'app-cpu', '--thread-limit', '4', '--max-pages', '4'])
+    if code:
+        raise SystemExit(code)
+    raise SystemExit(closeout_decision.main([str(root / 'dispatch-limit'),
+        '--app-reference', str(root / 'app-dispatch')]))
+except (OSError, ValueError, TypeError, KeyError, AttributeError, RuntimeError) as error:
+    print(json.dumps({'event':'aa_closeout_stopped','status':'incomplete','error':str(error)[:500],
+        'decision':'freeze_AA_known_defects','next_capture':'none'},ensure_ascii=False),flush=True)
+    emit_guidance('最后候选未完成；保留AA，不新增实验', 'unknown',
+        [{'section':'closeout','summary_complete':False,'evidence_errors':1}],
+        [diagnostic_action(root / 'functional', '核查功能原件。'),
+         diagnostic_action(root / 'dispatch-limit', '核查最后对照，只有打印缺页可以续印。')])
+    raise SystemExit(2)
+PY_AA_CAPTURE
+)
+```
+
+### AA.1 运行结束即作一次选择
+
+`closeout_decision`只读验证原件，最多打印32KiB JSON及中文解释，不会再次启动负载。
+提升条件预先固定：EVB候选相对同制品16的三重复中位QPS至少+5%、平均RTT至少−5%，
+client CPU/RPC不回退超过3%、P99不回退超过5%；三次配对QPS均增且RTT均降，
+不能有两次及以上maxRTT达到对照2倍。另须功能/实际配置/资源合同有效，server候选有非零派发且
+`poll_timer_dispatches == poll_timer_dispatch_clock_reuses`，client保持16。
+app两组须完整且同制品，用于解释提交前变化；app好看不能覆盖control回退。
+
+这些是**本次候选选优规则**，不是“已无URMA瓶颈”的验收豁免，也不是统计显著性保证。
+通过只推荐C64/K4/64B短EVB这个实测范围；CPU方法、其他包长/连接数不自动改为1。
+未命中、结果冲突、提升不足、失败或环境不可用：保留AA固定版本并登记缺陷，本版停止优化。
+后续基础研究、SDK波动、短连接/mesh及大包扩展不再作为本次带缺陷基线的新增前置条件。
+
+### AA.2 输出不足时如何操作
+
+metrics/CPU/app摘要在各自预算内连续打印，末尾分别给`summary_complete`、省略和错误。
+有下一游标时直接执行打印出来的完整只读命令，再重新进入本节脚本；已完成阶段不会重采。
+缺原件、质量错误、失败采集会明确标为不完整并给诊断命令；不要用重跑成功任务掩盖缺项。
+保留stdout和stderr。无结束状态行不能判断完整。本轮不要求原始record、完整线程树或全量旧日志。
+
+下面Z及更早章节仅保留历史，不再作为当前执行入口。
 
 <a id="z-retest-and-printing"></a>
 ## Z. 当前下一步：仅执行尚未运行的16对，或打印已有结果

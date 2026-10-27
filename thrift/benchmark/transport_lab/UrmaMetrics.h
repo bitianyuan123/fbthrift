@@ -35,6 +35,7 @@ struct UrmaMetrics {
   urmalab::MemoryAllocationInfo memory;
   uint64_t arenaBytes{0}, timerWakes{0}, timerLateNs{0}, rxProgressYields{0};
   bool strict{false}, yieldAfterRx{false};
+  uint32_t sharedTimerDispatchLimit{16};
   void capture(const urmalab::UrmaAsyncTransport& transport) noexcept {
     config = transport.coreConfig();
     polling = transport.pollingConfig();
@@ -47,6 +48,7 @@ struct UrmaMetrics {
     timerLateNs = transport.timerWakeLateNs();
     strict = transport.getZeroCopy();
     yieldAfterRx = transport.yieldAfterRx();
+    sharedTimerDispatchLimit = transport.sharedTimerDispatchLimit();
     rxProgressYields = transport.rxProgressYields();
   }
   void write(std::ostream& out) const {
@@ -78,6 +80,7 @@ struct UrmaMetrics {
         << ",\"poll_timer_wake_count\":" << timerWakes
         << ",\"poll_timer_wake_late_ns\":" << timerLateNs
         << ",\"shared_poll_timer\":" << (polling.sharedPollTimer ? "true" : "false")
+        << ",\"shared_timer_dispatch_limit\":" << sharedTimerDispatchLimit
         << ",\"active_spin_ns\":" << polling.activeSpinNs
         << ",\"min_spin_ns\":" << polling.minSpinNs
         << ",\"polls_per_turn\":" << polling.maxPollsPerTurn

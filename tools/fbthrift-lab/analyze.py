@@ -483,6 +483,16 @@ def validate_urma_features(client_records, server_records, expected, requirement
                     missing.append(label + ': ' + field)
                 elif record[field] != int(expected_integer):
                     errors.append(label + ': ' + field + ' differs from requested mode')
+            if 'shared_timer_dispatch_limit_by_role' in requirements:
+                limits = requirements['shared_timer_dispatch_limit_by_role']
+                requested = limits.get(role) if isinstance(limits, dict) else None
+                observed = record.get('shared_timer_dispatch_limit')
+                if type(requested) not in (int, str) or str(requested) not in tuple(map(str, range(1, 17))):
+                    errors.append(label + ': invalid requested shared_timer_dispatch_limit')
+                elif type(observed) is not int:
+                    missing.append(label + ': shared_timer_dispatch_limit')
+                elif observed != int(requested):
+                    errors.append(label + ': shared_timer_dispatch_limit differs from requested role')
             for field in ('shared_poll_timer', 'callback_batch_writes', 'yield_after_rx'):
                 if field not in requirements:
                     continue

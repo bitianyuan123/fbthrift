@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "status": "passed",
+  "tests": 15,
+  "scope": "actual guide AST/Bash and temp/mock continuation; no SSH/build/target RPC",
+  "guide_section_sha256": "e974478e52247ee85ece97b90ab38972ea9c226c59e30f0fe54f55277dd84457",
+  "script_sha256": "e4954c9128b38e4f115d63902ce1c48628b7cc5f8b178c3efcbf030640521b25",
+  "log_sha256": "59ad8e9676ea71375d4a775aac2a1f4a9239383f582bc491dbdbeaa0b4632576",
+  "blockers": []
+}

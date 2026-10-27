@@ -311,7 +311,8 @@ class Handshake final : public wangle::ManagedConnection,
               options_.strictZeroCopy,
               slot,
               options_.polling,
-              options_.yieldAfterRx));
+              options_.yieldAfterRx,
+              options_.sharedTimerDispatchLimit));
       storage.release();
       prepared_.reset();
       finished_ = true;

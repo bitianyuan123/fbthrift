@@ -1,12 +1,12 @@
 {
-  "schema_version": 26,
+  "schema_version": 27,
   "updated_date": "2026-10-27",
   "timezone": "Asia/Shanghai",
-  "status": "performance_baseline_not_accepted_Z_EVB_write_stages_user_CPU_gap_retest_pending",
+  "status": "AA_known_defect_fallback_frozen_one_final_dispatch_candidate_pending",
   "development_branch": "dev/urma-two-host-perf-20261021",
-  "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+  "guide": "19-performance-diagnostics-workflow.md#aa-final-dispatch",
   "entry": "../../tools/fbthrift-build/run-server1.sh",
-  "validation": "validation/20261027-z-integration.json",
+  "validation": "validation/20261027-aa-integration.json",
   "historical_v3_validation": "validation/20261020-native-software.json",
   "target_environment": {
     "reuse": "Redis server1 / agent1",
@@ -33,7 +33,7 @@
     "runtime_evidence": "Server symlink and loaded .so.0 observed; client path is the configured system layout, automatically checked during peer preflight.",
     "numa_scope": "CPU selections belong to memory-bearing nodes; device nearest-NUMA locality and exclusive CPU ownership are not asserted.",
     "manual_inventory_required": false,
-    "current_availability": "1156 completed4oldEVBdiagnostics and31functional overview; current live activity unknown; terminal-only return"
+    "current_availability": "1235 completed16candidate pairs; next environment activity unknown; terminal-only return"
   },
   "native_capabilities": {
     "batch_tx_rx_post": true,
@@ -78,7 +78,7 @@
     "pre_optimization_hardware_execution_observed": true,
     "post_optimization_hardware_validated": true,
     "complete_capability_matrix_hardware_validated": false,
-    "hardware_validation_scope": "X/Y old a8cb validation retained; Z4oldEVBdiagnostics and31post-build functional summary passed, new SHA unprinted; descriptor/close identity and performance verification pending",
+    "hardware_validation_scope": "AA newbinary31standard identity plus4byte12control; descriptorRSS approximately256MiB/endpoint lower; shared dispatch-limit1 not hardware tested",
     "cq_watcher_policy_gated": true,
     "bounded_batch_jfce_wait_ack": true,
     "cold_cq_and_submission_scratch": true,
@@ -142,12 +142,15 @@
     "shared_timer_dispatch_clock_reuse_target_validated": true,
     "shared_timer_after_loop_arm_coalescing": true,
     "shared_timer_after_loop_arm_target_validated": false,
-    "latest_target_validation": "evidence/20261027-z-results.json",
+    "latest_target_validation": "evidence/20261027-aa-results.json",
     "total_tx_bounded_part_ring": true,
     "total_tx_bounded_adapter_staging_chain": true,
-    "total_descriptor_pool_target_validated": false,
+    "total_descriptor_pool_target_validated": true,
     "reordered_bulk_quiesced_stop_acceptance": true,
-    "reordered_bulk_close_target_validated": false
+    "reordered_bulk_close_target_validated": false,
+    "shared_timer_dispatch_limit_configurable": true,
+    "shared_timer_dispatch_limit_default": 16,
+    "shared_timer_dispatch_limit_target_validated": false
   },
   "workflow": {
     "default_stages": [
@@ -176,26 +179,29 @@
     "source_sdk_binary_identity_required_for_reuse": true
   },
   "latest_validation": {
-    "path": "validation/20261027-z-integration.json",
-    "scope": "Python output/continuation and saved evidence; C++ unchanged",
-    "python_tests": 715,
-    "evidence_tests": 32,
-    "guide_dynamic_tests": 10
+    "path": "validation/20261027-aa-integration.json",
+    "scope": "adapter owner-limit implementation, local TCP and reporting/decision tools; target candidate pending",
+    "status": "local_passed_target_candidate_pending",
+    "lab_python_tests": 746,
+    "tcp_checks": 15,
+    "adapter_release": 46,
+    "adapter_asan_ubsan": 46,
+    "guide_tests": 15,
+    "evidence_tests": 28,
+    "fallback_snapshot_tests": 12,
+    "closeout_tests": 25
   },
   "hardware_execution": {
-    "latest": "../../tmp_log/20261027/1156-004",
-    "new_pairs": 35,
+    "latest": "../../tmp_log/20261027/1235-005",
+    "new_pairs": 16,
     "direct_target_access_this_turn": false,
-    "local_changes_target_validated": false,
-    "scope": "4old a8cb diagnostics plus31functional after build; new SHA not printed; no reply-retest evidence"
+    "scope": "AA31gate identity verified;4byte+12control complete; last dispatch candidate not target tested"
   },
   "next_steps": [
-    "Use19.Z after owned workload ends; update Python only",
-    "Validate/print31functional binarySHA and reject unchanged old endpoints",
-    "Execute missing4byte+12control only; existing completed is read-only, failed/incomplete preserved",
-    "Do not reprint complete EVB pages or rerun old C256 to hide empty stacks",
-    "Then instrument actual CQ/read-callback/owner return boundaries before a hit-visible budget experiment",
-    "Close full acceptance scope after material gaps are measured closed"
+    "Use19.AA once: back up measured AA binaries then build new adapter and31standard gate",
+    "Run only5byte15control2app; no record/BPF or parameter sweep",
+    "Apply fixed closeout_decision rules; qualified EVB gain promotes scoped candidate, otherwise freeze AA known defects",
+    "Do not append further candidates or research-completeness release gates"
   ],
   "build_compatibility_validation": "validation/20261021-build-compatibility.json",
   "operator_reported_tcp_validation": {
@@ -240,15 +246,15 @@
     "next_action": "Update matching tool sources on both Git checkouts; preserve caches and run incremental build, deploy, functional and analysis with a fresh output directory.",
     "scope": "Previous operator execution, not hardware validation of the SSH report fix."
   },
-  "latest_smoke_validation": "validation/20261027-y-integration.json",
-  "operation_guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+  "latest_smoke_validation": "validation/20261027-aa-integration.json",
+  "operation_guide": "19-performance-diagnostics-workflow.md#aa-final-dispatch",
   "operation_reference": "16-two-host-reference.md",
   "troubleshooting": "16-two-host-troubleshooting.md",
   "latest_operator_run": {
-    "source": "../../tmp_log/20261027/1156-004",
-    "status": "4diagnostics completed;31functional passed; repeated build EEXIST; no16retest evidence",
-    "new_pairs": 35,
-    "identity_scope": "old diagnostics a8cb SHAs; server checkout faa439be; post-build functional SHA not printed"
+    "latest": "../../tmp_log/20261027/1235-005",
+    "new_pairs": 16,
+    "direct_target_access_this_turn": false,
+    "scope": "AA31gate identity verified;4byte+12control complete; last dispatch candidate not target tested"
   },
   "shutdown_fix_validation": "validation/20261021-rocket-shutdown.json",
   "previous_operator_run": {
@@ -398,14 +404,8 @@
     "next_action": "Inspect bounded existing workload summary while operator tests a0d7a6568f separately. No speculative timeout, queue-depth or transport changes."
   },
   "rx_debug_retention_fix_validation": "validation/20261021-rx-debug-retention.json",
-  "latest_results_report": "60-20261027-z-evb-and-print-completeness.md",
-  "latest_hardware_validation": {
-    "functional_pairs": 31,
-    "app_pairs": 2,
-    "record_pairs": 2,
-    "control_pairs": 0,
-    "scope": "31summary passed, new source/binary binding pending print; not new descriptor performance validation"
-  },
+  "latest_results_report": "61-20261027-aa-baseline-closeout.md",
+  "latest_hardware_validation": "evidence/20261027-aa-results.json",
   "previous_rx_retention_operator_run": {
     "output": "/home/bty/fbthrift_diag/functional-iSH9GSui/run",
     "reported_tested_commit": "a0d7a6568f",
@@ -447,21 +447,10 @@
     "next_action": "Retest functional suite after request-debug retention fix; preserve prior failures. Performance acceptance follows functional completion."
   },
   "latest_performance_run": {
-    "source": "../../tmp_log/20261027/1156-004",
-    "report": "60-20261027-z-evb-and-print-completeness.md",
-    "evidence": "evidence/20261027-z-results.json",
-    "layer": "single diagnostic app per transport, old a8cb",
-    "tcp": {
-      "qps": 323432.53,
-      "mean_rtt_us": 183.324,
-      "client_cpu_us_per_rpc": 2.259628
-    },
-    "urma": {
-      "qps": 246176,
-      "mean_rtt_us": 218.448,
-      "client_cpu_us_per_rpc": 2.785266
-    },
-    "boundary": "new candidate performance absent; not three-repeat control"
+    "source": "../../tmp_log/20261027/1235-005",
+    "scope": "AA C64K4 SEND64 CPU/EVB12control",
+    "known_defect_snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+    "strict_performance_accepted": false
   },
   "performance_diagnostics": {
     "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
@@ -582,23 +571,23 @@
     "hardware_free_handshake": 6
   },
   "current_context": {
-    "objective": "performance baseline and actionable terminal evidence",
-    "latest_source": "../../tmp_log/20261027/1156-004",
-    "report": "60-20261027-z-evb-and-print-completeness.md",
-    "finding": "EVB reply handoff near0.05us; remaining local gap in pre-submit/complete, client extraCPU user notsystem",
-    "next": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
-    "scope": "31function identity pending print; new descriptor control absent"
+    "latest_report": "61-20261027-aa-baseline-closeout.md",
+    "baseline": "frozen AA known-defect fallback; strict original acceptance false",
+    "last_candidate": "server shared dispatch16to1; actual multiple-owner batches proven",
+    "stop_rule": "one decision then version release; no new candidate"
   },
   "knowledge_review": {
-    "source": "../../tmp_log/20261027/1156-004",
-    "report": "60-20261027-z-evb-and-print-completeness.md",
-    "corrections": [
-      "capture complete vsselected summary vsTop omission vsstack quality separated",
-      "EEXIST repeated directory not first31failure; outer shell redirection can overwrite old build log",
-      "C64 global inflight64 across4round-robin channels is not per-channel hard16",
-      "URMA progress children includes Rocket/handler/encode",
-      "EVB extraCPU in user space; C256 CPU-system percentages not transferable"
-    ]
+    "source": "../../tmp_log/20261027/1235-005",
+    "closed": [
+      "binary identity",
+      "missing16retest",
+      "descriptor RSS amplification"
+    ],
+    "open": [
+      "C64 EVB throughput/userCPU",
+      "CPU-method CPU cost"
+    ],
+    "scope": "Do not treat old Z app timings as new AA measured stages"
   },
   "historical_repeated_baseline_1630": {
     "output": "/home/bty/fbthrift_diag/baseline-WlxbhkFp/run",
@@ -1713,8 +1702,8 @@
     "source": "five operator logs, local source reviews/tests/package checks",
     "test_environment_file_policy": "inbound files only; outbound evidence via bounded terminal text"
   },
-  "latest_supplemental_evidence": "evidence/20261027-z-results.json",
-  "latest_analysis_validation": "validation/20261027-z-results/manifest.json",
+  "latest_supplemental_evidence": "evidence/20261027-aa-results.json",
+  "latest_analysis_validation": "validation/20261027-aa-results/manifest.json",
   "historical_status_before_20261023_f2": "F2_operator_running_1256_supplement_old_OS_projection_raw_memory_change_confirmed",
   "historical_latest_validation_before_20261023_f2": {
     "python_tooling": 384,
@@ -7865,5 +7854,202 @@
     "transport_review": "validation/20261027-z-transport-review.md",
     "runtime_changed": false,
     "performance_accepted": false
+  },
+  "historical_before_AA": {
+    "status": "performance_baseline_not_accepted_Z_EVB_write_stages_user_CPU_gap_retest_pending",
+    "latest_validation": {
+      "path": "validation/20261027-z-integration.json",
+      "scope": "Python output/continuation and saved evidence; C++ unchanged",
+      "python_tests": 715,
+      "evidence_tests": 32,
+      "guide_dynamic_tests": 10
+    },
+    "hardware_execution": {
+      "latest": "../../tmp_log/20261027/1156-004",
+      "new_pairs": 35,
+      "direct_target_access_this_turn": false,
+      "local_changes_target_validated": false,
+      "scope": "4old a8cb diagnostics plus31functional after build; new SHA not printed; no reply-retest evidence"
+    },
+    "next_steps": [
+      "Use19.Z after owned workload ends; update Python only",
+      "Validate/print31functional binarySHA and reject unchanged old endpoints",
+      "Execute missing4byte+12control only; existing completed is read-only, failed/incomplete preserved",
+      "Do not reprint complete EVB pages or rerun old C256 to hide empty stacks",
+      "Then instrument actual CQ/read-callback/owner return boundaries before a hit-visible budget experiment",
+      "Close full acceptance scope after material gaps are measured closed"
+    ],
+    "latest_operator_run": {
+      "source": "../../tmp_log/20261027/1156-004",
+      "status": "4diagnostics completed;31functional passed; repeated build EEXIST; no16retest evidence",
+      "new_pairs": 35,
+      "identity_scope": "old diagnostics a8cb SHAs; server checkout faa439be; post-build functional SHA not printed"
+    },
+    "latest_results_report": "60-20261027-z-evb-and-print-completeness.md",
+    "latest_hardware_validation": {
+      "functional_pairs": 31,
+      "app_pairs": 2,
+      "record_pairs": 2,
+      "control_pairs": 0,
+      "scope": "31summary passed, new source/binary binding pending print; not new descriptor performance validation"
+    },
+    "latest_performance_run": {
+      "source": "../../tmp_log/20261027/1156-004",
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "evidence": "evidence/20261027-z-results.json",
+      "layer": "single diagnostic app per transport, old a8cb",
+      "tcp": {
+        "qps": 323432.53,
+        "mean_rtt_us": 183.324,
+        "client_cpu_us_per_rpc": 2.259628
+      },
+      "urma": {
+        "qps": 246176,
+        "mean_rtt_us": 218.448,
+        "client_cpu_us_per_rpc": 2.785266
+      },
+      "boundary": "new candidate performance absent; not three-repeat control"
+    },
+    "current_context": {
+      "objective": "performance baseline and actionable terminal evidence",
+      "latest_source": "../../tmp_log/20261027/1156-004",
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "finding": "EVB reply handoff near0.05us; remaining local gap in pre-submit/complete, client extraCPU user notsystem",
+      "next": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+      "scope": "31function identity pending print; new descriptor control absent"
+    },
+    "knowledge_review": {
+      "source": "../../tmp_log/20261027/1156-004",
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "corrections": [
+        "capture complete vsselected summary vsTop omission vsstack quality separated",
+        "EEXIST repeated directory not first31failure; outer shell redirection can overwrite old build log",
+        "C64 global inflight64 across4round-robin channels is not per-channel hard16",
+        "URMA progress children includes Rocket/handler/encode",
+        "EVB extraCPU in user space; C256 CPU-system percentages not transferable"
+      ]
+    },
+    "latest_supplemental_evidence": "evidence/20261027-z-results.json",
+    "latest_analysis_validation": "validation/20261027-z-results/manifest.json",
+    "native_capabilities": {
+      "batch_tx_rx_post": true,
+      "selective_cqe_with_signaled_batch_tail": true,
+      "notification_moderation": true,
+      "busy_adaptive_event_polling": true,
+      "send_registered_source_segmentation": true,
+      "write_imm": true,
+      "read": true,
+      "registered_serialization_binary_payload": true,
+      "strict_iobuf_serialize_copy": true,
+      "configurable_max_parts": true,
+      "two_phase_stop_quiesced_shutdown": true,
+      "automatic_size_based_mode_selection": false,
+      "zero_allocation_entire_rpc_proven": false,
+      "copy_scope": "adapter staging counters; ordinary encoding writes and application allocations remain",
+      "process_registered_pool": true,
+      "process_context": true,
+      "shared_cq": false,
+      "global_tx_slot_leases": true,
+      "per_connection_rx_control_window": true,
+      "bounded_remote_segment_import_cache": true,
+      "pool_epoch_and_window_handshake_v3": true,
+      "prepared_unbound_connections": true,
+      "async_event_dispatch_per_context": true,
+      "known_async_consumer_death_quarantines_resources": true,
+      "shared_mode_default": false,
+      "prepared_connections_default": 0,
+      "whole_rpc_zero_allocation": false,
+      "explicit_hugetlb_arena": true,
+      "recorded_hugetlb_fallback": true,
+      "memory_modes": [
+        "system",
+        "hugetlb",
+        "prefer_hugetlb"
+      ],
+      "memory_default": "system",
+      "workflow_recommended_memory_mode": "prefer_hugetlb",
+      "hugetlb_hardware_validated": true,
+      "quick_functional_matrix_hardware_validated": true,
+      "hugetlb_hardware_validated_scope": "Latest pre-change panorama: both endpoints report actual 2 MiB HugeTLB for 63 URMA conditions in each of control/app/perf-stat (189 paired results). This does not establish all functional/pool allocations or isolate the HugeTLB benefit.",
+      "pre_optimization_hardware_execution_observed": true,
+      "post_optimization_hardware_validated": true,
+      "complete_capability_matrix_hardware_validated": false,
+      "hardware_validation_scope": "X/Y old a8cb validation retained; Z4oldEVBdiagnostics and31post-build functional summary passed, new SHA unprinted; descriptor/close identity and performance verification pending",
+      "cq_watcher_policy_gated": true,
+      "bounded_batch_jfce_wait_ack": true,
+      "cold_cq_and_submission_scratch": true,
+      "unsubmitted_operation_cursor": true,
+      "sdk_lock_free_enabled": false,
+      "core_completion_scratch_reentry_safe": true,
+      "paired_iobuf_metadata_slots": true,
+      "fixed_width_network_integers": true,
+      "retirement_stage_and_retry_counters": true,
+      "latest_wire_retirement_patch_hardware_validated": true,
+      "owner_turn_release_batch": true,
+      "ready_rx_iobuf_chain": true,
+      "bounded_retirement_notification_cq_flush_progress": true,
+      "latest_owner_rx_retirement_progress_hardware_validated": true,
+      "standalone_core_native_sdk": true,
+      "progress_aware_retirement_target_validated": true,
+      "optional_shared_eventbase_poll_timer": true,
+      "shared_poll_timer_default": false,
+      "shared_poll_timer_hardware_validated": true,
+      "null_jfce_enabled": false,
+      "shared_timer_due_continuation_hardware_validated": true,
+      "callback_scope_write_batching": true,
+      "callback_scope_write_batching_default": false,
+      "callback_scope_write_batching_target_validated": false,
+      "callback_scope_write_batching_default_scope": "Current Core and benchmark source false since2363d10; target84c prior default true; M explicit0/1 tested, hit0",
+      "send_ready_part_scatter_gather": true,
+      "send_gather_parts_default": 1,
+      "send_gather_parts_maximum": 12,
+      "send_gather_hardware_validated": true,
+      "send_gather_scope": "Consecutive registered Parts already available in one SEND Core write; no waiting, payload staging or new protocol messages; WRITE/READ require1",
+      "accepted_post_and_input_part_accounting": true,
+      "send_gather_hardware_scope": "S0a13aad explicit8/12 small/multi functionality and3repeat controls; client WR/Part decreases but SG12 multi CPU gain only0.70percent; default remains1",
+      "empty_progress_lightweight_wrappers": true,
+      "empty_progress_lightweight_target_validated": true,
+      "optional_rx_delivery_next_turn_yield": true,
+      "rx_delivery_next_turn_yield_default": false,
+      "rx_delivery_next_turn_yield_target_validated": true,
+      "empty_transferred_lease_reset_avoidance": true,
+      "rx_delivery_next_turn_yield_performance_scope": "small/multi SEND64; branch hit; multi client CPU/RPC median -0.2405percent with mixed per-repeat direction; default remains off",
+      "private_completed_tx_bitmap_batch_release": true,
+      "private_completed_tx_bitmap_batch_release_target_validated": true,
+      "direct_lease_move_constructor": true,
+      "same_request_reply_ready_timestamp": true,
+      "same_request_reply_ready_target_validated": true,
+      "direct_lease_move_constructor_target_validated": true,
+      "private_completed_tx_batch_and_move_performance_scope": "Present in S0a13aad functional/control runs; no isolated per-patch gain comparison",
+      "same_request_write_submitted_timestamp": true,
+      "same_request_write_submitted_target_validated": true,
+      "native_complete_sge_initialization": true,
+      "private_txSafe_write_avoidance": true,
+      "native_sge_and_private_txSafe_target_validated": true,
+      "active_spin_8us_target_scope": "SEND64 multi reduces clientCPU/RPC15.01percent vs50us but remains59.46percent aboveTCP; smallQPS drops39.40percent, not global default",
+      "native_sge_and_private_txSafe_performance_scope": "Present in Tbb29b00 functional/control runs; no isolated per-patch performance attribution",
+      "same_request_write_submitted_target_scope": "Tturn8 app TCP2826/URMA3097 same-server samples; ordered timestamps and exact write partition valid; not a turn1 sample or network/device-only measurement",
+      "shared_timer_schedule_error_only_keepalive": true,
+      "shared_timer_schedule_error_only_keepalive_target_validated": true,
+      "poll_turn1_target_scope": "Tsmall active50us QPS+6.88percent/CPUperRPC-6.47percent but approximately0.997business cores remain;multi active8us CPUperRPC-3.69percent andQPS-1.65percent versus turn8,CPUperRPC still56.26percent aboveTCP; default count remains8",
+      "rx_owner_relaxed_state": true,
+      "rx_owner_relaxed_state_target_validated": true,
+      "shared_timer_dispatch_clock_reuse": true,
+      "shared_timer_dispatch_clock_reuse_target_validated": true,
+      "shared_timer_after_loop_arm_coalescing": true,
+      "shared_timer_after_loop_arm_target_validated": false,
+      "latest_target_validation": "evidence/20261027-z-results.json",
+      "total_tx_bounded_part_ring": true,
+      "total_tx_bounded_adapter_staging_chain": true,
+      "total_descriptor_pool_target_validated": false,
+      "reordered_bulk_quiesced_stop_acceptance": true,
+      "reordered_bulk_close_target_validated": false
+    }
+  },
+  "aa_current_analysis": {
+    "report": "61-20261027-aa-baseline-closeout.md",
+    "fallback": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+    "local_candidate_review": "validation/20261027-aa-transport-review.md",
+    "decision_review": "validation/20261027-aa-acceptance-review.md"
   }
 }

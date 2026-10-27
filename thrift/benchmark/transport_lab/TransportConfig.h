@@ -81,6 +81,10 @@ DEFINE_bool(
     urma_shared_poll_timer,
     false,
     "Share one polling timerfd across URMA connections on the same EventBase");
+DEFINE_uint32(
+    urma_shared_timer_dispatch_limit,
+    16,
+    "Maximum due connection owners per shared timer callback (1..16)");
 DEFINE_bool(
     urma_yield_after_rx,
     false,
@@ -200,6 +204,10 @@ inline std::shared_ptr<apache::thrift::urma_rpc::Options> makeUrmaOptions() {
   options->polling.idlePollMaxNs = FLAGS_urma_idle_poll_max_ns;
   options->polling.sharedPollTimer = FLAGS_urma_shared_poll_timer;
   options->yieldAfterRx = FLAGS_urma_yield_after_rx;
+  options->sharedTimerDispatchLimit = FLAGS_urma_shared_timer_dispatch_limit;
+  require(
+      options->sharedTimerDispatchLimit > 0 && options->sharedTimerDispatchLimit <= 16,
+      "urma_shared_timer_dispatch_limit must be 1..16");
   require(
       options->polling.validationError() == nullptr,
       options->polling.validationError() ? options->polling.validationError()

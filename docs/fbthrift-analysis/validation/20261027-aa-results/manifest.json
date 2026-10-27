@@ -1,0 +1,100 @@
+{
+  "schema_version": 1,
+  "date": "2026-10-27",
+  "scope": "Saved terminal evidence only; no target workload or parent-owned code/docs changes",
+  "validation": [
+    {
+      "command": "python3 -B docs/fbthrift-analysis/validation/20261027-aa-results/test_analysis.py",
+      "status": "passed",
+      "tests": 28
+    },
+    {
+      "command": "PYTHONHASHSEED=137 python3 -B docs/fbthrift-analysis/validation/20261027-aa-results/analyze.py --check",
+      "status": "passed",
+      "method": "exact byte reproduction"
+    }
+  ],
+  "population": {
+    "new_standard_functional_pairs": 0,
+    "reused_standard_functional_pairs_identity_verified": 31,
+    "new_candidate_functional_pairs": 4,
+    "new_control_pairs": 12,
+    "new_app_pairs": 0,
+    "new_record_pairs": 0,
+    "new_process_pairs": 16,
+    "new_control_CPU_endpoints": 24,
+    "new_control_independent_conditions": 4,
+    "repeats_per_condition": 3,
+    "same_workload_and_resource_contract_as_Y": true,
+    "same_endpoint_boot_ids_as_Y": {
+      "client": true,
+      "server": true
+    },
+    "new_binary_identity_verified_against_saved_functional_gate": true,
+    "cross_host_business_window_alignment_verified": false,
+    "performance_acceptance": "not_established_by_capture_or_printing"
+  },
+  "completeness": {
+    "new_16_pairs": "completed_validated",
+    "selected_metrics_and_CPU_summary": "complete_no_omission_or_evidence_errors",
+    "standard31": "identity_verified_from_saved_evidence_not_rerun",
+    "app_record_OS_BPF": "not_collected_in_AA",
+    "server_same_business_window_CPU": "not_available_unverified_cross_host_clock_domain",
+    "full_per_request_latency_partition": "not_available_in_new_AA_control;old_Z_same_request_server_partition_retained_with_old_SHA",
+    "final_all_load_capacity_short_connections": "not_measured_on_new_candidate_in_this_log"
+  },
+  "files": {
+    "docs/fbthrift-analysis/evidence/20261027-aa-results.json": {
+      "bytes": 252093,
+      "sha256": "55ce42517d43183a5bb4b9d9cb004e197fc21c548c71b898c92c1cb91efa1a90"
+    },
+    "docs/fbthrift-analysis/evidence/20261027-y-results.json": {
+      "bytes": 610177,
+      "sha256": "f3bc33dbc2e7fca59f60ae79dfac8ef6e840bbab454809ca2e673b0f05363970"
+    },
+    "docs/fbthrift-analysis/evidence/20261027-z-results.json": {
+      "bytes": 404537,
+      "sha256": "b47751f8c8d4923ce652b9d5c4fa408de9c4cf81398fc895686f03cada0f4905"
+    },
+    "docs/fbthrift-analysis/validation/20261026-q-results/analyze.py": {
+      "bytes": 34508,
+      "sha256": "9978640f8b1e3385dd35003987c01cf40f2d8028b3b412d2513bd06bb7c87fe0"
+    },
+    "docs/fbthrift-analysis/validation/20261026-r-results/analyze.py": {
+      "bytes": 30208,
+      "sha256": "3a275044a977ec3e4e471eab77416d37fb811e7a3a7d6d720be1d10381e50445"
+    },
+    "docs/fbthrift-analysis/validation/20261026-s-results/analyze.py": {
+      "bytes": 25337,
+      "sha256": "72bda961fec5234f752870ea371ad1ca11a933d25b699c50e9cc4e791f1563c1"
+    },
+    "docs/fbthrift-analysis/validation/20261026-t-results/analyze.py": {
+      "bytes": 30146,
+      "sha256": "51ec8067bc5f5ba9af04c7767a6ba655d05f8df4cd9273bcdf7bbd9768756bf3"
+    },
+    "docs/fbthrift-analysis/validation/20261026-v-results/analyze.py": {
+      "bytes": 32239,
+      "sha256": "da5f0b6eaa053aa0db843d3a574df37ca62f0d2ee98a8116d5b13f5df0b9b1e1"
+    },
+    "docs/fbthrift-analysis/validation/20261027-aa-results/README.md": {
+      "bytes": 8916,
+      "sha256": "86a4bc8e884846fc8dda9958547479cc8dddd86aff123ee385e87685f5b18297"
+    },
+    "docs/fbthrift-analysis/validation/20261027-aa-results/analyze.py": {
+      "bytes": 20678,
+      "sha256": "bfd77c98ec451fe47e2f6318ce1428b699226d3754a7ef577e8c6881dd5d1785"
+    },
+    "docs/fbthrift-analysis/validation/20261027-aa-results/test_analysis.py": {
+      "bytes": 7997,
+      "sha256": "39c4637965026a07829289ff5baa8c1620c5a23c96efef01b958c9dbc3a5ba02"
+    },
+    "docs/fbthrift-analysis/validation/20261027-y-results/analyze.py": {
+      "bytes": 30162,
+      "sha256": "f8386dbe25d18ec4dad8995a41e536cc15c90151492b71c6069b87d1a5bcaa14"
+    },
+    "tmp_log/20261027/1235-005": {
+      "bytes": 83960,
+      "sha256": "f939274f92c75ef272df7c83aebef13314f0835f5eac3927e1d1e43d6191a4cc"
+    }
+  }
+}

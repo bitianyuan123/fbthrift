@@ -71,14 +71,20 @@ class UrmaAsyncTransport::SharedPollTimer final
           &SharedPollTimerNode::registeredHook>>;
 
  public:
-  static std::shared_ptr<SharedPollTimer> get(folly::EventBase& evb) {
+  static std::shared_ptr<SharedPollTimer> get(
+      folly::EventBase& evb, uint32_t dispatchLimit) {
     // EventBaseLocal access is owner-thread-only. A weak value prevents an
     // idle registry from retaining the fd after its last connection detaches.
     static folly::EventBaseLocal<std::weak_ptr<SharedPollTimer>> owners;
     auto& weak = owners.try_emplace(evb);
-    if (auto owner = weak.lock())
+    if (auto owner = weak.lock()) {
+      if (owner->dispatchLimit_ != dispatchLimit)
+        throw std::invalid_argument(
+            "URMA shared timer owners on one EventBase require equal dispatch limits");
       return owner;
-    auto owner = std::shared_ptr<SharedPollTimer>(new SharedPollTimer(&evb));
+    }
+    auto owner = std::shared_ptr<SharedPollTimer>(
+        new SharedPollTimer(&evb, dispatchLimit));
     weak = owner;
     return owner;
   }
@@ -118,8 +124,10 @@ class UrmaAsyncTransport::SharedPollTimer final
   }
 
  private:
-  explicit SharedPollTimer(folly::EventBase* evb)
-      : folly::EventHandler(evb), ownerEventBase_(evb) {
+  explicit SharedPollTimer(folly::EventBase* evb, uint32_t dispatchLimit)
+      : folly::EventHandler(evb),
+        ownerEventBase_(evb),
+        dispatchLimit_(dispatchLimit) {
     changeHandlerFD(folly::NetworkSocket::fromFd(fd_.fd));
     if (!registerHandler(READ | PERSIST))
       throw std::runtime_error("URMA shared polling timer registration failed");
@@ -179,7 +187,7 @@ class UrmaAsyncTransport::SharedPollTimer final
     // physical deadline retains its normal read/cancellation semantics.
     if (!armedDeadline_ && pending_.begin()->deadline <= monotonicNs()) {
       // This runs after-loop. Dispatch on the next iteration so other normal
-      // callbacks run between bounded batches of at most 16 due owners.
+      // callbacks run between bounded batches of due owners.
       continuation_ = Continuation::Dispatch;
       ownerEventBase_->runInLoop(this, false);
     } else {
@@ -206,7 +214,7 @@ class UrmaAsyncTransport::SharedPollTimer final
     // Fixed cutoff + count budget: a callback cannot repeatedly reschedule
     // itself inside this batch, nor can a large idle connection set monopolize
     // one event-loop turn. Callback-owned nodes may be destroyed by drive().
-    for (size_t dispatched = 0; dispatched < 16 && !pending_.empty() &&
+    for (size_t dispatched = 0; dispatched < dispatchLimit_ && !pending_.empty() &&
          pending_.begin()->deadline <= cutoff; ++dispatched) {
       auto* owner = pending_.begin()->owner;
       pending_.erase(pending_.begin());
@@ -253,6 +261,7 @@ class UrmaAsyncTransport::SharedPollTimer final
   }
   TimerFd fd_;
   folly::EventBase* const ownerEventBase_;
+  const uint32_t dispatchLimit_;
   Pending pending_;
   Registered registered_;
   uint64_t armedDeadline_{0};
@@ -392,7 +401,8 @@ UrmaAsyncTransport::UrmaAsyncTransport(
     bool strict,
     std::optional<size_t> reservedRetirementSlot,
     PollingConfig polling,
-    bool yieldAfterRx)
+    bool yieldAfterRx,
+    uint32_t sharedTimerDispatchLimit)
     : folly::AsyncTimeout(evb),
       retirementGuard_(
           std::move(retirement), core->resources(), reservedRetirementSlot),
@@ -412,7 +422,10 @@ UrmaAsyncTransport::UrmaAsyncTransport(
       timerWatcher_(this, evb, pollTimerFd_.fd, 3),
       polling_(polling),
       strictZeroCopy_(strict),
-      yieldAfterRx_(yieldAfterRx) {
+      yieldAfterRx_(yieldAfterRx),
+      sharedTimerDispatchLimit_(sharedTimerDispatchLimit) {
+  if (!sharedTimerDispatchLimit_ || sharedTimerDispatchLimit_ > 16)
+    throw std::invalid_argument("URMA shared timer dispatch limit must be 1..16");
   if (!evb || core_->state() != State::Ready)
     throw std::invalid_argument(
         "UrmaAsyncTransport requires connected Core and owner EventBase");
@@ -926,7 +939,7 @@ void UrmaAsyncTransport::attachSharedPollTimer() {
     return;
   if (!sharedPollTimerNode_)
     sharedPollTimerNode_ = std::make_unique<SharedPollTimerNode>(this);
-  auto timer = SharedPollTimer::get(*eventBase_);
+  auto timer = SharedPollTimer::get(*eventBase_, sharedTimerDispatchLimit_);
   timer->attach(*sharedPollTimerNode_);
   sharedPollTimer_ = std::move(timer);
 }
@@ -1185,6 +1198,10 @@ void UrmaAsyncTransport::detachEventBase() {
 void UrmaAsyncTransport::attachEventBase(folly::EventBase* evb) {
   if (eventBase_ || !evb || !evb->isInEventBaseThread())
     throw std::logic_error("invalid URMA EventBase attach");
+  // Reject a mixed shared budget before attaching watchers or changing owner.
+  // Keep a newly created timer alive through attachSharedPollTimer below.
+  auto sharedTimer = polling_.config().sharedPollTimer
+      ? SharedPollTimer::get(*evb, sharedTimerDispatchLimit_) : nullptr;
   eventBase_ = evb;
   core_->bindOwner();
   cqWatcher_.attachEventBase(evb);

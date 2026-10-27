@@ -44,7 +44,8 @@ CAPACITY_POINTS = {f'capacity-c{n}': (n, 4) for n in (16, 64, 256)}
 PROFILE_POINTS = {**POINTS, **CAPACITY_POINTS}
 GATES = ('v2-functional', 'v3-functional', 'v2-functional-send-large')
 GATE_COUNTS = dict(zip(GATES, (22, 7, 2)))
-CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn', 'capacity', 'reply-dispatch', 'reply-retest')
+PROFILE_ARMS += ('gather8-spin8us-turn1-evb-dispatch1',)
+CANDIDATE_PHASES = ('candidate', 'cpu-candidates', 'io-turn', 'selected-turn', 'capacity', 'reply-dispatch', 'reply-retest', 'dispatch-limit')
 CONTROL_PHASES = ('control', 'gather', *CANDIDATE_PHASES)
 PHASES = (*CONTROL_PHASES, 'app', 'perf-record')
 
@@ -269,7 +270,7 @@ def validated_reference(reference, *, source_hashes=None):
             for role, flag in (('server', 'verify_request'), ('client', 'verify_payload')):
                 if flag_values(contract[role]['start']['argv'], flag) not in (['true'], ['1']):
                     raise ValueError('candidate-specific byte verification missing')
-    if index['convergence_phase'] == 'reply-retest':
+    if index['convergence_phase'] in ('reply-retest', 'dispatch-limit'):
         assert_retest_reference_unchanged(index.get('retest_reference'))
         assert_gate_unchanged(index['functional_gate'])
     return plan, index
@@ -565,6 +566,49 @@ def reply_retest_plan(reference, gate_root, point):
     return plan, byte_verification_plan(plan), gate, snapshot
 
 
+
+def dispatch_limit_from_retest(parent):
+    """One last measured scheduling candidate; fixed CPU/EVB C64 scope.
+
+    All five cases use the same newly gated executable. Only the candidate
+    server changes16 ->1; client and all other resources remain unchanged.
+    """
+    plan = copy.deepcopy(parent)
+    if (len(plan.get('cases', [])) != 4 or plan.get('repeats') != 3 or
+            any((c.get('convergence_point'), c.get('payload_bytes'), c.get('inflight'),
+                 c.get('connections')) != ('capacity-c64', 64, 64, 4) for c in plan['cases'])):
+        raise ValueError('dispatch-limit requires four validated C64 CPU/EVB reference conditions')
+    for case in plan['cases']:
+        case.update(server_shared_timer_dispatch_limit=16, client_shared_timer_dispatch_limit=16)
+    matches = [c for c in plan['cases'] if c.get('convergence_arm') == 'gather8-spin8us-turn1-evb']
+    if len(matches) != 1 or matches[0].get('shared_poll_timer') != 1:
+        raise ValueError('dispatch-limit requires the saved shared-timer EVB arm')
+    plan['cases'].append(dict(matches[0], convergence_arm='gather8-spin8us-turn1-evb-dispatch1',
+                              server_shared_timer_dispatch_limit=1))
+    for role in ('server', 'client'):
+        set_flag(plan, role, 'urma_shared_timer_dispatch_limit', '{' + role + '_shared_timer_dispatch_limit}')
+    plan['urma_requirements']['shared_timer_dispatch_limit_by_role'] = {
+        role: '{' + role + '_shared_timer_dispatch_limit}' for role in ('server', 'client')}
+    # Assert expanded contracts differ only in the server's intended flag.
+    before, after = (workload_contract(plan, c) for c in (plan['cases'][-2], plan['cases'][-1]))
+    argv = after['server']['start']['argv']
+    argv[:] = ['--urma_shared_timer_dispatch_limit=16' if a == '--urma_shared_timer_dispatch_limit=1' else a for a in argv]
+    if before != after:
+        raise ValueError('dispatch-limit altered workload beyond server owner budget')
+    plan['purpose'] = ('Final bounded server shared-timer16/1 comparison; candidate applies only to EVB64B/C64/K4. '
+                       'Five byte checks and15 interleaved controls; freeze measured known-defect fallback if no qualified gain.')
+    plan['dispatch_limit_contract'] = dict(server_limits=[16, 1], client_limit=16,
+        candidate_arm='gather8-spin8us-turn1-evb-dispatch1', candidate_method='serialize_evb',
+        additional_candidates_allowed=0, scope='One causal candidate; no CQ, spin, gather, wire or client policy changes')
+    return plan, byte_verification_plan(plan)
+
+
+def dispatch_limit_plan(reference, gate_root, point):
+    plan, _, gate, snapshot = reply_retest_plan(reference, gate_root, point)
+    plan, functional = dispatch_limit_from_retest(plan)
+    return plan, functional, gate, snapshot
+
+
 def gather_plan(reference, arms):
     if arms is None or len(arms) != 1 or arms[0] not in ('timer', 'fixed', 'shared', 'busy'):
         raise ValueError('gather requires one explicit existing URMA policy arm')
@@ -658,11 +702,12 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
             type(record_frequency) is not int or not 1 <= record_frequency <= 999):
         raise ValueError('record_frequency requires perf-record and an integer in1..999')
     functional, retest_reference = None, None
-    if phase == 'reply-retest':
+    if phase in ('reply-retest', 'dispatch-limit'):
         if reference is None or gate_root is None or source is not None or arms:
             raise ValueError('reply-retest requires reference-control, gate-workflow and explicit C64 point; no source/arms')
         reference = Path(reference).resolve()
-        plan, functional, gate, retest_reference = reply_retest_plan(reference, gate_root, point)
+        builder = dispatch_limit_plan if phase == 'dispatch-limit' else reply_retest_plan
+        plan, functional, gate, retest_reference = builder(reference, gate_root, point)
     elif phase == 'reply-dispatch':
         if reference is None or source is not None or gate_root is not None or arms:
             raise ValueError('reply-dispatch requires only reference-control and explicit capacity point; no source/gate/arms')
@@ -734,7 +779,8 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
                     'selected-turn': 'explicit TCP/selected SG8 spin with1 progress call per owner turn',
                     'capacity': 'explicit TCP/selected SG8 fixed C256 resource budget at C16/64/256 K4',
                     'reply-dispatch': 'explicit saved TCP/URMA serialize_cpu/serialize_evb at one capacity point',
-                    'reply-retest': 'newly gated executable, unchanged saved C64 TCP/URMA CPU/EVB conditions'}.get(phase, 'explicit gather1/8')) +
+                    'reply-retest': 'newly gated executable, unchanged saved C64 TCP/URMA CPU/EVB conditions',
+                    'dispatch-limit': 'newly gated executable, C64 CPU/EVB control plus server-only EVB shared dispatch limit1'}.get(phase, 'explicit gather1/8')) +
                 ' byte verification on every selected point'))
     index = dict(schema_version=1, convergence_phase=phase, capture_status='not_executed',
         performance_acceptance='pending_review_of_business_cost_tails_and_mechanism_evidence',
@@ -750,6 +796,8 @@ def prepare(source, output, phase, gate_root=None, reference=None, point=None, a
         index['scope'] = ('New functional gate SHA256 applies to every new pair; original reference remains verified '
                           'under its old SHA256. Unchanged workload/resources/placement; cross-version changes '
                           'are not single-cause speedup proof or final all-load acceptance.')
+    if phase == 'dispatch-limit':
+        index['scope'] = plan['purpose'] + ' Original AA artifact remains the immutable fallback.'
     persist(output / 'workflow-index.json', index)
     emit('convergence_prepared', phase=phase, output=str(output), runs=sum(e['process_pair_runs'] for e in entries),
          workload_seconds_lower_bound=index['workload_seconds_lower_bound'],
@@ -900,7 +948,7 @@ def execute(output, plan, index, wall_budget=7200, max_bytes=65536, command_runn
     if active_runners(HERE):
         raise ValueError('owned runner active; wait before convergence')
     assert_gate_unchanged(index['functional_gate'])
-    if index.get('convergence_phase') == 'reply-retest':
+    if index.get('convergence_phase') in ('reply-retest', 'dispatch-limit'):
         assert_retest_reference_unchanged(index.get('retest_reference'))
     if not isinstance(index.get('plans'), list) or not index['plans']:
         raise ValueError('convergence requires a nonempty plan list')

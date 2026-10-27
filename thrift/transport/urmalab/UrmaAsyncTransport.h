@@ -32,7 +32,8 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
       bool strictZeroCopy = false,
       std::optional<size_t> reservedRetirementSlot = {},
       PollingConfig polling = PollingConfig{.mode = PollingMode::Event},
-      bool yieldAfterRx = false);
+      bool yieldAfterRx = false,
+      uint32_t sharedTimerDispatchLimit = 16);
   ~UrmaAsyncTransport() override;
   // Serialize directly into this buffer, append/trim, then writeChain().
   // Allocation capacity is Config::slotBytes, independent of SEND wire
@@ -74,6 +75,9 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   uint64_t timerWakeLateNs() const noexcept { return timerWakeLateNs_; }
   uint64_t timerWakeCount() const noexcept { return timerWakeCount_; }
   bool yieldAfterRx() const noexcept { return yieldAfterRx_; }
+  uint32_t sharedTimerDispatchLimit() const noexcept {
+    return sharedTimerDispatchLimit_;
+  }
   // Extra owner yields after actual RX delivery, excluding policy budget
   // yields. This is an adapter candidate, not a CQ event or IRQ count.
   uint64_t rxProgressYields() const noexcept { return rxProgressYields_; }
@@ -249,5 +253,7 @@ class UrmaAsyncTransport final : public folly::AsyncTransport,
   bool strictZeroCopy_{false}, failed_{false}, aborted_{false}, buffered_{false},
       driving_{false}, progressRequested_{false};
   const bool yieldAfterRx_{false};
+  // Shared timer callback owner budget; does not change Core CQ/RPC budgets.
+  const uint32_t sharedTimerDispatchLimit_{16};
 };
 } // namespace apache::thrift::urmalab

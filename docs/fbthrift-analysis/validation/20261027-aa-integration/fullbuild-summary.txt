@@ -1,0 +1,13 @@
+Command: cmake --build /root/redis_dev/.build-fbthrift-lab/build --parallel 2
+Exit:0
+Log SHA256:a9be51793c1d27b2455671f5a11bab9eb60e9363bd266a776a6a20c9b6607b77
+/root/redis_dev/fbthrift/thrift/lib/cpp2/server/Cpp2ConnContext.h:1061:35: note: insert '_Nullable' if the pointer may be null
+ 1061 |   const syntax_graph::FunctionNode* functionNode_{nullptr};
+      |                                   ^
+      |                                     _Nullable
+/root/redis_dev/fbthrift/thrift/lib/cpp2/server/Cpp2ConnContext.h:1061:35: note: insert '_Nonnull' if the pointer should never be null
+ 1061 |   const syntax_graph::FunctionNode* functionNode_{nullptr};
+      |                                   ^
+      |                                     _Nonnull
+67 warnings generated.
+[14/15] Linking CXX executable bin/fbthrift_response_factory_test

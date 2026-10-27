@@ -67,7 +67,8 @@ struct Pair {
       Config config = Config{8, 8, 1024, 8},
       PollingConfig polling = PollingConfig{.mode = PollingMode::Event},
       folly::EventBase* external = nullptr,
-      bool yieldAfterRx = false) {
+      bool yieldAfterRx = false,
+      uint32_t sharedTimerDispatchLimit = 16) {
     if (external) owner = external;
     auto a = std::make_unique<FakeProvider>(),
          b = std::make_unique<FakeProvider>();
@@ -80,9 +81,11 @@ struct Pair {
     REQUIRE(l->connect(r->endpoint()));
     REQUIRE(r->connect(l->endpoint()));
     left.reset(new UrmaAsyncTransport(
-        owner, std::move(l), retirement, {}, {}, false, {}, polling, yieldAfterRx));
+        owner, std::move(l), retirement, {}, {}, false, {}, polling, yieldAfterRx,
+        sharedTimerDispatchLimit));
     right.reset(new UrmaAsyncTransport(
-        owner, std::move(r), retirement, {}, {}, false, {}, polling, yieldAfterRx));
+        owner, std::move(r), retirement, {}, {}, false, {}, polling, yieldAfterRx,
+        sharedTimerDispatchLimit));
   }
   void tick() {
     for (unsigned i = 0; i < 8; ++i)
@@ -1167,6 +1170,104 @@ uint64_t timerArms(const Pair& pair) {
   return pair.left->pollTimerCounters().settimeCalls +
       pair.right->pollTimerCounters().settimeCalls;
 }
+void sharedTimerOwnerBudgetLetsQueuedWorkRun() {
+  for (uint32_t limit : {1, 16}) {
+    Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000), nullptr, false, limit);
+    pair.tick();
+    REQUIRE(pair.left->sharedTimerDispatchLimit() == limit);
+    struct Observer : folly::EventBase::LoopCallback {
+      Pair* pair;
+      uint32_t limit;
+      unsigned polls{0}, callbacks{0};
+      Observer(Pair* p, uint32_t l) : pair(p), limit(l) {}
+      void runLoopCallback() noexcept override { ++callbacks; }
+      static void poll(void* context) noexcept {
+        auto& self = *static_cast<Observer*>(context);
+        if (++self.polls == 1) {
+          self.pair->evb.runInLoop(&self, true);
+        } else if (self.polls == 2) {
+          // This is the same scheduling boundary as Rocket's queued flush.
+          REQUIRE(self.callbacks == (self.limit == 1 ? 1 : 0));
+        }
+      }
+    } observer(&pair, limit);
+    pair.leftProvider->emptyPollHook = pair.rightProvider->emptyPollHook = Observer::poll;
+    pair.leftProvider->emptyPollContext = pair.rightProvider->emptyPollContext = &observer;
+    std::this_thread::sleep_for(std::chrono::milliseconds(30));
+    pair.evb.loopOnce(EVLOOP_NONBLOCK);
+    REQUIRE(observer.callbacks == 1);
+    REQUIRE(observer.polls == (limit == 1 ? 1 : 2));
+    REQUIRE(physicalReads(pair) == 1);
+    if (limit == 1) pair.evb.loopOnce(EVLOOP_NONBLOCK);
+    REQUIRE(observer.polls == 2 && timerDispatches(pair) == 2);
+    REQUIRE(physicalReads(pair) == 1); // Due remainder is a user-space continuation.
+    REQUIRE(dispatchClockReuses(pair) == (limit == 1 ? 2 : 1));
+    REQUIRE(dueContinuations(pair) == (limit == 1 ? 1 : 0));
+    pair.left->closeNow(); pair.right->closeNow();
+  }
+}
+void sharedTimerOneOwnerContinuationCanBeCanceled() {
+  const auto initialFds = liveTimerFds();
+  Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000), nullptr, false, 1);
+  pair.tick();
+  struct Cancel : folly::EventBase::LoopCallback {
+    Pair* pair;
+    unsigned polls{0}, callbacks{0};
+    explicit Cancel(Pair* value) : pair(value) {}
+    void runLoopCallback() noexcept override {
+      ++callbacks;
+      REQUIRE(timerDispatches(*pair) == 1);
+      pair->left.reset(); pair->right.reset();
+    }
+    static void poll(void* context) noexcept {
+      auto& self = *static_cast<Cancel*>(context);
+      ++self.polls;
+      self.pair->evb.runInLoop(&self, true);
+    }
+  } cancel(&pair);
+  pair.leftProvider->emptyPollHook = pair.rightProvider->emptyPollHook = Cancel::poll;
+  pair.leftProvider->emptyPollContext = pair.rightProvider->emptyPollContext = &cancel;
+  std::this_thread::sleep_for(std::chrono::milliseconds(30));
+  pair.evb.loopOnce(EVLOOP_NONBLOCK);
+  REQUIRE(cancel.polls == 1 && cancel.callbacks == 1);
+  REQUIRE(!pair.left && !pair.right && liveTimerFds() == initialFds);
+  pair.evb.loopOnce(EVLOOP_NONBLOCK);
+  REQUIRE(cancel.polls == 1 && cancel.callbacks == 1);
+}
+void sharedTimerOwnerBudgetValidationAndMigration() {
+  for (uint32_t invalid : {0, 17}) {
+    bool rejected = false;
+    try {
+      Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(), nullptr, false, invalid);
+    } catch (const std::invalid_argument&) { rejected = true; }
+    REQUIRE(rejected);
+  }
+  folly::EventBase destination;
+  Pair first(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000), nullptr, false, 1);
+  Pair other(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000), &destination);
+  first.tick(); other.tick();
+  bool rejected = false;
+  try {
+    Pair mixed(Config{8, 8, 1024, 8}, sharedTimerConfig(), &first.evb);
+  } catch (const std::invalid_argument&) { rejected = true; }
+  REQUIRE(rejected);
+  first.left->detachEventBase();
+  rejected = false;
+  try { first.left->attachEventBase(&destination); }
+  catch (const std::invalid_argument&) { rejected = true; }
+  REQUIRE(rejected && first.left->getEventBase() == nullptr);
+  // A rejected migration has not attached any watcher or changed ownership.
+  first.left->attachEventBase(&first.evb);
+  Reader reader;
+  Writer writer;
+  first.right->setReadCB(&reader);
+  first.left->write(&writer, "still-live", 10);
+  first.tick();
+  REQUIRE(writer.success == 1 && !writer.errors && reader.bytes == "still-live");
+  first.left->closeNow(); first.right->closeNow();
+  other.left->closeNow(); other.right->closeNow();
+}
+
 void sharedTimerCanceledInSameIterationNeedsNoArm() {
   for (bool afterLoop : {false, true}) {
     Pair pair(Config{8, 8, 1024, 8}, sharedTimerConfig(20000000));
@@ -1754,6 +1855,9 @@ int main(int argc, char** argv) {
   abortedConnectionIsNotSuccessfulGracefulShutdown();
   reentrantWorkSurvivesLastEmptyPoll();
   readWriteAndBufferCallbacksCanSubmitWork();
+  sharedTimerOwnerBudgetLetsQueuedWorkRun();
+  sharedTimerOneOwnerContinuationCanBeCanceled();
+  sharedTimerOwnerBudgetValidationAndMigration();
   sharedTimersBatchAndReleaseLastFd();
   sharedTimerCanceledInSameIterationNeedsNoArm();
   sharedTimerExpiresBehindOtherWorkWithoutKernelRoundTrip();
@@ -1767,5 +1871,5 @@ int main(int argc, char** argv) {
   sharedTimerCallbackCanDestroyPendingPeers();
   sharedTimerMigratesBetweenEventBases();
   reentrantWorkSurvivesLastEmptyPoll(true);
-  std::cout << "43 AsyncTransport scenarios passed (fake provider)\n";
+  std::cout << "46 AsyncTransport scenarios passed (fake provider)\n";
 }

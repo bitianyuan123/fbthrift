@@ -43,7 +43,7 @@ FLAGS = ('io_threads', 'cpu_threads', 'load_model', 'connections', 'inflight',
          'urma_idle_poll_max_ns', 'urma_shared_poll_timer', 'urma_batch_size',
          'urma_signal_every', 'urma_cq_moderation_count', 'urma_cq_moderation_period_us',
          'urma_callback_batch_writes', 'urma_send_gather_parts', 'urma_yield_after_rx',
-         'tcp_tx_pool_slots', 'tcp_tx_pool_bytes', 'observer_records')
+         'tcp_tx_pool_slots', 'tcp_tx_pool_bytes', 'observer_records', 'urma_shared_timer_dispatch_limit')
 TCP_POOL_NUMBERS = ('slots_per_worker', 'bytes_per_slot', 'initialized_workers',
                     'acquire_calls', 'successful_buffers', 'returned_slots', 'misses',
                     'oversized_requests', 'metadata_failures', 'live_slots',
@@ -222,6 +222,16 @@ def transport_values(role, is_urma):
             **({'callback_batch_writes': dict(actual)} if any('callback_batch_writes' in r for r in records) else {}),
             'ratios': [ratio('send_wrs', 'post_calls'), ratio('send_wrs', 'send_cqes'), ratio('empty_polls', 'poll_calls')],
             'missing_or_partial': missing, 'nonzero_counters': anomalies}
+    if any('shared_timer_dispatch_limit' in r for r in records):
+        limits = Counter(str(r['shared_timer_dispatch_limit'])
+                         if type(r.get('shared_timer_dispatch_limit')) is int
+                         and 1 <= r['shared_timer_dispatch_limit'] <= 16
+                         else 'missing_or_invalid' for r in records)
+        result['shared_timer_dispatch'] = {
+            'status': 'complete' if records and not limits['missing_or_invalid'] else 'missing_or_partial',
+            'observed_limits': dict(limits),
+            'owners_per_nonempty_dispatch': ratio('poll_timer_dispatches', 'poll_timer_dispatch_clock_reuses'),
+            'scope': 'observed configuration per connection; ratio uses connection-lifetime counters, not RPCs or time'}
     if any('yield_after_rx' in r or 'rx_progress_yields' in r for r in records):
         configurations = Counter(str(bool(r['yield_after_rx'])).lower()
                                  if type(r.get('yield_after_rx')) in (bool, int) and r['yield_after_rx'] in (0, 1)

@@ -11,27 +11,25 @@
     "runs": 48,
     "constitutes_performance_acceptance": false
   },
-  "latest_target_source": "../../tmp_log/20261027/1156-004",
-  "new_target_executions_this_revision": 35,
+  "latest_target_source": "../../tmp_log/20261027/1235-005",
+  "new_target_executions_this_revision": 16,
   "final_candidate": null,
   "gates": {
     "final_artifact_and_runtime_identified": "pending_final_candidate",
-    "functional_and_resource_lifetime_passed": "post_build31summary_passed_newSHA_pending_print",
-    "same_artifact_tcp_urma_comparison_complete": "X18capacity_Y12dispatch_controls_complete_final_scope_pending",
+    "functional_and_resource_lifetime_passed": "AA31saved_gate_identity_plus4new_byte_passed",
+    "same_artifact_tcp_urma_comparison_complete": "AA12C64_CPU_EVB_controls_complete",
     "repeatability_and_capacity_boundary_explained": "not_met",
     "request_and_local_stage_latency_accounted": "C64_EVB_reply_removed_remaining_preflush_and_completion_attribution_pending",
-    "cpu_memory_scheduling_network_costs_accounted": "EVB_user_CPUgap_identified_single_diagnostics_complete_new_candidate16pending",
+    "cpu_memory_scheduling_network_costs_accounted": "descriptor_RSS_closed_EVBCPUgap_open",
     "material_urma_regressions_closed": "not_met",
     "material_optimization_candidates_tested": "not_met",
-    "final_candidate_retested": "not_met"
+    "final_candidate_retested": "AAfallback_measured_last_dispatch_candidate_pending"
   },
   "blocking_findings": [
-    "Y three-repeat C64EVB URMA QPS-24.44percent CPU/RPC+21.76percent remains; Z single diagnostics corroborate not replace control",
-    "Z EVB userCPU/RPC2.256259us vsTCP1.680702us; system lower; broad timer-only attribution unsupported",
-    "Z server pre-submit61.713442us vs39.937778us and completion15.507183us vs4.322641us; actual CQ/owner/read return budgets not measured",
-    "Total descriptor candidate31summary passed but SHA not printed and16retest absent; target RSS/CPU benefit unproven",
-    "Old C256 caller4191headers complete but476empty stacks; old profile is not new EVB full denominator",
-    "Same-throughput dual-end cost,C1,capacity/connection,SDKvariance andfinal workload remain open"
+    "Strict original objective still unmet: AA C64EVB QPS-22.81percent,meanRTT+17.76percent,clientCPU+19.39percent versusTCP",
+    "AA CPU-method clientCPU+57.55percent despite QPS+8.31percent",
+    "AA exact write-stage CPU attribution not remeasured; prior Z timing retained as historical",
+    "These block the strict no-material-URMA-bottleneck claim, not user-authorized known-defect version release"
   ],
   "completion_policy": "Unknown evidence, local tests, archive verification, an explanation without measured closure, or an implemented but unhit candidate cannot mark a gate accepted.",
   "report": "49-performance-baseline-acceptance.md",
@@ -44,19 +42,16 @@
     "No complete current same-request latency accounting, dual-endpoint aligned-resource diagnosis or saturation curves"
   ],
   "current_candidate": {
-    "runtime": "a8cb96776672e606f0564ccabae908036647f847",
-    "runtime_scope": "a8cb binary SHAs unchanged; server checkout9f041b9ec4 tool update only; client checkout absent",
-    "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
-    "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2",
-    "role": "old_runtime_diagnostic_reference_new_candidate_identity_pending",
-    "scope": "Z C64EVB app/record single pair each; Y repeated CPU/EVB controls remain reference",
-    "qps": 181388.33333333334,
-    "client_cpu_ns_per_rpc": 3160.1319539
+    "role": "frozen_measured_known_defect_fallback",
+    "snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+    "server_sha256": "353e45756a82359474f6a63867733a6d53562c3da79bb249b3ba46b8b3331b96",
+    "client_sha256": "05486757b6d4f3f3cc49d8ee3c20b73cd7448bf33b0f5a2936dffd681360e45f",
+    "scope": "SEND64 C64 K4 CPU/EVB three-repeat controls; binary SHA is authoritative, checkout is not a build manifest"
   },
   "latest_analysis": {
-    "report": "60-20261027-z-evb-and-print-completeness.md",
-    "evidence": "evidence/20261027-z-results.json",
-    "checks": "validation/20261027-z-results/manifest.json"
+    "report": "61-20261027-aa-baseline-closeout.md",
+    "evidence": "evidence/20261027-aa-results.json",
+    "checks": "validation/20261027-aa-results/manifest.json"
   },
   "historical_blocking_findings_before_Q_results": [
     "P1 SG8 improves multi QPS49.18percent and client CPU/RPC30.41percent versus gather1, but still1.94x P0 TCP client CPU/RPC; paired current-candidate CPU attribution pending",
@@ -113,16 +108,18 @@
     },
     "latest_analysis": "52-20261026-r-candidate-costs-and-reply-handoff.md"
   },
-  "validation": "validation/20261027-z-integration.json",
+  "validation": "validation/20261027-aa-integration.json",
   "next_validation": {
-    "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
-    "binary_rebuild": false,
-    "reuse_existing_standard_gate_after_identity_validation": true,
-    "new_byte_pairs": 4,
-    "new_control_pairs": 12,
-    "total_if_not_already_completed": 16,
-    "completed_output_behavior": "print_saved_only",
-    "claim": "candidate memory/performance validation, not final acceptance"
+    "guide": "19-performance-diagnostics-workflow.md#aa-final-dispatch",
+    "binary_rebuild": true,
+    "standard_functional_pairs": 31,
+    "byte_pairs": 5,
+    "control_pairs": 15,
+    "app_pairs": 2,
+    "total": 53,
+    "record_bpf_pairs": 0,
+    "new_candidates_after_this": 0,
+    "claim": "One scoped optimization decision; no promotion of strict original acceptance"
   },
   "historical_before_T": {
     "latest_target_source": "../../tmp_log/20261026/1915-012",
@@ -527,5 +524,63 @@
       "latest_readonly_source": "Y.0 existing URMA client caller planned",
       "focus": "C64 EVB2app+2record needed; current CPU-method hotspots not interchangeable"
     }
+  },
+  "historical_before_AA": {
+    "latest_target_source": "../../tmp_log/20261027/1156-004",
+    "new_target_executions_this_revision": 35,
+    "gates": {
+      "final_artifact_and_runtime_identified": "pending_final_candidate",
+      "functional_and_resource_lifetime_passed": "post_build31summary_passed_newSHA_pending_print",
+      "same_artifact_tcp_urma_comparison_complete": "X18capacity_Y12dispatch_controls_complete_final_scope_pending",
+      "repeatability_and_capacity_boundary_explained": "not_met",
+      "request_and_local_stage_latency_accounted": "C64_EVB_reply_removed_remaining_preflush_and_completion_attribution_pending",
+      "cpu_memory_scheduling_network_costs_accounted": "EVB_user_CPUgap_identified_single_diagnostics_complete_new_candidate16pending",
+      "material_urma_regressions_closed": "not_met",
+      "material_optimization_candidates_tested": "not_met",
+      "final_candidate_retested": "not_met"
+    },
+    "blocking_findings": [
+      "Y three-repeat C64EVB URMA QPS-24.44percent CPU/RPC+21.76percent remains; Z single diagnostics corroborate not replace control",
+      "Z EVB userCPU/RPC2.256259us vsTCP1.680702us; system lower; broad timer-only attribution unsupported",
+      "Z server pre-submit61.713442us vs39.937778us and completion15.507183us vs4.322641us; actual CQ/owner/read return budgets not measured",
+      "Total descriptor candidate31summary passed but SHA not printed and16retest absent; target RSS/CPU benefit unproven",
+      "Old C256 caller4191headers complete but476empty stacks; old profile is not new EVB full denominator",
+      "Same-throughput dual-end cost,C1,capacity/connection,SDKvariance andfinal workload remain open"
+    ],
+    "current_candidate": {
+      "runtime": "a8cb96776672e606f0564ccabae908036647f847",
+      "runtime_scope": "a8cb binary SHAs unchanged; server checkout9f041b9ec4 tool update only; client checkout absent",
+      "server_sha256": "68037ade8026fbb16af971ba73ce701fcbb90851ea192b47fbed0035d9b3ea1e",
+      "client_sha256": "40dfffbbd18d21c3aa0b3edad3cb09998b82efd2e04467096d5c69cf39854af2",
+      "role": "old_runtime_diagnostic_reference_new_candidate_identity_pending",
+      "scope": "Z C64EVB app/record single pair each; Y repeated CPU/EVB controls remain reference",
+      "qps": 181388.33333333334,
+      "client_cpu_ns_per_rpc": 3160.1319539
+    },
+    "latest_analysis": {
+      "report": "60-20261027-z-evb-and-print-completeness.md",
+      "evidence": "evidence/20261027-z-results.json",
+      "checks": "validation/20261027-z-results/manifest.json"
+    },
+    "validation": "validation/20261027-z-integration.json",
+    "next_validation": {
+      "guide": "19-performance-diagnostics-workflow.md#z-retest-and-printing",
+      "binary_rebuild": false,
+      "reuse_existing_standard_gate_after_identity_validation": true,
+      "new_byte_pairs": 4,
+      "new_control_pairs": 12,
+      "total_if_not_already_completed": 16,
+      "completed_output_behavior": "print_saved_only",
+      "claim": "candidate memory/performance validation, not final acceptance"
+    }
+  },
+  "version_delivery": {
+    "user_authorized_known_defects": true,
+    "fallback_status": "frozen_with_known_defects",
+    "snapshot": "baselines/fbthrift-urma-rpc-v1-known-defects.json",
+    "remaining_candidates": 1,
+    "candidate": "server_shared_timer_dispatch_limit16_to1_EVB_only",
+    "after_one_decision": "promote_scoped_candidate_or_freeze_AA; no additional candidates",
+    "strict_performance_accepted": false
   }
 }

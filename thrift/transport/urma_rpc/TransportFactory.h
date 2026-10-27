@@ -36,6 +36,8 @@ struct Options {
   bool strictZeroCopy{false};
   // Opt-in owner-loop yield after RX delivery; does not change CQ policy.
   bool yieldAfterRx{false};
+  // All shared-timer connections on an EventBase must use the same 1..16 budget.
+  uint32_t sharedTimerDispatchLimit{16};
   // Created before listening. Registration/import/bind/destruction run here.
   // The application retains these until all EventBases/connections have
   // stopped, then destroys them off the EventBase (their destructors join).

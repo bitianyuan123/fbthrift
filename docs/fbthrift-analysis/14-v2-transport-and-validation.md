@@ -850,3 +850,21 @@ close/retire、SEND/WRITE_IMM/READ及sanitizer检查；并发压力不是CAS后/
 独立测试副本统计原交换次数，生产代码没有新测量开销。
 减少指令是本地结构证据，目标单项成本占比及整体收益待[19.W](19-performance-diagnostics-workflow.md#w-capacity-cost)验证。
 同EventBase再加共享active driver没有采用：Folly已有批量loop callback和RequestContext保存，新增一层并无已证成本收益。
+
+## 14.21 2026-10-27：共享timer每次派发的连接数
+
+AA已有计数证明C64 EVB server每个非空共享timer callback实际推进2.35–2.46个连接。
+`UrmaAsyncTransport`构造参数`sharedTimerDispatchLimit`默认为16，经RPC `Options`透传；
+benchmark使用`--urma_shared_timer_dispatch_limit=1..16`，实际值进入每连接`transport_summary`。
+同EventBase共享timer必须使用同一预算，混合配置和不兼容迁移在挂接之前拒绝。
+
+```cpp
+for (size_t n = 0; n < dispatchLimit_ && due(fixedCutoff); ++n)
+  removeFirstOwner()->drive();
+// 剩余到期owner沿现有after-loop / next-turn机制继续；普通WriteBatcher回调可在批次之间运行。
+```
+
+limit1不拆Core的一次progress，不改变64CQE预算，不复制RX，不改变完成、lease或退役条件。
+默认16不变，只测试server1/client16；独立SDK Core/native导出接口及ABI3不变，fbthrift适配器消费者须重编。
+[生命周期/公平性验证](validation/20261027-aa-transport.json)、[源码审阅](validation/20261027-aa-transport-review.md)、
+[有限验收](61-20261027-aa-baseline-closeout.md)记录设计、实测命中依据及尚未发生的目标性能验证。

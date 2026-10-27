@@ -3,10 +3,19 @@
 本页说明负载、测量口径和性能归因；环境准备与双机执行分别见
 [构建指南](../../../tools/fbthrift-build/README.md)和
 [第 16 章](../../../docs/fbthrift-analysis/16-two-host-workflow.md)。
-当前性能收敛命令、下一步和结果检查放在[性能操作指南19.Z](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#z-retest-and-printing)；
+当前性能收敛命令、下一步和结果检查放在[性能操作指南19.AA](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#aa-final-dispatch)；
 遇到的问题单独记录在[故障说明](../../../docs/fbthrift-analysis/16-two-host-troubleshooting.md)。
 本页作为负载与分析参考，不是操作前必须读完的步骤。软件检查不证明真实 URMA 数据面已通过；
 下文性能瓶颈和优化方向须由对应版本的双机实测验证。
+
+## 2026-10-27 AA：完成内存验证，只剩一次派发预算对照
+
+[1235分析61](../../../docs/fbthrift-analysis/61-20261027-aa-baseline-closeout.md)确认新制品4字节/12control完成，
+31功能SHA明确，描述符RSS每端约减少256MiB。已有AA快照承认C64EVB吞吐/CPU与CPU方法成本缺陷。
+新`--urma_shared_timer_dispatch_limit=1..16`默认16；候选只server1/client16，同EventBase必须统一。
+实际值逐连接输出`shared_timer_dispatch_limit`；`dispatches/dispatch_clock_reuses`为非空共享timer批次平均owner数。
+它不是CQE数，也不限制一个owner内RPC数。按[19.AA](../../../docs/fbthrift-analysis/19-performance-diagnostics-workflow.md#aa-final-dispatch)
+最后一次固定对照后定版；失败/无收益回退AA，不新增候选。独立SDK ABI3不变。
 
 ## 2026-10-27 Z：EVB诊断完成，只接候选16对
 
