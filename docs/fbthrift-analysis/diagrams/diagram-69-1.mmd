@@ -1,0 +1,21 @@
+sequenceDiagram
+    participant CE as 客户端 EventBase
+    participant CX as 客户端 setup executor
+    participant SE as 服务端 EventBase
+    participant SX as 服务端 setup executor
+    CE->>CX: 异步 prepare，启动握手超时
+    CX->>CX: 取预备 Core 或创建资源
+    CX-->>CE: 投递未连接 Core
+    CE->>SE: TCP connect；hello（magic + endpoint）
+    SE->>SX: 收齐 hello 后异步 prepare
+    SX->>SX: 取预备 Core 或创建资源
+    SX->>SX: connect：导入/绑定；RX 预投
+    SX-->>SE: 投递已连接 Core
+    SE->>CE: 返回服务端 hello
+    Note over SE: hello 写成功后构造适配器
+    CE->>CX: 异步 bindPeer
+    CX->>CX: connect：导入/绑定；RX 预投
+    CX-->>CE: 投递已连接 Core
+    CE->>CE: 构造适配器与 Rocket channel
+    Note over CE,SE: 各端建立适配器后关闭控制 TCP
+    CE->>SE: 首次请求发送 Rocket SETUP 及请求

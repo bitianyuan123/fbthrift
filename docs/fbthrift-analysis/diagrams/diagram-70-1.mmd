@@ -1,9 +1,22 @@
-flowchart TD
-    A[Redis命令、RESP parser、回复队列] --> B[Redis C ConnectionType shim]
-    C[hiredis / benchmark / Tcl测试channel] --> D[客户端C shim]
-    B --> E[拟新增C ABI与ConnectionDriver]
-    D --> E
-    E --> F[已有Core、Pool、PollingPolicy]
-    F --> G[已有NativeProvider / URMA SDK]
-    B --> H[Redis ae与线程移交]
-    E --> I[应用提供的控制握手、地址和连接超时]
+sequenceDiagram
+    participant R as Redis writeToClient
+    participant B as 内部 C/C++ 桥
+    participant C as 现有 Core
+    participant U as URMA 设备与完成队列
+    R->>B: connWritev(iov)
+    B->>B: 按容量选择有序前缀，预留完成记录
+    alt 没有可接管容量
+        B-->>R: -1，连接保持 CONNECTED
+        Note over R,B: 保留输入；等待后续资源进展再调用
+    else 可以接管前缀
+        B->>C: writeCopy(prefix, callback)
+        C->>C: 复制至注册 TX，准入操作
+        C->>U: postBatch，或保留待提交操作
+        C-->>B: Status::Ok
+        B-->>R: 已接管字节数
+        Note over R,C: Redis 可释放该输入；Core 持有设备所需内存
+        U-->>C: 后续 progress 观察完成
+        C-->>B: callback，释放完成记录
+        B->>B: 恢复可写，或完成排空后退役
+    end
+    Note over B,C: callback 也可能在 writeCopy 内同步发生；记录必须先于调用建立

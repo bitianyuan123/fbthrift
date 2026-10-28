@@ -1,168 +1,204 @@
-# 开发交接：性能缺陷、独立库与后续应用工作
+# 开发交接：性能证据、适配边界与验收范围
 
-2026-10-28，Asia/Shanghai。本文接续已完成的首版交付，给后续开发者分配问题、实现和验证责任。
-本轮为源码/证据审阅与设计交接，没有构建新运行制品或执行目标机负载。
-AA仍按已知缺陷定版；以下新应用和独立库工作不倒置为首版未完成事项。
-本次源码、命令与文档核对结果见[交接校验记录](validation/20261028-developer-handoff.json)。
+2026-10-28修订；源码审阅和设计，未修改运行时代码或新增实测。
+选定AA制品按已知缺陷交付；“相比TCP不存在显著URMA附加瓶颈”的原严格目标未通过。
+[性能原值与制品63](63-baseline-performance-and-document-map.md)；
+[本次文档校验](validation/20261028-handoff-review.md)。
 
-## 1. 接手时先固定三件事
+## 1. 术语、对象和证据
 
-| 项目 | 当前事实 | 接手操作 |
+| 记号/术语 | 本文定义 |
+|---|---|
+| 事件线程 | 运行Folly `EventBase`事件循环、独占推进某连接的线程 |
+| 工作线程方法 | `serializeCpu`：请求提交到CPU执行器，工作线程解码、执行业务、编码响应 |
+| 事件线程方法 | `serializeEvb`：IDL标注`@cpp.ProcessInEbThreadUnsafe`，在事件线程执行上述处理 |
+| C、K | 客户端全局在途请求上限、持久连接数；C/K不是每连接固定并发 |
+| WR、CQE | Work Request，提交给设备的工作请求；Completion Queue Entry，完成队列中的条目 |
+| lease | 带注册缓冲区所有权的对象；最后引用和设备访问结束共同约束复用时机 |
+| AA、AB | 已归档实验轮次标识；AA是选定基线，AB是最后被拒绝的候选，不是协议版本 |
+| 当前库 | `UrmaLab::core/native` 0.3.0、C++ ABI3；不依赖Folly或Redis |
+
+方法声明见[TransportLab.thrift](../../thrift/benchmark/transport_lab/TransportLab.thrift)，
+线程行为见[服务端实现](../../thrift/benchmark/transport_lab/server.cpp)。
+
+| 对象 | 已确认事实 | 交接约束 |
 |---|---|---|
-| 性能参照 | [AA快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)是选定制品；[最终清单](baselines/fbthrift-urma-rpc-v1-final.json)保存选择和SHA | 保留二进制、SDK身份、原始数据及明确缺陷，不用当前源码重建结果替换旧值 |
-| 工作源码/部署 | 当前源码包括后续显式派发选项；最后观测安装仍是AB新制品，没有自动回滚 | 每次开发构建建立自己的manifest；运行前查实际SHA，不凭分支名确认身份 |
-| 独立产物 | Linux C++20 Core/native SDK 0.3.0、ABI3可导出/安装；通用驱动、C ABI、原生Redis adapter未交付 | 先按[64章](64-urma-sdk-application-integration.md)运行现有软件consumer，再按本章安排真正的第二应用接入 |
+| 选定性能制品 | AA二进制和原始结果已固定 | 重建当前源码产生新制品，不覆盖AA结果 |
+| 最近安装状态 | 最后观测仍为AB二进制 | 选择AA不等于已回退部署；运行前核对实际文件哈希 |
+| 库可复用性 | Core/native可由其他应用调用 | Redis需要应用绑定；不存在“必须先有公共C ABI才可接入”的限制 |
+| 产品验证 | fbthrift已有指定双机结果，库有软件测试 | 第二应用及独立库硬件验收尚未执行 |
 
-历史结论及数字集中在[63章](63-baseline-performance-and-document-map.md)，
-源码流程、线程和时间戳在[26章](26-current-flow-and-load-model.md)，
-构建与手工profiler操作在[65章](65-developer-performance-manual.md)。
-本次细化为三份专项：
+## 2. 请求执行与时延观测
 
-- [67：短连接、会话池和事件循环](67-connection-pooling-and-event-loop.md)。
-- [68：原生Redis迁移及工作量](68-native-redis-sdk-migration.md)。
-- [69：原生用例、功能和稳定性测试](69-sdk-functional-stability-test-plan.md)。
+实线为当前线程同步调用，虚线为异步交付或队列投递；设备完成与业务请求完成是不同事件。
+图只保留决定线程交接和等待的步骤；具体函数见[流程26](26-current-flow-and-load-model.md)。
 
-## 2. 性能分析进行到了哪里
-
-AA范围为64B请求/响应、work=0、闭环异步全局C64/K4；client 1 IO，server 1 IO和配置3 CPU，
-URMA SEND/gather8、8µs spin、固定10µs共享timer、turn1，三重复。以下变化均相对该批TCP：
-
-| 场景/问题 | 已有结果 | 还不能下的结论 |
-|---|---|---|
-| CPU方法 | QPS +8.31%，平均RTT −11.53%，client CPU/RPC +57.55% | 有吞吐收益不等于传输成本更低 |
-| EVB方法 | QPS −22.81%，平均RTT +17.76%，client CPU/RPC +19.39% | 尚未关闭URMA引入的显著差距 |
-| 描述符内存 | 保持原容量/注册arena，每端RSS约下降256MiB | 不等于连接窗口、页表、SDK队列和持久业务对象成本已消失 |
-| 最后AB派发16→1 | 提交前均值56.544→37.947µs；提交后19.713→29.989µs；control P99 +22.37% | 候选命中了调度边界，但不满足原尾延迟约束，不能直接推荐预算1 |
-| 缺页/CPU/网络 | client业务窗major fault为0；额外单位CPU主要在用户态 | 不能据进程平均CPU不满一核证明没有串行限制，也未证明设备/链路极限 |
-
-最后一行与AB阶段证据均按各自制品和窗口解释，不用旧record百分比乘AA CPU。
-server六个本地连续区间可按同请求样本相加；server阶段、client RTT、独立processor采样不可拼成完整逐RPC时间线。
-
-主要问题已经由“URMA整体慢”缩小到：
-
-```text
-EventBase一次推进的工作量
-  -> Rocket同步解析/EVB执行/编码
-  -> 回复排队到flush的安排
-  -> write链和WR的实际聚集程度
-  -> native post/poll及完成观察
-  -> 释放和回调，再由client补发
+```mermaid
+sequenceDiagram
+    participant C as 客户端事件线程
+    participant U as URMA数据传输
+    participant S as 服务端事件线程
+    participant W as 服务端工作线程
+    C->>C: 记录请求开始；编码至注册TX缓冲区
+    C->>U: Core.write提交；返回后处理其他事件
+    U-->>S: 接收完成；progress交付字节
+    S->>S: Rocket解析，记录readEnd
+    alt 工作线程方法 serializeCpu
+        S-->>W: 请求进入执行队列
+        W->>W: processBegin：解码、业务、编码
+        W-->>S: replyReady：投递响应
+    else 事件线程方法 serializeEvb
+        S->>S: processBegin：解码、业务、编码
+        S->>S: replyReady：同步处理响应
+    end
+    S->>S: processEnd → writeBegin：响应入WriteBatcher
+    Note over S: 当前调用栈返回后，flush才获得执行机会
+    S->>U: writeSubmitted：writeChain入口，然后提交
+    par 发送完成观察
+        U-->>S: 完成及寿命条件满足；观察writeEnd
+    and 客户端响应处理
+        U-->>C: 接收响应；解码、校验，记录RTT终点
+        C->>C: 后续事件循环补发新请求
+    end
 ```
 
-已有实现关闭了槽保留量扫描、部分反复扫描/临时scratch、无必要CQ watcher及元数据乘积预留等问题。
-剩余CPU分账、提交后的等待/观察和尾部取舍尚未精确分离；不存在“已经证明无法优化”的结论。
-短连接、长期尾部、同吞吐双端成本和大规模mesh属于当前制品覆盖不足，不与上述已观测缺陷混为一项。
-
-## 3. 下一步性能工作：先验证机制，再改调度
-
-这是交接建议，不是已执行实验或自动新增采集任务。开发者应固定新开发制品，逐项选取最小对照。
-
-| 优先问题 | 具体观测/实现位置 | 下一次操作与停止条件 |
-|---|---|---|
-| EVB额外用户态CPU | `UrmaAsyncTransport::drive/writeChain`、`Core::progress/pumpSend`、Native post/poll、IOBuf/lease、Rocket parser/flush | 同制品TCP/URMA EVB C64/K4先做control，再分开app与低频record；先确认采样窗/线程/符号，热点未命中不进入对应优化 |
-| 提交前与完成观察取舍 | `SharedPollTimer::dispatchDue`与`RocketServerConnection::flushWrites`；写/Part/WR/CQE计数 | 提议按待发送工作年龄和有界轮转检查公平性；避免简单无限缩小timer或重新采用预算1。必须同时观察聚集量、CPU/RPC及P99 |
-| 同吞吐资源成本 | 两端自身窗口标记、线程CPU、已达到的业务QPS、丢弃/超时 | 在TCP与URMA均可持续承受的相同到达率独立对照；保留闭环极限吞吐结果。开环掉请求不能包装成成本下降 |
-| 短连接 | prepare、控制连接、hello、import/bind、RX prepost、owner移交、首RPC、drain/retire | 按67章分冷/暖/预备/已连接池命中，不混入稳态RPC均值；建链优化须同时给资源容量和回收结果 |
-| 大包和零拷贝推广 | codec/业务对象物化、注册输出、SEND分片与WRITE/READ完成合同 | 第二应用先证明字节/寿命正确，再比较显式copy路径和注册输出；直接copy减少不等于全应用零复制 |
-
-代码入口：
-[适配器](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)、
-[Core](../../thrift/transport/urmalab/Core.cpp)、
-[Native](../../thrift/transport/urmalab/NativeProvider.cpp)、
-[Rocket flush](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.cpp)、
-[客户端发压](../../thrift/benchmark/transport_lab/client.cpp)。
-
-如需进一步拆分提交后区间，可增加以下**新观测设计**，它不是当前已经提供的测量：
+`writeSubmitted`是传输入口时间戳，不是设备接收WR的时间戳；两机时钟不能直接相减。
 
 ```cpp
-// 每端自身单调时钟；预分配有界记录，关闭采样的control独立运行。
-trace(write_id, enqueue_time, transport_enter_time);
-trace(batch_id, write_ids_or_ranges, post_enter_time, post_return_time);
-trace(completion_group, first_observed_time, callback_time);
-// 一个write可包含多个RPC，一个CQE可覆盖多个WR；记录关系而非假设1:1。
+// 同端、同请求、同一个有效采样总体；这些相邻区间可以相加。
+queue_and_dispatch = processBegin - readEnd;
+decode_execute_encode = replyReady - processBegin;
+reply_handoff = processEnd - replyReady;
+write_enqueue = writeBegin - processEnd;
+flush_schedule = writeSubmitted - writeBegin;
+transport_to_observed_completion = writeEnd - writeSubmitted;
+// 最后一段含post、排队、轮询间隔、回调及寿命等待，不是纯网络时延。
+// 各段P99不能相加；独立采样总体不能拼接为同一请求。
 ```
-
-`post_return→first_observed`包含设备、队列和poll间隙；没有设备时间戳仍不能拆成纯DMA与纯软件等待。
-同一线程对post/poll函数的wall计时也包含被抢占时间，需用on-CPU/调度证据辅助。
-记录溢出、采样比例和插桩扰动必须进入结果，不能为了获得精确数值在每条RPC热路径无界写日志。
-
-对新调度算法先在fake driver证明可取消、回调重入、flush/timer公平性和连接关闭，再进行设备对照。
-有收益但P99或成本违反本次预定约束时保留失败，不把其他阶段的均值改善当作通过依据。
-具体性能阈值由新的目标负载/服务要求在实验前确定，不悄悄修改AA原门槛。
-
-## 4. 短连接池化的结论
-
-**可行，但必须区分“未连接资源预热”和“复用已建立连接”。**
-
-| 复用层 | 可避免的开销 | 仍保留的成本 |
-|---|---|---|
-| 注册内存/设备context池 | 重复申请、触页、注册和部分context初始化 | 新连接队列、窗口承诺及peer相关操作 |
-| 现有PreparedCorePool | 池命中时拿到已准备但未绑定的Core/设备队列 | 控制连接/hello、peer import/bind、RX预投、适配器构造和首RPC |
-| 提议的已连接会话池 | 同一peer、相同策略和owner下，命中可免新的传输握手/import/bind | 借用/准入、健康/代际检查、应用会话状态、可能的排队和首个逻辑操作 |
-| 已有Rocket长连接复用 | 多个RPC共用已经建立的连接 | 每RPC编码/路由/流控，不等于每RPC创建物理连接 |
-
-“池内免建链”应定义为第三行的**命中路径不调用建链API**，不是系统从此没有预热、补池和失效替换成本。
-已关闭或已与peer绑定的Core没有通用连接reset/换peer rebind合同，不能把它直接放回未连接池；
-这与停止旧owner后迁移事件线程是两个问题。
-不同远端、认证/权限域、协议和NUMA策略不得混借。RPC multiplexing也不能直接套给有AUTH、SELECT、WATCH、事务或Pub/Sub状态的Redis会话。
-完整状态机、miss策略、资源预算和测量边界见[67章](67-connection-pooling-and-event-loop.md)。
-
-## 5. 事件循环与拆库的方向
-
-不是删除所有epoll。数据处理应由owner事件循环驱动URMA CQ poll与协议推进；Linux epoll可继续管理
-SDK通知FD、跨线程release/错误通知、timer及其他socket。不能将一次CQ通知映射为“一个RPC可读”，
-也不能把CQ通知FD可写当作应用有TX槽、远端credit或设备队列空间。
-
-当前Folly实现已经按这一方向包装Core，但公共驱动仍散布在`UrmaAsyncTransport`，尚未独立交付。
-JFCE通知经SDK wait/ACK消费；它不是供应用直接read的普通eventfd。真实release/故障路由eventfd另有各自合同。
-event策略的`poll → arm → poll`、有缓冲工作时自行续跑、Unposted重试、关闭取消与FD代际都是公共驱动应承担的责任。
-brpc+UBSocket的现场反馈尚无具体日志/调用序列，不能据此断言与当前实现同因；[67章](67-connection-pooling-and-event-loop.md)给出可复用的审查项。
-
-建议拆库顺序是：
 
 ```text
-Core/native保持一份实现
-  -> 提取有界ConnectionDriver + 事件/计时调度合同
-  -> Folly绑定回接现有fbthrift，验证行为一致
-  -> C ABI与原生Redis连接/ae绑定，先做显式copy兼容路径
-  -> 再实现注册输出/外部source-pinning，保留copy对照
+AA：请求/响应各64 B；work = 0；C = 64；K = 4。
+client：1个事件线程；server：1个事件线程，配置3个工作线程。
+QPS = 业务窗口成功请求数 / 业务窗口时长。
+CPU/RPC = 客户端近似业务窗口CPU时间 / 对应成功请求数。
+RTT = 请求完成时刻 - 请求开始时刻；补发间隙不计入上一请求RTT。
+稳定且统计窗口和样本口径一致时，平均在途数约等于QPS × 平均RTT。
+实际在途数可因补发间隙低于C；不同重复的中位数不能精确检验该等式。
 ```
 
-没有第二种事件循环及第二个真实应用通过同一份库，不能宣称已经证明通用。
-Redis原生连接抽象提供接点，但线程迁移、短写和持久化语义会进入适配工作；
-原生Redis、redis-cli/benchmark、测试harness是否实际走URMA须分别验证，不能只给server新增传输类型。
-工作包、能力缺口和估算前提见[68章](68-native-redis-sdk-migration.md)。
+## 3. 性能结论和待验证假设
 
-## 6. 开发者应拿到的交付件
+AA数值相对同轮TCP；AB阶段数来自另一制品，不能填入AA的RTT分解。
 
-| 交付件 | 已有内容 | 后续独立发布需补齐 |
+| 观测对象 | 结果 | 结论 |
 |---|---|---|
-| 源码与构建 | `urmalab-source`、源码白名单、SOURCE/BUILD/manifest、CMake package、静态/共享库 | 独立维护分支或仓库、可重复版本策略、导出头/API审阅和依赖清单；不能维护两份修复不同步的Core |
-| C++接口 | Core/native 0.3.0、ABI3、两个软件consumer | ConnectionDriver/LoopPort的真实实现、纯Folly绑定；新C++布局变更按ABI规则处理 |
-| C接口及应用 | 目前无稳定C ABI，无原生Redis adapter | 版本化opaque handle/C错误语义、C消费者、Redis patch、实际URMA客户端、同负载TCP回退配置 |
-| 测试 | Core fake、Native shim、fbthrift TransportLab及已有目标结果 | 真实独立Core双机harness、跨绑定集成、上游用例URMA fixture、长稳/故障/短链测试；详见69章 |
-| 性能 | 固定AA与历史结果、app/perf/BPF/OS工具、手工指南 | 新库/新应用自己的结果身份、负载与资源范围；RPC成绩不是独立Core或Redis成绩 |
-| 运行维护 | 容量、退役、隔离统计与部分错误信息 | 可运维的统计schema、pool/连接上限、故障诊断/安全升级、运行库和设备兼容清单 |
+| AA工作线程方法 | QPS +8.31%；平均RTT −11.53%；客户端CPU/RPC +57.55% | 吞吐改善，单位CPU成本仍有显著差距 |
+| AA事件线程方法 | QPS −22.81%；平均RTT +17.76%；客户端CPU/RPC +19.39% | 传输/调度附加成本尚未收敛 |
+| AA描述符分配 | 同容量、同注册区，每端RSS约减少256MiB | 已消除每操作最大描述符矩阵的重复预留 |
+| AB派发预算16→1 | flush调度56.544→37.947µs；传输入口至完成观察19.713→29.989µs | 改变调度与聚集，不能归因于纯网络时间变化 |
+| AB端到端尾延迟 | P99 +22.37%，超过事先固定的+5%上限 | 不采用；局部均值改善不能替代端到端验收 |
 
-实际打包入口：[package.py](../../tools/urma-package/package.py)；已有包不包含Folly/Rocket adapter、vendor库、
-Redis或本目录全部分析文档。交付开发团队时还应提供本仓库的源码/文档提交与可访问的证据位置。
-测试环境文件无法外传的限制继续按[65.12](65-developer-performance-manual.md#12-结果读取与终端打印完整性)执行；
-必须保存完整性/缺失标记，不能把只有Top热点的终端摘要当原始采样归档。
-
-## 7. 其他未尽事宜及责任归属
-
-这些是已有实现边界对应的开发事项，不是泛泛的上线清单。
-
-| 事项 | 应由哪层处理 | 当前边界及后续证据 |
+| 下一假设 | 源码和观测点 | 对照及判定 |
 |---|---|---|
-| 认证与内存访问隔离 | 应用控制面 + domain/provider | 当前hello没有加密认证；软件window检查不等于硬件租户隔离。不能把Redis ACL或Thrift身份配置当成传输已经认证 |
-| fork/进程退出 | Native生命周期 + Redis绑定 | 设备context、后台线程与注册页在fork后的使用需明确限制/重建；RDB/AOF子进程与父进程数据面必须专项验证 |
-| provider能力与故障 | Native + 真实设备测试 | 选择性CQE前缀覆盖、bond路径、错误/flush完成、SDK阻塞调用和失败退役边界不能由fake测试证明 |
-| 流控和资源上限 | 公共库 + 应用 | TX、RX、描述符、应用积压、准备中/已连接/退役/隔离分别有界；大规模连接不能只看注册字节数 |
-| 特性覆盖 | 应用adapter + 测试harness | TransportLab普通unary不等于stream/sink、交互、TLS或Redis replication/cluster已验收；按69章逐项声明 |
-| 二进制兼容与升级 | SDK维护者 | C++ ABI3须匹配头/库与工具链；wire版本是另一维度。源代码能编译不代表跨版本端点可互通 |
-| 原始性能数据/部署 | 性能与运维负责人 | 源码提交、选定AA、当前安装文件三者分开；终端证据不能恢复缺失perf.data，未知保留未知 |
+| 用户态额外CPU来自协议推进、缓冲管理或调度 | `UrmaAsyncTransport::drive`、`Core::progress/pumpSend`、provider post/poll、Rocket flush | 同制品/线程/负载TCP和URMA对照；control、阶段采样、调用栈采样分开 |
+| flush更早执行改变提交聚集和尾延迟 | `SharedPollTimer::dispatchDue`、`flushWrites`、WR/post、Part/write、完成观察 | 同时看QPS、CPU/RPC、P99和实际批量；不重复采用已失败的预算1 |
+| 短连接成本可由资源预备或连接复用降低 | prepare、hello、import/bind、RX预投、借用、首RPC、回收 | 冷建链/预备资源命中/已连接会话命中分别测量，保留补建和空闲成本 |
+| 大包受对象物化或编码写入限制 | codec、注册输出、SEND/WRITE/READ、对象寿命 | 固定字节校验与对象类型，分别测复制量、CPU和端到端时延 |
 
-建议由传输维护者负责Core/native/driver与故障寿命，应用维护者负责Folly或Redis绑定，
-性能工程师负责同负载/同窗证据和收益判定，测试工程师负责69章覆盖与稳定性。
-先交付一个可验证的原生Redis功能闭环，再扩展零拷贝与复杂应用场景；工作量不能只按新增连接类的代码行数估计。
+拟新增观测使用有界预分配记录，不在热路径逐请求打印：
+
+```cpp
+trace(write_id, enqueue_time, transport_enter_time);
+trace(batch_id, write_ranges, post_enter_time, post_return_time);
+trace(completion_group, observed_time, callback_time);
+// write与RPC、WR与CQE均非固定1:1。保留关联、样本数、溢出和插桩扰动。
+```
+
+没有设备时间戳，`post_return→observed`不能拆成设备执行、网络、排队与轮询等待。
+独立库真实双机基准应与RPC基准分开；原语峰值不能作为RPC无瓶颈证明。
+
+## 4. 短连接与事件循环：设计判定
+
+| 机制 | 命中时省去 | 命中时仍执行 | 状态 |
+|---|---|---|---|
+| 注册内存/设备上下文池 | 重复分配、触页、注册、部分设备初始化 | 连接队列及对端相关操作 | 已有，可选配置 |
+| `PreparedCorePool` | 未绑定Core/设备队列的现场创建 | hello、导入/绑定、RX预投、适配器构造 | 已有，可选配置 |
+| 同对端已连接会话复用 | 新传输握手、导入/绑定、接收预投 | 准入、借用等待、应用会话状态检查 | Rocket长连接已有复用；通用借还池为设计 |
+| 事件循环驱动URMA | 按完成和本地工作推进，不把通知当业务数据 | 有界poll、通知消费/ACK、arm复查、继续调度 | Folly绑定已有；公共驱动未提取 |
+
+```cpp
+// 设计：免建链只针对命中分支，不隐去系统补池成本。
+if (auto s = pool.tryAcquire(peer, protocol, credentials, owner)) {
+  use_existing_connection(s); // 不调用create/connect/import/bind
+} else {
+  enqueue_bounded_waiter_or_reject();
+  request_background_connect(); // 不在事件线程同步建链
+}
+```
+
+`epoll`可管理通知描述符、定时器及其他socket；`Core::eventFd()`返回JFCE通知描述符，
+不是普通eventfd。可读通知不保证一个完整RPC可读，`EPOLLOUT`不代表TX容量或远端信用。
+状态机、时序与API职责见[67章](67-connection-pooling-and-event-loop.md)。
+
+## 5. Redis接入：架构、实现和应用绑定
+
+**现有Core/native可用于原生Redis的有序字节流适配；需要编写绑定，没有发现连接架构阻断。**
+“适配未实现”不等于“不具备接入条件”。目标不同，修改边界也不同：
+
+| 目标 | 判定 | 修改位置 |
+|---|---|---|
+| C应用调用C++库 | 语言边界适配 | 应用内`extern "C"`桥即可；稳定公共C ABI是独立产品化选择 |
+| Redis读写、背压、关闭 | 应用语义适配 | `ConnectionType`、ae驱动、客户端、缓冲区持有和返回值映射 |
+| 多应用复用事件推进机制 | 公共实现尚未提取 | 从Folly绑定提取驱动；应用也可先直接调用Core完成绑定 |
+| 普通回复复制到注册TX | 已有传输能力可使用 | 有界队列、正确短写和异步排空；需要设备验收 |
+| 任意数据库对象直接作为发送源 | 当前公共接口受限 | Core只接受本Core TX lease；需外部注册源和持有/释放接口 |
+| 直接接收到最终数据库对象 | 数据布局与寿命设计扩展 | 目标分配、长度校验、提交/回滚；不能长期占用连接RX窗口 |
+| IO线程迁移、持久化fork | 跨层生命周期实现 | 串行移交、事件源重挂、子进程句柄规则、注册页与快照一致性 |
+
+[68章](68-native-redis-sdk-migration.md)按文件、接口、状态迁移和测试场景列修改量，不估人周或未实施代码行数。
+原生Redis以固定tag的git对象为依据；修改版只作经验参照，不作为新SDK接入结果。
+
+## 6. 从原生测试选择工程验收集合
+
+原生测试名、断言、负载和构建入口见[69章](69-sdk-functional-stability-test-plan.md)。
+选择规则如下：保留业务断言，修改传输创建和必要的故障注入。
+
+```mermaid
+flowchart TD
+    A[读取原生断言和连接创建代码] --> B{是否访问传输层}
+    B -->|否| C[原样运行编解码或业务单元测试]
+    B -->|是| D{是否断言TCP或内核socket行为}
+    D -->|否| E[参数化连接和事件驱动，保留业务断言]
+    D -->|是| F[保留TCP专项；另建URMA等价状态测试]
+    E --> G[确认正文经过URMA，执行TCP和URMA对照]
+    G --> H{覆盖资源耗尽和设备寿命吗}
+    H -->|否| I[增加SDK或真实设备用例]
+    H -->|是| J[按声明范围形成验收结论]
+    I --> J
+    C --> J
+    F --> J
+```
+
+| 验收维度 | 原生用例的价值 | 仍需补充 |
+|---|---|---|
+| 功能 | RPC/RESP语义、超时、取消、事务、流控等断言 | URMA传输夹具、迟到完成、注册区与对象寿命 |
+| 性能 | 已有发压模型、协议负载和序列化基准 | 同资源/到达模型、CPU/RPC、双端阶段和传输计数；序列化基准不覆盖网络 |
+| 稳定性 | 重连、并发、慢消费者、复制/持久化等场景 | 有限资源持续循环、设备错误、不确定提交、回收与隔离上限 |
+
+TransportLab是本工程新增工具，不归入fbthrift原生用例；Redis现有URMA专项同理。
+原生测试中的TCP连接辅助代码需要适配，原样通过不能证明URMA路径通过。
+
+## 7. 交付与剩余问题
+
+| 工作 | 应交付的修改 | 可核验结果 |
+|---|---|---|
+| 应用绑定 | C/C++桥、Redis连接类型、ae、客户端和测试连接 | 原生断言通过，正文确实走URMA |
+| 公共驱动提取 | 推进、定时/继续执行、通知与关闭接口；Folly回接 | 两个事件循环共享同一Core，不复制协议实现 |
+| 外部对象零拷贝 | 注册源/目标、引用持有、配额和fork合同 | 正确性、复用时机、复制量及性能分别有证据 |
+| 独立SDK验收 | 软件用例、真实双机、故障和持续负载 | 原始结果、资源趋势及排除范围 |
+| 认证与隔离 | 控制面身份、授权及设备访问范围 | 软件窗口校验不能替代硬件隔离或加密认证 |
+| 版本与部署 | 源码、依赖、ABI/wire组合、二进制哈希 | 区分选定基线、当前源码和实际安装 |
+
+构建与手工采样见[65章](65-developer-performance-manual.md)，独立产物与真实API见
+[64章](64-urma-sdk-application-integration.md)。测试机文件不能外传时，保留打印完整性和缺项说明；
+终端热点摘要不能恢复未保存的原始采样文件。

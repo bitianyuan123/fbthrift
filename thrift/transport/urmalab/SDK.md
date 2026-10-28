@@ -4,8 +4,10 @@ Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，�
 `apache::thrift::urmalab` 命名空间以兼容现有代码；core/native 没有 Thrift、Folly 或 Redis 链接依赖。
 当前交付是 C++ 接口原型，要求匹配编译器/标准库 ABI；不承诺跨版本二进制兼容、C ABI 或与 Redis 线上协议互通。
 
-2026-10-28开发交接：当前包没有通用ConnectionDriver/LoopPort、C ABI、原生Redis连接适配器，
-也没有独立Core的真实双机性能harness。两个consumer只验证软件接口与寿命，不证明第二个应用已经接通。
+2026-10-28开发交接：当前Core/native可用于原生Redis字节流适配，应用内C/C++桥即可调用。
+公共ConnectionDriver/LoopPort、稳定C ABI和Redis连接绑定尚未实现；前两项可减少重复适配，但不是接入前提。
+外部数据库对象零拷贝需要扩展当前仅接收本Core TX lease的写接口；普通复制接入不依赖此扩展。
+独立Core尚无真实双机性能harness。两个consumer只验证软件接口与寿命，不证明Redis已适配。
 事件循环绑定须区分SDK的JFCE通知fd和应用socket读写状态；通知由SDK消费/ACK，实际数据由Core推进取得。
 预备未连接资源与复用已建立会话是不同优化，不能由共享注册池推出池命中免握手。
 完整后续设计保存在fbthrift仓库`docs/fbthrift-analysis/66-developer-handoff-and-open-work.md`及67–69章，

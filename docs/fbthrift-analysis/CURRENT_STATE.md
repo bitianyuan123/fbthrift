@@ -25,6 +25,12 @@
 
 ## 1. 基线文档与专家接手入口
 
+2026-10-28文档修订：现有Core/native可用于原生Redis字节流适配；应用内C/C++桥即可调用。
+公共C ABI和通用驱动未交付是复用实现的缺项，不是无法接入的架构结论；外部对象零拷贝另需接口扩展。
+68章按文件/接口/状态列修改量，69章按原生测试名称与断言选择验收集合；不采用人周估算。
+本文历史简称EVB指EventBase事件循环线程内执行的方法，CPU方法指提交给工作线程执行的方法。
+修订校验见[文档审阅记录](validation/20261028-handoff-review.md)。
+
 [66开发交接](66-developer-handoff-and-open-work.md)新增性能后续思路、责任和未尽事项；
 [67连接池/事件循环](67-connection-pooling-and-event-loop.md)区分未连接资源池与已连接会话池；
 [68原生Redis](68-native-redis-sdk-migration.md)给出真实适配边界和工作包；

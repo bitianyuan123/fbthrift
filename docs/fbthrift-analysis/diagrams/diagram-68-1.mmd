@@ -1,0 +1,26 @@
+sequenceDiagram
+    participant C as 客户端事件线程
+    participant U as URMA数据传输
+    participant S as 服务端事件线程
+    participant W as 服务端工作线程
+    C->>C: 记录请求开始；编码至注册TX缓冲区
+    C->>U: Core.write提交；返回后处理其他事件
+    U-->>S: 接收完成；progress交付字节
+    S->>S: Rocket解析，记录readEnd
+    alt 工作线程方法 serializeCpu
+        S-->>W: 请求进入执行队列
+        W->>W: processBegin：解码、业务、编码
+        W-->>S: replyReady：投递响应
+    else 事件线程方法 serializeEvb
+        S->>S: processBegin：解码、业务、编码
+        S->>S: replyReady：同步处理响应
+    end
+    S->>S: processEnd → writeBegin：响应入WriteBatcher
+    Note over S: 当前调用栈返回后，flush才获得执行机会
+    S->>U: writeSubmitted：writeChain入口，然后提交
+    par 发送完成观察
+        U-->>S: 完成及寿命条件满足；观察writeEnd
+    and 客户端响应处理
+        U-->>C: 接收响应；解码、校验，记录RTT终点
+        C->>C: 后续事件循环补发新请求
+    end

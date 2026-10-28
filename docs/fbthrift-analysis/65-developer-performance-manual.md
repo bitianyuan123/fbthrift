@@ -112,7 +112,8 @@ cmake --build "$LAB_WORK/build" --parallel 2 \
   --target fbthrift_transport_lab_server fbthrift_transport_lab_client
 ```
 
-[TransportLab.thrift](../../thrift/benchmark/transport_lab/TransportLab.thrift)定义普通binary和IOBuf两类数据，以及CPU/EVB服务方法。
+[TransportLab.thrift](../../thrift/benchmark/transport_lab/TransportLab.thrift)定义普通binary和IOBuf两类数据，以及工作线程方法（`serializeCpu`）和事件线程方法（`serializeEvb`）。
+后者通过`@cpp.ProcessInEbThreadUnsafe`在Folly EventBase事件循环线程内执行；方法名中的Evb不表示额外线程池。
 [CMakeLists.txt](../../thrift/benchmark/transport_lab/CMakeLists.txt)调用`thrift_generate`；[ThriftLibrary.cmake](../../thrift/cmake/ThriftLibrary.cmake)把编译器目标、include和IDL文件列为生成依赖。
 生成目录在构建树对应的`thrift/benchmark/transport_lab/gen-cpp2/`。不需要下载另一版`thrift`命令，也不要编辑生成代码替代IDL修改。
 payload由client/server运行时产生，并不是把测试数据提前序列化进可执行文件。
@@ -178,7 +179,7 @@ runner内含从agent1到server1控制器的结果取回；测试网络内部必�
 |`connection_rounds`|同进程多次connect/load/drain/close；建链与关闭必须单独统计|
 
 client要求`connections >= io_threads`且`inflight >= io_threads`。CPU方法并不意味着客户端同步逐个等待；C=1也仍使用异步RPC。
-server配置`cpu_threads=3`不代表进程只有3个线程；IO、资源池及provider/退役线程也消耗CPU。EVB方法下空闲的CPU池不能计作有效业务并行度。
+server配置`cpu_threads=3`不代表进程只有3个线程；IO、资源池及provider/退役线程也消耗CPU。事件线程方法下空闲的CPU工作线程池不能计作有效业务并行度。
 client主控制线程的等待与IO线程的异步推进应区分。futex、eventfd、epoll、timerfd的名称不能单独确定某段业务开销归属。
 
 ```cpp
@@ -269,7 +270,7 @@ taskset --cpu-list 0-3 numactl --membind=0 \
 client自身有2秒预热、15秒测量和请求超时/排空；建链、线程启动、关闭及URMA退役另计，墙钟不保证恰好17秒。
 本例不限制整个命令的外层墙钟；若环境异常，终端B按Ctrl-C停止本次进程并保留stderr，不把非零退出当成功。
 功能检查应另开目录，将两端`verify_request/verify_payload`同时改true；通过后性能轮再关闭。不能把逐字节检查开销混进control。
-`serialize_evb`是client的method选择；server同一服务已同时提供CPU/EVB方法。
+`serialize_evb`是client的method选择；server同一服务已同时提供工作线程与事件线程两类方法。
 
 ## 6. 用JSON计划手工运行一层，保存可分析原件
 
@@ -425,30 +426,28 @@ python3 -B "$LAB_SRC/tools/fbthrift-lab/analyze.py" "$LAB_RUN/$LAB_LAYER" \
 各层用不同计划/结果目录；保持可比负载、制品、绑定、窗口和内存配置。完整生成器为[v2_plans.py](../../tools/fbthrift-lab/v2_plans.py)，默认诊断点可能比预期多，必须先看`cases/repeats`再运行。
 `--diagnostic-points 64:4`表示64字节/在途4；该显式选择器只支持64/65536字节及C1/4。它不等于K4或AA的C64，K、线程、slot、采样与实际argv仍须逐项审阅。
 
-|层|应用参数|`plan.profile`|
+|层|应用参数|采集配置（`plan.profile`字段）|
 |---|---|---|
-|功能|两端字节校验true；短时独立运行|`{"mode":"none"}`|
-|control|server observer/profile/scheduler/sample全关；client sample0；字节校验关|`{"mode":"none"}`|
-|app|server enable_observer=true，sample/profile/scheduler各1000，observer_records=200000；client sample1000、max_samples200000|`{"mode":"none"}`；app是应用采样，不是`profile.mode=app`|
-|stat|同control应用开关|`{"mode":"perf-stat","roles":["server","client"],"duration_seconds":10,"events":"task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults"}`|
-|record|同control应用开关|见下方完整profile对象|
-|syscalls|同control应用开关|`{"mode":"bpf-syscalls","roles":["server","client"],"duration_seconds":10}`|
-|offcpu|同control应用开关|`{"mode":"bpf-offcpu","roles":["server","client"],"duration_seconds":10}`|
+|功能|两端字节校验true；短时独立运行|mode = none|
+|control|server observer/profile/scheduler/sample全关；client sample0；字节校验关|mode = none|
+|app|server enable_observer=true，sample/profile/scheduler各1000，observer_records=200000；client sample1000、max_samples200000|mode = none；app是应用采样，不是外部profiler模式|
+|stat|同control应用开关|mode = perf-stat；server/client各10秒；events = task-clock,cycles,instructions,context-switches,cpu-migrations,page-faults|
+|record|同control应用开关|mode = perf-record；参数见下表|
+|syscalls|同control应用开关|mode = bpf-syscalls；server/client各10秒|
+|offcpu|同control应用开关|mode = bpf-offcpu；server/client各10秒|
 
-```json
-{
-  "mode": "perf-record",
-  "roles": ["server", "client"],
-  "duration_seconds": 10,
-  "frequency": 99,
-  "call_graph": "dwarf,8192",
-  "decode": true,
-  "per_thread": true,
-  "decode_timeout_seconds": 300,
-  "detail": "summary",
-  "inline": false
-}
-```
+字段由已有计划生成器写入；以下是record配置的含义，不是独立命令：
+
+| 字段 | 值 | 含义 |
+|---|---|---|
+| mode | perf-record | 采样CPU调用栈 |
+| roles | server、client | 分别采集两端进程 |
+| duration_seconds | 10 | 每端采集持续时间 |
+| frequency | 99 | 采样频率目标，实际样本数另查 |
+| call_graph | dwarf,8192 | DWARF调用栈，用户栈快照8192字节 |
+| decode / per_thread | true / true | 解析并保留线程分组 |
+| decode_timeout_seconds | 300 | 解析总时间预算 |
+| detail / inline | summary / false | 默认摘要，不展开内联函数；保留原始采样供后续解析 |
 
 app的`observer_records`是同服CallTimestamps保留容量；`profile_contexts/profile_records`是另一套processor观测容量，不能混为一个采样总体。
 client通过确定性hash实现期望1/N采样，不是每第N条固定取样；丢弃、保留上限、无序或缺timestamp都会改变可解释范围。
@@ -544,20 +543,15 @@ offcpu包含runqueue等待，不能把两者相加；`prev_state`解释与内核
 本工程没有通用vendor `PROF`命令适配器，也没有已核对的PROF CLI、版本或报告schema，不能编造`prof record`等命令。
 若使用鲲鹏/厂商性能工具，应由该版本官方CLI提供命令；将它作为**单独外部采集层**，至少登记：
 
-```json
-{
-  "tool": "实际工具名称及版本",
-  "argv": ["实际已核对参数"],
-  "pid": "目标TGID与starttime",
-  "binary_sha256": "实际被采可执行文件SHA",
-  "scope": "system或process或cpu集合",
-  "capture_begin_end": "明确时钟域及起止",
-  "events_and_sampling": "事件/频率/过滤/复用/丢样",
-  "exit_status": "实际返回码",
-  "artifact_paths": ["原始输出", "解析结果"],
-  "application_window_overlap": "已验证范围或unknown"
-}
-```
+| 记录项 | 必须保存的内容 |
+|---|---|
+| 工具和命令 | 实际名称、版本和已核对的完整参数 |
+| 被测对象 | 进程组ID、进程启动时间、可执行文件哈希 |
+| 采集范围 | 系统、进程或CPU集合，过滤条件 |
+| 时间 | 时钟域、起止时间，与业务窗口的已验证重叠范围 |
+| 样本 | 事件、频率、计数器复用、丢样和过滤 |
+| 执行结果 | 返回码、错误、原始输出和解析文件路径 |
+
 
 外部PROF结果尚不能被`analyze.py`自动解释。可先同PID、同TID、同CPU/NUMA和同版本对照其热点/内存/调度输出；无法对齐时保留独立时间范围，不修改业务指标。
 

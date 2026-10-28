@@ -5,9 +5,10 @@
 fbthrift首版已按[62章](62-20261027-ab-final-baseline.md)带已知缺陷定版。
 本章解释现有产物和新应用的接入工作，不新增运行时代码，不重新打开本版性能实验。
 
-2026-10-28补充：[67章](67-connection-pooling-and-event-loop.md)细化公共事件驱动和短连接池，
-[68章](68-native-redis-sdk-migration.md)按原生Redis基点评估迁移，
-[69章](69-sdk-functional-stability-test-plan.md)给出拆库后功能/稳定性覆盖；这些接口和适配尚未因文档设计而交付。
+2026-10-28修订：[67章](67-connection-pooling-and-event-loop.md)给出事件推进与连接池状态机；
+[68章](68-native-redis-sdk-migration.md)按原生Redis源码列出修改点；
+[69章](69-sdk-functional-stability-test-plan.md)盘点原生功能、性能和稳定性用例。
+**现有Core/native可用于Redis适配。公共C ABI和通用事件驱动尚未交付，是复用程度的限制，不是接入前提。**
 
 ## 1. 先确定拿到的是什么
 
@@ -18,7 +19,7 @@ fbthrift首版已按[62章](62-20261027-ab-final-baseline.md)带已知缺陷定�
 | `UrmaAsyncTransport` | Folly AsyncTransport、IOBuf及两个Thrift扩展接口，实际RPC已经使用 | 留在fbthrift工程，依赖Folly/Thrift；不在独立源包或安装包 |
 | RPC `TransportFactory` | TCP控制建链、URMARPC3、setup executor、routing、可选prepared pool | 依赖Folly/Thrift；不是SDK提供的通用listener/bootstrap |
 | `ConnectionDriver` / `LoopPort` / `BufferBridge` | [32.6](32-independent-urma-sdk.md#generic-application-integration)设计伪接口 | 尚未导出、没有可链接实现；新应用不能直接include这些类 |
-| C ABI / Redis wrapper | 没有 | Redis C连接层必须另做接口/协议/事件与对象寿命适配 |
+| 公共C ABI / Redis绑定 | 尚未实现 | Redis可先用应用内C/C++桥；再按读写、事件和对象寿命合同适配 |
 
 依据：[CMake](../../thrift/transport/urmalab/CMakeLists.txt)、[导出白名单](../../tools/urma-package/package.py)、
 [SDK说明](../../thrift/transport/urmalab/SDK.md)、[适配器继承](../../thrift/transport/urmalab/UrmaAsyncTransport.h)。
@@ -210,11 +211,19 @@ SEND源要等本地完成覆盖；WRITE远端窗口还受接收侧引用/credit�
 未来提取ConnectionDriver后可减少这部分重复实现，但现阶段它仍散布在UrmaAsyncTransport/RPC factory中，
 不能把设计图中的类作为已发布库交付。
 
-Redis当前是C的`ConnectionType`/ae/注册SDS与对象pin体系，另有自己的URMA协议。
-它既不能直接链接C++类，也不能把`ub_stream*`换成Core指针；需要有版本的C包装、异常边界、
-“短写接受前缀”与“Core消费全部Lease”的转换、ae持久化屏障、owner线程对象释放和fork/PID约束。
-GET引用持久对象和SET持有长期value还需要外部注册对象或存储区寿命接口，当前连接RX窗口不能被永久数据库对象占住。
-这些差异见[33章源码对照](33-generic-sdk-redis-review.md)，不是再封装一个`read/write`函数就能抹平。
+原生Redis具有C语言的`ConnectionType`和`ae`事件循环；注册SDS/对象持有及旧URMA协议属于本地修改版，
+不能当作原生能力。两者的源码基点见[68章](68-native-redis-sdk-migration.md)。
+
+| 目标 | 原因分类 | 实现位置 |
+|---|---|---|
+| C调用当前C++ Core | 语言适配，无需改变Core | 应用内`extern "C"`桥、opaque handle、异常隔离；不要求先发布稳定公共C ABI |
+| 字节流兼容接入 | 应用绑定尚未实现 | `ConnectionType`、ae、短写前缀、接收缓冲、关闭排空和客户端 |
+| 通用事件驱动 | 可复用代码尚未提取 | 应用先直接驱动Core亦可；提取后Folly和ae共享推进机制 |
+| 外部数据库对象零拷贝 | 当前TX lease接口范围不足 | 扩展注册源/目标、引用寿命和配额；独立于普通复制接入 |
+| IO线程迁移/fork | 跨层生命周期实现 | 停止旧线程调用后移交；父子进程与注册页规则单独实现/验证 |
+
+GET引用持久对象、SET接收至最终value需要外部对象接口；不能长期占住连接RX窗口。
+已修改Redis的`ub_stream*`不能直接替换为Core指针，但可依据两套接口合同迁移绑定；这不是无法接入的架构结论。
 
 第二个应用若开始接入，应先以现有真实软件示例理解所有权，再在独立适配中明确上述合同；
 不能将本次两个软件消费者通过写成Redis已适配、或将AA小包RPC性能写成通用SDK性能保证。

@@ -1,11 +1,16 @@
 # 首版基线性能认识与文档入口
 
-2026-10-27。面向接手工程的开发者和性能分析工程师。首版选择AA制品并保留已知缺陷；
+2026-10-28术语修订；实测数据保持原值。面向接手工程的开发者和性能分析工程师。首版选择AA制品并保留已知缺陷；
 “相比TCP没有显著URMA附加瓶颈”的严格目标未通过。版本已完成，不以本文列出的研究边界追加基线采集。
 [最终清单](baselines/fbthrift-urma-rpc-v1-final.json)与[AA原始快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)是性能身份依据。
 
 后续开发任务与未尽事项见[2026-10-28交接66](66-developer-handoff-and-open-work.md)，
 其中短连接池、事件循环、原生Redis迁移和稳定性测试均区分当前实现与未来工作。
+
+本文“工作线程方法”对应 `serializeCpu`；“事件线程方法”对应 `serializeEvb`，后者由
+`@cpp.ProcessInEbThreadUnsafe`指定在Folly EventBase事件循环线程内执行。
+C表示全局在途请求上限，K表示持久连接数；QPS为每秒成功请求数，RTT为单请求往返时延，
+CPU/RPC为每成功请求的处理器时间。AA、AB是历史实验轮次，不是协议或ABI版本。
 
 ## 1. 如何阅读与复用
 
@@ -41,7 +46,7 @@ python3 -B docs/fbthrift-analysis/validation/20261027-ab-delivery/check.py --che
 |---|---|---|
 | 业务 | 64B请求和64B响应，serialize_cpu/serialize_evb，work=0 | 轻业务RPC栈与传输开销，不是数据库/存储业务 |
 | 负载 | 闭环异步，全局C64，K4持久连接、round-robin | 不等于每连接固定C16；不含每次建链 |
-| 线程 | client1 IO；server1 IO、配置3 CPU | CPU方法经工作线程，EVB方法在IO执行；不是64个阻塞线程 |
+| 线程 | client1 IO；server1 IO、配置3 CPU | 工作线程方法经工作线程，事件线程方法在IO执行；不是64个阻塞线程 |
 | 放置 | client CPU0–3/NUMA0；server CPU48–51/NUMA1 | 是允许CPU集合，不保证每条线程独占固定核 |
 | 传输 | 同制品TCP与URMA SEND，Compact/Rocket路径 | 不证明当前制品WRITE/READ的全负载性能 |
 | URMA调度 | adaptive/timer，active/min spin8µs，turn1，idle固定10µs，共享timer开启 | 显式测试配置，不是全部源码默认值 |
@@ -59,17 +64,17 @@ python3 -B docs/fbthrift-analysis/validation/20261027-ab-delivery/check.py --che
 
 | 执行位置/传输 | QPS | 平均RTT µs | P99 µs | client CPU µs/RPC |
 |---|---:|---:|---:|---:|
-| CPU/TCP | 167400 | 351.658 | 434.175 | 1.997166 |
-| CPU/URMA | 181309 | 311.124 | 397.311 | 3.146551 |
-| EVB/TCP | 345018 | 171.727 | 274.431 | 2.251291 |
-| EVB/URMA | 266320 | 202.223 | 307.199 | 2.687793 |
+| 工作线程/TCP | 167400 | 351.658 | 434.175 | 1.997166 |
+| 工作线程/URMA | 181309 | 311.124 | 397.311 | 3.146551 |
+| 事件线程/TCP | 345018 | 171.727 | 274.431 | 2.251291 |
+| 事件线程/URMA | 266320 | 202.223 | 307.199 | 2.687793 |
 
-CPU方法URMA吞吐+8.31%、平均RTT−11.53%，client CPU/RPC却+57.55%；EVB方法URMA吞吐−22.81%、
-平均RTT+17.76%、client CPU/RPC+19.39%。吞吐提升不能抵消成本问题；CPU方法优于TCP也不能证明去掉线程交接后URMA仍有优势。
-EVB的额外单位CPU主要在用户态：TCP/URMA user约1.608/2.212µs，system约0.643/0.458µs。
+工作线程方法URMA吞吐+8.31%、平均RTT−11.53%，client CPU/RPC却+57.55%；事件线程方法URMA吞吐−22.81%、
+平均RTT+17.76%、client CPU/RPC+19.39%。吞吐提升不能抵消成本问题；工作线程方法优于TCP也不能证明去掉线程交接后URMA仍有优势。
+事件线程方法的额外单位CPU主要在用户态：TCP/URMA user约1.608/2.212µs，system约0.643/0.458µs。
 
 AA描述符优化保持业务容量及14MiB/连接注册arena，可比控制组每端进程RSS下降约256MiB。
-例如EVB client峰值采样中位286.18→29.98MiB、server301.43→43.90MiB。
+例如事件线程方法 client峰值采样中位286.18→29.98MiB、server301.43→43.90MiB。
 这关闭了元数据乘积预留问题；RSS既不是准确峰值，也不是RSS加HugeTLB即可得到的总物理内存账。
 
 历史全负载结果见[44章L](44-20261026-l-baseline-results.md)及[34章F.2](34-20261023-f2-performance-and-next.md)。
@@ -81,7 +86,7 @@ AA描述符优化保持业务容量及14MiB/连接注册arena，可比控制组�
 
 详细IPO、数据面三种模式、注册内存/关闭图见[26章](26-current-flow-and-load-model.md)。
 稳态时请求在客户端EventBase上同步编码，异步提交传输；服务端owner处理CQE并同步解析Rocket，
-CPU方法入工作线程，EVB方法内联执行；响应编码完成后直接交给IO或进入回复队列，随后WriteBatcher统一提交。
+工作线程方法入工作线程，事件线程方法内联执行；响应编码完成后直接交给IO或进入回复队列，随后WriteBatcher统一提交。
 
 ```text
 server本地同请求：
@@ -145,7 +150,7 @@ server只有生命周期CPU，不能套client业务窗计算server CPU/RPC。
 | SEND gather、轮询窗口/turn | 已就绪Part合并；AA显式SG8/spin8µs/turn1 | 实测范围限定C64/K4，不改所有负载默认 |
 | maxWrites×maxParts描述符预留 | 总TX Part环和总staging链 | AA内存改善已实测，容量保持 |
 | 多owner派发推迟flush | 最后候选16→1命中、提交前等待下降 | P99回退，拒绝采用 |
-| EVB吞吐、额外单位CPU | AA差距仍明确；完成观察、聚集与用户态处理未精确分账 | 作为已知缺陷交付，不声明不可优化 |
+| 事件线程方法吞吐、额外单位CPU | AA差距仍明确；完成观察、聚集与用户态处理未精确分账 | 作为已知缺陷交付，不声明不可优化 |
 | C1/大包/短连接/mesh、同吞吐双端成本 | 历史部分数据存在，当前制品矩阵不完整 | 范围限制，不追加为本版前置 |
 
 “没有再运行实验”不等于“已经没有优化点”。当前可用于后续研究的是固定制品/负载/缺陷与可复算证据，

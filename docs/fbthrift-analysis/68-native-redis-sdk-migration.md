@@ -1,344 +1,298 @@
-# 68. 原生 Redis 接入 UrmaLab SDK：修改范围、接口合同与工作包
+# 68. 原生 Redis 接入 UrmaLab：可复用边界、修改点与接口约束
 
-2026-10-28开发交接设计。**可以复用当前 SDK 的 Core/native，但还不能把它直接链接到原生 Redis 就获得 URMA 连接。**
-需要新增 C 桥、通用事件驱动、Redis `ConnectionType`、客户端入口和内存所有权适配。
-本章只定义这些工作；未修改 Redis 或 SDK 运行时代码，未执行新的设备实验。
-fbthrift AA 已知缺陷版本继续保持已完成、严格性能目标未通过、本版剩余候选/必需采集为0；
-普通copy只是先建立可调试的功能/对照台阶，注册输出、GET pin和SET最终存储仍列入本章最终开发工作，不因先跑通copy就无限推迟。
-本章是新应用的开发范围，不重新打开[最终基线](baselines/fbthrift-urma-rpc-v1-final.json)。
+2026-10-28 源码审阅。**现有 Core/native 可以用于原生 Redis 接入。尚未完成的是 Redis 适配实现；稳定 C ABI 和通用事件驱动的独立发布不是接入前提。**
+本章按文件、接口组与状态转换给出修改量；代码行数在补丁实现后统计。本文方案尚未实施；原生 Redis 接入不改变[已完成的 fbthrift 基线交付](62-20261027-ab-final-baseline.md)。
 
-## 1. 原生源码基点与证据边界
+## 1. 源码基点与术语
 
-选定本地 `../redis` 仓库中可核验的原生 tag **8.10.2**：
+| 对象 | 固定版本或含义 |
+|---|---|
+| 原生 Redis | tag `8.10.2`，commit `498ecd0d6d007db11ddb3aea9428552598a78622`；该树没有 `src/urma.c`、`src/urmatransport/` |
+| 当前 Redis 经验实现 | commit `d06076e7ac125b41bf938220af15cf0238be37af`；用于参考，不能当成新 SDK 的移植结果 |
+| 独立 SDK | UrmaLab 0.3.0，C++ 二进制接口版本 3，传输协议版本 3；目标为 Linux/C++20 |
+| RESP | Redis Serialization Protocol，Redis 请求和响应的字节编码 |
+| `owner` | 对某连接串行执行 `Core::write/progress/drain` 的线程；不等于数据库对象所属线程 |
+| TX/RX lease | 对注册发送/接收内存带归还条件的引用；释放条件由 Core 与设备完成状态共同决定 |
+| CQ/CQE | 完成队列/完成队列项；表示设备操作进展，不等于 Redis 命令完成 |
+| 复制适配 | 回复复制进 Core TX；接收数据复制进原生 Redis 输入缓冲区；用于保持原生对象分配方式 |
+| 外部对象零拷贝 | 直接提交业务已持有的注册对象，或直接接收到最终业务对象；不同于复制适配，也不同于只消除传输层中转复制 |
 
-```text
-原生 tag/commit：8.10.2 = 498ecd0d6d007db11ddb3aea9428552598a78622
-src/version.h：REDIS_VERSION "8.10.2"
-原生树：无 src/urma.c、src/urmatransport/
-经验实现 HEAD：d06076e7ac125b41bf938220af15cf0238be37af
-SDK：UrmaLab 0.3.0 / C++ ABI3，wire v3
-```
-
-这里的“原生”指该 tag 的 git 对象，**不是当前已改 URMA 的工作树**。核验时无需切换分支、覆盖文件或下载依赖：
+原生证据来自 git 对象，工作区 `../redis` 已包含旧 URMA 修改。以下操作不切换或修改工作树：
 
 ```bash
-# 在 fbthrift 仓库根目录执行；全部只读。
+# 在 fbthrift 仓库根目录执行。
 REDIS_NATIVE_REF=498ecd0d6d007db11ddb3aea9428552598a78622
 git -C ../redis rev-parse '8.10.2^{commit}'
 git -C ../redis show "$REDIS_NATIVE_REF:src/version.h"
 git -C ../redis ls-tree --name-only "$REDIS_NATIVE_REF" src/urma.c src/urmatransport
 git -C ../redis show "$REDIS_NATIVE_REF:src/connection.h"
 git -C ../redis show "$REDIS_NATIVE_REF:src/iothread.c"
-git -C ../redis diff --stat "$REDIS_NATIVE_REF" d06076e7ac125b41bf938220af15cf0238be37af -- src deps/hiredis tests
 ```
 
-下文以“原生路径＋函数名/行号”引用此固定对象。工作区链接到 Redis 时只作当前实现导航，不能用其修改后的内容替代原生证据。
-[旧研究基点记录](../../../redis/docs/URMA-source-baseline.json)也保存了该原生 commit；
-[当前 Redis 说明](../../../redis/docs/URMA.md)、[SET/GET 实测基线](../../../redis/docs/urma/performance/baseline.md)
-仅用于经验对照，不能当成新 SDK 的移植结果。若目标换成另一个 Redis/Valkey 版本，先比较连接函数表、I/O 线程、回复存储、fork 和 hiredis；不能只改版本号继续沿用本估计。
+## 2. 是架构限制，还是尚未实现适配
 
-## 2. 现有 SDK 能复用什么，缺什么
+判断分三个层次：
 
-| 范围 | 0.3.0 已有 | 迁移必须补齐的部分 |
+| 要求 | 当前依据 | 结论及修改归属 |
 |---|---|---|
-| 独立库 | `UrmaLab::core`、可选 `UrmaLab::native`；Linux/C++20/Threads，native 编译需SDK头 | Redis是C工程；新增C ABI或本项目内部的C/C++桥，并明确版本/链接/异常边界 |
-| 有序传输 | Core 的 SEND/WRITE_IMM/READ、信用、批量、选择性完成、固定描述符、退役 | `Core::write`不等于socket短写；需要有界队列和可写恢复语义 |
-| TX/RX内存 | 同Core TX lease、移动RX lease、进程池与本连接配额 | 无任意外部注册源提交；无Redis SDS/robj allocator、GET pin和SET目标接管 |
-| 推进 | `progress`、CQ/release/async fd、`PollingPolicy` | 通用`ConnectionDriver/LoopPort`和C事件驱动未导出；ae绑定须另写 |
-| 建链 | native `prepare/endpoint/connect`、资源和segment导入 | 无通用listener、地址解析、控制握手、认证、连接超时器或预备连接管理 |
-| 退出 | drain、业务取消、设备退役、不确定DMA隔离 | 无Redis fork/PID合同；无应用释放后仍维持drain的C连接壳 |
-| 示例/验证 | fake/shim测试；安装consumer；进程内SEND `stream_consumer` | 当前包无已交付的真实双机Core benchmark和原生Redis应用fixture；不能从示例推定硬件/应用验收 |
+| Redis 保持 RESP，以 URMA 收发字节流 | Core 已有有序收发、`writeCopy`、TX/RX lease、批量提交、信用和退役 | **可接入；应用适配未实现。** 在 Redis 工程中增加内部 C/C++ 桥及 `ConnectionType`，不要求修改 Core 协议 |
+| C 源码调用 C++ Core | 编译器支持 `extern "C"`；Redis 可以只将桥接文件按 C++20 编译 | **构建与封装工作。** 不必把全部 Redis 改成 C++，也不必先承诺跨版本稳定 C ABI |
+| 将同一套事件驱动复用于多个应用 | Core 已暴露 `progress/arm/consumeEvents` 及不同通知 fd；Folly 适配在独立包外 | **公共实现尚未提取。** 可先在 Redis 桥内实现，再抽取经过第二应用验证的公共代码；不是 Core 不能连接 Redis |
+| 多 IO 线程迁移连接 | Core 有 `bindOwner`；原生 Redis 有 unbind/rebind 钩子 | **适配状态机工作。** 需要停止旧线程事件、移交待处理状态、安装新线程事件；不要求 Core 并发访问 |
+| 直接生成注册发送内容 | Core 已有 `acquireTx`、`Lease::mutableData/resize`、`write` | **现有接口可支持。** Redis 回复构造与客户端编码需要接入注册分配；Core 不要求新协议 |
+| 任意已注册 GET 对象直接发送 | `Core::writeInput` 只接受同一 Core 的 TX lease | **现有内存接口有范围限制。** 若库目标包含任意业务对象零拷贝，必须扩展源引用与描述符接口；仅改 Redis 连接函数不够 |
+| SET 直接 READ 到最终数据库对象 | Core READ 目标为传输 RX 资源，没有公共外部目标接口 | **需要扩展库接口及应用对象接管。** 协议扩展须版本协商；不影响复制适配的可行性 |
+| RDB/AOF 后台 fork | 当前 SDK 无 fork/PID 约束；注册区无已验证的继承策略 | **设备与内存生命周期约束尚未实现、验证。** 影响持久化功能组合，不等于连接层不能接入 |
 
-实际依据：[Core.h](../../thrift/transport/urmalab/Core.h)、[Core.cpp](../../thrift/transport/urmalab/Core.cpp)、
-[PollingPolicy.h](../../thrift/transport/urmalab/PollingPolicy.h)、[NativeProvider.h](../../thrift/transport/urmalab/NativeProvider.h)、
-[CMake](../../thrift/transport/urmalab/CMakeLists.txt)、[SDK.md](../../thrift/transport/urmalab/SDK.md)、
-[源包白名单](../../tools/urma-package/package.py)。库不需要 Folly/Thrift/IDL；Folly `UrmaAsyncTransport` 和 RPC `TransportFactory` 没有进入独立包。
-当前安装库为 `urmalab_core_v3/native_v3`，C++头与库必须同版本重编；后续新增C ABI有自己的版本，不自动继承C++ ABI3稳定性承诺。
-构建命令沿用[64章](64-urma-sdk-application-integration.md)，不另造一套依赖说明。
+源码：[Core.h](../../thrift/transport/urmalab/Core.h)、[Core.cpp](../../thrift/transport/urmalab/Core.cpp)、
+[NativeProvider.h](../../thrift/transport/urmalab/NativeProvider.h)、[ArenaMemory.cpp](../../thrift/transport/urmalab/ArenaMemory.cpp)、
+[独立构建](../../thrift/transport/urmalab/CMakeLists.txt)。`UrmaLab::core/native` 不依赖 Folly、Thrift 或 IDL；C++ 头与库按同一版本重编。
 
-## 3. 适配层怎么分，RESP在哪里保持不变
+**架构评价：** 连接传输与应用框架已分离，满足 Redis 字节流适配的基础。内存接口目前面向 Core 管理的传输槽位；若交付目标是“任意应用仅换连接层，即得到任意业务对象零拷贝”，则接口抽象范围不足，需要设计扩展。不能将后一个目标的缺口写成前一个目标不可行。
+
+## 3. 字节流适配：从写入调用到设备完成
+
+下图说明为何返回正数之前必须取得输入所有权，以及为何连接关闭仍需要异步完成处理。图中桥接层为拟新增实现；Core/native 为已有代码。
+
+```mermaid
+sequenceDiagram
+    participant R as Redis writeToClient
+    participant B as 内部 C/C++ 桥
+    participant C as 现有 Core
+    participant U as URMA 设备与完成队列
+    R->>B: connWritev(iov)
+    B->>B: 按容量选择有序前缀，预留完成记录
+    alt 没有可接管容量
+        B-->>R: -1，连接保持 CONNECTED
+        Note over R,B: 保留输入；等待后续资源进展再调用
+    else 可以接管前缀
+        B->>C: writeCopy(prefix, callback)
+        C->>C: 复制至注册 TX，准入操作
+        C->>U: postBatch，或保留待提交操作
+        C-->>B: Status::Ok
+        B-->>R: 已接管字节数
+        Note over R,C: Redis 可释放该输入；Core 持有设备所需内存
+        U-->>C: 后续 progress 观察完成
+        C-->>B: callback，释放完成记录
+        B->>B: 恢复可写，或完成排空后退役
+    end
+    Note over B,C: callback 也可能在 writeCopy 内同步发生；记录必须先于调用建立
+```
+
+### 3.1 内部 C/C++ 边界
+
+```c
+/* 拟新增 Redis 内部头；不是已交付 SDK 接口。 */
+typedef struct redis_urma_stream redis_urma_stream;
+
+ssize_t redis_urma_writev(redis_urma_stream *, const struct iovec *, int);
+ssize_t redis_urma_read(redis_urma_stream *, void *, size_t);
+void redis_urma_progress(redis_urma_stream *, unsigned completion_budget);
+void redis_urma_begin_drain(redis_urma_stream *);
+void redis_urma_abort(redis_urma_stream *, int error);
+size_t redis_urma_retained_bytes(const redis_urma_stream *);
+/* 另含：建链、事件源枚举、截止时间、移交、错误查询、父子进程处理。
+ * 所有 C++ 异常在桥内转换；C 头不暴露 STL、智能指针或 C++ 对象布局。 */
+```
+
+第一版可将桥接源码与 Redis 一起构建，按固定 SDK 版本重编。只有需要独立分发且跨版本兼容时，才另行定义公开 C ABI、结构大小和版本协商；两者不构成先后依赖。
+
+### 3.2 返回值、准入与重试
+
+| 层 | 暂无数据或容量 | EOF/永久错误 | 输入寿命 |
+|---|---|---|---|
+| Redis `ConnectionType` | `-1`，连接状态保持 `CONNECTED`；可同时设置 `EAGAIN` | EOF 为 0 并转 CLOSED；永久错误转 ERROR | 正数表示已接管的有序前缀，调用方可立即释放或修改 |
+| hiredis `redisContextFuncs` | recoverable 返回 0 | fatal 返回负数并设置 `c->err`；EOF 按错误处理 | 返回写入前缀长度后，hiredis 可删除 `obuf` 对应字节 |
+| Core `write/writeCopy` | 未准入返回 `Exhausted` 等错误；回调可能同步发生 | 准入后仍可能失败；设备提交结果不确定时不得重放 | `write` 接受或拒绝均消费输入 lease；`writeCopy` 复制成功准入后不再依赖调用者输入 |
+
+```cpp
+// 设计伪代码；前缀、完成记录与事件重试队列均有界。
+ssize_t bridge_writev(iovec_span input) {
+  auto connection_guard = retain_bridge_until_return();
+  if (validated_total_bytes(input) == 0) return 0;
+  if (core.state() != State::Ready) return redis_terminal_error();
+  auto ticket = completion_records.try_acquire();
+  if (!ticket) return redis_would_block();
+  auto prefix = select_ordered_prefix(input, max_bytes_per_turn, tx_capacity);
+  if (prefix.empty()) { release(ticket); return redis_would_block(); }
+  ticket->retain_for_synchronous_callback();
+  Status status = core.writeCopy(prefix.spans(), prefix.count(), record_result, ticket);
+  // writeCopy 的非 Ok 返回发生在未准入路径；Ok 后的设备错误走连接失败，不重放。
+  return map_admission_result(status, prefix.bytes(), ticket);
+}
+
+void on_rx(Lease&& lease) {
+  bounded_rx_queue.append(std::move(lease));
+  schedule_redis_read_handler();  // 在合法事件循环阶段调用，禁止任意线程直接进入命令执行
+}
+```
+
+原生依据：`src/connection.h:190–225`、`deps/hiredis/hiredis.h:241`。SDK 依据：`Core::writeInput/writeCopy`。
+`writeCopy` 是操作级准入接口，不是 POSIX 短写；前缀选择、Redis 返回值转换和可写恢复属于适配层。
+
+| 直接返回与回调组合 | 原因 | 桥接层处理 |
+|---|---|---|
+| 非空输入，非 `Ok` | 当前操作在准入前被拒绝；可能已发生本地复制，但未提交这个新操作 | 仅 `Exhausted` 且 Core 仍为 Ready 时安排容量重试；`Invalid/Closed` 或连接失败不能映射为无限 EAGAIN |
+| 非空输入，`Ok`，回调尚未发生 | 当前操作已准入，可能已提交，也可能等待资源 | 返回接管字节数；业务不得重新提交该前缀 |
+| 非空输入，`Ok`，同步失败回调已发生 | `writeInput` 准入后调用 `pump`；`Uncertain` 等错误可同步进入 `fail`，函数仍返回 `Ok` | 记录已准入和失败，终止连接；不得把该前缀改判为未准入并重放 |
+| 总长度为 0，`Ok` 和同步成功回调 | `writeCopy` 的零长度分支没有建立操作 | 返回 0；不能当作已发送一次设备操作 |
+
+这里“未准入”只描述本次输入，不能推导同连接已有操作都没有 DMA。非 Ready 时 `acquireTx` 也会失败，因此单看 `Exhausted` 不足以判断可重试。
+
+### 3.3 正常关闭与强制终止
+
+| 触发 | 状态转换 | 必须保留的资源 |
+|---|---|---|
+| `CLIENT_CLOSE_AFTER_REPLY` | 停止接收新业务 → 解除 Redis 回调 → `drain` → 观察发送完成 → 退役 | 桥接对象、未完成 TX、设备及资源引用；Redis `client` 可先释放 |
+| 对端正常结束 | 交付已接收数据 → 报告 EOF → 排空本地发送/退役 | 未交付 RX、未完成 TX、关闭截止时间 |
+| 超时或设备错误 | 中止业务回调 → `Core::close` → 安全退役或隔离 | 设备仍可能访问的内存；业务错误不等于 DMA 已停止 |
+
+`Core::close` 会立即失败待发操作，不能直接用于正常“回复后关闭”。发送内容移入 SDK 后仍应计入 Redis 输出限制；使用现有 `bufferedBytes/retainedWriteBytes` 加桥接队列字节，明确避免重复计数。全局 TX 配额不足时，需要等待者队列或有界重试；`releaseFd()` 主要通知 RX lease 归还，不是所有连接 TX 容量释放的通用通知。
+
+## 4. 修改量：按源码单元、接口组和状态转换计量
+
+以下是可审阅的补丁拆分方案，**文件数表示所选实现组织下的修改单元，不是已完成 diff，也不是不可变的最小文件数**。同一文件在多个阶段出现时不重复求和；未实现前不推算代码行数。
+
+### 4.1 复制适配与完整连接语义
+
+| 单元 | 具体文件/位置 | 修改量及职责 | 是否要求改 Core/native |
+|---|---|---|---|
+| 内部 C/C++ 桥 | 拟新增 `deps/urmalab_bridge/urmalab_bridge.h/.cc`、`urmalab_control.h/.cc` | **4 个新文件；6 组接口**：创建/建链、读写、进度/事件、计量、关闭/退役、线程/进程生命周期；服务端和客户端共享 | 不要求更改字节流算法；fork 策略另见第 7 节 |
+| 服务端连接类型 | 拟新增 `src/urma_sdk.c`；修改 `src/connection.h/.c` | **1 新 + 2 原生文件**；实现 `ConnectionType`，注册类型；普通 fd 只承担控制握手，不伪装 URMA 数据可读写 | 否 |
+| 启动、配置、构建 | `src/server.h/.c`、`src/config.c`、`src/Makefile`、`redis.conf` | **5 原生文件**；配置/listener、资源启动与停止、独立 C++ 编译/链接、进程生命周期钩子 | 否；完整 fork 支持可能增加库侧生命周期接口 |
+| 输出预算 | `src/networking.c:5275` `getClientOutputBufferMemoryUsage` | **1 原生文件**；计入传输仍持有的输出；读取和 RESP 解析逻辑先保持原样 | 否 |
+| IO 线程移交 | `ConnectionType.unbind_event_loop/rebind_event_loop`；原生 `iothread.c:334/776` 调用链 | **2 个已有钩子的适配实现，1 组状态迁移**；位于新增连接类型和桥；不预设重写 `ae.c/iothread.c` | `bindOwner` 可复用；移交同步由适配层完成 |
+| 客户端共用入口 | `src/cli_common.h/.c`、`src/redis-cli.c`、`src/redis-benchmark.c` | **4 原生文件**；显式 URMA 选择、连接/重连、真实事件源、短写后恢复 | 否 |
+| hiredis | `deps/hiredis/hiredis.h/.c`、`async.c`、`Makefile`；拟增 `urma.h/.c`、`adapters/urma_ae.h` | **4 原生 + 3 新文件**；连接工厂、读写函数表、重连、同步/异步事件桥；复用原 RESP reader | 否 |
+| 测试连接入口 | `tests/support/redis.tcl`；拟新增 Tcl channel 实现及构建入口 | **1 原生入口 + 1 个测试扩展模块**；支持阻塞、fileevent、raw IO、reconnect。模块实际文件数由实现确定 | 否；逐类直接 socket 用例见[69章](69-sdk-functional-stability-test-plan.md) |
+
+该组织下，服务端连接与预算涉及 **8 个现有文件 + 1 个新文件**，另有服务端/客户端共享的 **4 个桥接文件**；客户端涉及 **8 个现有文件 + 3 个新文件**。测试迁移单列，不把所有原生用例都计为“必须修改”。复制适配不要求修改普通 GET/SET 命令、`robj`、SDS 分配器或 RESP parser。
+
+### 4.2 原生函数审阅位置
+
+| 固定对象位置 | 应保留的原生行为 |
+|---|---|
+| `src/connection.h:47` `ConnectionType` | 有 `write/writev/read`，**无 `readv` 槽**；有 pending-data、IO 线程移交和同步 IO 钩子 |
+| `src/connection.c:61` `connTypeInitialize` | 注册连接类型；不能仅添加一份未注册函数表 |
+| `src/server.c:3249` `initListeners`；`networking.c:1666` `acceptCommonHandler` | 准入检查与异步 accept；回调可关闭连接，须保留 refs/close-scheduled 规则 |
+| `networking.c:3893` `readQueryFromClient`；`:2599` `_writevToClient` | 有序输入、iov 前缀短写、`sentlen` 与回复队列推进、事件写预算 |
+| `server.c:1947` `beforeSleep` | pending 输入、AOF flush、回复与 IO 线程派发的既有顺序；`appendfsync always` 不可提前回复 |
+| `iothread.c:334` `assignClientToIOThread`；`:776` `processClientsFromMainThread` | 客户端实际移交 IO 线程，不能把多线程支持简化为并发调用同一个 Core |
+| `redis-benchmark.c:625` `createClient`；`:555` `writeHandler` | 原生直连 hiredis，并按 `context->fd` 安装事件；容量不足时必须让出事件循环，避免同线程无法处理 CQ |
+| `cli_common.c:125` `cliWriteConn`；`hiredis.c:764/808/1001` | 追加/回滚输出、重连、建链、缓冲写；保留各层返回值语义 |
+| `server.c:7497` `redisFork`；`:7645` `dismissMemoryInChild` | 子进程不能进入继承自父进程的 C++ 锁、退役线程或设备销毁路径 |
+
+地址、protected-mode 和 ACL 使用控制面真实对端信息；URMA token 不等于身份认证。同步读写只允许在明确的阻塞调用上下文内等待并推进连接，不得在服务端事件回调中嵌套等待。
+
+## 5. 事件循环与线程移交
+
+Core 提供设备进度；Redis 决定业务回调时机。CQ、RX lease 释放、异步设备错误和本地重试是不同进度来源，见[67章](67-connection-pooling-and-event-loop.md)。
+
+```cpp
+// 设计伪代码：每次执行受完成数量与时间预算限制。
+void on_transport_turn(EventSource source) {
+  consume_matching_notification(source);  // CQ 通知按 SDK wait/ack；不直接 read(JFCE fd)
+  core.progress(completion_budget);
+  update_buffered_readable_and_writable();
+  queue_callbacks_for_redis_phase();
+  if (has_local_pending_work()) schedule_next_turn();
+  else prepare_wait_with_poll_arm_poll();
+}
+
+void transfer_to(EventLoop& destination) {
+  old_loop.disable_callbacks_and_watchers();
+  old_loop.cancel_timer_and_retry();
+  wait_until_old_owner_has_exited();        // 使用原生移交同步；不在热路径自旋等锁
+  destination.enqueue(connection, generation, pending_work, absolute_deadline);
+  // 新线程取得独占访问后：core.bindOwner(); 安装事件；继续处理 pending_work。
+}
+```
+
+| 约束 | 检查点 |
+|---|---|
+| 一连接一个执行线程 | `bindOwner` 只赋线程标识，不是锁；两个线程不得同时 `write/progress` |
+| 保留尚未处理工作 | 移交携带 RX、待写、绝对截止时间和连接代际；旧 fd 回调通过代际检查失效 |
+| 遵守 Redis 执行阶段 | `CLIENT_IO_READ_ENABLED/WRITE_ENABLED`、pending-data 钩子、`CONN_FLAG_WRITE_BARRIER` 与 AOF flush 顺序 |
+| 不递归执行业务循环 | Core 回调仅更新桥状态并排队；业务 handler 在指定 Redis 阶段执行 |
+| 不依赖未来偶然 CQE | 未提交操作、无 TX 配额和延迟关闭均有明确后续调度；关闭时取消重试 |
+
+单 IO 线程是首个实现检查点；原生多 IO 线程属于同一适配工作的后续状态覆盖，不是库架构不支持 Redis 的证据。
+
+## 6. 零拷贝：哪些只改应用，哪些必须改库
 
 ```mermaid
 flowchart TD
-    A[Redis命令、RESP parser、回复队列] --> B[Redis C ConnectionType shim]
-    C[hiredis / benchmark / Tcl测试channel] --> D[客户端C shim]
-    B --> E[拟新增C ABI与ConnectionDriver]
-    D --> E
-    E --> F[已有Core、Pool、PollingPolicy]
-    F --> G[已有NativeProvider / URMA SDK]
-    B --> H[Redis ae与线程移交]
-    E --> I[应用提供的控制握手、地址和连接超时]
+    A{应用操作方向} -->|发送| B{能否直接生成在 Core TX 中}
+    B -->|发送且可以| C[应用改回复构造或编码器：acquireTx 后原位编码]
+    C --> D[现有 Core.write 提交：无需外部源接口]
+    B -->|发送且对象已在别处| E{只需兼容收发还是要求直接提交对象}
+    E -->|兼容收发| F[现有 writeCopy：接入可完成，保留复制计量]
+    E -->|直接提交对象| G[扩展库的注册源与引用接口；应用提供对象持有与释放]
+    A -->|接收| H{接收后是否直接成为长期数据库对象}
+    H -->|否| I[现有 RX lease；复制或借用到业务处理结束]
+    H -->|是| J[独立对象目标池与目标引用接口；扩展 READ 目标及控制描述]
+    J --> K[应用解析完成后接管对象；DMA 完成前禁止移动或释放]
 ```
 
-公共库负责字节流、缓冲寿命、CQ、信用、事件动作、资源配额与退役；Redis shim 负责C返回值、ae阶段、连接引用、回复/输入存储和线程移交。
-命令名、RESP2/RESP3编码、AUTH/ACL、错误回复和数据库执行语义保持。URMA连接有单独控制握手和数据帧；普通TCP客户端仍走TCP listener，不能直接连接URMA端口。
-“RESP不变”不等于与已有 Redis URMA wire 互通，也不等于URMA数据面自动具备TLS。
+图中的分支是接口选择，不表示本次已经实现所有路径。
 
-建议先采用**同一份 Core/native＋新增独立C桥**，而不是把整个Folly适配器链接进Redis：
-
-```c
-/* 拟新增接口，不是当前SDK头文件；名称待API评审固定。 */
-typedef struct urc_connection urc_connection;
-typedef struct urc_write_ticket urc_write_ticket;
-struct urc_options { uint32_t struct_size, abi_version; /* 有界配置 */ };
-struct urc_event { int fd; uint32_t role, mask; uint64_t generation; };
-
-ssize_t urc_writev_copy(urc_connection *, const struct iovec *, int);
-ssize_t urc_read_copy(urc_connection *, void *, size_t);
-int urc_progress(urc_connection *, uint32_t completion_budget);
-int urc_events(urc_connection *, struct urc_event *, size_t capacity);
-/* 还需deadline/action、detach/attach、错误、queued_bytes、drain/abort、fork接口。
- * C接口不暴露std::vector/shared_ptr/异常或URMA原生结构；所有回调说明owner和重入合同。 */
-```
-
-设计先固定API行为再选库名；`uc_*`/`ConnectionDriver`的旧草案不是已存在入口。
-运行时变更需更新源码/制品manifest；新Redis结果另建身份记录，不能覆盖AA快照。
-
-## 4. 原生服务端具体改在哪里
-
-以下行号均对应原生 `498ecd0d...`，用第1节的 `git show REF:path` 可以复核。
-
-| 原生位置 | 已有行为 | 新适配工作及归属 |
-|---|---|---|
-| `src/connection.h:47` `ConnectionType` | C函数表：create/accept/connect、write/writev/read、handler、sync IO、event-loop和pending-data钩子 | 新`src/urma_sdk.c/.h`实现函数表；公共C桥不包含Redis `connection`/`client`类型 |
-| `src/connection.c:61` `connTypeInitialize` | 注册TCP、Unix、TLS | 注册URMA类型；新增类型查找。不是运行时加载现成模块即可插入 |
-| `src/server.c:3249` `initListeners`，`src/config.c` | 按port/TLS/Unix配置构造listener | 新URMA listener/控制端口和容量配置；启动期校验SDK/模式/不支持组合，配置变更规定是否只影响新连接 |
-| `src/socket.c:301` accept；`networking.c:1666` `acceptCommonHandler` | 创建connection，先准入，再`connAccept`，accept回调可能关闭连接 | URMA先得到控制socket，再异步准备/交换Endpoint；只有设备连接就绪才通知CONNECTED，保留refs/close-scheduled语义 |
-| `src/networking.c:3893` `readQueryFromClient` | `connRead`填querybuf，再原RESP解析 | copy阶段仅替连接读取；返回已存在RX前缀，不在read里等CQ或现场注册 |
-| `src/networking.c:2599` `_writevToClient`、`:2847` `writeToClient` | 拼iov，短写后按`sentlen`/reply队列推进，保留每事件写预算 | copy阶段保持原回复对象；adapter接管已接受前缀的副本，容量不足后安排可写恢复 |
-| `src/server.c:1977/2054` `beforeSleep` | pending输入处理在AOF flush前；AOF flush在回复和送I/O线程前 | 接入pending-data钩子和deferred就绪队列，不从CQ回调任意执行命令/回复 |
-| `src/iothread.c:334/776` 分配/回收client | client会移交I/O线程，连接可unbind/rebind；主线程执行业务 | 补owner移交和fd/timer迁移；见第6节，不能把Core同时交给主线程与I/O线程 |
-| `src/server.c:7485/7497` child清理/`redisFork` | RDB/AOF等fork后清理不用的资源 | 显式fork准备/父恢复/子失效钩子；不能在子进程调用继承的C++退役服务或锁 |
-| `src/Makefile`、依赖构建/安装脚本 | C工程及hiredis构建 | C桥单独由C++20编译，Redis仅包含C头；正确链接C++ runtime、Threads/dl并打包版本，不强制所有Redis C文件改用C++ |
-
-原生函数表**没有 `readv` 槽**。需要通用 `readv` 时由C桥按顺序填多段并保存部分RX偏移；不能声称原生Redis已有对应hook。
-`writev`必须按iov顺序接受前缀，含跨iov边界的短写、零长度iov、总长度溢出和`int`返回上限；`iovcnt`上限与资源配额均须验证。
-地址、`is_local`、protected-mode、ACL来源和错误文本使用真实控制面peer信息；不能把所有URMA连接报告成loopback。
-`blocking_connect/sync_write/sync_read/sync_readline`只能在允许阻塞的调用上下文按截止时间等待并推进driver；不得对控制socket调用原`syncRead/Write`来假装访问URMA字节流，也不得在已运行的owner回调中嵌套等待。
-
-## 5. 短写、EAGAIN、完成与关闭合同
-
-### 5.1 同一个“可重试”在三层返回值不同
-
-| 层 | 暂无数据/容量 | EOF/永久失败 | 对已接受输入的保证 |
+| 增量 | 库侧修改单元 | Redis 侧修改单元 | 必须新增的约束/验证 |
 |---|---|---|---|
-| Redis `ConnectionType` | read/write可返回`-1`且state仍CONNECTED；原生调用方按state识别EAGAIN，不应只依赖errno | read EOF为0并转CLOSED；永久错误转ERROR并保留last_errno | 正数是本次接受字节前缀，调用方可释放/复用这一段 |
-| hiredis `redisContextFuncs` | recoverable返回0 | fatal返回负数并设置`c->err`；EOF应按hiredis错误合同上报 | write函数消费`c->obuf`的前缀，外层据返回值删前缀 |
-| Core | `write`返回Status；拒绝可同步回调且**消费全部输入lease** | Accepted后仍可能设备错误/Uncertain；业务回调不证明DMA停止 | 仅接受同Core TX lease；Status::Ok是操作准入，不是远端命令成功 |
+| 注册输出 | 可以复用 `acquireTx/Lease/write`；桥增加 reserve/commit | `networking.c` 回复构造与 `_writevToClient`，hiredis 输出管理 | 普通调用返回后输入可修改；注册输出提交后不可修改；小回复不逐次注册 |
+| GET 外部注册源 | `Core.h/.cpp`：源引用、完成归还、描述符准入；`NativeProvider`：源段/权限解析；注册池：独立 region 生命周期 | `networking.c` 引用回复/iov 展开，`object.c:643` `decrRefCount`，SDS/对象分配模块 | 删除、覆盖、过期不提前释放设备仍使用的页；对象引用归合法 Redis 线程操作 |
+| SET 最终目标 | 公共目标 lease/READ 接口；控制描述和协议协商；目标段访问验证 | `readQueryFromClient`/RESP bulk 解析、argv/value 接管及对象池 | 目标独立于循环 RX 窗口；READ 期间不 grow/trim/move；语法错误、NX/XX 失败、断连均完成引用释放 |
+| 注册对象与 fork | 注册区生命周期和 fork 约束；见第 7 节 | 数据库对象更新、快照、碎片整理与子进程内存操作 | CPU 写时复制与设备 DMA 不破坏快照；统计额外驻留、复制和暂停 |
 
-原生依据：`src/connection.h:190–225`、`deps/hiredis/hiredis.h:241`；SDK依据为 `Core.h` 的 write合同与 `Core::writeInput`。
-Redis shim可设置`errno=EAGAIN`供兼容诊断，但必须同时保持正确connection state。不能把Core拒绝后已消费的lease当作仍属于调用者，再次提交。
-
-### 5.2 copy阶段的实现顺序
+外部源接口至少包含：
 
 ```cpp
-// 设计伪代码。所有队列/请求节点冷态有界预留；不在这里等待/注册。
-writev_copy(iov) {
-  guard_connection_lifetime();
-  prefix = bounded_prefix(iov, byte_budget, free_tx, free_operation_slots);
-  if (prefix == 0) return would_block_and_schedule_future_progress();
-  ticket = reserve_request_before_any_callback();
-  leases = acquire_same_core_tx_for(prefix);
-  if (!all_acquired) { release_all(); release(ticket); return would_block(); }
-  copy_prefix_and_set_lengths(iov, leases);
-  status = core.write(leases, completion_record_only, ticket);
-  // 接受和拒绝都消费leases；completion可能已同步记录，不能再访问旧lease。
-  // 拒绝时只对确证未准入的输入返回可重试；Uncertain永久失败，不重放。
-  return accepted_prefix_or_mapped_error(status, ticket);
-}
+// 拟议能力；名称不是当前 SDK API。
+struct RegisteredSource {
+  RegionRef region;       // context/domain、epoch、generation、权限
+  size_t offset, length;
+  SourcePin lifetime;     // 设备使用期间不可移动/修改；错误后按安全退役条件释放
+};
 
-on_core_rx(lease) { append_to_bounded_rx_queue(move(lease)); mark_readable(); }
-read_copy(dst) {
-  copy_available_prefix_and_advance_rx_offset(dst);
-  release_only_fully_consumed_leases();
-  // 空队列且未EOF：would-block；缓冲数据先读完，再报告正常EOF。
-}
+submit_sources(span<RegisteredSource> sources, Completion callback);
+// 先预留有限描述符，再准入；超过容量可重试，已不确定提交不能重放。
 ```
 
-Core完成回调先更新桥接层状态，再在规定ae阶段通知Redis，不能直接用回调中的失效client指针。
-每次write返回的正数是本地稳定接管，不等待CQE；设备故障后来到达时终止连接，不能猜测业务是否执行而重发。
-如果Core在同步pump期间已失败，桥接层也要保留“已准入/设备结果不确定”和“未准入”的区别。
+当前 Part 数量以本连接 TX 槽位数为上限。引入外部源后，这个上界不再成立，必须增加显式描述符配额；不能恢复 `maxWrites × maxParts` 内存矩阵。依据：[描述符容量审查](validation/20261027-y-transport-review.md)。
 
-资源归还、credit到达、Unposted重试都是进度来源。`releaseFd()`主要用于RX lease归还，**不是全局TX池任意连接释放的通用可写通知**；
-公共驱动须维护TX/operation等待者或有界重试调度，不能要求“下一条CQE会自然唤醒”，也不能持续订阅一个永远可写的控制socket。
+长期数据库值不能直接占住循环 RX 窗口：否则 key 数量和寿命决定接收信用耗尽。SET 最终目标应来自独立对象池；若选择接收缓冲区借给数据库，则必须新增补充接收目标与信用机制。现有 READ 的 offer/ACK 可供设计参考，但不是已交付的任意最终对象接口；控制信息应随建链或业务控制描述传递，避免额外地址查询往返。
 
-### 5.3 正常close不能直接映射Core::close
+旧 Redis 的[SET 时序](../../../redis/docs/urma/reference/set-read.md)和[性能基线](../../../redis/docs/urma/performance/baseline.md)仅支持原实现的经验：prepared 输入、布局、阈值、硬件及负载不能直接套用于新 SDK。复制适配是验证连接语义的阶段；注册输出和对象零拷贝仍是明确开发项。
 
-Redis在`CLIENT_CLOSE_AFTER_REPLY`路径认为正数write已把回复交给传输；copy桥此时可能仍有未提交/未完成字节。
-立即`Core::close`会失败待发操作，因此正常关闭应：解除Redis回调→传输对象独立保活→`drain()`有界推进→安全退役。
-超时/设备错误走abort，回调恰好一次；abort不解除DMA或远端READ源寿命。client可释放，退役对象不得再回调它。
-shutdown、正常EOF、错误、close-after-reply分别建状态；不要用一个析构函数混合决定它们。
+## 7. fork、持久化与内存约束
 
-Redis回复队列在短写成功后缩小，但URMA仍持有复制后的数据。新增transport queued/retained bytes查询与INFO/客户端输出限制记账；
-连接、进程、注册arena、待退役和quarantine分别有界，不能把移入SDK的内存从Redis预算中隐去。
+fork 支持分两类，不能用“增加 PID 检查”统一解决：
 
-## 6. ae和I/O线程：先单owner，再完成受控移交
-
-首阶段配置 `io-threads 1`，验证完整的copy字节流与回压；这只是明确的开发里程碑，不宣称已经支持原生多I/O线程。
-随后实现原生8.10.2的移交合同：
+| 内存类型 | 子进程需求 | 实现方向 | 未完成时的功能边界 |
+|---|---|---|---|
+| 传输专用注册区；数据库仍用普通堆 | 子进程不需要继承传输操作 | 独立映射；核验 provider 的 fork/继承行为；父恢复、子失效；必要时对整页独立映射使用 `MADV_DONTFORK` | 不宣称支持后台 fork；显式校验自动 save、AOF rewrite、复制 fullsync 和模块触发 |
+| 注册数据库对象页 | 子进程需要一致的数据库快照 | 选定设备支持的注册/COW 约束，或冻结旧页、更新分配新页、分离可变元数据 | 不宣称全功能注册数据库零拷贝；普通复制路径的持久化支持独立验收 |
 
 ```text
-旧owner：停止读写/本地重试 -> 撤CQ/release/async watcher和timer -> 排除正在执行回调
-        -> 发布{connection, generation, pending readiness, absolute deadline}
-新owner：获取移交 -> Core.bindOwner() -> 安装实际事件源 -> 处理已有RX/待写 -> 有界progress
+fork 前：禁止旧快照数据页上的新 DMA 写 -> 等待已有写安全完成 -> 固定快照 epoch
+父进程：新值写入新 epoch；旧页只读发送；更新元数据不修改冻结 payload 页
+子进程：只读数据库快照；不调用继承的 Core/provider/退役服务
+回收：数据库引用 == 0 && 子进程快照引用 == 0 && DMA pin == 0 && 设备允许回收
 ```
 
-`bindOwner()`只记录线程身份，不提供并发锁或安全移交。Core操作必须串行；跨线程可释放RX lease，但这不是允许两个线程同时poll/write。
-pending输入、deadline、close请求、最后引用释放和过期fd事件必须携generation并在迁移后继续有进度。
-主线程处理命令期间，传输驱动不能从I/O线程再次调用同一个client读写handler；遵守`CLIENT_IO_READ_ENABLED/WRITE_ENABLED`等原生门槛。
+上述 epoch 方案是设计选项，不是当前能力。CPU 写时复制可能改变虚拟地址对应物理页；DMA 写不能假设遵守 CPU 写保护。必须按实际 provider 验证注册、页固定和 fork 语义。`dismissMemoryInChild`、对象编码转换、主动碎片整理及模块修改注册对象的路径均属于后续覆盖范围。
 
-原生 `ConnectionType.has_pending_data/process_pending_data`已能承接部分deferred工作，可先复用；必要的新钩子只为明确缺失的阶段增加。
-`CONN_FLAG_WRITE_BARRIER`要求同轮读写次序，`appendfsync always`还依赖`beforeSleep`先flush AOF再回复/送I/O线程；
-不能仅复制socket.c的回调顺序，却把URMA完成直接接到另一个提前回复的路径。
+普通 AOF 追加/flush 不等于后台 AOF rewrite。客户端 URMA 接入也不自动改造 replication、cluster bus 或 Sentinel；这些链路可保留原 TCP/TLS，并测试与 URMA 客户端共存。
 
-公共驱动需要：CQ event消费/ACK、arm后重查；busy/adaptive-timer不订阅CQ fd；release/error事件保留；next-turn重试和绝对timer；
-有界完成数/时间/写字节及跨连接公平性。不要在一次 `progress()` 内递归驱动整个Redis业务循环。
-共享timer可作为后续策略，但不直接套用fbthrift实验参数：AB的server16→1虽提高吞吐，P99回退22.37%，未被采用。
-[已实测的调度反例](62-20261027-ab-final-baseline.md)、[一般事件合同](27-reusable-urma-adapter-design.md)
+## 8. 实施依赖与交付检查
 
-## 7. 客户端、benchmark和测试连接也必须修改
-
-仅服务端新增 `ConnectionType` 不足以形成可测应用。原生客户端使用hiredis，不经过服务端函数表：
-
-| 入口 | 原生事实 | 迁移交付 |
+| 阶段 | 可独立审阅的产物 | 退出条件 |
 |---|---|---|
-| hiredis连接/读写 | `redisConnectWithOptions/redisConnectNonBlock`选TCP/Unix；`redisContextFuncs`提供read/write；reconnect仍按connection_type分支 | 独立URMA context工厂、C桥privctx、读写/close/reconnect、阻塞和异步适配；保持RESP reader和错误合同 |
-| `redis-benchmark.c:625` `createClient` | 直接`redisConnectNonBlock`；多个位置用`context->fd`注册AE_READABLE/WRITABLE | 增加显式transport参数、注册真实多事件源或经过验证的聚合通知；不能把CQ fd当RESP可读socket |
-| `redis-benchmark.c:555` `writeHandler` | `cliWriteConn`短写推进；EAGAIN路径可在while中立即重试 | URMA容量暂缺时返回事件循环，等待未来progress；否则同owner不能消费释放容量的CQ，形成自阻塞 |
-| `src/cli_common.c:125` `cliWriteConn` | 先追加`c->obuf`再走hiredis；有回滚/剩余后缀处理 | 普通copy路径先保留语义并验证短写；注册输出优化另立入口，不能把可修改请求偷偷视为immutable |
-| `redis-cli`及同步命令 | 可以在同一连接上AUTH/SELECT后请求 | 支持显式URMA连接、超时/取消和受控同步推进；事件线程中禁止嵌套阻塞wait |
-| `tests/support/redis.tcl:57` | 直接Tcl `socket`/`tls::socket`，另有reconnect/raw/blocking/deferred | 新Tcl channel或测试client bridge接URMA；保留原TCP基准，打印真实transport及字节路径 |
+| 连接接入 | 内部桥 + `ConnectionType` + 直连 RESP 客户端 | PING/GET/SET、二进制、流水线、短写、关闭和错误实际通过 URMA；无需先发布公共 C ABI |
+| 原生工程接入 | cli/benchmark/Tcl 入口、线程移交、输出预算、普通对象持久化 | 选定原生用例在真实 URMA 通道通过；功能与失败行为满足[69章](69-sdk-functional-stability-test-plan.md) |
+| 公共驱动提取 | 将已被 Folly 与 Redis 共同验证的事件/寿命机制抽为模块 | 两套应用绑定均消费相同实现；应用不再复制 CQ/信用/退役算法 |
+| 注册内存扩展 | 注册输出、外部源/目标接口、对象寿命与 fork 约束 | 对照证明复制范围、注册次数、内存占用及性能；保留未支持组合 |
 
-hiredis原生`read/write`的recoverable=0与benchmark外层EAGAIN转换须逐层核对，不能复用服务端的-1规则。
-阻塞客户端可以在**自己的阻塞上下文**等待事件并推进Core；这不授权服务端ae业务回调阻塞。
+每个补丁提交实际 `diff --stat`、新增/修改接口、状态迁移及对应测试名，作为修改量记录。原生用例选取与不足由[69章](69-sdk-functional-stability-test-plan.md)维护，本章不以重新编写一套测试替代原生场景审查。
 
-最早可用独立C/RESP测试client做PING/SET/GET/二进制值/流水线功能，不必先改全部Tcl；但这不等于`runtest`全套已走URMA。
-本估计采用“先独立RESP client，随后Tcl直连channel适配”的方案；需要预装对应Tcl开发环境，并实现阻塞、fileevent、raw读写和reconnect。只交付代理不满足后续原生直连测试范围。
-使用TCP→URMA代理跑原有测试，只能标为代理集成覆盖，不能作为直连延迟、短写或owner事件合同的验收。
-测试层次及已有用例复用以[69章](69-sdk-functional-stability-test-plan.md)为准；本章不追加fbthrift基线测试。
-
-## 8. 从copy接入走向注册输出、GET源与SET最终存储
-
-### 8.1 阶段A：普通copy合同先正确
-
-服务端 `connWrite/writev`将稳定前缀复制到本Core TX，RX复制到原querybuf；数据库对象和RESP parser保持原生分配方式。
-这一步不是零拷贝，但能独立验证wire、信用、异步推进、关闭及两端连接入口。计量TX/RX copy、WR/CQE、队列、CPU与延迟，不隐藏兼容路径成本。
-
-### 8.2 阶段B：直接生成注册输出
-
-为RESP前缀、reply block和客户端输出提供reserve/commit或注册allocator，将最终编码写到可提交TX。
-需要改Redis回复构建/`_writevToClient`及hiredis输出管理；只改连接函数发生得太晚，不能删除已写进普通SDS的复制。
-保持普通append“返回后输入可修改”；prepared不可变模板作为不同API/负载记录。小回复不为节省几字节而新增每请求注册/堆分配。
-
-### 8.3 阶段C：外部注册源与GET pin
-
-现有Core拒绝任意外部注册区和另一Core TX；GET现成DB对象不能直接构造成当前`Lease`。
-公共库需另增注册region/source引用合同，至少校验domain/context、epoch、generation、offset/length、访问权限，并独立预留有限描述符及完成映射；不能只接收任意span绕过容量。
-本地source pin、业务对象引用、设备在途计数分开：删除/覆盖/过期只是减少DB引用，物理源须等本地完成覆盖或安全退役。
-
-Redis侧修改 `src/networking.c` 的引用回复与iov展开、`src/object.c`的对象释放、SDS/对象池分配路径。
-主线程的`robj`引用计数不能假设可由任意I/O/CQ/退役线程修改；最后release回到合法owner，或者采用经过验证的独立线程安全pin账本。
-小RESP头/CRLF可以由注册TX提供，正文由注册对象SGE提供；不能把它写成当前SEND gather已经支持任意业务对象。
-
-外部源会打破“Part不多于本连接txSlots”的现有容量依据，必须重新设计总descriptor上限；不得恢复`maxWrites×maxParts`矩阵。
-[当前有界描述符与容量证据](validation/20261027-y-transport-review.md)、[原Redis对象池经验](../../../redis/src/urmatransport/ub_registered_pool.h)
-
-### 8.4 阶段D：SET接收最终存储
-
-有限循环RX窗口不能长期充当数据库value池，否则少数长寿命key就耗尽credit。可选路径需明确：
-
-1. 兼容路径继续RX→querybuf/对象物化，计量复制；它是保底，不冒称零拷贝。
-2. 新直接路径由独立注册对象池提供最终目标，parser识别bulk长度后异步READ入该目标，完成后沿原语义接管为argv/value。
-   READ pending期间不得grow/trim/move目标；语法错误、NX/XX失败、断连、超时均须独立释放业务引用和DMA pin。
-3. 若选择替换RX buffer loan给DB，则需新RQ目标和credit协议，以及租约/对象池容量分离；不是只把现有RX指针交给SDS。
-
-当前Core READ模式已有offer/ACK，但目标是其传输RX资源；没有公开“READ到Redis任意最终对象”的接口。
-阶段D因此要新增公共destination lease/异步完成接口和版本化控制描述，复用建链segment信息；业务消息携offset/length/epoch，避免再发地址查询RPC。
-源ACK与本地描述完成共同决定源释放，READ有额外完成依赖，不能宣称无控制开销。保留本地READ进度资源，防双向源都占满等待ACK。
-RESP命令/回复保持原样；传输层控制扩展两端必须协商，不兼容时明确拒绝，不能在不确定已执行后切TCP重放。
-
-已有Redis大SET证明直接最终存储有收益，但限定于其旧实现、单机真实UB、prepared输入和固定布局；
-256KiB阈值、1MiB/C4成绩、owner预算不能直接移到新Core。
-[旧SET时序/IPO](../../../redis/docs/urma/reference/set-read.md)、[负载与方法](28-app-on-urma-performance-method.md)
-
-## 9. fork、RDB/AOF和部署功能边界
-
-当前Core/native没有已交付的PID/fork guard，`ArenaMemory`也未设置`MADV_DONTFORK`；不能把旧Redis实现的guard当成SDK能力。
-Redis的RDB/AOF后台子进程需要DB快照，而不会继承父进程所有线程；在子进程调用继承的mutex、退役线程、SDK析构或设备操作可能失去进度。
-
-**copy阶段的实现方向：** 数据库对象保持原生堆/COW；transport使用单独映射及经provider核验的fork策略。
-fork前停止连接迁移/提交入口，形成可验证的资源快照；父进程恢复owner；子进程把继承连接标成不可用，只做允许的fd/映射处置，绝不走父设备销毁/正常C++退役路径。
-若采用DONTFORK，必须覆盖独立整页arena而不是对普通堆中一段误操作邻接对象，并验证目标SDK的注册/映射/句柄语义；这仍是待开发和待验证的方案。
-copy里程碑未完成这项前，显式关闭fork能力或拒绝该配置；禁用范围包括自动save/AOF rewrite、复制fullsync和module触发，不能只拦BGSAVE/BGREWRITEAOF命令。
-普通AOF追加/flush与后台rewrite分别验收；此阶段不能宣布支持完整RDB/AOF后台维护。
-
-**注册DB对象阶段还多一项实质问题：** 这些页是子进程快照需要的数据，不能全部DONTFORK。
-父进程CPU写触发COW后，虚拟地址对应页可能变化，原注册/pin可能仍指向旧页；设备DMA写又可能绕过CPU页写保护/COW，破坏子进程所见快照。只加`getpid()`不能解决。
-必须选定并验证目标provider支持的fork/COW注册合同，或实现明确的快照/不可变对象替换策略、独立元数据与页生命周期，确保DB读值和DMA源一致。
-一种需要实现和验证的方案是按fork epoch冻结旧数据页：fork前排空对旧epoch的DMA写，旧DB数据页在child存活期间禁止CPU/DMA修改；
-父进程更新分配到child不共享的新epoch，SDS trim/realloc和共享对象修改转为复制到新对象，元数据不能与冻结payload共用会被写的注册页。
-旧页继续供child读取及父GET只读发送，只有子进程快照引用、DB引用和DMA pin全部结束才回收。
-这还要审计`dismissMemoryInChild`、子进程对象释放、主动碎片整理和所有修改命令，计量双epoch驻留与复制，不能仅增加一个pin引用计数。
-若目标环境不支持所选合同，则注册DB直接路径只能以“禁用fork的明确运行配置”单独交付，普通copy路径仍须完成完整RDB/AOF后台维护支持；
-不能把它包装为全功能零拷贝Redis。新增的快照复制/驻留/暂停时间也计入代价。
-
-以下范围分别记录，避免“SET/GET通过”升级成全Redis能力：
-
-| 功能 | 本迁移计划的处理 |
-|---|---|
-| RESP2/3、AUTH/ACL、二进制值、pipeline、普通命令错误 | copy阶段保持既有语义，直连客户端/功能证据必须覆盖 |
-| AOF写屏障、RDB/AOF fork | 普通copy完整交付内的工作包；注册DB需额外fork合同 |
-| I/O线程 | 单线程里程碑后完成owner移交；未完成前拒绝未支持配置 |
-| replication、cluster bus、Sentinel | 初期保留原TCP/TLS路径，测试与URMA客户端共存；改这些链路为URMA是额外工作，不由客户端端口适配自动获得 |
-| TLS和不可信网络 | TCP/TLS保持；URMA endpoint token不是TLS替代。若需URMA加密/认证，另定义数据面与控制面方案 |
-| modules、主动碎片整理、对象编码转换、fork扩展 | 普通copy尽量沿用原行为；涉及注册对象移动/释放者必须逐类覆盖或显式禁止，不假定allocator替换天然兼容 |
-
-## 10. 工作包、人周与依赖
-
-下列是**代码审阅后的工程估计，不是工期承诺**；1人周按1名合适工程师5个工作日计算，包含设计、实现、自审和相应软件回归。
-假设使用上述固定Redis基点、Linux同一目标架构和稳定SDK/驱动；能复用Core/native，设备和两台测试机按计划可用；
-不包含采购/排队、未知vendor缺陷修复、跨版本移植、TLS数据面、把replication/cluster改URMA或全部模块兼容。
-原生测试总方案由[69章](69-sdk-functional-stability-test-plan.md)维护，下面P7/Z5是执行与修复预留，不能再与69重复相加。
-公共C桥/驱动若由SDK团队交付，P1只计一次，Redis团队消费其产物。
-
-| 包 | 具体产物与完成证据 | 前置 | 人周估计 |
-|---|---|---|---:|
-| P0 基点与合同 | source/binary/runtime清单、配置范围、API/线程/存储图、原生TCP构建可复现 | 无 | 0.5–1 |
-| P1 公共C桥/驱动 | C头与版本、异常隔离、copy前缀、RX队列、事件动作、drain/错误/有界资源；fake负例 | P0；可与P2/P4设计并行 | 2–4 |
-| P2 建链与资源 | 控制listener/connect、Endpoint交换、冷线程准备、失败退役、地址/超时/资源预算 | P0，接口与P1对齐 | 1.5–3 |
-| P3 Redis服务端单owner | ConnectionType/config/Makefile、ae pending/barrier、短写/EOF/close-after-reply、内存记账 | P1/P2 | 2–3 |
-| P4 客户端与功能入口 | hiredis/cli/benchmark连接与事件桥；最小RESP harness及Tcl入口方案，不是假fd替换 | P1/P2，可与P3并行 | 1.5–3 |
-| P5 原生I/O线程 | unbind/rebind、generation、排队移交/关闭/持有RX竞态回归 | P3，P1移交API | 2–4 |
-| P6 普通对象持久化 | fork guard、子进程资源策略、AOF屏障、RDB/BGREWRITEAOF及失败恢复 | P3，目标SDK fork合同 | 2–4 |
-| P7 copy集成与定点性能 | 原生测试适配、故障/资源/线程组合、双机TCP同合同control、PROF/CPU/阶段、操作指南 | 随P3–P6推进，最终集成串行 | 3–5 |
-| Z1 注册输出 | RESP/hiredis reserve/commit、普通/immutable输入分离、copy字节证明 | P1/P3/P4 | 2–3 |
-| Z2 外部源＋GET | region/pin/descriptor公共接口、GET对象注册/最终释放、覆盖/删除/慢客户端 | P1，稳定P5所有权 | 4–7 |
-| Z3 SET最终目标 | destination lease、READ控制扩展、parser pending/接管、回压和异常寿命 | Z2公共region，P3/P4 | 4–7 |
-| Z4 注册DB与fork | 页/注册/COW/快照策略及持久化一致性，明确不支持组合 | P6、Z2；与Z3部分并行 | 3–6 |
-| Z5 零复制集成验证 | 真实路径覆盖、混合尺寸/长持有、CPU/内存/尾部取舍、协议兼容与交付记录 | Z1–Z4 | 2–4 |
-
-- **单owner、无fork的copy功能里程碑：** P0–P4，加P7中的首轮1–2人周，约 **8.5–16人周**。这是开发检查点，不是生产完整交付。
-- **包含原生I/O移交与普通对象持久化的copy交付：** P0–P7合计约 **14.5–27人周**，已包含前一里程碑，不能重复相加。
-- **再完成注册输出、GET/SET最终存储与注册DB fork合同：** Z1–Z5增量约 **15–27人周**，完整计划合计约 **29.5–54人周**；若目标provider不支持方案，先回到已定义的替代设计评审，不无限延长实验。
-
-估计范围较宽的原因可核对：P1目前没有公共驱动/C ABI，P4原生客户端假设单socket，P5原生8.10.2有真实连接迁移，Z2/Z3新增当前Core没有的源/目标合同，Z4依赖设备注册与OS COW行为。
-这些不是简单接线工作。每包首个可编译/软件可验证产物完成后更新剩余估计，保留原估计与偏差原因；不把人周除以人数当日期承诺。
-
-建议并行角色：①熟悉URMA/SDK、C++ RAII与DMA寿命的公共库负责人；②熟悉Redis C/ae/I/O线程/回复对象/fork的适配负责人；
-③熟悉hiredis/Tcl、双机压测、perf/BPF及窗口计量的验证负责人。P1/P2公共合同先对齐，服务端P3与客户端P4并行；
-P5/P6可在所有权接口稳定后分开推进，最终关闭/迁移/fork组合必须联合复核。单人可以执行，但不可按三人并行估计安排。
-
-## 11. 交付件与停止条件
-
-最终交付应可独立复建和复查，至少包含：
-
-1. 固定版本的Core/native源包和安装包；新增C桥/驱动源码、C头、ABI说明与C消费者，独立双机Core测试程序/使用说明另行交付。
-2. 基于原生`498ecd0d...`的Redis最小分层补丁：连接/配置/构建、客户端/测试入口、I/O/fork、注册输出/对象分别可审阅；不以当前d060整仓替代迁移补丁。
-3. 服务端、cli、benchmark及测试工具制品身份；离线依赖、SDK/provider/驱动要求；控制端口/实际数据面可验证。
-4. 每阶段支持矩阵、容量上限、失败/退役状态、计数/PROF位置、原始结果与已知限制。功能成功、软件测试、硬件结果、净性能收益分开记录。
-
-在每阶段开始前选定有限场景、比较合同、候选数量和结束规则；达到该阶段范围即可交付，未测范围明确保留。
-copy阶段完成不能称零拷贝；注册输出完成不能称任意GET/SET零复制；fbthrift旧收益不能代替新Redis对照。
-若新方向只支持特定运行配置，必须在配置校验和文档同时体现，而不是默认启用后依靠用户避开。
-[通用方法与已有反例](28-app-on-urma-performance-method.md)、[SDK接入责任](64-urma-sdk-application-integration.md)、
-[现有Redis实现经验审查](33-generic-sdk-redis-review.md)是本章的依据；具体测试总体由[69章](69-sdk-functional-stability-test-plan.md)承接。
+[64章接入说明](64-urma-sdk-application-integration.md)、[67章事件与池化](67-connection-pooling-and-event-loop.md)、
+[28章性能方法](28-app-on-urma-performance-method.md)分别承担构建、运行机制与测量方法；本章只界定原生 Redis 的适配修改。

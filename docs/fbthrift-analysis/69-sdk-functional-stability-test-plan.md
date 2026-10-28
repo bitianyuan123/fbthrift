@@ -1,256 +1,305 @@
-# 拆库后的功能、稳定性与应用回归测试计划
+# 原生用例盘点与 app on URMA 工程验收
 
-核对日期：2026-10-28。本页是后续SDK与应用接入的开发交接方案，**不是首版AA新增验收项，也不要求现在启动测试**。首版带已知缺陷的交付保持完成，原严格性能目标保持未通过；见[最终交付62](62-20261027-ab-final-baseline.md)。构建、双机运行、采集寿命和打印方法见[65](65-developer-performance-manual.md)。
+核对日期：2026-10-28。**原生用例可以构成应用语义验收主体；修改测试连接设施后才能验证 URMA。原生 benchmark 可复用负载生成，但不能单独完成注册内存、设备故障及长期资源稳定性验收。** 本页明确“已有用例、采用方式、补充断言”，不把未接入等同于缺少测试能力。
 
-这里区分三个对象：
+本页不增加 AA 交付前置条件，不声明以下用例已经执行。基线见[第 62 章](62-20261027-ab-final-baseline.md)，构建及人工采集见[第 65 章](65-developer-performance-manual.md)，Redis 适配修改点见[第 68 章](68-native-redis-sdk-migration.md)。
 
-|对象|已知事实|不能据此推断|
+## 1. 源码范围与测试分类
+
+|对象|固定源码与范围|用途|
 |---|---|---|
-|独立`UrmaLab::core/native` 0.3.0、ABI3|有源码包、安装/迁移后的consumer、fake/shim软件测试；[Y验证记录](validation/20261027-y-integration.json)保存native共享库7项CTest及consumer检查|Redis已接入、任意应用兼容、真设备长稳或产品安全完成|
-|fbthrift当前适配|`UrmaAsyncTransport`和Rocket factory仍在fbthrift工程；已有指定双机功能与AA/AB测量|所有原生Thrift测试已通过URMA、stream/sink等全部北向能力已验收|
-|原生Redis 8.10.2|本地tag固定为`498ecd0d6d007db11ddb3aea9428552598a78622`；该提交没有URMA adapter|当前已改Redis的测试能力属于原生版本，或能直接链接C++ SDK|
+|fbthrift 原生|`ed498f3ec3500706322fe761a69513d72a8e9a70`；本页选取的原生测试和 benchmark 文件与当前树一致|协议、RPC、流、超时、负载与重复场景|
+|Redis 原生|8.10.2，`498ecd0d6d007db11ddb3aea9428552598a78622`，以 `git show` 读取|RESP、命令、连接、缓冲、持久化、benchmark|
+|本工程新增|`thrift/transport/urmalab/tests`、`thrift/transport/urma_rpc`、`thrift/benchmark/transport_lab`|URMA 状态机、注册内存和当前 RPC 验证；不称为原生 fbthrift 用例|
+|历史修改版 Redis|同级工作树 `d06076e7ac125b41bf938220af15cf0238be37af`|仅参考旧适配经验；不计入原生 Redis 覆盖|
 
-同级Redis当前`d06076e7ac125b41bf938220af15cf0238be37af`是另一套C stream/provider的URMA适配经验。下文原生场景按8.10.2固定提交读取，现有URMA专项按该修改版读取，二者不合并。C ABI、通用事件驱动层和新Redis桥尚未交付；接口边界见[64](64-urma-sdk-application-integration.md)、[32](32-independent-urma-sdk.md)。
+- **EventBase** 是 Folly 事件循环对象；本页写“IO 事件线程”。源码 `_eb` 表示在该线程执行，`_tm` 表示工作线程执行。
+- **测试连接设施（fixture）** 是建立服务端、客户端、连接、故障注入及清理资源的代码。
+- **完成队列项（CQE）** 是设备完成通知；应用响应完成、CQE 到达与最后缓冲引用释放不是同一事件。
+- **采用**表示确定列入后续验证；**已通过**必须有实际执行证据。本页只确定前者。
 
-## 1. 先标明测试经过了什么路径
-
-每项结果都应留下这样的记录；这是后续测试记录结构建议，不是现有工具的新CLI：
-
-```json
-{
-  "suite": "existing_case_name",
-  "application_revision": "exact_commit_and_dirty_manifest",
-  "sdk_version": "0.3.0",
-  "binary_sha256": {"server": "actual_sha", "client": "actual_sha"},
-  "requested_transport": "urma",
-  "observed_transport": "urma",
-  "provider": "fake_or_shim_or_native",
-  "path": ["client_adapter", "Core", "native_provider", "server_adapter", "parser"],
-  "expected_fault": null,
-  "assertions": {"payload": "passed", "completion_once": "passed", "close": "passed"},
-  "resource_before_after": "artifact_reference",
-  "excluded_cases": [],
-  "status": "passed"
-}
+```mermaid
+flowchart TD
+    A[已有用例与原始断言] --> B{是否只访问内存中的协议对象}
+    B -->|是| C[直接复用<br/>验证协议，不计为传输覆盖]
+    B -->|否| D{断言是否要求 socket 专属行为}
+    D -->|是| E[保留 TCP 原用例<br/>以 URMA 信用或完成事件补等价状态]
+    D -->|否| F[参数化建链、事件推进与关闭<br/>保持业务输入和断言]
+    F --> G{两端是否实际使用 URMA 数据面}
+    G -->|否| H[判定未覆盖<br/>不得回退 TCP 后报通过]
+    G -->|是| I[执行原断言<br/>追加完成次数和资源寿命断言]
+    I --> J{排空或故障隔离是否满足合同}
+    J -->|是| K[计入所选应用功能覆盖]
+    J -->|否| L[报告适配或传输缺陷]
 ```
 
-`requested_transport`、非零数据面计数、两端实际provider和结果正确性应同时成立。TCP用于URMA hello控制交换是预期行为；仅看TCP端口建立成功，不能证明RPC/RESP正文走URMA。fake、SDK ABI shim和native设备结果分别登记。协议单元测试、MockRequestChannel或内存中调用没有经过adapter，也单独登记。
+## 2. 原生测试总体范围与充分性
 
-应用相同用例应保留原业务断言，只参数化传输创建、资源配置和必要的事件推进。测试不能在URMA失败时改走TCP；不确定提交不得自动重放非幂等业务。只有预先声明的条件可跳过，并打印具体原因；未接入与失败都不能算通过。
+以下是目录族和代表入口的盘点，不声称统计了每个动态生成测试实例。Redis Tcl 的循环、参数化标题及标签会改变实际执行数，必须以运行时选取清单为准。
 
-## 2. 分层及最小回归集合
+|工程与原生目录族|现有场景|对 app on URMA 的作用|
+|---|---|---|
+|fbthrift `thrift/test`、`cpp2/protocol/test`|协议编码、截断输入、字段演进、分段 IOBuf、对象共享/释放|直接复用无网络断言；注册缓冲的设备寿命另测|
+|fbthrift `transport/rocket/test`|request/response、oneway、metadata、超时、批量写、stream、取消、连接关闭、背压|替换 fixture 后作为 RPC 功能主体；socket 故障设施需改造|
+|fbthrift `async/tests`|sink、协程、异常、取消、订阅和对象释放|采用与产品声明一致的北向能力；unary 通过不能覆盖 sink|
+|fbthrift `cpp2/test/e2e`|interaction 有状态会话、创建/终止、串行执行、流延长会话寿命|产品声明 interaction 支持时加入，不以连接复用代替会话语义验证|
+|fbthrift `cpp2/test`、`test/benchmarks`、`conformance/stresstest`|协议/API 微基准、串行 RPC、stream、并发与开放到达负载、固定次数/时长/连续模式|复用负载；CMake 注册和外部依赖见第 4 节|
+|Redis `tests/unit`|RESP、认证/ACL、连接、事务、订阅、阻塞、query/reply buffer、输出限制、内存、过期、脚本、functions、各数据类型|首批采用与传输边界直接相关集合；完整业务回归保留其他命令语义|
+|Redis `tests/integration`|RDB/AOF、重写竞争、复制/PSYNC、IO 线程、failover、shutdown、CLI/benchmark|验证持久化/多进程共存；不能默认认为复制链路已改 URMA|
+|Redis `tests/unit/moduleapi`、`tests/modules`|模块事件循环、线程阻塞、命令、数据类型、fork、持久化|按模块支持范围加入；不只跑 GET/SET|
+|Redis `tests/cluster`、`tests/sentinel`、`unit/cluster`、`unit/tls.tcl`|分片、迁移、故障切换、复制选举、监控与 TLS|初期保留 TCP/TLS 并测 URMA 客户端共存；链路转换需独立适配|
 
-|层|推荐触发时机|最小内容|判读范围|
+|验收项|原生能力是否足够|额外工作|
+|---|---|---|
+|应用正常语义|大部分已有；原生连接仍走 TCP/Unix socket|改 fixture，保留输入与断言，确认实际数据面|
+|性能负载|已有常用负载；各工具计时口径不同|双机、同负载 TCP 对照、双端 CPU、注册容量与阶段时间|
+|稳定性|已有有限重复、随机、大值、慢读、关闭及持久化竞争|追加 URMA 资源趋势、最后引用、退役和隔离上限|
+|设备故障与权限|不足；原生应用不认识 URMA 队列/segment|CQE、部分提交、DMA 停止、设备错误和内存权限专项|
+
+```text
+应用语义验收 = 原生断言 + URMA 连接设施 + 实际数据面证据
+传输验收 = SDK 状态机测试 + 应用适配层测试 + 真设备边界/故障测试
+发布验收 = 上述两项 + 性能对照 + 有界稳定性运行 + 已声明部署能力
+```
+
+## 3. fbthrift 原生功能用例的具体选择
+
+### 3.1 无网络用例：直接复用
+
+|源码|准确测试名|现有断言与用途|
+|---|---|---|
+|[ProtocolTruncatedDataTest.cpp](../../thrift/test/ProtocolTruncatedDataTest.cpp)|`TruncatedList`、`TruncatedSet`、`TruncatedMap`、`TuncatedString_Compact`、`TuncatedString_Binary`|完整输入可解析，截断产生规定异常；保留源码中的 `Tuncated` 拼写|
+|[CompactProtocolTest.cpp](../../thrift/lib/cpp2/protocol/test/CompactProtocolTest.cpp)|`ParsesOriginalViaRead`、`ParsesUpdatedViaRead`、`ParsesOriginalManually`、`ParsesUpdatedManually`|字段演进、未知字段与手工解析一致|
+|[BinaryProtocolTest.cpp](../../thrift/lib/cpp2/protocol/test/BinaryProtocolTest.cpp)|`IOBufChainProtocolMethodsRoundTrip`、`CompactIOBufChainProtocolMethodsRoundTrip`、`IOBufChainCpp2OpsRoundTrip`|分段 IOBuf 的字节和协议往返|
+|同上|`ChainReaderHandlesSplitFieldHeaderAndPrimitive`、`ChainReaderHandlesSplitFloatingPointVectors`|字段头、整数、浮点数据跨段解析|
+|同上|`ChainReaderSharesManagedBinarySegments`、`ChainReaderSharesManagedBinarySegmentsWithIOBuf`|受管缓冲共享、最后引用与释放次数；原缓冲并非 URMA 注册内存|
+
+以上 GoogleTest 文件当前没有本工程 CMake 独立目标；采用时补 IDL 生成和构建注册。2–4 GiB 字符串边界测试单列大内存测试，不放入设备快速回归。
+
+### 3.2 连接用例：首批采用集合
+
+|组|原生源码与准确测试名|原断言|修改点|
 |---|---|---|---|
-|安装与ABI|每次SDK接口/打包变化|静态/共享、原安装与迁移目录consumer、旧版本EXACT拒绝、无Folly/Thrift依赖|证明包可消费，不证明网络|
-|Core/native软件|每次传输修改|确定性fake状态机、NativeShim SDK参数/错误、池和退役|证明实现合同及错误分支；不证明DMA/设备顺序|
-|应用adapter软件|每次桥接修改|缓冲区寿命、短读/短写、回调重入、读暂停/恢复、事件迁移、关闭|Folly/Redis各测自己的适配层|
-|真设备功能|新SDK/provider/驱动或数据面变化|同一字节断言覆盖SEND/WRITE_IMM/READ、三种poll策略、有限多连接|记录实际能力/页型/路径，不全排列所有参数|
-|应用语义回归|新应用接入及协议变化|下面选出的RPC/RESP场景，TCP和URMA共用业务断言|只接受实际经过目标adapter的用例|
-|稳定性与故障|候选发布前的新任务|有限soak、churn、慢消费者、被动断开、资源预算、故障注入|检查长期资源及正确失败，不用QPS替代|
-|安全/部署合同|产品接入前|peer认证授权、畸形控制面、边界检查、权限域、密钥及日志|未完成须保持限制，不由性能基线豁免|
+|F1 普通 RPC|[RocketClientChannelTest.cpp](../../thrift/lib/cpp2/transport/rocket/test/RocketClientChannelTest.cpp)：`SyncThread`、`SyncFiber`、`ThriftClientLifetime`|返回内容、同步/Fiber 调用、客户端寿命|改 `makeClient()`，服务端接入 URMA routing|
+|F2 oneway/metadata|同文件：`SyncThreadOneWay`、`SyncFiberOneWay`、`SyncThriftFrameworkMetadataPropagated`|单向调用、元数据传递|oneway 再加服务端执行次数；仅“调用未抛异常”不能证明服务端已执行|
+|F3 超时/大消息|同文件：`SyncThreadCheckTimeoutPropagated`、`LargeRequestResponse`|500 ms 超时传递、客户端超时、0 表示无限；1 MiB IOBuf 逐字节往返|保留原大小与异常断言；窗口不足应分段推进|
+|F4 stream|[StreamingTest.cpp](../../thrift/lib/cpp2/transport/rocket/test/StreamingTest.cpp)：`ClientStreamBridge`、`SimpleStream`、`FutureSimpleStream`、`RequestsOrder`|元素顺序、数量、不同消费 API|改公共 TestSetup；RPC requestN 与传输信用分别验证|
+|F5 超时/迟到/关闭|同文件：`ChunkTimeout`、`ServerCompletesFirstResponseAfterClientDisconnects`、`ServerCompletesFirstResponseAfterClientTimeout`、`CloseClientWithMultipleActiveStreams`|超时类型、多个流关闭、迟到首响应后无服务对象泄漏|两项迟到首响应测试还含局部 `makeChannel`，不能只改公共 fixture|
+|F6 重复取消|同文件：`ClientStreamBridgeStress`|100 次取消、buffer size 1–10；再 100 次完整读取 20 元素，校验顺序/数量|保留循环，追加 SDK 资源快照；有限重复不等于长期稳定|
+|F7 sink|[SinkServiceTest.cpp](../../thrift/lib/cpp2/async/tests/SinkServiceTest.cpp)：`SimpleSink`、`SinkChunkTimeout`、`SinkClientCancellation`、`SinkServerCancellation`、`ClientTimeoutNoLeak`|0–100 元素及最终响应、超时、双端取消、订阅释放|改 AsyncTestSetup；`DISABLED_SinkEarlyClose` 仍保持禁用，不计通过|
+|F8 interaction|[InteractionServiceE2ETest.cpp](../../thrift/lib/cpp2/test/e2e/InteractionServiceE2ETest.cpp)：`BasicSync`、`SerialInteraction`、`StreamExtendsInteractionLifetime`、`TerminateStressPRC`|状态累加、串行执行、流持有会话；100 次创建/终止|参数化 E2E 客户端工厂与局部 AsyncSocket 创建；追加会话终止后传输资源观测|
 
-每次改动先跑与改动相关的软件层；完整真设备矩阵留给约定发布节点。一个代表负载覆盖正常路径后，用少量正交场景覆盖不同状态转换，不做“尺寸×并发×连接×模式×所有故障”的全排列。
+F1–F3 是 request/response 接入的第一批。版本若声明 stream/sink 或 interaction 支持，对应 F4–F8 必须进入该版本验收。
 
-## 3. SDK现有用例与拆库后必须保留的断言
+### 3.3 不能直接替换的测试与构建修改量
 
-入口为[SDK CMake](../../thrift/transport/urmalab/CMakeLists.txt)，现有测试多为单个`main()`顺序执行的确定性场景，**不是GoogleTest，不支持通用`--gtest_filter`**。
-
-|合同|现有定位|拆库后重点|
+|原生测试/设施|具体依赖|处理|
 |---|---|---|
-|批量、选择性CQE、批尾完成|[CoreTest](../../thrift/transport/urmalab/tests/CoreTest.cpp)：`batchSelectiveCompletionAndTail`、`unsignaledErrorDoesNotReleasePrefix`|未完成前缀不早释放；尾批不因未满而永不完成|
-|确定未提交/不确定已接受|同文件`callbackBatchUnpostedRetriesAndUncertainDoesNotReplay`、`gatheredSendRollsBackUnpostedAndRetainsUncertainSources`、`gatheredSendAcceptedPrefixSurvivesLaterUnpostedBatch`|区分整个batch未提交、早先已接受前缀、无法证明接受范围；Uncertain不重放并保留DMA资源|
-|SG与描述符池|同文件`gatheredSendUsesReadyPartsWithoutWaitingOrCopy`、`fixedPartRingWrapsMixedWritesWithoutMovingFlightSources`|字节顺序、trim、跨Part/帧、环回绕、固定地址和源寿命；不能只断言QPS|
-|RX信用与跨线程释放|同文件`bulkCreditWaitsForApplicationLease`、`receiveReleaseRacingFinalArmIsNeverLost`、`concurrentReceiveReleaseRecyclesOnce`|最后引用才回credit；sleep前重查；重复/迟到释放不重复回收|
-|乱序、代次、恶意范围|同文件`duplicateReceiveGenerationRejected`、`staleSendCompletionCannotCompleteReusedFlight`、`bulkOverlappingOffsetsAreProtocolErrors`|错误准确归属连接；旧CQE不得完成新操作；范围/溢出/相邻区间分别判断|
-|重入、取消、停止|同文件`nestedProgressPreservesOuterCompletions`、`callbackBatchCloseCancelsExactlyOnceBeforePosting`、`bulkClosingControlsMayBeObservedInReverseOrder`|回调恰好一次；内层progress不能覆盖外层CQE；FIN/STOP/QUIESCED顺序变化仍不早退役|
-|池共享、资源上限|[ProcessPoolTest](../../thrift/transport/urmalab/tests/ProcessPoolTest.cpp)：`boundedWindowsAndBudget`、`heldReceiveSurvivesConnection`、`uncertainDmaCannotRecycle`|连接配额、全局池、最后lease、隔离预算分别正确；耗尽有界失败|
-|系统内存路径|[ArenaMemoryTest](../../thrift/transport/urmalab/tests/ArenaMemoryTest.cpp)、[FreeSlotBitmapTest](../../thrift/transport/urmalab/tests/FreeSlotBitmapTest.cpp)|页型失败/回退、对齐、算术边界、位图跨word；软件mmap wrapper不能证明大页实机可用|
-|SDK ABI、异步错误、导入缓存|[NativeLoadTest](../../thrift/transport/urmalab/tests/NativeLoadTest.cpp)：`checkNativeAbi`、`checkProcessPoolAbi`、`checkRegistrationDiagnostics`、`checkGatherSgeContract`|部分失败、errno缺失、实际SGE上限、epoch/cache、队列错误隔离、context错误广播及async consumer死亡隔离|
-|事件策略|[PollingPolicyTest](../../thrift/transport/urmalab/tests/PollingPolicyTest.cpp)，adapter的`pollingModesYieldAndDoNotArmWhenPolling`|busy/adaptive/event的订阅、arm后重查、timer/yield预算及无工作时不丢唤醒|
+|Rocket `BatchedWriteFastFirstResponse*`、`FailLastRequestInBatch*`、`BatchedWriteRequestResponseWithFastClientTimeout`|[SlowWritingSocket](../../thrift/lib/cpp2/transport/rocket/test/util/TestUtil.h) 继承 AsyncSocket，控制部分字节写与完成|保留 TCP 原测试；新增传输无关的延迟/失败装饰器复用上层断言。URMA 未提交/接受范围未知另测|
+|`StreamingTest.ConnectionEgressBufferBackpressure`|5 个 10 MiB chunk，依赖 AsyncSocket 缓冲触发 pause/resume|保留元素数断言；以 URMA 队列或远端信用不足触发背压，确认适配器通知上层|
+|[Cpp2TimeoutTest.cpp](../../thrift/lib/cpp2/test/Cpp2TimeoutTest.cpp) 的 3 个 idle timeout 测试；[RequestChannelTest.cpp](../../thrift/lib/cpp2/test/RequestChannelTest.cpp)|前者用 HeaderClientChannel；后者明确 `WithoutRocketUpgrade`|保留 Header/TCP；Rocket URMA 单独复现 idle/working/after-working 状态|
+|socket FD、socket option、SSL、半关闭|内核 socket/TLS 合同|保留 TCP/TLS；当前 URMA `shutdownWrite()` 转为 `closeGracefully()`，不能推断独立写半关闭|
 
-fake应能控制“完成到达顺序、未提交、接受范围未知、延迟回调、重复代次、无后续事件”。native shim应核验真实SDK结构和调用顺序，不能仅返回成功。故障注入用例的合格条件是**预期错误被准确报告、业务完成一次且资源不早释放**；不能要求所有错误计数为0，也不能把注入错误当成功RPC。
+|需要修改的文件/接口|修改单位|
+|---|---|
+|[ScopedServerInterfaceThread.h](../../thrift/lib/cpp2/util/ScopedServerInterfaceThread.h) / [实现](../../thrift/lib/cpp2/util/ScopedServerInterfaceThread.cpp)|1 组公共建链接口；当前参数为 `AsyncSocket::UniquePtr` 且内部 new AsyncSocket，增加通用 AsyncTransport 工厂并保留 TCP 入口|
+|RocketClientChannelTest.cpp|1 个公共 `makeClient()`；SlowWritingSocket 子集单独处理|
+|[Rocket TestUtil.h](../../thrift/lib/cpp2/transport/rocket/test/util/TestUtil.h) 及实现|1 组 server/client fixture：routing、建链、关闭；分离 `TAsyncSocketIntercepted&` 专用回调|
+|StreamingTest.cpp|2 个局部 `makeChannel`；背压和事件线程迁移测试逐项检查|
+|[async/tests/util/Util.h](../../thrift/lib/cpp2/async/tests/util/Util.h)|1 个 `AsyncTestSetup::connectToServer()`；当前模板最终仍装入 AsyncSocket 指针|
+|interaction E2E fixture|声明此能力时增加该组客户端创建、服务端配置与局部建链替换；不强制把有状态会话放入无状态连接池|
+|CMake/IDL|按上述协议、Rocket、Streaming、Sink 4 类注册实际目标与依赖；声明 interaction 时增加第 5 类。不能只打开测试开关就认为已可执行|
 
-当前SDK未建立fork/PID/`MADV_DONTFORK`合同，Core/native没有可据此宣称安全的fork用例。新增Redis桥前，必须决定子进程是否允许触碰继承的句柄/注册页、父进程如何保持DMA及快照寿命，再实现测试；不能照搬修改版Redis的epoch保护便称SDK已支持fork。
+修改量按接口、文件和场景核对，不估算人周。[cpp2/test/CMakeLists.txt](../../thrift/lib/cpp2/test/CMakeLists.txt)目前只为该目录选定 `ProtocolBench`，不存在可直接运行的原生 Rocket/Streaming/Sink CMake 目标。
 
-### 可执行的软件入口
+## 4. fbthrift 原生性能与稳定负载
 
-以下是后续开发时运行的命令，本轮仅核对入口；输出均用新路径。`package.py --build`会实际编译和执行软件测试，但不会连接UB设备。版本/头库/编译器合同见[SDK](../../thrift/transport/urmalab/SDK.md)。
-
-```bash
-set -euo pipefail
-cd /home/bty/fbthrift_experiments/dev-src
-LAB_SDK_TEST=/home/bty/fbthrift_experiments/sdk-tests-001
-test ! -e "$LAB_SDK_TEST"
-python3 -B tools/urma-package/package.py --output "$LAB_SDK_TEST" --build --jobs 2
-```
-
-上面core构建有5个CTest。native以新输出目录增加`--urma-include /与运行环境匹配的SDK头目录`，需要共享库时增加`--shared`；native测试共7项，其中`urmalab_native_api_test`加载test shim，**不是打开真实设备**。包脚本还执行迁移安装位置后的consumer、stream consumer、build-tree consumer及旧ABI版本拒绝检查。
-
-若已配置SDK构建目录，可先列举再运行，不能将“0 tests”当通过：
-
-```bash
-ctest --test-dir "$LAB_SDK_TEST/build" -N
-ctest --test-dir "$LAB_SDK_TEST/build" --no-tests=error --output-on-failure
-```
-
-Folly适配器不在独立包中。按65配置新的完整fbthrift Native构建后，额外构建/运行已有目标：
-
-```bash
-cmake --build "$LAB_WORK/build" --parallel 2 --target \
-  urmalab_transport_test fbthrift_urma_prepared_pool_test fbthrift_urma_rocket_shutdown_test
-"$LAB_WORK/build/bin/urmalab_transport_test"
-"$LAB_WORK/build/bin/fbthrift_urma_prepared_pool_test"
-"$LAB_WORK/build/bin/fbthrift_urma_rocket_shutdown_test"
-python3 -B thrift/transport/urma_rpc/handshake_smoke.py \
-  --bin-dir "$LAB_WORK/build/bin" --artifacts "$LAB_RUN/handshake-software-001"
-```
-
-`handshake_smoke.py`故意使用缺失native库/设备，覆盖不回退TCP、错误magic、半条hello超时、重复准备失败、握手中关闭；它启动本机短时进程，不做成功的URMA数据传输。保留退出码和artifact目录。完整构建常关闭`BUILD_TESTING`，所以这里按已定义目标直接执行，不假定顶层CTest已注册它们。
-
-## 4. fbthrift：复用原生断言，替换传输夹具
-
-### 现有覆盖及误判来源
-
-|场景|可复用源码/断言|当前传输覆盖和工作|
+|原生入口|负载模式/统计|采用方式|
 |---|---|---|
-|unary CPU/EVB、普通binary与IOBuf|[TransportLab IDL](../../thrift/benchmark/transport_lab/TransportLab.thrift)、[smoke](../../thrift/benchmark/transport_lab/smoke_test.py)、[v2计划](../../tools/fbthrift-lab/v2_plans.py)|已有真实TCP/URMA入口；两端开启字节校验，另测空/边界/大包及pool miss。CPU/EVB均为异步client调用|
-|oneway、同步调用封装、metadata、超时传播|[RocketClientChannelTest](../../thrift/lib/cpp2/transport/rocket/test/RocketClientChannelTest.cpp)：`SyncThreadOneWay`、`SyncThreadCheckTimeoutPropagated`、`LargeRequestResponse`|`makeClient()`当前直接创建AsyncSocket；需要新增URMA fixture，不能用原结果补URMA覆盖|
-|超时、请求取消、销毁和晚到回复|[Cpp2TimeoutTest](../../thrift/lib/cpp2/test/Cpp2TimeoutTest.cpp)、Rocket测试、[StreamingTest](../../thrift/lib/cpp2/transport/rocket/test/StreamingTest.cpp)|保留超时/无泄漏/完成次数断言；区分队列超时、执行超时、连接错误和取消。晚CQE不得访问已销毁callback|
-|stream、requestN/backpressure、取消|同`StreamingTest`：`ClientStreamBridge`、`ChunkTimeout`、`CloseClientWithMultipleActiveStreams`|夹具依赖`TAsyncSocketIntercepted`，当前TransportLab无stream IDL；属于待移植回归，不能声称不支持或已支持全部语义|
-|sink、双向取消及最终响应|[SinkServiceTest](../../thrift/lib/cpp2/async/tests/SinkServiceTest.cpp)：`SimpleSink`、`SinkChunkTimeout`、`SinkClientCancellation`|`AsyncTestSetup`也须检查/替换连接创建；保留原禁用用例状态，不静默启用或算通过|
-|RequestChannel错误回调|[RequestChannelTest](../../thrift/lib/cpp2/test/RequestChannelTest.cpp)|明确使用`HeaderClientChannel::WithoutRocketUpgrade`＋AsyncSocket；URMA factory只路由Rocket，不是Header传输替换件|
-|EOF、关闭及注册回复寿命|[RocketShutdownTest](../../thrift/transport/urma_rpc/RocketShutdownTest.cpp)：`registeredPeerEof`、`registeredPoolExhaustion`、`registeredDebugPayloadRetention`|fake URMA＋Rocket已有软件路径；`tcpPeerHalfClose`单独走TCP，不是URMA半关闭证明|
+|[ProtocolBench.cpp](../../thrift/lib/cpp2/test/ProtocolBench.cpp)|内存中的协议读/写/往返；无网络|编码成本参照；现有 CMake 在 `THRIFT_BENCHMARKS` 下注册 `ProtocolBench`|
+|[ClientBench.cpp](../../thrift/lib/cpp2/test/ClientBench.cpp)|Sync/Future/SemiFuture/协程、oneway；计时主体用 DummyChannel 返回预制响应|客户端 API 微基准，不能称为网络 RPC 测量|
+|[RpcBench.cpp](../../thrift/lib/cpp2/test/RpcBench.cpp)：`Rocket_tm_Rpc_Bench`、`Rocket_eb_Rpc_Bench`|同进程 client/server、1 个持久连接、同步串行；建链/预热在计时外；工作线程/IO 事件线程分别执行|改 fixture 后作局部成本对照；不覆盖双机、短连接、并发极限。Header 两项保持 TCP|
+|[StreamBench.cpp](../../thrift/lib/cpp2/test/benchmarks/StreamBench.cpp)|完整消费一条流后发下一条；1/100/10000 元素；100 元素时单元素 64 B/1 KiB/64 KiB；另有工作量循环|首选 `Rocket_ServerStream_100_Bench` 和 payload 64 B/64 KiB 两项；`doNotOptimizeAway` 不是内容正确性断言|
+|[conformance/stresstest](../../thrift/conformance/stresstest/example/ExampleScenarios.cpp)|`Ping`、`Echo256b`/`Echo64k` 及 `_eb`、`StorageRead_64k`/`StorageWrite_64k`、`SinkAndStream`；多线程、多连接、多逻辑客户端，闭环/开放负载|复用场景；[ClientFactory](../../thrift/conformance/stresstest/client/ClientFactory.cpp) 当前无 URMA 分支，需要 client 工厂与 server routing|
 
-`ScopedServerInterfaceThread::MakeChannelFunc`当前参数是`AsyncSocket::UniquePtr`，实现内部也`new AsyncSocket`，只替换Rocket channel名字仍走TCP。定位：[头文件](../../thrift/lib/cpp2/util/ScopedServerInterfaceThread.h)约45行、[实现](../../thrift/lib/cpp2/util/ScopedServerInterfaceThread.cpp)的`newChannel()`。
-此外[cpp2/test CMake](../../thrift/lib/cpp2/test/CMakeLists.txt)当前只构建选定`ProtocolBench`；不能编造`cmake --build --target RocketClientChannelTest`等未注册目标。移植测试须显式补测试target、IDL生成、GTest和依赖，不靠打开`THRIFT_TESTS`假定上游所有测试可执行。
+原生 stress 的负载定义来自 [ClientConfig](../../thrift/conformance/stresstest/client/ClientConfig.cpp) 与 [ClientRunner](../../thrift/conformance/stresstest/client/ClientRunner.cpp)：
 
-### 后续夹具设计
+```text
+T = client_threads; K = connections_per_thread; L = clients_per_connection
+连接数 = T × K
+闭环：每个逻辑客户端 await 当前 workload 后才执行下一次；
+      单 RPC workload 的并发上限约为 T × K × L。
+开放负载：gen_load 使用 Poisson 到达，target_qps 控制生成率；
+          workload 可包含多个 RPC，workload 数不能直接作为 RPC 数。
+停止：runs_per_client 或 warmup_s + runtime_s；
+      continuous 必须配置外部停止条件。
+```
+
+[统计实现](../../thrift/conformance/stresstest/common/StressTestStats.cpp)有成功/失败、QPS、P50/P99/P100、阶段性线程分配内存、条件性的 CPU cycle。没有自动覆盖注册容量、设备队列和完整双端时延分解。开放负载还需检查实际发出率、生成队列和过载时未完成请求上限。
+
+**构建状态**：`RpcBench`、`ClientBench`、`StreamBench`、stress 均未注册到当前 CMake。stress 还引用 `common/services/cpp/security/SecureThriftUtil.h`、`common/network/NapiId.h` 等工程外依赖；不能只增加 target 就承诺可构建。首批双机对照继续使用已可构建的本工程 [TransportLab](../../thrift/benchmark/transport_lab/README.md)，再按需要移植原生 stream/stress。TransportLab 是新增工具，只有 6 个 unary 方法，没有 stream/sink/oneway 开关。
+
+## 5. 原生 Redis 功能用例的具体选择
+
+文件链接便于浏览；标题与断言以固定 8.10.2 对象为准，不用修改版 `tests/urma` 代替。
+
+### 5.1 首批连接与协议
+
+|组|原生文件与准确标题|现有断言|采用方式|
+|---|---|---|---|
+|R1 协议边界|[protocol.tcl](../../../redis/tests/unit/protocol.tcl)：`Handle an empty query`、`Wrong multibulk payload header`、`Out of range multibulk payload length`、`Protocol desync regression test #$c`|空输入、错误格式/长度、失步时的响应和关闭|复用；desync 直接创建 socket，必须迁移原始字节连接|
+|R2 RESP3/流水线|同文件：`RESP3 attributes`、`raw protocol response - deferred`、`Regression for a crash with blocking ops and pipelining`|类型、延迟读取、混合命令正确|复用公共 Tcl channel；补任意分片，不假设一个 CQE 对应一个命令|
+|R3 值与二进制|[type/string.tcl](../../../redis/tests/unit/type/string.tcl)：`SET and GET an item`、`SET and GET an empty item`、`Very big payload in GET/SET`、`Very big payload random access`、`DIGEST with binary data`|4,000,000 B 往返；随机 100 对象/1000 次读取；二进制|保留原大小和字节断言；4 MB 字节流跨多个注册窗口，不能按单个 TX 槽裁减|
+|R4 正常关闭|[quit.tcl](../../../redis/tests/unit/quit.tcl)：全部 3 项，包括 `Pipelined commands after QUIT must not be executed`|先收到 OK、再 EOF；QUIT 后 SET 不执行；重连验证|优先采用，可检出库接受回复但应用关闭导致回复丢失|
+|R5 连接恢复|[networking.tcl](../../../redis/tests/unit/networking.tcl)：`Multiple clients idle timeout test`、`Pending command pool expansion and shrinking`|10 客户端 idle 关闭后 PING 正常；阻塞＋16 条流水线触发命令池扩缩|复用；Redis 命令池不是 URMA 连接池|
+
+### 5.2 状态、背压与内存
+
+|组|原生文件与准确标题|现有断言与采用判断|
+|---|---|---|
+|R6 事务|[multi.tcl](../../../redis/tests/unit/multi.tcl)：`MULTI / EXEC basics`、`DISCARD`、`EXEC fail on WATCHed key modified (1 key of 1 watched)`、`If EXEC aborts, the client MULTI state is cleared`|结果、冲突、状态清除直接复用；连接失效后不得自动重放未知执行结果|
+|R7 订阅/阻塞|[pubsub.tcl](../../../redis/tests/unit/pubsub.tcl)：`PUBLISH/SUBSCRIBE with two clients`、`Mix SUBSCRIBE and PSUBSCRIBE`；[list.tcl](../../../redis/tests/unit/type/list.tcl)：`BRPOPLPUSH timeout`、`Unblock fairness is kept while pipelining`|推送、订阅、超时、唤醒顺序；补无新通知时继续处理已有缓存|
+|R8 认证|[auth.tcl](../../../redis/tests/unit/auth.tcl)：`Arbitrary command gives an error when AUTH is required`、`AUTH succeeds when binary password is correct`；[acl.tcl](../../../redis/tests/unit/acl.tcl)：`ACL LOAD only disconnects affected clients`|未认证拒绝、二进制凭证、权限变更关闭指定连接；不替代 URMA 对端认证/内存权限|
+|R9 输出限制|[obuf-limits.tcl](../../../redis/tests/unit/obuf-limits.tcl)：`Client output buffer hard limit is enforced`、`No response for multi commands in pipeline if client output buffer limit is enforced`、`Execute transactions completely even if client output buffer limit is enforced`|慢消费者、规定关闭、事务执行语义；SDK 排队 TX 必须纳入应用预算|
+|R10 共享回复寿命|同文件：`zero-copy referenced reply bytes are reflected in memory stats`、`shared reply bytes are tracked as unshared after the key is deleted`|100,000 B 值共享/独占计费、发送后 shared 归零、删键后回复引用；原生已具备，优先采用。另补 DMA 仍引用时不可释放/修改的断言|
+|R11 缓冲复用|[querybuf.tcl](../../../redis/tests/unit/querybuf.tcl)：`query buffer resized correctly`、`Client executes small argv commands using reusable query buffer`；[replybufsize.tcl](../../../redis/tests/unit/replybufsize.tcl)：`verify reply buffer limits`|缓冲伸缩、复用、上限；零拷贝改变归属后补总计费观测，不能删除上限断言|
+
+### 5.3 持久化、IO 线程和集群
+
+|原生场景|准确入口/断言|采用条件与路径|
+|---|---|---|
+|RDB 后台保存|[rdb.tcl](../../../redis/tests/integration/rdb.tcl)：`Test FLUSHALL aborts bgsave`、`bgsave resets the change counter`、`Test child sending info`|保留 BGSAVE 的产品必须采用；同时运行 URMA IO，检查父进程服务、子进程快照和缓冲寿命|
+|AOF 重写竞争|[aof-race.tcl](../../../redis/tests/integration/aof-race.tcl)：20 客户端、20,000 次 INCR，期间 BGREWRITEAOF；当前及重启后值均为 20,000|原负载显式使用 `redis-benchmark -s` Unix socket，须修改负载入口才覆盖 URMA；普通 AOF append 不能代替|
+|IO 线程与复制|[replication-iothreads.tcl](../../../redis/tests/integration/replication-iothreads.tcl)：`Replication data integrity with IO threads`、`Replication reconnection cycles with IO threads`|客户端 URMA、复制 TCP 分别登记。复制线程迁移通过不能代替 URMA 普通客户端 owner 迁移测试|
+|停载后的可写空转|同文件：`IO thread does not spin on EPOLLOUT after replica write load stops`|Linux `--accurate` 下已有 CPU 检查，依赖 TCP 复制和 SIGSTOP/SIGCONT。保留原测试；补 URMA 客户端“信用耗尽→恢复→停载”，不能把 EPOLLOUT 直接解释为 JFCE|
+|模块事件/fork|[eventloop.tcl](../../../redis/tests/unit/moduleapi/eventloop.tcl)：`Module eventloop sendbytes`、`Module eventloop oneshot`；[fork.tcl](../../../redis/tests/unit/moduleapi/fork.tcl)：`Module fork`、`Module fork kill`|复用模块合同；句柄继承、注册页 COW、DMA 生命周期另测|
+|复制/cluster/Sentinel/TLS|[replication-psync.tcl](../../../redis/tests/integration/replication-psync.tcl)、[cluster](../../../redis/tests/cluster/run.tcl)、[sentinel](../../../redis/tests/sentinel/run.tcl)、[tls.tcl](../../../redis/tests/unit/tls.tcl)|初期链路保持 TCP/TLS，验证 URMA 客户端共存；未转换链路不计 URMA 覆盖|
+
+`networking.tcl` 的 port/bind/bind-source-addr、TLS cipher、内核 socket 专用断言继续保留原测试；不能逐项改名为 URMA 测试。
+
+### 5.4 测试设施的修改点与修改量
+
+|位置|现有依赖|修改单位|
+|---|---|---|
+|[support/redis.tcl](../../../redis/tests/support/redis.tcl)|首次连接/reconnect 调用 socket 或 tls::socket，读写依赖 binary channel|1 个连接工厂＋1 条重连路径；Tcl URMA channel 实现 read/write/flush/fileevent/EOF。不能直接 read JFCE 来解析 RESP|
+|[support/server.tcl](../../../redis/tests/support/server.tcl)|启动探测、管理连接、服务参数|集中设置业务 transport；管理连接可以保留 TCP，但不能冒充业务覆盖|
+|protocol 等 raw socket 分支|绕过公共客户端|逐处改为原始字节连接工厂，保留分片和畸形输入|
+|[support/benchmark.tcl](../../../redis/tests/support/benchmark.tcl)、integration/redis-benchmark.tcl、aof-race.tcl|直接启动 benchmark，竞争测试使用 Unix socket|传递 transport 选择并验证实际路径；原生没有 URMA 参数，该接口需实现|
+|后台负载 helpers/复制/集群|独立进程和客户端创建|从所选测试递归检查调用链；不转换的链路标为 TCP 共存|
+
+C/C++ RESP harness 复用同样输入/断言也是可行方案，但未迁移的 Tcl 用例仍是 TCP 覆盖。TCP→URMA 代理验证组合路径，不能代替原生客户端适配。
+
+## 6. Redis 原生 benchmark 的负载与计时口径
+
+[redis-benchmark.c](../../../redis/src/redis-benchmark.c)现有能力：
+
+|选项|实际含义|首批选择|
+|---|---|---|
+|`-c`、`--threads`|总连接数；线程分配这些连接，不是每线程各 c 条|单连接与固定总连接数的多线程对照|
+|`-P`|每连接一批 P 请求，等待批次回复后继续，闭环流水线|P=1 与 P=16；总在途规模约 c×P|
+|`-k 1` / `-k 0`|持久连接/每批完成后重连|短连接先 P=1、k=0；另测建链与首回复|
+|`-d`、`-r`、`-t`|数据大小、键空间、命令；默认数据很小且同一键|SET/GET 的 64 B、64 KiB、合法大值；固定预填充、容量和后台任务|
+|`-n`、`-l`|有限请求数/无限循环|验收使用有限 n 或明确外层截止，不直接使用无限循环|
+
+原生 [integration/redis-benchmark.tcl](../../../redis/tests/integration/redis-benchmark.tcl)已有负载发生器回归：
+
+|准确测试标题|原参数与断言|采用目的|
+|---|---|---|
+|`benchmark: set,get`|`-c 5 -n 10 -t set,get`；两种命令各 10 次|确认命令到达服务端|
+|`benchmark: multi-thread set,get`|`--threads 10 -c 5 -n 10 -t set,get`；命令次数和键数|确认多线程发送，不作为充分性能样本|
+|`benchmark: pipelined full set,get`|`-P 5 -c 10 -n 10010 -t set,get`；各 10010 次|确认流水线计数|
+|`benchmark: clients idle mode should return error when reached maxclients limit`|10 连接、maxclients=5，要求错误|容量失败回归|
+|`benchmark: no NaN or Inf in latency report with fast requests`|1 连接、1 SET，统计无 NaN/Inf|统计健壮性|
+
+**计时实现**：`writeHandler()` 开始发送一批命令时设置 `c->start`；`readHandler()` 首次处理可读时设置 `c->latency`，随后将该值记入此批回复的直方图。P>1 时不是每条命令分别完成的 RTT，剩余读取和解析时间也不能由此恢复。
+
+```text
+P=1：可用于原生低并发时延比较，注明读事件计时边界。
+P>1：主要比较吞吐、CPU/命令与资源；不当作逐命令完整响应时间。
+短连接：另测 connect_begin → connected → first_command_complete；
+        -k 0 的默认直方图不能独立拆出建链成本。
+```
+
+benchmark 解析回复和检查错误，不等于 GET 字节正确性检查；用 R3 做功能验证。逐字节校验与 profiler 分离出无采样性能运行。原生工具不提供 CQ、注册内存或调用链，结合[第 65 章](65-developer-performance-manual.md)采集。
+
+## 7. 稳定性：复用现有场景，补 URMA 特有断言
+
+|风险|原生优先集合|现有覆盖上限|额外状态/观测|
+|---|---|---|---|
+|取消/迟到/关闭|F5–F7、R4/R5|有限重复、应用对象泄漏|写回调恰好一次；迟到 CQE 不访问已销毁对象；正常关闭发送排空|
+|慢读/恢复|F4 背压变体、R7/R9/R10|上层信用、输出限制、共享引用|持有 RX lease→信用耗尽→释放→恢复；无新通知也能处理已排队工作|
+|对象覆盖/持久化|R3/R10、AOF race、RDB/fork|值和持久化结果|DMA 源仍有效、父/子进程与注册页寿命|
+|连接 churn|R5、复制重连原场景|原生不知道 jetty/segment/prepared pool|冷建链、预备命中、已连接会话命中分别测；旧 epoch、FD 复用、导入和退役|
+|停止负载后空转|Redis 原生复制 EPOLLOUT 回归|只约束 TCP 复制|URMA 信用恢复后停载，通知/轮询/CPU 回到声明的空闲策略|
+|设备/部分提交|无原生等价用例|应用异常不能证明 DMA 已停|确定未提交、接受范围未知、错误 CQE、设备/权限故障；未知结果不重放|
+|多进程规模|原生多 client/cluster 组织方式|K 条连接不等于 N 个 peer 成网|先 3–4 进程互连，核对导入、窗口、队列预算后扩展|
+
+当前已有 SDK 软件用例无需重复发明：
+
+|文件|现有函数|
+|---|---|
+|[CoreTest.cpp](../../thrift/transport/urmalab/tests/CoreTest.cpp)|`batchSelectiveCompletionAndTail`、`callbackBatchUnpostedRetriesAndUncertainDoesNotReplay`、`gatheredSendUsesReadyPartsWithoutWaitingOrCopy`、`receiveReleaseRacingFinalArmIsNeverLost`、`staleSendCompletionCannotCompleteReusedFlight`、`nestedProgressPreservesOuterCompletions`|
+|[ProcessPoolTest.cpp](../../thrift/transport/urmalab/tests/ProcessPoolTest.cpp)|`boundedWindowsAndBudget`、`heldReceiveSurvivesConnection`、`uncertainDmaCannotRecycle`|
+|[NativeLoadTest.cpp](../../thrift/transport/urmalab/tests/NativeLoadTest.cpp)|`checkNativeAbi`、`checkProcessPoolAbi`、`checkRegistrationDiagnostics`、`checkGatherSgeContract`|
+|[RocketShutdownTest.cpp](../../thrift/transport/urma_rpc/RocketShutdownTest.cpp)|`registeredPeerEof`、`registeredPoolExhaustion`、`registeredDebugPayloadRetention`；`tcpPeerHalfClose` 是 TCP 专项|
+
+这些 SDK 测试由 `main()` 顺序调用，不支持通用 `--gtest_filter`。native API 测试加载测试 shim，不是实际打开设备。Folly adapter 测试不包含在独立 SDK 包内。
+
+建议先有限功能循环，再对代表场景进行 30 分钟与 24 小时运行；属于后续试验设计，未执行，也不是 AA 新增前置。正常、故障和恢复阶段分开计数。
 
 ```cpp
-// 设计接口，尚未新增到库；业务断言保持原样。
-enum class TestTransport { TcpRocket, UrmaFake, UrmaNative };
-Future<folly::AsyncTransport::UniquePtr> open_transport(
-    TestTransport, EventBase&, EndpointConfig);
-
-// server: serve()之前按模式注册URMA routing handler与资源owner。
-// client: 当前EventBase接收open完成，再构造RocketClientChannel。
-// teardown: drain请求 -> close协议 -> retirement -> 最后lease -> owner销毁。
-run_existing_assertions(client, same_payload_seed, same_expected_response);
-assert_actual_transport_and_provider();
+// 验收伪代码，不是现有 SDK API。
+for (const auto& phase : bounded_schedule) {
+  run_selected_native_assertions(phase);
+  sample(app_errors, callback_count, active_connections,
+         tx_rx_leases, imported_refs, retiring, quarantined,
+         registered_bytes, reserved_bytes, fds, threads, rss);
+}
+stop_new_requests();
+drain_until_deadline();
+assert(no_unexpected_loss_or_reorder_or_replay);
+assert(callbacks_complete_exactly_once);
+assert(resources_return_to_declared_idle_pool_baseline);
+assert(quarantine_is_explained_and_bounded);
 ```
 
-需要改的是fixture建链和释放、测试server的routing、延迟/故障注入以及观察器；不修改业务期待值来迁就传输。依赖AsyncSocket专有FD、SSL、socket option、内核send-buffer的用例应保留TCP专测，并用URMA信用/未完成WR/读暂停来建立等价状态测试，不能强制类型转换。
+正常阶段要求无非预期错误；注入故障时要求规定错误、一次完成与安全隔离。不能为“归零”提前释放可能被 DMA 引用的内存；空闲池保留容量符合合同，持续增长或超限不符合合同。ASAN/UBSAN/TSAN 不证明驱动、设备和 fork 的 DMA 安全。
 
-`UrmaAsyncTransport::shutdownWrite()`当前调用`closeGracefully()`，不能据API同名推断具有TCP独立半关闭语义；见[适配器头](../../thrift/transport/urmalab/UrmaAsyncTransport.h)。TLS、Header channel、QUIC、流/取消/交互等需要逐项宣告支持范围。TransportLab只有6个unary方法，没有`--method=oneway/stream/sink`开关。
+## 8. 可复核入口与执行范围
 
-## 5. 原生Redis：先修测试连接，再复用语义断言
-
-固定8.10.2原生源码可只读核对：
+以下只读命令不启动负载、不切换工作树：
 
 ```bash
-REDIS_REPO=/root/redis_dev/redis
-REDIS_BASE=498ecd0d6d007db11ddb3aea9428552598a78622
-git -C "$REDIS_REPO" show "$REDIS_BASE:tests/support/redis.tcl"
-git -C "$REDIS_REPO" show "$REDIS_BASE:tests/test_helper.tcl"
+THRIFT_SRC=/root/redis_dev/fbthrift
+THRIFT_NATIVE=ed498f3ec3500706322fe761a69513d72a8e9a70
+REDIS_SRC=/root/redis_dev/redis
+REDIS_NATIVE=498ecd0d6d007db11ddb3aea9428552598a78622
+git -C "$THRIFT_SRC" show "$THRIFT_NATIVE:thrift/lib/cpp2/transport/rocket/test/StreamingTest.cpp"
+git -C "$REDIS_SRC" show "$REDIS_NATIVE:tests/unit/obuf-limits.tcl"
+git -C "$REDIS_SRC" show "$REDIS_NATIVE:tests/integration/redis-benchmark.tcl"
 ```
 
-[redis.tcl](../../../redis/tests/support/redis.tcl)的`redis()`和重连路径直接调用`socket`或`tls::socket`；[server.tcl](../../../redis/tests/support/server.tcl)还有启动探测、管理连接；[protocol.tcl](../../../redis/tests/unit/protocol.tcl)的desync用例甚至绕过公共客户端直接创建socket。以上链接便于浏览，原生版本以`git show`固定提交为准。
-
-因此不能只替换`r`的一条连接路径。选择两种后续实现之一，并在测试清单标记实际覆盖：
-
-1. 为Tcl提供符合binary channel、非阻塞read/write、flush、fileevent、EOF和reconnect合同的原生URMA扩展，再替换公共client与散落的raw socket fixture。CQ通知fd不是可直接读RESP的socket，不能把它塞给Tcl原始`read`。
-2. 在C/C++桥测试harness复用相同请求生成、payload和响应断言，直接进入SDK及Redis ConnectionType；将未迁移的Tcl用例继续标为TCP。TCP代理转URMA只能测代理组合，不能证明原生测试客户端接入。
-
-原生server的`ConnectionType`与hiredis错误合同不同：server `connRead/connWrite`通过返回−1且连接仍CONNECTED表达可重试；hiredis `redisContextFuncs`的recoverable返回0。桥接测试应分别覆盖，不能共用一层未经转换的errno约定。原生benchmark在EAGAIN分支存在立即重试；若URMA只能靠同owner推进，重试循环可能阻止进展，需测未来事件恢复，不能只跑一次GET/SET证明非阻塞正确。
-
-copy接口报告“已接收N字节”后，正文可能仍在transport队列中。正常Redis关闭不能直接映射为立即失败的`Core::close()`：需按协议实现有界drain、脱离应用对象后保活传输资源，再做退役；异常中止另走错误路径。测试`QUIT`/错误回复后关闭、慢接收端、队列满、应用client先释放，确认已接受回复不静默丢失。adapter中积压的TX内存也应进入Redis输出缓冲限制及客户端内存计费，不能移到库中便逃过上限。
-
-### 场景选择
-
-|组|原生可定位入口|新URMA桥需要的最小断言/限制|
-|---|---|---|
-|RESP2/3 parser与pipeline|[protocol](../../../redis/tests/unit/protocol.tcl)、[networking](../../../redis/tests/unit/networking.tcl)|任意分片、多个命令合一输入、binary NUL、错误长度、溢出/不完整帧、错误后关闭；每条回复顺序和数量正确。raw socket分支单独改fixture|
-|GET/SET与长度|[type/string](../../../redis/tests/unit/type/string.tcl)|空值、短值、跨slot/帧、64KiB和合法大值；SET后GET逐字节比较，覆盖overwrite/delete时源仍在途、借用源不可提前修改|
-|事务|[multi](../../../redis/tests/unit/multi.tcl)|MULTI/EXEC、DISCARD、WATCH冲突；断开或Uncertain不重放事务，不能把部分执行宣称原子失败|
-|pubsub与阻塞|[pubsub](../../../redis/tests/unit/pubsub.tcl)、[list测试](../../../redis/tests/unit/type/list.tcl)、module blockedclient|长寿命接收、RESP3 push、取消订阅、BLPOP超时/唤醒、慢消费者；验证无新CQ中断时仍推进已缓存数据|
-|ACL与认证|[auth](../../../redis/tests/unit/auth.tcl)、[acl](../../../redis/tests/unit/acl.tcl)、[acl-v2](../../../redis/tests/unit/acl-v2.tcl)|未认证拒绝、认证后权限、撤销、错误日志不泄密。应用AUTH不等于URMA peer/segment授权，不提供链路加密|
-|重连和连接迁移|`tests/support/redis.tcl`、[networking](../../../redis/tests/unit/networking.tcl)|关闭后重连、旧epoch、owner移交/解绑与可读可写恢复；SELECT/订阅/事务状态不得被静默假定恢复|
-|RDB/AOF及fork|[rdb](../../../redis/tests/integration/rdb.tcl)、[aof](../../../redis/tests/integration/aof.tcl)、[aof-race](../../../redis/tests/integration/aof-race.tcl)|先实现并验收fork合同。测试parent继续IO、child快照字节、继承锁/后台线程、老epoch在途DMA及pin释放；无合同前保持未支持/未验收|
-|replication与cluster|[replication](../../../redis/tests/integration/replication.tcl)、[replication-psync](../../../redis/tests/integration/replication-psync.tcl)、[cluster harness](../../../redis/tests/cluster/run.tcl)|普通客户端走URMA不代表复制连接或cluster bus走URMA。分别选择支持的链路，保留其余TCP对照；full sync/RDB、PSYNC、failover不可默认计入覆盖|
-|module与TLS|[moduleapi](../../../redis/tests/unit/moduleapi)、[tls](../../../redis/tests/unit/tls.tcl)|模块回调、blocked client、后台线程/可写对象指针逐项测；原生TLS套件仍是TLS socket。当前fbthrift hello不支持加密路由，SDK也未提供通用TLS替换|
-
-下面是**原生TCP语义参照**的真实入口。`REDIS_TEST_SRC`必须是专用测试checkout，测试会启动临时server并写测试目录；不要指向现网服务。当前没有原生`runtest --urma`开关：
+以下是后续在独立 Redis checkout 执行的 **原生 TCP 参照**。原生没有 `runtest --urma`，`--host/--port` 也不是 transport 选择器。`--clients` 是测试调度 worker 数，不是 benchmark 连接数。
 
 ```bash
 cd "$REDIS_TEST_SRC"
 ./runtest --help
 ./runtest --list-tests
-# 后续实际运行；默认客户端仍是TCP。
-./runtest --single unit/protocol --single unit/type/string --single unit/multi \
-  --clients 1 --dont-clean
+./runtest --single unit/protocol --single unit/type/string --single unit/quit \
+  --clients 1 --loops 1 --dont-clean
 ```
 
-其他组按`--single`逐个选择；`--host/--port`只是外部TCP服务地址，不是URMA selector。原生测试过滤标签会改变总体，须输出被选/被跳过清单。不要用`--loop`无限执行代替有结束条件的稳定性计划。
+`--single` 选整个单元；`--only` 可按标题过滤，但应检查前置测试和状态依赖，不能只运行末端断言。`--accurate`、`--large-memory`、`external:skip` 等改变覆盖范围，保留被选/跳过清单；见 [tests/README.md](../../../redis/tests/README.md)。
 
-修改版Redis已有[tests/urma/integration.py](../../../redis/tests/urma/integration.py)与[hardware_smoke.py](../../../redis/tests/urma/hardware_smoke.py)，可借鉴RESP、pipeline、事务、实际provider检查和有界清理。前者明确要求`BUILD_URMA=mock`，后者调用实际C CLI并默认要求native；它们**不是原生Redis8.10.2现成SDK测试，也没有链接UrmaLab**。只读了解入口：
+独立 SDK 的已有软件入口如下；`--build` 会实际编译和运行测试，本轮未执行。使用新目录避免覆盖旧产物。
 
 ```bash
-python3 -B /root/redis_dev/redis/tests/urma/integration.py --help
-python3 -B /root/redis_dev/redis/tests/urma/hardware_smoke.py --help
+cd "$THRIFT_TEST_SRC"
+python3 -B tools/urma-package/package.py --output "$SDK_NEW_TEST_DIR" --build --jobs 2
+ctest --test-dir "$SDK_NEW_TEST_DIR/build" -N
+ctest --test-dir "$SDK_NEW_TEST_DIR/build" --no-tests=error --output-on-failure
 ```
 
-## 6. 真设备功能、长稳与故障的有限矩阵
+core 包有 5 项 CTest，增加匹配运行环境的 URMA 头目录后 native 包有 7 项。完整工程已有 `urmalab_transport_test`、`fbthrift_urma_prepared_pool_test`、`fbthrift_urma_rocket_shutdown_test`；构建见第 65 章。未注册的原生测试必须先接入构建，不提供不存在的执行命令。
 
-以下时长和次数是**后续提案，未在本轮执行，也不是历史实测结论**。每个新接入应用先选固定业务/字节种子，保存失败输入；故障注入只能在专用设备/测试进程进行，不提供会影响其他任务的设备reset命令。
-
-|组|最小选型|必须观察|
-|---|---|---|
-|数据与边界|SEND/WRITE_IMM/READ各做单连接与有限多连接；0/1/64字节、帧边界前后、64KiB和允许的2MiB；按容量过滤不适用组合|字节、顺序、尾批、分片、源pin、严格路径copy计数；超限明确拒绝|
-|事件与背压|每模式选event和adaptive/timer；另选SEND busy。暂停读取/持有RX lease→信用满→释放→恢复|无漏唤醒/无死锁、未满批能完成、Unposted未来可重试；busy有界让出|
-|容量/预备池|进程池开/关；prepared命中与故意耗尽；固定最大active/retiring/quarantine|预注册不热扩容，空prepared明确失败，补充线程不会无界追赶；预备Core一次take，不是peer rebind|
-|churn/被动关闭|每种传输至少一组connect→短负载→drain→close；再做peer正常退出、半条hello断开、业务中退出|回调恰好一次、异常关闭不标成功、旧CQE/epoch不串连接、FD/窗口/导入引用收敛|
-|短soak|建议30分钟固定负载＋每5分钟空闲/恢复，业务校验开启|资源趋势和周期末快照；空闲后可恢复，后台退役未积压|
-|发布长稳|建议24小时，稳定小包/混合尺寸/慢消费者按阶段切换，不每个组合各跑24小时|0非预期业务错误、无丢失/乱序/重放、无持续增长；故障阶段与正常阶段分开计数|
-|mesh/故障|先少量3–4进程成网，再按预先内存/连接/导入上限扩展；队列/context错误、peer重启、SDK失败按可控注入|不能以双机K条连接替代N×N；隔离和准入有效，耗尽有界，权限域不串用|
-
-帧边界不能只按“4072字节应用payload”推导：RPC/RESP编码头、wire头、slot和控制区都有容量影响，应使用计划/SDK实际限制并记录编码后字节。SEND gather只接受同一write中已就绪的注册Part，WRITE/READ要求gather=1；不把非法组合记成设备故障。
-
-现有短连接计划可仅生成、不运行。先按65得到新的完整`manual-base.json`，再执行：
-
-```bash
-python3 -B tools/fbthrift-lab/connection_pool_lab.py prepare \
-  --base "$LAB_RUN/manual-base.json" --output "$LAB_RUN/connection-plans-001" \
-  --connections 1,4 --rounds 20 --repeats 1 --modes send,write_imm,read
-python3 -B tools/fbthrift-lab/run.py "$LAB_RUN/connection-plans-001/churn.json" \
-  --output "$LAB_RUN/churn-001" --validate-only
-```
-
-生成器还产生functional/active/churn-pause/prepared计划；先读index的实际运行数和容量，不默认执行`RUN-CONNECTIONS.sh`。这些是同进程rounds，不是多个独立peer的mesh。现有client的`urma_retirement_wait_ms`还要求URMA进程池且prepared=0，不能与prepared对照随意拼接。
-
-## 7. 合格、排除与资源收敛
-
-正常功能/稳定阶段要求：预期请求数、成功数、响应数/顺序及字节一致；0非预期error/timeout/cancel、0重复完成、0协议校验错误；停止后无仍被执行的用户回调。oneway不能以“没有响应”判丢失，应由server执行次数/业务结果核对。
-
-故障阶段要求：每个预期故障产生定义好的错误，未提交与不确定接受分别处理，未发生静默重放；无法证明DMA停止的资源进入有界quarantine。**允许正确隔离不等于允许无界泄漏**：正常关闭后资源回到声明的池基线，故障后隔离量可解释且达到上限时拒绝新工作，不早释放来满足“归零”。
-
-至少保存active连接、预备ready、TX/RX lease、retiring、quarantine、segment import active refs/cache容量、FD、线程、RSS/PSS/HugeTLB和registered/reserved字节。进程池空闲缓存可以保留，不能要求所有注册字节为0；RSS也不等于注册容量。比较同一阶段/生命周期端点，不能把不同峰值直接相加。
-
-稳定性合格和性能合格分别判定。ASAN减速、逐字节校验、故障注入和profiler扰动不进入无采样性能表。每份结果必须附`known_exclusions`：未接入suite、TCP专属语义、缺设备能力、未支持TLS/fork/replication等，避免用“全套通过”覆盖这些空白。
-
-## 8. Sanitizer与安全边界
-
-ASAN/UBSAN适合fake/shim及adapter软件：回调销毁、Part/Lease环回绕、越界、对象寿命、整数/对齐。TSAN适合跨线程lease释放、元数据复用、准备/退役竞争；owner-only API本来不允许并发，测试不得用并发乱调来替代合同。独立sanitizer构建使用新的build/install，所有相关库采用兼容配置。
-
-Sanitizer看不到设备DMA写入的全部行为，TSAN也不能证明驱动、CQ顺序或pin/unregister安全；native运行时还可能与其地址空间/内存注册约束冲突。软件无报告≠硬件寿命正确，假设备无法复现实际fork pinned页COW或设备错误。保留真实异常、工具不支持及已知误报，不笼统屏蔽整个模块。
-
-产品安全必须单列：当前RPC hello只做版本/端点交换，`canAcceptEncryptedConnection()`返回false；见[TransportFactory](../../thrift/transport/urma_rpc/TransportFactory.cpp)。后续至少测试未授权peer、篡改/重复endpoint、错误epoch、segment权限/范围/长度溢出、跨domain访问、握手洪泛预算、日志不泄密及认证失败清理。Redis ACL验证业务权限，但不补齐控制面身份、DMA授权或传输加密。
-
-本页不把未完成的身份认证、TLS、fork和故障恢复称为“以后优化”；它们是特定部署范围的支持条件。可先交付范围明确的软件SDK与测试桥，产品启用时按实际暴露能力完成对应验证。
-
-## 9. 本页核验范围
-
-只读核对了SDK CMake、package脚本、Core/Native/Folly/Rocket用例函数、Thrift原生fixture，以及固定Redis8.10.2的测试helper和代表用例。测试命令来自现有入口；新fixture接口、长稳时长和mesh矩阵均明确为后续设计。
-本轮不执行新的软件测试、目标负载、设备故障注入或系统配置修改，不改变AA选定制品、默认策略或首版交付状态。
-
-本地检查：7个Bash块语法通过，50处相对链接目标存在；6个Python入口help及Redis`runtest --help/--list-tests`成功。3个完整工程测试target与CMake定义匹配；短连接示例完成`prepare`及`churn.json --validate-only`，返回14个有效case，未执行。该计划生成检查借用本机已有完整base的路径/SHA，不构成新制品或目标端验证。
+本页核验了固定源码、测试名/标题、断言、连接设施、负载生成与 CMake 注册。未执行新的应用用例、软件测试、双机负载或设备故障注入；采用集合不能记作已通过集合。

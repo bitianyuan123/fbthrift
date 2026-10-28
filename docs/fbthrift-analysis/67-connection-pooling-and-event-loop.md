@@ -1,325 +1,332 @@
 # 连接池、建链成本与事件循环接入
 
-2026-10-28源码核对，基于提交`a06d0dcd1f4e3be2434cf5e75fd9e7935ee56f5e`。
-本文供开发交接使用，没有新设备实测，不重新打开AA验收。AA是带已知缺陷的首版；
-当前源码、AA制品与最后安装的AB制品分别标识，见[63章](63-baseline-performance-and-document-map.md)。
+源码核对：2026-10-28；运行时依据提交 `a06d0dcd1f4e3be2434cf5e75fd9e7935ee56f5e`。
+本文区分**已有实现**与**设计方案**；无新设备实测，不改变[AA 已知缺陷基线](63-baseline-performance-and-document-map.md)。
 
-## 1. “连接池命中”必须说明命中了哪一层
+## 1. 定义与实现边界
 
-| 机制 | 当前持有对象 | 命中省去什么 | 仍须做什么 |
+| 本文符号 | 定义 |
+|---|---|
+| owner | 唯一允许推进某个 Core 协议状态的线程；当前为连接所属的 Folly `EventBase` 线程 |
+| TX / RX | 发送 / 接收；RX 窗口表示承诺给远端使用的接收容量 |
+| CQ / CQE | completion queue / completion queue entry，完成队列 / 完成记录；URMA 对象名为 JFC |
+| JFCE | URMA 完成通知对象；其文件描述符可用于事件通知，不是 Linux `eventfd` |
+| segment | URMA 注册/导入内存段；本地注册与远端导入是不同操作 |
+| DMA | direct memory access，设备直接访问内存；回收须证明设备与远端不再访问 |
+| lease | 带归还规则的内存使用权；最后一个软件引用释放不必然意味着 DMA 已结束 |
+| prepare / connect / reuse | 创建未连接资源 / 建立远端会话 / 复用仍连接到同一远端的会话 |
+
+| 机制 | 当前持有对象 | 命中省去的操作 | 命中后仍需执行 |
 |---|---|---|---|
-| 注册内存池 | `ProcessMemoryPool`的arena、全局TX槽、按连接预留RX/control窗口 | payload内存重复分配/触页 | 队列创建、远端建链；借用须有容量 |
-| Native进程池 | `NativeProcessPool`的context、本地/导出segment、远端segment缓存 | 同池重复context创建/注册；缓存命中省`import_seg` | 每连接JFCE/JFC/JFR/Jetty、`import_jetty`/`bind_jetty` |
-| 未连接资源预备池 | `PreparedCorePool`内`State::Prepared`的Core、本地队列、RX窗口、退役名额 | 把本地创建提前到启动/补充线程 | TCP hello、peer校验、import/bind、RX预投、adapter构造 |
-| 已连接会话池 | 当前没有通用checkout/checkin、peer键和淘汰组件 | 健康会话已连到所需peer时，省本次新建链 | 准入、请求复用、背压、错误与连接寿命管理 |
-| 同连接复用逻辑请求 | Rocket channel和benchmark持久连接已有 | 每RPC不重新建链/交换segment | 编解码、stream路由、传输与完成；逻辑RPC结束不关闭物理连接 |
+| 注册内存池 | `ProcessMemoryPool`：arena、全局 TX 槽、按连接预留 RX/control 窗口 | payload 内存重复分配、触页 | 队列创建、远端建链、容量检查 |
+| Native 进程池 | `NativeProcessPool`：context、segment、远端段缓存 | 重复创建 context/注册；缓存命中免 `import_seg` | 每连接队列、`import_jetty`、`bind_jetty` |
+| 未连接资源预备池 | `PreparedCorePool`：Prepared 状态 Core、本地队列、RX 窗口、退役名额 | 本次本地资源创建 | TCP hello、远端校验、导入/绑定、RX 预投、适配器构造 |
+| 已连接会话池 | **设计方案**；暂无通用借用、归还、淘汰组件 | 健康且容量允许时免本次新建链 | 准入、背压、会话状态检查、失效处理 |
+| Rocket 持久连接 | **已有实现**；同一 channel 复用逻辑请求 | 每个 RPC 不重建物理连接 | 编解码、请求路由、传输及完成处理 |
 
-`prepared.checkout_hits>0`或`import_hits>0`都不能证明“免建链”。只有拿到**已经连接到目标peer、仍健康且容量允许**的会话，再提交请求，才避免这次握手。当前K条持久连接已有RPC复用效果，但不是独立交付的通用会话池。
+判定条件：`prepared.checkout_hits > 0` 与 `import_hits > 0` 均不推出“免建链”；只有已连接会话复用才成立。
+进程池默认关闭，`urma_prepared_connections=0`；AA 使用连接私有 arena，不能据本节推断其短连接收益。
 
-源码：[ProcessMemoryPool.h](../../thrift/transport/urmalab/ProcessMemoryPool.h:16)、[NativeProcessPool](../../thrift/transport/urmalab/NativeProvider.h:55)、[PreparedCorePool/Options](../../thrift/transport/urma_rpc/TransportFactory.h:23)、[client建channel](../../thrift/benchmark/transport_lab/client.cpp:275)。独立SDK0.3.0/ABI3交付Core/native；预备池和RPC工厂仍在fbthrift工程内，见[64章](64-urma-sdk-application-integration.md)。
+源码：[内存池](../../thrift/transport/urmalab/ProcessMemoryPool.h:16)、[Native 进程池](../../thrift/transport/urmalab/NativeProvider.h:55)、[RPC 工厂](../../thrift/transport/urma_rpc/TransportFactory.h:23)。Core/native 已独立交付；预备池与 RPC 工厂仍依赖 fbthrift，见[64 接入说明](64-urma-sdk-application-integration.md)。
 
-进程池默认关闭，`urma_prepared_connections=0`。AA使用连接私有arena，不能把下面的机制称为AA已验收的短连接收益。
+## 2. 已有实现：新连接时序与线程交接
 
-## 2. 新会话实际经过的路径
+实线消息表示调用或网络发送，虚线表示异步结果投递。`setup executor` 是资源创建执行器；其中 SDK 调用仍可能同步等待，调用者 `EventBase` 不等待该线程返回。
 
-```text
-client EventBase                 setup executor                    server
-startClient + handshake timer
-  prepare任务 ----------------> take Prepared / makePrepared
-  <---------------------------- 返回未连接Core
-TCP connect ----------------------------------------------------> accept/peek
-send hello(16B magic + 160B endpoint) ----------------------------> 收齐hello
-                                                                 setup任务:
-                                                                 take / makePrepared
-                                                                 Core::connect(client)
-                                                                 import/bind + RX预投
-recv server hello <--------------------------------------------- send hello
-  bindPeer任务 ---------------> Core::connect(server)
-                                import/bind + RX预投
-  <---------------------------- 已连接Core
-establish: EventBase上构造adapter、metadata、watcher，关闭控制TCP
-Rocket channel构造；第一次请求时再发送Rocket SETUP
+```mermaid
+sequenceDiagram
+    participant CE as 客户端 EventBase
+    participant CX as 客户端 setup executor
+    participant SE as 服务端 EventBase
+    participant SX as 服务端 setup executor
+    CE->>CX: 异步 prepare，启动握手超时
+    CX->>CX: 取预备 Core 或创建资源
+    CX-->>CE: 投递未连接 Core
+    CE->>SE: TCP connect；hello（magic + endpoint）
+    SE->>SX: 收齐 hello 后异步 prepare
+    SX->>SX: 取预备 Core 或创建资源
+    SX->>SX: connect：导入/绑定；RX 预投
+    SX-->>SE: 投递已连接 Core
+    SE->>CE: 返回服务端 hello
+    Note over SE: hello 写成功后构造适配器
+    CE->>CX: 异步 bindPeer
+    CX->>CX: connect：导入/绑定；RX 预投
+    CX-->>CE: 投递已连接 Core
+    CE->>CE: 构造适配器与 Rocket channel
+    Note over CE,SE: 各端建立适配器后关闭控制 TCP
+    CE->>SE: 首次请求发送 Rocket SETUP 及请求
 ```
 
-服务端在自己的hello写成功后进入`establish()`；客户端在远端import/bind完成后进入。没有额外“按pool ID查询segment”的往返，但TCP建立、双方hello和本地设置仍存在。服务端hello写完成不证明客户端已完成全部设置，也不是首个RPC成功。[Handshake](../../thrift/transport/urma_rpc/TransportFactory.cpp:53)、[prepare](../../thrift/transport/urma_rpc/TransportFactory.cpp:195)、[bindPeer/establish](../../thrift/transport/urma_rpc/TransportFactory.cpp:254)。
+因果关系：服务端必须完成自己的 `connect()` 才发送 hello；服务端 hello 写成功不证明客户端已经完成 `connect()`。ready、首次 RPC 成功及最终资源回收是三个不同测量边界。
 
-`makePrepared()`先取得退役名额，再创建provider/Core。Core构造分配描述符并创建本地资源；**RX预投在`Core::connect()`，不在预备池填充时**。bulk connect还按peer TX容量分配ACK/source状态数组。预备命中后仍有同步CPU工作和可能分配；adapter的metadata/pending/staging和watcher在EventBase构造，不能说全部建链分配已移出IO线程。[makePrepared](../../thrift/transport/urma_rpc/TransportFactory.cpp:33)、[Core构造/connect](../../thrift/transport/urmalab/Core.cpp:322)、[adapter构造](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:386)。
+| 步骤 | 执行位置 / 关键约束 | 源码 |
+|---|---|---|
+| `makePrepared()` | 启动或 setup 线程：先预留退役名额，再创建 provider/Core | [工厂](../../thrift/transport/urma_rpc/TransportFactory.cpp:33) |
+| `prepare()` / `bindPeer()` | 工作投递到 setup executor；结果投递回 EventBase | [prepare](../../thrift/transport/urma_rpc/TransportFactory.cpp:195)、[bindPeer](../../thrift/transport/urma_rpc/TransportFactory.cpp:254) |
+| `Core::connect()` | 只接受 Prepared；导入/绑定后批量 RX 预投；WRITE/READ 还按远端容量分配状态数组 | [connect](../../thrift/transport/urmalab/Core.cpp:384) |
+| `establish()` | EventBase 构造适配器、metadata、pending/staging 和通知监听；仍存在同步分配 | [establish](../../thrift/transport/urma_rpc/TransportFactory.cpp:292)、[适配器](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:386) |
+| `PreparedReservoir::take()` | 短锁移出一个独占对象；空池显式失败并安排后台补充，无同步创建兜底 | [take](../../thrift/transport/urma_rpc/PreparedReservoir.h:58) |
+| `replenish()` | 专用单线程有界补充；一次任务最多创建 capacity 个条目；已取出条目不回该池 | [补充](../../thrift/transport/urma_rpc/PreparedReservoir.h:131) |
 
-| hello中endpoint字段组 | 用途 |
+**RX 预投属于 connect，不属于 prepare。** 预备命中不表示建链期间零分配，也不表示控制握手已经完成。
+
+### 2.1 hello 交换什么
+
+hello 包含 16 字节 magic 和 160 字节 endpoint；段描述直接内联，无“先查询池 ID，再请求段描述”的额外往返。[编码与发送](../../thrift/transport/urma_rpc/TransportFactory.cpp:283)
+
+| endpoint 字段组 | 作用 |
 |---|---|
-| 版本、Jetty EID/UASID/ID、token、TP类型 | 验证协议并import/bind目标Jetty |
-| slot大小、RX/TX容量、header大小、SEND chunk、模式、stride | 双方容量与布局合同 |
-| session、pool epoch | 会话与注册池代际；不等于身份认证或硬件撤权 |
-| bulk的segment地址/长度/属性/token | WRITE/READ导入远端段 |
-| WRITE窗口offset/bytes | 本连接远端RX子窗口范围 |
+| 协议版本；Jetty 的设备 EID、进程 UASID、对象 ID；token；设备传输类型 TP | 校验协议、导入并绑定远端 Jetty |
+| slot 大小、RX/TX 容量、header 大小、SEND chunk、模式、stride | 协商容量与内存布局 |
+| session、pool epoch | 区分会话和注册池代际；不构成身份认证 |
+| segment 地址、长度、属性、token | WRITE/READ 导入远端数据段；SEND 不执行此步骤 |
+| WRITE 窗口 offset/bytes | 限制本连接的软件接收窗口 |
 
-SEND不需远端数据段import；WRITE/READ需要。当前协议经Jetty及其关联队列工作，不把每个本地JFR/JFS句柄另发一次控制消息。[endpoint/connect](../../thrift/transport/urmalab/NativeProvider.cpp:848)。
+当前使用 Jetty 及其关联队列，不另行交换每个本地接收队列 JFR、发送队列 JFS 的句柄。[endpoint/connect](../../thrift/transport/urmalab/NativeProvider.cpp:848)
 
-### 2.1 预备池提供一次性未连资源
+### 2.2 远端绑定与线程迁移
 
-`take()`在短锁下移出一个`unique_ptr`，不等待补充；空池记录miss、排补充任务并显式失败，没有同步冷建兜底。预备池独立单线程补充，每任务最多创建capacity个条目，失败记`refill_errors`。已checkout、已绑定或失败的Core不回ready队列；停止时未用条目也走退役。它不是把旧会话清空后重新绑定。[PreparedReservoir](../../thrift/transport/urma_rpc/PreparedReservoir.h:16)、[take](../../thrift/transport/urma_rpc/PreparedReservoir.h:58)、[补充](../../thrift/transport/urma_rpc/PreparedReservoir.h:131)、[工厂/析构](../../thrift/transport/urma_rpc/TransportFactory.cpp:440)。
-
-### 2.2 三种“绑定”不能混淆
-
-| 操作 | 含义 | 能否换远端peer |
+| 操作 | 作用 | 前置条件 / 限制 |
 |---|---|---|
-| Native `bind_jetty` | 将本地Jetty绑定远端目标 | 新会话建立步骤；当前无旧会话reset/rebind复用接口 |
-| `Core::bindOwner`、adapter detach/attach | 迁移本地唯一推进线程/EventBase | 否；远端和协议会话不改变 |
-| Redis `connRebindEventLoop`/`rebind_event_loop` | 将已有connection关联另一ae事件循环 | 否；名称不表示重新绑定URMA远端 |
+| `bind_jetty` | 绑定远端 Jetty | 当前无旧会话 reset/rebind 接口；`Core::connect()` 只接受 Prepared |
+| `Core::bindOwner()` | 改变本地 owner 线程标识 | 调用者保证旧线程已停止访问；函数本身不建立同步屏障 |
+| 适配器 detach/attach | 迁移 EventBase | idle、无 pending read、无 send timeout；解绑旧通知后再绑定新循环 |
+| Redis `connRebindEventLoop` | 迁移已有连接的事件循环 | 不更换远端；原生 Redis 适配见[68 章](68-native-redis-sdk-migration.md) |
 
-`Core::bindOwner()`只改owner线程标识，调用者须先保证旧线程停止访问，它不提供迁移同步屏障。adapter detach要求idle、无pending read/send timeout，并解绑watcher。[owner](../../thrift/transport/urmalab/Core.cpp:371)、[detach/attach](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:1177)、[Redis接口](/root/redis_dev/redis/src/connection.h:367)。
+已连接 Core 关闭后进入退役流程，最终为 Retired，不恢复 Prepared。重新绑定必须另行证明旧完成记录、DMA、RX 引用、READ offer/ACK、WRITE credit 和远端权限均已清除。[owner](../../thrift/transport/urmalab/Core.cpp:371)、[迁移](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:1177)、[退役](../../thrift/transport/urmalab/NativeProvider.cpp:1185)
 
-`Core::connect()`只接受`State::Prepared`，Native connect拒绝已有`target_`。退役等待远端静默与本地完成证明，再ERROR、poll/flush、通知判空、unbind/delete/unimport，最终Core为`Retired`，没有恢复Prepared的API。[Core状态门](../../thrift/transport/urmalab/Core.cpp:384)、[Native状态门](../../thrift/transport/urmalab/NativeProvider.cpp:887)、[退役](../../thrift/transport/urmalab/NativeProvider.cpp:1185)。
-
-即使目标SDK支持某种Jetty rebind，也必须另行处理旧CQE/异步事件、WR ID/slot代际、RX引用、流offset、READ offer/ACK、WRITE credit、远端权限及失败回调；新peer还需获得会话描述。未知DMA或远端权限未撤销时，重置软件计数不能使地址安全复用。当前复用的是注册池及安全释放后的槽/窗口，或保持健康会话不关闭。
-
-## 3. segment缓存命中条件与规模边界
-
-缓存key为endpoint中48B完整segment描述、pool epoch和所需access；描述含EID/UASID、地址、长度、属性和token。WRITE的每连接窗口offset不在key内，同一远端进程池不同窗口可共用一个import；每连接仍单独验证窗口并import/bind Jetty。[缓存](../../thrift/transport/urmalab/NativeProvider.cpp:344)、[窗口校验](../../thrift/transport/urmalab/NativeProvider.cpp:900)。
-
-可以声称命中，须同时满足：
-
-1. 本端仍是同一个健康`NativeProcessPool`/context；重启client会丢失其缓存。
-2. 对端提供相同segment描述及epoch；对端私有arena每连接变化，不能预期稳定命中。
-3. 项未淘汰、未quarantine、未处于SDK变更操作，缓存容量足够。
-4. 权限域、设备、模式、布局兼容；不能跨不兼容池借用。
-
-hit增加引用，最后连接退役降低active ref；零引用项可保留，不立即unimport。miss通过独立冷路径锁串行调用SDK，拿锁后再查一次，合并同key并发miss。仅淘汰无引用、非busy/非quarantine项；无候选则失败。hit不等冷路径SDK锁，但仍使用metadata锁并线性扫描有界缓存；当前无TTL、哈希索引或自动扩容。`import_misses`可能包含容量拒绝，`import_calls`才是SDK调用次数。[import/releaseImport](../../thrift/transport/urmalab/NativeProvider.cpp:344)。
-
-池化减少同peer多连接重复注册/导入，不消除distinct peer规模。N进程每对一条双向连接时，每进程N−1个端点，总物理连接N(N−1)/2；bulk全局仍可能有N(N−1)个远端池import。若每进程都主动连接每个peer，会形成双份连接，端点/队列/RX预算翻倍。SEND数据段import为0，Jetty import仍存在。双机缓存命中不能证明mesh时延。[容量模型](../../tools/fbthrift-lab/connection_pool_lab.py:25)。
-
-## 4. 资源、权限与短连接边界
-
-| 资源/约束 | 当前合同 | 将来会话池还需定义 |
-|---|---|---|
-| TX | 全局槽池，连接另有TX/Part/operation额度 | peer/租户公平配额、借用失败和应用排队上限 |
-| RX/control | active/prepared/未安全回收连接各留窗口 | idle会话也占窗口；TTL不越过DMA/引用寿命 |
-| 队列/FD | 每连接JFCE/JFC/JFR/Jetty，context可共享 | 上限同时受队列、FD、退役名额约束 |
-| 导入 | 留存零引用项，拒绝淘汰在用项 | peer重启/凭据变更使旧健康判断失效 |
-| 权限 | 导出段可能覆盖多连接窗口或TX区 | 会话key含peer/身份/权限域，不能仅IP:port |
-| 失败 | context级异步错误可影响多个连接 | 区分连接失败与pool失败，停止准入并传播错误 |
-| close | 协议关闭、设备退役、最后引用分开 | checkout/连接失败不等于允许重放已有RPC |
-| 线程 | 唯一owner改Core协议状态 | 按owner分片；禁止多线程同时poll/post同一Core |
-
-按不重叠的状态预算：
-
-```text
-RX窗口需求 = active + idle_connected + ready_prepared + retiring_or_quarantined
-退役预留名额 >= 上述持有资源的连接总数
-全局TX需求 = 当前业务/传输持有槽 + 尚未安全归还槽
-```
-
-当前`connections_active`统计Native route仍附着，可能包含prepared/retiring，不是忙于RPC的连接数，不能再把这些子集加上去。同池`capacity_bytes`被多连接打印时不能重复相加。RX窗口是对远端的容量承诺，连接暂时空闲也不能重复借出。[attach/detach](../../thrift/transport/urmalab/NativeProvider.cpp:320)、[布局/快照](../../thrift/transport/urmalab/ProcessMemoryPool.cpp:59)。
-
-共享导出段是受信权限域内的软件窗口合同，不是逐连接硬件隔离。hello含token，工厂使用普通TCP；magic、随机token和epoch不是对端身份认证。跨租户/不可信peer需独立权限池和明确认证授权，不能仅凭软件窗口校验共用导出域。无法证明远端不再访问时资源保留/隔离，缩TTL或清缓存不能强制安全回收。[权限合同](../../thrift/transport/urmalab/NativeProvider.h:55)、[hello](../../thrift/transport/urma_rpc/TransportFactory.cpp:283)。
-
-### 4.1 已连接会话池的初步设计（尚未实现）
-
-可行的起点是客户端channel池：保留健康物理会话，借出逻辑请求额度，而非每次销毁再rebind。
-它不透明地合并服务端接入的不同客户端，也不改变RPC重试或认证合同。
-以下名称为设计伪码，SDK0.3.0未发布这些接口。
+## 3. 已有实现：segment 缓存与容量约束
 
 ```cpp
-SessionKey = {
-  peer_service, resolved_endpoint, peer_incarnation_if_known,
-  auth_principal, credential_generation, permission_domain,
-  protocol_and_codec, wire_version, transfer_mode,
-  device_and_NUMA_policy, registered_pool_identity, owner_event_loop
+// NativeProcessPool::import 的结构化摘要；不是新增接口。
+key = {endpoint.segment_descriptor_48B, endpoint.pool_epoch, access};
+{
+  scoped_lock guard(metadata);
+  if (healthy_match(key)) return increment_reference();
+}
+scoped_lock cold_guard(cold_import); // 仅未命中路径串行 SDK 操作
+{
+  scoped_lock guard(metadata);
+  if (healthy_match(key)) return increment_reference(); // 二次检查
+  slot = reserve_unreferenced_entry(); // 不选 busy/quarantined/in-use 项
+  if (!slot) return capacity_error;
+}
+result = unimport_if_needed_then_import_seg(slot, key);
+{
+  scoped_lock guard(metadata);
+  publish_result_or_failure(result);
+}
+```
+
+命中要求：同一健康本地池、相同远端段描述与 epoch、条目未淘汰/隔离、权限兼容。WRITE 的连接窗口不属于缓存键，但每个连接仍单独校验窗口并导入/绑定 Jetty。当前为有界线性扫描，无自动扩容；`import_misses` 可包含容量拒绝，`import_calls` 才是 SDK 调用数。[实现](../../thrift/transport/urmalab/NativeProvider.cpp:344)
+
+以互不重叠的状态集合计算容量：
+
+```text
+RX 窗口数 = 活跃连接 + 空闲已连接会话 + 未连接预备资源 + 未安全回收连接
+TX 槽需求 = |业务/传输仍持有的槽 ∪ DMA 尚未安全结束的槽|
+每条持有资源的连接均占用退役预留名额
+
+N 个进程，每对保留一条双向连接：
+  每进程端点数 = N - 1
+  物理连接总数 = N(N - 1)/2
+  WRITE/READ 远端段导入总数可能为 N(N - 1)
+```
+
+| 容量 / 权限条件 | 设计含义 |
+|---|---|
+| `connections_active` 已含部分 prepared/retiring | 不能再次把这些子集相加；同一池的容量也不能按连接重复累计 |
+| 空闲连接仍承诺 RX 窗口 | 不能把同一窗口同时借给其他活连接 |
+| SEND 无数据段导入 | 仍有 Jetty 导入；不能用 SEND 验证数据段缓存收益 |
+| 共享导出段覆盖多连接窗口 | 软件窗口校验不等于逐连接硬件隔离 |
+| hello 使用普通 TCP | magic、token、epoch 不等于认证；跨权限域须独立授权与资源隔离 |
+| 无法证明远端或 DMA 已停止访问 | 保留隔离资源并计入预算；超时不能强制安全复用 |
+| DMA 已安全，但业务仍持有 lease | 正常保留内存直到最后引用释放；不因引用未释放就计为 DMA 不确定隔离 |
+
+源码：[route 计数](../../thrift/transport/urmalab/NativeProvider.cpp:320)、[内存布局](../../thrift/transport/urmalab/ProcessMemoryPool.cpp:59)、[权限合同](../../thrift/transport/urmalab/NativeProvider.h:55)。
+
+## 4. 设计方案：已连接会话池
+
+目标：命中路径不调用 `create/connect/import/bind`，不增加探测往返；创建成本由预连承担，仍计入总 CPU、内存和消息成本。当前尚未实现通用会话池。
+
+```mermaid
+flowchart TD
+    A[请求投递到连接 owner] --> B{身份、协议、代际匹配<br/>健康且容量允许?}
+    B -->|是| C[预留请求和字节额度<br/>复用已连接会话]
+    C --> D[提交请求；完成后归还额度]
+    D --> E{会话仍有效且状态可复用?}
+    E -->|是| F[保持连接；允许后续借用]
+    E -->|否| G[Draining：停止新准入]
+    B -->|否| H{等待队列有界且未超时?}
+    H -->|否| I[明确拒绝；不在 owner 创建资源]
+    H -->|是| J[异步等待；有界安排预连]
+    J --> K[后台资源创建及异步握手]
+    K -->|成功并完成会话初始化| B
+    K -->|失败或取消| L[完成等待者错误；部分资源退役]
+    L --> G
+    G --> M[Retiring：按连接状态关闭并退役]
+    M --> N{DMA 安全已确认?}
+    N -->|否| P[Quarantined：隔离并继续计入容量]
+    N -->|是| R{最后引用已释放?}
+    P -->|后续获得安全证明| R
+    R -->|是| O[释放资源]
+    R -->|否| Q[正常保留内存；等待引用释放]
+    Q -->|最后引用释放通知| R
+```
+
+图中为会话池逻辑状态，不是 Core 状态枚举。借用、归还和会话状态变更在 owner 执行；资源创建交给有界后台执行器，可能同步等待 SDK。异步握手及后台完成投递回 owner。DMA 安全性未确认的隔离与业务仍持有 lease 的正常引用等待分别计数；两者都禁止提前复用内存。
+
+```cpp
+// 设计伪代码；并非 SDK 0.3.0 已发布 API。
+struct SessionKey {
+  PeerIdentity peer;             // 服务、端点、已知的可信代际
+  CredentialsVersion identity;   // 身份、凭据版本、权限域
+  ProtocolConfig protocol;       // 协议、编码、wire 版本、传输模式
+  ResourceDomain resources;     // 设备、NUMA、注册池、owner
 };
-Borrow = {session_generation, request_permit, deadline, release_to_owner};
+
+borrow(key, deadline):           // 在 owner 线程执行
+  if (match_healthy_session(key) && reserve_request_and_byte_limits())
+    return Permit(session_generation);
+  if (expired(deadline) || wait_queue_full()) return Rejected;
+  enqueue_cancellable_waiter(deadline);
+  schedule_bounded_preconnect(); // 不在本线程创建资源或同步等待
+  return Pending;
+
+release(permit):                // 跨线程调用须先投递 owner
+  verify_generation(permit);
+  release_request_and_byte_limits();
+  if (invalidated || application_state_not_reusable) begin_drain();
+  else wake_eligible_waiters();
 ```
 
-peer身份/代际只接受受信发现或握手证据；未知保持未知，不以IP复用猜测对端没有重启。
-key相同仍须检查健康、应用状态及容量；凭据按身份/版本匹配，不能仅因使用同一segment就跨权限借用。
-按owner分片，跨线程请求先投递owner；借用不迁移Core或允许调用线程直接post/poll。
-
-```text
-Absent -> Preconnecting -> Ready -> Shared(inflight>0) -> Ready
-                                  -> ExclusiveBorrowed -> Ready
-Ready/Shared/Exclusive --失效、TTL或停机--> Draining
-Draining --请求处理结束、协议关闭--> Retiring --DMA安全且最后引用释放--> Removed
-Retiring --不能证明安全--> Quarantined --后续证明安全--> Removed
-```
-
-`Preconnecting`包含冷资源准备、hello/import/bind/RX预投和应用要求的会话初始化；完成后才发布Ready。
-预连失败不发布，已有资源仍按退役合同处理。Draining不再接收新借用；故障时在途请求显式失败，
-仍须保留设备可能访问的资源。Quarantined占容量，不因TTL或调用者超时直接返池。
-
-| 操作 | 设计合同 |
+| 会话约束 | 规则 |
 |---|---|
-| 命中 | owner校验key/代际/健康并预留请求额度与必要容量，任一预留失败则全部归还；不调用create/connect/import/bind，不额外发探测往返 |
-| 共享借用 | 仅协议允许独立stream复用且应用会话状态兼容的RPC；单连接有请求/字节上限，按peer有总上限，完成后归还permit |
-| 独占借用 | 有连接级状态的会话只给一个逻辑使用者；归还须无未读回复、无在途操作且应用状态恢复得到确认，否则drain |
-| 缺失或满额 | 明确选择有界异步等待或立即拒绝；等待有deadline/取消，后台setup executor有界补充，owner不执行冷建兜底 |
-| 回池 | 只归还借用权；Core、队列、注册引用和peer绑定保持。失效/到期项不重回Ready，改建新会话替换 |
-| 限流 | 总连接、每peer连接、正在预连、空闲保留、等待者及请求/字节额度分别限额，防止大量miss同时建链 |
+| 共享借用 | 仅适用于协议允许并发复用且状态独立的逻辑请求；请求数、字节数、每远端连接数均有上限 |
+| 独占借用 | Redis AUTH/SELECT、MULTI/WATCH、Pub/Sub、阻塞状态不得跨逻辑客户端混用；归还前必须排空并证明状态已复位，否则关闭 |
+| 身份 / 代际 | 可信发现或握手提供；未知保持未知，IP 相同不证明远端未重启 |
+| 健康 / 失效 | 本地 Ready 不证明远端即时存活；错误、凭据变更、代际变化停止准入；空闲保留时限触发排空 |
+| 超时 / 重试 | 未提交等待者可取消；提交结果未知时不自动重放 RPC |
+| 回池 | 归还逻辑借用权；保持 Core、队列、注册引用和远端绑定；不把已关闭 Core 放回预备池 |
+| 容量 | 分别限制连接、预连、等待者、空闲保留、请求/字节和隔离资源，避免批量未命中造成无界建链 |
 
-本地`Ready/good`不能证明远端此刻存活。错误通知、协议关闭、受信peer代际变化或凭据更新使会话停止准入；
-idle TTL只触发drain，替换使用新的会话代际。必要的健康探测在后台按协议实施，并单独计其消息/CPU成本；
-不能声称缓存命中天然没有失效竞争。排队超时移除未提交请求；已提交但结果未知的请求不由连接池自动重放。
+通用会话池不透明合并不同服务端客户端连接。Rocket unary 的复用能力也不能直接推广到全部有状态 interaction、stream 或 sink。
 
-Redis的AUTH身份、SELECT数据库、MULTI/WATCH、Pub/Sub及阻塞命令等会改变借用约束。
-初版应对这类逻辑客户端使用固定或独占会话，不在不同客户端之间任意回池；即使用户和数据库相同，
-事务/订阅状态也不能共享。若未来实现重置协议，必须验证回复完全排空和全部状态恢复；仅清本地标志无效。
-普通Rocket unary的stream复用也不能外推为所有有状态interaction/stream/sink均可任意共享。
+## 5. 已有实现：完成通知与事件循环
 
-测量应拆为`borrow入队→获得permit`、`获得permit→首操作完成`，并另外报告hit/miss、排队超时和拒绝。
-若复用现有RTT从获得连接之后才计时，须另给包含borrow等待的调用端总时延。
-预热时间、后台补池CPU/注册/握手量、空闲资源、失效替换和最终回收成本单独列出；不能把提前支付当作成本消失。
-验证命中时检查建链API调用增量为0；同时确认请求成功、对端身份和资源上限，而非仅看一个hit标签。
+### 5.1 文件描述符就绪不等于 RPC 就绪
 
-## 5. epoll可保留，socket readiness不能原样套用
+Linux epoll 监视文件描述符，既可监视 socket，也可监视通知对象。保留 epoll 多路复用并不要求把 URMA 伪装为 TCP socket。[epoll(7)](https://man7.org/linux/man-pages/man7/epoll.7.html)
 
-用户反馈brpc+ubsocket有epoll适配问题，但当前没有对应版本、注册mask、trace或停顿样本。不能据此判断是epoll缺陷、ET漏唤醒、CQ未arm或背压映射错误。以下是接口合同审查，不是现场根因结论。
-
-Linux epoll监视可poll的FD，不要求socket。LT与ET等待规则不同；ET处理若因公平预算停下，须保留用户态待办，不能假定已有数据还会产生新边沿。[Linux epoll(7)](https://man7.org/linux/man-pages/man7/epoll.7.html)
-
-当前有四类FD，不能统称“CQ eventfd”：
-
-| 来源 | 实际意义 | 当前消费方式 |
+| 通知源 | 含义 / 消费接口 | 不能推出的结论 |
 |---|---|---|
-| `Core::eventFd()` | `jfce_->fd`；**JFCE不是eventfd**，可读表示SDK通知可取 | `wait_jfc`/`ack_jfc`，再progress读CQ；禁止直接`read(fd,8)` |
-| `Core::releaseFd()` | 应用最后引用归还的eventfd | `consumeReleaseEvents`合并消费，owner收集归还槽 |
-| `Core::asyncFd()` | 私有context的SDK异步事件FD；共享context时是route故障eventfd | `consumeAsyncEvents`；共享context后台线程消费原始SDK事件/ACK |
-| timerfd | 轮询退避到期，可在同EventBase共享 | 读到期计数，再推进各自Core |
+| `Core::eventFd()` | JFCE fd；`wait_jfc(..., timeout=0)` 后 `ack_jfc` | 不能直接 `read(fd,8)`；不保证有 RX、完整帧或完整 RPC |
+| `Core::releaseFd()` | 最后引用归还的 eventfd；`consumeReleaseEvents()` | 不等于远端业务回复 |
+| `Core::asyncFd()` | 私有 context 的 SDK 异步事件，或共享 context 的故障 eventfd；`consumeAsyncEvents()` | 不等于 socket 半关闭 |
+| timerfd | 退避到期；读取到期数并继续推进 | 不表示 DMA 已完成；共享 timer 不等于共享 CQ |
 
-[Native事件接口](../../thrift/transport/urmalab/NativeProvider.cpp:1087)、[release](../../thrift/transport/urmalab/Core.cpp:1820)、[watcher](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:438)。普通eventfd可读表示计数非零，可写表示计数可增加；其`EPOLLOUT`不是URMA发送额度。[Linux eventfd(2)](https://man7.org/linux/man-pages/man2/eventfd.2.html)
+[Native 通知消费](../../thrift/transport/urmalab/NativeProvider.cpp:1087)、[监听注册](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:438)。eventfd 的可写条件描述计数器容量；`EPOLLOUT` 不代表 TX 槽、设备队列或远端信用充足。`EPOLLRDHUP` 的 stream socket 含义也不能代替 URMA 协议关闭。[eventfd(2)](https://man7.org/linux/man-pages/man2/eventfd.2.html)、[epoll_ctl(2)](https://man7.org/linux/man-pages/man2/epoll_ctl.2.html)
 
-CQ通知可能对应TX/RX完成、错误或已被轮询取走的CQE，一次可读不保证有完整RPC。应用可读还需流有序及解帧条件。可写至少分本地TX/operation容量、provider队列容量、远端credit；FD readiness不能替代这三项。`EPOLLRDHUP`也是stream socket语义，不代替URMA FIN/STOP或SDK异步错误。[Linux epoll_ctl(2)](https://man7.org/linux/man-pages/man2/epoll_ctl.2.html)
+### 5.2 有界推进与等待的因果关系
 
-当前adapter的`writable()`只返回`good()`，表示Ready，不保证下一write有额度。`Core::write()`可能因operation/Part容量返回`Exhausted`，拒绝时释放传入lease并同步回调；不能按POSIX短写/EAGAIN习惯再次使用已移交buffer。Native的`Unposted`由Core保留操作并重试，`Uncertain`失败并保留DMA资源，也不是应用重放许可。[状态接口](../../thrift/transport/urmalab/UrmaAsyncTransport.h:113)、[write](../../thrift/transport/urmalab/Core.cpp:475)。
+```mermaid
+flowchart TD
+    A[通知或本地工作到达 owner] --> B[按来源消费通知<br/>JFCE 必须 wait / ACK]
+    B --> C[Core.progress：读取 CQE<br/>推进发送、接收和同步回调]
+    C --> D{连接状态与 PollingPolicy 决策}
+    D -->|Continue：预算内| C
+    D -->|ArmEvent| E[调用 arm]
+    E -->|成功：标记已使能通知，强制复查| C
+    E -->|arm 失败| X[停止推进；关闭与退役]
+    D -->|Yield 或仍有本地工作| F[安排下一次循环；让出线程]
+    F --> A
+    D -->|Timer| G[按绝对截止时间安排定时器]
+    G -->|到期| A
+    D -->|WaitEvent：已 arm 且完成复查| H[返回事件循环；无其他工作时可等待]
+    H -->|通知| A
+    D -->|关闭或失败| X
+```
 
-### 5.1 当前Folly推进与等待
+`Core::progress(64)` 内每次 provider poll 最多读取 16 个完成记录；回调在当前调用栈同步执行。次数/时间预算不能抢占用户回调。[drive](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:1000)、[策略](../../thrift/transport/urmalab/PollingPolicy.h:13)
 
 ```cpp
-// 机制伪代码，不是新增公开API。
-on_fd_or_local_work(reason):
-  retain_owner_lifetime();
-  consume_notification_with_its_API(reason);
+// 当前实现约束的伪代码摘要；on_event 运行在唯一 owner。
+on_event(reason):
+  retain_object_lifetime();
+  if (already_driving) {
+    if (reason == shared_timer) request_next_turn();
+    return;                     // write 提交另通过 progressRequested_ 保留待办
+  }
+  consume_notification_with_matching_API(reason);
   begin_bounded_turn();
   do {
-    done = core.progress(64); // 每次provider poll最多16个CQE
-    // 回调在本栈同步执行，可能再次write/close/release。
-    action = policy.afterPoll(now(), done);
+    n = core.progress(64);       // 可同步进入 write/close/release 回调
+    if (core_closed_or_failed()) break;
+    action = policy.afterPoll(monotonic_now(), n);
     if (action == ArmEvent) {
       if (!core.arm()) break;
       policy.noteArmed();
-      continue;              // 必须再次poll，不能直接睡眠
+      continue;                 // mandatory poll-after-arm
     }
-    if (action == Yield) queue_next_turn();
-    if (action == Timer) schedule_deadline();
+    if (action == Yield || locally_requested_progress) queue_next_turn();
+    if (action == Timer) schedule_absolute_deadline();
   } while (action == Continue || action == ArmEvent);
-  // WaitEvent只允许在arm成功且复查之后。
+  publish_buffer_state();        // 回调仍可能提交新的 write
+  if (locally_requested_progress) queue_next_turn();
 ```
 
-`Core::arm()`自己不复查。event/adaptive-event订阅CQ通知，busy/adaptive-timer不订阅，但保留release/async。watcher用Folly `READ | PERSIST`，Native依LT合同一次只做有界wait/ACK；换成ET不能照搬消费次数后等待新边沿。EventBase是抽象，目标后端须从实际构建/运行确认；使用epoll后端时仍可做通知多路复用，post/poll和逻辑就绪由URMA适配器处理。[drive](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp:1000)、[PollingPolicy](../../thrift/transport/urmalab/PollingPolicy.h:13)。
+| 条件 | 当前行为 / 适配要求 |
+|---|---|
+| event / adaptive-event | 订阅 CQ 通知；`arm()` 后必须再次 poll |
+| busy / adaptive-timer | 不订阅 CQ 通知；仍处理引用归还和异步错误；busy 有界让出，不是无限独占自旋 |
+| `READ | PERSIST` | 当前采用持续监听及水平触发消费合同；有界 wait/ACK 后余下通知由下一轮处理 |
+| 改为边沿触发 | 预算耗尽但未处理完时保留软件待办，不能等待另一个边沿；须另行验证 |
+| `writable()` | 当前只返回 `good()`；不保证下次 write 获得资源 |
+| `Core::write()` 拒绝 | 释放传入 lease，并可同步回调；不可按 POSIX EAGAIN 再使用已移交 buffer |
+| provider `Unposted` / `Uncertain` | 前者由 Core 保留并重试；后者失败并保留可能被 DMA 访问的资源，不授权应用重放 |
 
-arm防漏通知与应用调度不同。回调可同步执行Rocket/handler，turn预算不能抢占它们。共享timer合并通知，不合并CQ。AB派发owner上限16→1缩短提交前等待却损害P99，已拒绝；不重开该候选。[26流程](26-current-flow-and-load-model.md)、[62结果](62-20261027-ab-final-baseline.md)。
+[write 合同](../../thrift/transport/urmalab/Core.cpp:475)、[状态接口](../../thrift/transport/urmalab/UrmaAsyncTransport.h:113)。边沿触发与事件批次缓存规则见 [epoll(7)](https://man7.org/linux/man-pages/man7/epoll.7.html)。
 
-## 6. 公共LoopPort/ConnectionDriver必须保留的合同
+缺少 brpc+UBSocket 的具体版本、监听掩码和故障记录，不能把其反馈直接归因于 epoll；本节给出可核对的合同与检查点。
 
-两者仍是设计名，不是SDK0.3.0已发布类。应提取现有adapter的生命周期/调度合同，不能仅把URMA fd伪装成socket。
+## 6. 提取公共驱动时的修改边界
 
-| 必须约定 | 当前可复用机制 | 提取时需明确/补齐 |
+`LoopPort`（应用事件循环接口）与 `ConnectionDriver`（Core 调度/生命周期驱动）是设计名称，当前尚未发布；已有 `UrmaAsyncTransport` 提供实现参考。它们属于通用驱动提取工作，并不表示 Core 不能接入其他应用。
+
+| 提取对象 | 必须保留或补齐的合同 | 验证条件 |
 |---|---|---|
-| 唯一owner/跨线程投递 | owner、原子lease归还、EventBase任务 | 协议回调均在owner执行，禁止跨线程直接改Core |
-| 事件分类 | CQ/release/async/timer分别消费 | 不以单一readable吞掉ACK/异常；明确LT/ET/oneshot |
-| 待办/公平 | 有界progress、next-turn、绝对deadline | ET未耗尽、Unposted、本地发布须留推进来源，不饿死flush/其他连接 |
-| arm复查 | adapter已有 | SDK CQ arm与epoll oneshot rearm不同，不能互相代替 |
-| buffer/背压 | lease/factory、完成、RX最后引用 | 额度不足通知及应用排队；good不包装成额度保证 |
-| 回调重入 | DestructorGuard、driving_/progressRequested_ | callback里close/write安全，不能假定回调总异步 |
-| close | 停提交、取消任务/通知、Core close、后台退役 | 对象寿命与DMA回收分开；请求取消不取消DMA |
-| FD/任务代际 | 当前watcher解绑和延迟销毁 | 新层需以owner实例代际验证旧任务，不能只查整数fd |
-| 模式/观测 | 纯PollingPolicy、transport计数 | 输出订阅/arm/wait/ACK/poll/续跑，未知IRQ保持未知 |
+| owner 与任务投递 | 协议回调只在 owner；跨线程归还使用既有原子通知 | 并发释放、线程迁移不发生双 owner 访问 |
+| 通知分派 | CQ、引用归还、异步错误、timer 分开消费 | 通知 ACK 不丢失；空通知不误报业务数据 |
+| 推进与公平 | 有界 progress、下一循环任务、绝对 deadline、arm 复查 | 不饿死其他连接；未提交操作仍有后续推进来源 |
+| 回调寿命 | 保留对象、抑制递归推进、处理回调中 write/close | 无释放后使用，无重复完成回调 |
+| 关闭与取消 | 停止准入，排空或失败，设备退役，最后引用释放 | 请求取消不被解释为 DMA 取消 |
+| 任务代际 | 检查连接实例代际，不只检查整数 fd | fd 重用后旧事件/任务不能作用于新连接 |
+| 背压 | 本地资源、设备队列、远端信用分别定义 | `good()` 不承诺可写容量；等待队列有上限 |
 
-注销/关闭FD不应被设计成“已取出的事件批次全部作废”；整数fd被新连接复用后，旧任务还需应用代际/寿命规则拒绝。Linux文档也说明批量事件处理中删除对象后仍有缓存事件的问题。[epoll(7)事件缓存](https://man7.org/linux/man-pages/man7/epoll.7.html)
+具体跨应用适配点见[68 原生 Redis 迁移](68-native-redis-sdk-migration.md)；用例选择见[69 测试评估](69-sdk-functional-stability-test-plan.md)。共享 timer 派发上限 16→1 的 AB 候选因 P99 回退已拒绝，不作为本版待办重新验证。[62 结果](62-20261027-ab-final-baseline.md)
 
-未来驱动测试至少覆盖：arm并发到达、LT多通知、ET预算耗尽续跑、callback中close、跨线程最后释放、fd复用旧任务、乱序完成、未知DMA隔离。这是公共层提取合同，不是AA新增交付前置；本轮未生成/发布该模块。
-
-## 7. 建链时延能拆到哪里
+## 7. 建链测量模型与下一步问题
 
 ```text
-T_setup_observed = client.ready_ns - client.attempt_begin_ns
-T_close_observed = client.closed_ns - client.close_begin_ns
+当前已有：
+  T_setup = client.ready_ns - client.attempt_begin_ns
+  T_close = client.closed_ns - client.close_begin_ns
 
-setup路径包含：
-  client setup排队/取预备或冷建
-  TCP connect、client hello发送
-  server接收/排队/取预备或冷建/import/bind/RX预投
-  server hello返回
-  client setup排队/import/bind/RX预投
-  client EventBase交接、adapter与Rocket channel构造
+会话池拟增加：
+  T_borrow_wait = permit_granted_ns - borrow_begin_ns
+  T_first_operation = first_operation_done_ns - permit_granted_ns
+  T_call_total = first_operation_done_ns - borrow_begin_ns
 ```
 
-这是关键路径项目列表，不是当前已有逐阶段可加时间戳。两机时钟不能相减；server写hello后的adapter构造还可能与client处理重叠。现有整体`connection_sample`、池快照/计数不能提供逐SDK调用时长。
+时间戳必须来自同一主机的单调时钟。当前没有全部子阶段时间戳，不能把 setup 残差命名为网络时延。预备池预热在 worker 启动前，第零轮 `phase=cold` 也不含进程级预热。[计时入口](../../thrift/benchmark/transport_lab/client.cpp:290)、[预热](../../thrift/benchmark/transport_lab/client.cpp:1205)
 
-`makeUrmaOptions()`的池预热在worker前，因此启用池时首条`phase=cold`也排除了进程级预热；cold仅表示第0轮，不是零资源启动。ready不含首次Rocket SETUP、首RPC成功、业务RTT、最终回收。TCP close是本地返回，URMA close是协议shutdown回调，不能直接比较为设备资源回收速度。[连接时间戳](../../thrift/benchmark/transport_lab/client.cpp:290)、[预热](../../thrift/benchmark/transport_lab/client.cpp:1205)、[输出](../../thrift/benchmark/transport_lab/client.cpp:925)。
-
-| 问题 | 当前证据 | 缺少的量 |
+| 待回答问题 | 对照及观测量 | 当前不足 |
 |---|---|---|
-| 注册复用 | 同process_instance的contexts/registrations/容量 | 进程启动与预热逐阶段时间/总成本 |
-| import命中 | 同本地池hits/calls/misses/evictions差值 | 单连接hit耗时和SDK持续时间 |
-| prepared命中 | checkout_hits/misses、ready、prepared、refill_errors | checkout排队、补充CPU和queue-create时长 |
-| 短连接释放 | close_status、退役stage、refs/TX/RX/quarantine | 每连接close到最终回收；ready池存在时占用不应全为0 |
-| 会话池免握手 | 持久channel建立一次，多RPC复用 | 通用checkout/排队/淘汰组件与计时尚无 |
+| 首次注册/导入成本 | 同进程多轮 WRITE_IMM；private/process；prepared=0；逐轮 setup、import 调用及命中 | 缺逐 SDK 调用时长；SEND 不覆盖数据段 import |
+| 预备资源收益 | prepared=0/4，固定连接数与间隔；命中、拒绝、后台补充 CPU、保留资源 | 当前每 worker 串行建链，增加连接数不等于突发并发建链 |
+| 已连接会话收益 | 连接新建与同远端复用；borrow 等待、首操作、建链 API 调用增量 | 通用会话池及计时尚未实现；持久 channel 可作为参考 |
+| 短连接回收成本 | connect/load/drain/close；每连接关闭至安全回收、隔离占用 | TCP 本地 close 与 URMA 协议关闭回调不是同一边界 |
+| 通知调度成本 | 同制品固定负载，分别比较 event 与 adaptive/timer；arm/wait/ACK/poll、空唤醒、CPU | 策略计数不等于物理中断；缺 trace 时不能归因内核 epoll |
+| 大规模连接容量 | 进程数、连接数、RX 承诺、队列/FD、导入、退役积压 | 双机缓存命中不证明网状连接性能 |
 
-未来加测点可选setup入队/开始、prepare、import_seg、import_jetty、bind、RX预投、回EventBase、adapter构造、首RPC完成，记录本机单调时间、会话ID和hit结果。这些细分字段尚未实现，不能用总setup减旧均值补造。
-
-## 8. 后续定点实验：一次选择一个问题
-
-这是后续研究方案，不是首版待办。先用[65手册](65-developer-performance-manual.md)建立新制品、双端SHA、独立目录及`manual-base.json`；不复用AA输出，不自动启动全量矩阵。
-
-| 问题 | 对照 | 必须同时检查 |
-|---|---|---|
-| 注册/缓存收益 | WRITE_IMM，K1，private/process、prepared0；同进程20轮，3次独立进程对重复 | 第0/后续轮、双端命中计数、setup失败、close/退役 |
-| 补充能否跟上 | 固定processpool，prepared0/4，pause0/10ms分组 | checkout miss、补充错误、时延、保留资源；不能混合pause |
-| 回收是否限制短连接 | churn与churn-pause20ms | 窗口/retirement/refs积压，不把暂停回收归为import收益 |
-| 通知语义 | 同负载/资源，event与adaptive/timer独立组 | 订阅、arm/wait/ACK/poll、空唤醒；trace缺失不归因epoll |
-| 健康会话复用 | 持久K1与同进程connect/load/close分开 | setup摊销与RPC稳态分母分开，不冒称通用会话池收益 |
-
-SEND可查本地池/队列，却不能检验远端数据段import缓存；先用WRITE_IMM，READ另按问题选择。现有client每IO worker内串行建连接，增加K不等于并发握手。补充可能在两次take间完成，不能用K4称突发极限；突发研究需明确并发建链harness。
-
-以下命令只生成/校验计划；文档工作没有执行负载：
-
-```bash
-set -euo pipefail
-# LAB_RUN/manual-base.json来自65章，含本次制品路径、CPU/NUMA与双端身份。
-export URMA_CONN_BASE="$LAB_RUN/manual-base.json"
-export URMA_CONN_WORK
-URMA_CONN_WORK=$(mktemp -d /tmp/urma-connection-study.XXXXXXXX)
-python3 -B tools/fbthrift-lab/connection_pool_lab.py prepare \
-  --base "$URMA_CONN_BASE" --output "$URMA_CONN_WORK/plans" \
-  --connections 1 --rounds 20 --repeats 3 --modes write_imm \
-  --urma-memory-mode prefer_hugetlb --urma-hugepage-bytes 2097152
-for name in functional churn churn-pause prepared; do
-  python3 -B tools/fbthrift-lab/run.py "$URMA_CONN_WORK/plans/$name.json" \
-    --output "$URMA_CONN_WORK/$name-results" --validate-only
-done
-```
-
-base的client `io_threads=1`才保留K1，否则生成器拒绝而不改线程合同。还会生成备用active及`RUN-CONNECTIONS.sh`，此处不执行整份脚本。prepared另含K1/K4、prepared0/4、pause0/10ms；从`plans/index.json`核对case数。页回退按实际页型分组，不混入HugeTLB。
-
-测试环境空闲并确认资源后，另行执行选择的一项，例如缓存研究：
-
-```bash
-set -euo pipefail
-: "${URMA_CONN_WORK:?先生成并校验本次计划}"
-URMA_CONN_SUITE=churn  # 可选prepared或churn-pause，一次一项
-case "$URMA_CONN_SUITE" in churn|churn-pause|prepared) ;; *) exit 2 ;; esac
-python3 -B tools/fbthrift-lab/run.py "$URMA_CONN_WORK/plans/functional.json" \
-  --output "$URMA_CONN_WORK/functional-results"
-python3 -B tools/fbthrift-lab/run.py "$URMA_CONN_WORK/plans/$URMA_CONN_SUITE.json" \
-  --output "$URMA_CONN_WORK/$URMA_CONN_SUITE-results"
-python3 -B tools/fbthrift-lab/connection_pool_lab.py analyze \
-  "$URMA_CONN_WORK/$URMA_CONN_SUITE-results" \
-  --output "$URMA_CONN_WORK/$URMA_CONN_SUITE-connections.json"
-printf '连接分析文件：%s\n' "$URMA_CONN_WORK/$URMA_CONN_SUITE-connections.json"
-```
-
-每case/repeat重启双端，仅case内部20轮共享池。另做实验用新目录，保留原件。每轮100ms业务是connect/load/drain/close，不是connect-only压测；setup失败率和成功时延一起报告。分析保留每run `valid_for_comparison`、coverage、解析错误、传输合同和池快照，不能只统计成功均值。
-
-终端回传至少包含：制品/配置、计划与实际case数、run有效性、setup/close分布及失败数；双端pool ID/epoch、首末快照、prepared命中/缺失、import命中/SDK调用、退役阻塞/quarantine。缺失字段明确未知；setup P99加hit计数不能替代SDK耗时。需要细分时只选setup或通知路径采样，不首先追加全量record/BPF。
-
-## 9. 本次核对范围
-
-核对TransportFactory/PreparedReservoir、Core/NativeProvider/ProcessMemoryPool、UrmaAsyncTransport/PollingPolicy、benchmark连接时间戳和`connection_pool_lab.py`实际入口；Linux事件语义引用man-pages。没有改runtime、没有执行远端或新负载。会话池、网络rebind、LoopPort/ConnectionDriver、新测点均为尚未实现的设计边界，不据示例宣称已交付。
+可用入口：[connection_pool_lab.py](../../tools/fbthrift-lab/connection_pool_lab.py:25) 的 `prepare/analyze`，以及[65 手工指南](65-developer-performance-manual.md)中的构建、执行和观察步骤。一次选择一个问题；报告成功时延的同时报告失败、超时、拒绝及后台成本。无须重新采集本版全量性能矩阵。

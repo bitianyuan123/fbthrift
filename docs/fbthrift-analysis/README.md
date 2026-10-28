@@ -1,7 +1,7 @@
 # fbthrift架构、URMA适配与首版性能基线
 
 **首版已按“带已知缺陷”定版，选定AA制品；原严格性能目标未通过。**
-小包EVB吞吐/CPU和CPU方法单位成本缺陷保留。最后派发预算16→1候选因P99+22.37%未采用。
+小包事件线程方法的吞吐/CPU差距、工作线程方法的单位CPU成本缺陷保留；方法定义见63章。最后派发预算16→1候选因P99+22.37%未采用。
 [最终清单](baselines/fbthrift-urma-rpc-v1-final.json)保存选择，[AA快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)保存原始性能；
 [19.AB](19-performance-diagnostics-workflow.md#ab-finalized)提供可选只读核验，本版没有必须继续采集的任务。
 选择AA没有自动替换测试机安装的新候选制品，SHA和备份路径见清单。
@@ -11,7 +11,8 @@
 **2026-10-28开发交接：** [66 后续开发与未尽事项](66-developer-handoff-and-open-work.md)汇总性能缺陷和优先工作；
 [67 短连接与事件循环](67-connection-pooling-and-event-loop.md)、
 [68 原生Redis迁移](68-native-redis-sdk-migration.md)、
-[69 功能与稳定性测试](69-sdk-functional-stability-test-plan.md)细化独立库和第二应用的实现/验证范围。
+[69 原生用例与验收选择](69-sdk-functional-stability-test-plan.md)给出具体测试和覆盖缺口。
+本轮按状态/时序图、接口合同和源码修改清单重整；Redis接入按应用绑定、公共实现和零拷贝接口扩展分类。
 这些是后续开发设计，不改变首版已知缺陷交付，也不表示已完成新应用或长稳测试。
 
 | 读者任务 | 主文档 | 配套参考 |
@@ -23,7 +24,7 @@
 | 构建或消费独立SDK | [64 新应用适配步骤](64-urma-sdk-application-integration.md) | [32 独立交付](32-independent-urma-sdk.md)、[SDK合同](../../thrift/transport/urmalab/SDK.md) |
 | 手工构建、双机测试、观察和profiler定位 | [65 开发者与性能分析手册](65-developer-performance-manual.md) | [构建依赖/工具](../../tools/fbthrift-build/README.md)、[benchmark](../../thrift/benchmark/transport_lab/README.md)、[采集工具](../../tools/fbthrift-lab/README.md) |
 | 查询采样窗口、统计和故障 | [20 诊断参考](20-performance-diagnostics-reference.md) | [16 双机参考](16-two-host-reference.md)、[故障处理](16-two-host-troubleshooting.md)、[17 内存/大页](17-memory-allocation.md) |
-| 核对当前工程、制品和证据 | [CURRENT_STATE](CURRENT_STATE.md) | [工程JSON](engineering-status.json)、[严格目标与版本完成](performance-baseline-acceptance.json) |
+| 核对当前工程、制品和证据 | [CURRENT_STATE](CURRENT_STATE.md) | [工程状态记录](engineering-status.json)、[严格目标与版本完成](performance-baseline-acceptance.json) |
 
 第65章是可拆分执行的开发者参考，每一步说明机器、依赖、输入、产物和停止方式；不是要求重跑基线。
 一键历史工作流保留在第16/19章，但不能从历史“下一轮”继续任务，也不能用当前源码重建冒充AA保存制品。
