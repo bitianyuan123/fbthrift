@@ -1,0 +1,15 @@
+flowchart TD
+    P[库提供临时arena或应用提供业务arena] -->|MemoryOwner保活存储| G[冷路径：独立注册服务校验context、范围与权限]
+    G --> C[区域准备完成：可分配对象或取得已有对象的注册范围]
+    C --> R[RPC：编码到最终输出，封存为SendSource]
+    C --> D[GET：取得value的ReadPin，构造SendSource]
+    C --> W[SET：预留未发布value，构造ReceiveTarget]
+    R --> V[公共准入：范围与额度校验，保存TransferHold]
+    D --> V
+    W --> V
+    V --> X[公共传输：SGE、批量提交、完成与退役]
+    X -->|成功或失败结果| A[应用处理结果；SET按原顺序校验与发布]
+    X -->|设备及相关远端访问已结束| H[归还本次传输引用]
+    H --> L{业务、快照或其他传输仍有引用?}
+    L -->|有| K[对象继续存续，不由连接回收]
+    L -->|无| F[分配器回收对象或缓冲；区域可继续注册]

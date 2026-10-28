@@ -2,7 +2,7 @@
 
 核对日期：2026-10-28。**原生用例可以构成应用语义验收主体；修改测试连接设施后才能验证 URMA。原生 benchmark 可复用负载生成，但不能单独完成注册内存、设备故障及长期资源稳定性验收。** 本页明确“已有用例、采用方式、补充断言”，不把未接入等同于缺少测试能力。
 
-本页不增加 AA 交付前置条件，不声明以下用例已经执行。基线见[第 62 章](62-20261027-ab-final-baseline.md)，构建及人工采集见[第 65 章](65-developer-performance-manual.md)，Redis 适配修改点见[第 68 章](68-native-redis-sdk-migration.md)。
+本页不增加 AA 交付前置条件，不声明以下用例已经执行。基线见[第 62 章](62-20261027-ab-final-baseline.md)，构建及人工采集见[第 65 章](65-developer-performance-manual.md)，Redis 适配修改点见[第 68 章](68-native-redis-sdk-migration.md)。独立库应覆盖的三种内存使用方式及验收见第 7.2 节，接口设计见[第 70 章](70-shared-registered-memory-model.md)；这些新增合同不是 SDK 0.3.0 已有能力。
 
 ## 1. 源码范围与测试分类
 
@@ -234,6 +234,8 @@ benchmark 解析回复和检查错误，不等于 GET 字节正确性检查；�
 |设备/部分提交|无原生等价用例|应用异常不能证明 DMA 已停|确定未提交、接受范围未知、错误 CQE、设备/权限故障；未知结果不重放|
 |多进程规模|原生多 client/cluster 组织方式|K 条连接不等于 N 个 peer 成网|先 3–4 进程互连，核对导入、窗口、队列预算后扩展|
 
+### 7.1 已有 SDK 软件覆盖
+
 当前已有 SDK 软件用例无需重复发明：
 
 |文件|现有函数|
@@ -244,6 +246,66 @@ benchmark 解析回复和检查错误，不等于 GET 字节正确性检查；�
 |[RocketShutdownTest.cpp](../../thrift/transport/urma_rpc/RocketShutdownTest.cpp)|`registeredPeerEof`、`registeredPoolExhaustion`、`registeredDebugPayloadRetention`；`tcpPeerHalfClose` 是 TCP 专项|
 
 这些 SDK 测试由 `main()` 顺序调用，不支持通用 `--gtest_filter`。native API 测试加载测试 shim，不是实际打开设备。Folly adapter 测试不包含在独立 SDK 包内。
+
+### 7.2 独立库的内存合同：同一传输实现覆盖三种使用方式
+
+按存储来源、对象寿命和访问权限参数化用例，不设置“RPC/数据库”传输分支。`RegisteredRegion`、`ReadPin`、`WriteReservation`、`on_result`、`on_safe_release`均是[第 70 章](70-shared-registered-memory-model.md)的拟议接口；下表是待实现的验收要求，不是现有测试名。
+
+|内存使用方式|独立消费者应执行的场景|必须观察的结果|当前覆盖与缺项|
+|---|---|---|---|
+|短寿命编码输出|库提供预注册 arena，编码器直接写入，封存为只读源；请求/IOBuf 提前释放或连接关闭|设备结束读取前地址和内容不变；之后在合法线程归还；保留请求取消语义|现有 TX lease、Rocket 注册输出及关闭测试提供基础；新公共内存接口仍需独立消费者回归|
+|长期业务源|应用 allocator 提供预注册 arena；同一 value 被多连接并发发送；业务删除、覆盖、过期、碎片整理与发送重叠|业务引用消失不释放在途旧版本；修改采用受约束的新版本或延迟；关闭单连接不销毁对象/arena|R3/R10 提供业务值和引用计费断言；现 Core 只接受本连接 TX lease，外部源和跨连接对象测试待实现|
+|最终接收目标|应用预留未发布对象；设备直接写入；成功后应用接管，失败不发布；或接收块可脱离并被接管|校验及命令条件满足后才可见；回滚不早释放 DMA 目标；长期对象不耗尽固定 RX 信用|现有 RX lease 仅证明缓冲可被保留；任意业务目标、脱离接收与容量补充合同待实现|
+
+三个消费者必须链接同一独立库；短寿命消费者不依赖数据库，长期源与目标消费者不依赖 Folly/Rocket。示例应使用小型对象存储模拟 allocator、引用和发布状态；实际 Redis 绑定再复用 R3/R6/R9/R10 等原生业务断言。此独立消费者和原生 Redis 适配目前尚未交付。
+
+|合同/故障注入|应补充的公共库或应用断言|已有基础与证据上限|
+|---|---|---|
+|准入及同步回调|先登记传输持有，再调用提交；拒绝和同步完成均只归还一次；即使结果回调销毁上下文，独立传输持有仍有效|现 Core 回调回归可复用；新接口“始终消费输入”的规则需专测|
+|结果与安全释放分离|取消/超时/关闭先报告一次错误；不能因此复用源或目标；只有取得设备及相关远端安全证明才调用安全释放|`uncertainDmaCannotRecycle`覆盖固定池隔离；尚未覆盖应用 allocator 对象与两阶段回调|
+|批量部分提交/选择性 CQE|覆盖已接受、确定未提交及接受范围未知；未知不重放；CQE 覆盖的前缀与每个对象持有对应；未证明安全的尾部保持隔离|`callbackBatchUnpostedRetriesAndUncertainDoesNotReplay`、`batchSelectiveCompletionAndTail`是现有状态机基础；外部多对象引用需扩展|
+|GET 删除/覆盖/整理|延迟设备完成；并发删除/过期、SET 覆盖、原位修改、碎片整理；接收端仍得到完整旧版本或合同规定结果，无混合字节；旧地址不被复用|R3/R10 不控制设备完成时刻；需可控制完成的传输测试加真实 Redis 适配测试，不能仅靠对象 refcount 通过|
+|SET 发布/回滚|在实际命令执行阶段检查 NX/XX、事务与 pipeline 顺序；验证失败、内存拒绝、超时或断连不发布；DMA 未停时不得析构目的存储|R3/R6/R9 保留原语义；目标提交状态机及设备迟到写入测试待实现|
+|RX 与业务容量分离|持续保留已接管对象并继续接收；原接收块不得重新投递；以其他已准备块补足信用，达到预算后明确背压|`heldReceiveSurvivesConnection`仅证明保留 lease 的连接窗口仍存活；不证明长期对象不占 RX 容量|
+|远端 READ 与 WRITE 授权|READ offer 的本地完成不释放源；等待读取完成确认和相关本地完成；WRITE 目标须先授权；迟到/旧代际访问不能写入已复用对象|当前 READ/WRITE 窗口状态机可复用；外部区域授权、协议兼容与最终对象范围待实现；软件 epoch 不等于设备撤权|
+|context、权限、范围与多 region SGE|同地址在不同 context 分别注册；用错注册引用、权限、越界、旧代际或 SGE 超限在提交前拒绝；本地 SEND 源不自动暴露远端写权限|`checkRegistrationDiagnostics`、`checkGatherSgeContract`覆盖当前单 arena 注册失败诊断、SGE 数及越界；跨区域对象和真设备能力仍待验|
+|区域关闭与后台扩容|关闭区域后拒绝新准入；已有对象/设备/远端引用未清时保持注册；扩容尚未触页、注册或完成所需对端导入时不可发布|现有固定池退役不能代替应用 region 关闭；注销失败必须保留存储而非仅记录错误|
+|fork 与快照|声明支持 fork 的产品必须核对 provider 合同；父进程 DMA 与子进程快照并发，验证地址、内容、COW、句柄及进程退出顺序|RDB/AOF/module fork 原生用例只验证应用结果；shim、ASAN 或 PID 检查均不证明注册页和设备安全；无支持依据时明确禁止该组合|
+|严格热路径与容量上限|已建链且区域已准备的稳态测量区间：注册/导入/同步扩容调用增量为零；payload 不隐式 staging；对象/操作/描述符分别有界，耗尽时背压或明确拒绝|现 gather/池测试只覆盖既有路径；新多源路径不能依赖 TX 槽数隐含限制外部描述符数量；冷建链/后台扩容另记成本|
+|对象、注册与输出记账|按对象并集计业务/快照/传输占用，另报额外滞留、RX 承诺、注册句柄和实际页成本；SDK 排队字节计入应用输出预算|R9/R10 断言继续保留；注册字节不等于物理驻留字节，多个连接引用不能重复计为多份 payload|
+
+以下故障顺序用于区分“应用已结束”与“设备仍可访问”。它既适用于在途 GET 源，也适用于已撤销发布的 SET 目标；需要新增可控制完成的测试接口，不是现有运行命令。
+
+```cpp
+// 验收伪代码：provider 延迟完成，所有测试状态先于 submit 建立。
+auto object = app.prepare_registered_object();
+auto observed = track_address_bytes_and_references(object);
+provider.inject_uncertain_post();     // 下一次 post 接受范围未知，完成仍被延迟
+auto transfer = submit_with_independent_hold(object);
+app.cancel_or_remove_business_reference(object);
+assert(result_count(transfer) == 1);
+assert(safe_release_count(transfer) == 0);
+assert(address_not_reused(observed) && region_still_registered(observed));
+provider.prove_quiescence();          // 无法证明时继续隔离，不伪造完成
+run_application_owner_callbacks();
+assert(safe_release_count(transfer) == 1);
+assert(reusable_iff_all_business_snapshot_and_transfer_refs_gone(observed));
+```
+
+接收测试另在 `data_ready` 前断言对象不可发布；实际设备测试按 provider 可支持的故障方式执行，不把 shim 中的控制动作当作硬件接口。
+
+零拷贝证据至少包含“业务/编码输出地址→注册范围→各 SGE 地址”和复制计数范围，并检查最终接收对象是否接管同一存储。`copiedTxBytes == 0`、原生 GET/SET 正确或性能提升均不能单独证明业务 payload 零拷贝；正常编码写入与协议头构造单列，不计为隐式中转复制。
+
+|独立交付的能力声明|验收范围|
+|---|---|
+|当前连接字节流 SDK|现有 Core/native 软件与已记录设备证据；不追加外部对象已支持的表述|
+|公共注册内存源|三种消费者中的短寿命源、长期源，以及上述准入、寿命、权限、热路径和记账断言；同库同时保留 RPC 原路径回归|
+|最终业务目标|另通过目标发布/回滚、协议描述、RX 容量分离和应用语义测试；仅 GET 源零拷贝不足以声明 SET 最终目标零拷贝|
+|支持数据库持久化/fork|额外具备具体 OS/provider/应用版本下的合同及并发证据；不得从无 fork 的 RPC 结果外推|
+
+这些是拆库后新增能力的验收集合；当前 AA 交付状态不变。先按新增接口运行针对性功能/故障测试和固定负载性能对照，无须重跑历史全景采集。输出保留场景、实际路径、断言、引用/容量峰值、异常与恢复结果；异常时再定点采集调用链或系统事件。
+
+### 7.3 稳定性运行的共同断言
 
 建议先有限功能循环，再对代表场景进行 30 分钟与 24 小时运行；属于后续试验设计，未执行，也不是 AA 新增前置。正常、故障和恢复阶段分开计数。
 

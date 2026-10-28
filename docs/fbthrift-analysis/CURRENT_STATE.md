@@ -33,6 +33,9 @@
 
 [70公共内存设计](70-shared-registered-memory-model.md)进一步明确：注册属性、存储分配、业务对象引用和设备访问寿命分离。
 现有Core只接收本连接TX lease；跨连接业务源、多region SGE及最终对象接收仍是待实现接口，不属于已交付能力。
+[32.7拆库设计](32-independent-urma-sdk.md#rpc-database-delivery)已将临时编码缓冲与长期业务对象纳入共同交付要求；
+27章同步模块/接口，69章新增三种内存消费者及设备寿命验收，源包SDK.md自带当前能力与目标合同。
+本次为文档同步，SDK仍为0.3.0/ABI3，未实现外部对象接口或新增实测；见[拆库文档校验](validation/20261028-independent-memory-contract-review.md)。
 
 [66开发交接](66-developer-handoff-and-open-work.md)新增性能后续思路、责任和未尽事项；
 [67连接池/事件循环](67-connection-pooling-and-event-loop.md)区分未连接资源池与已连接会话池；

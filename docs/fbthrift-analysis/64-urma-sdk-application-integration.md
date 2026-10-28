@@ -11,6 +11,8 @@ fbthrift首版已按[62章](62-20261027-ab-final-baseline.md)带已知缺陷定�
 **现有Core/native可用于Redis适配。公共C ABI和通用事件驱动尚未交付，是复用程度的限制，不是接入前提。**
 RPC输出池与数据库业务arena的统一抽象见[70章](70-shared-registered-memory-model.md)：
 注册、分配和单次设备访问引用分离；长期业务对象不由连接TX/RX槽寿命决定。
+[32.7独立交付设计](32-independent-urma-sdk.md#rpc-database-delivery)将两类使用方式纳入模块、源码修改和产物要求；
+当前字节流接入、未来外部业务源及最终对象接收分别验收，不能以RPC消费者通过替代数据库内存合同。
 
 ## 1. 先确定拿到的是什么
 
@@ -87,9 +89,11 @@ target_link_libraries(my_application PRIVATE UrmaLab::native)
 native传递core/Threads及必要动态装载依赖；vendor头仅为native编译私有依赖，消费者不需要这些头。
 旧`0.1.0 EXACT`、`0.2.0 EXACT`请求被拒绝，不能只替换库保留旧Core头编译的对象。
 
-本次复核将[既有SDK构建清单](validation/20261027-y-integration/sdk-manifest.json)的29项导出源码SHA与当前源码逐一比对，全部一致；
-已有安装目录`/tmp/fbthrift-y-sdk-abi3-clang19`中的`consumer-build`和`stream-consumer-build`各1项ctest重新运行通过。
-这复用了已构建的软件消费者，未重新编译或运行设备测试；不能升级为新应用/ARM硬件验收。
+[2026-10-27校验](validation/20261027-baseline-document-audit.json)记录了29项导出文件与当时构建清单一致，
+以及已有安装目录`/tmp/fbthrift-y-sdk-abi3-clang19`中两个消费者各1项ctest通过。
+2026-10-28本轮与[该SDK构建清单](validation/20261027-y-integration/sdk-manifest.json)再比对：28项保持一致，
+唯一变化是`SDK.md`说明；本轮只重新导出源码并核对随包文档，未重编译或重跑消费者/设备测试。
+历史软件消费者结果不能升级为新应用/ARM硬件验收。
 
 ## 3. 接入一个连接的实际工作
 

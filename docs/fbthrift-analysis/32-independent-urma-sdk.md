@@ -6,6 +6,10 @@
 可直接执行的导出/安装/consumer步骤及事件、线程、内存合同见[64章](64-urma-sdk-application-integration.md)。
 首版已知缺陷定版见[62章](62-20261027-ab-final-baseline.md)；以下日期记录不重新打开已结束实验。
 
+2026-10-28设计修订：**独立库的目标同时覆盖临时编码缓冲与长期业务对象，不能以连接TX/RX池作为唯一内存模型。**
+[32.7](#rpc-database-delivery)给出模块、修改单元和交付条件；[70章](70-shared-registered-memory-model.md)定义内存与访问寿命合同。
+本次只修订设计。当前0.3.0/ABI3仍不支持任意注册业务对象直接收发，未新增导出接口或设备验证。
+
 2026-10-27 Y：总Part池改变Core对象布局，当前SDK为0.3.0/ABI3。公共Provider/Config/write签名和wire v3保持，
 C++消费者仍须同版本头/库重建；库名`urmalab_core_v3`/`urmalab_native_v3`、SONAME3，
 0.1.0和0.2.0 EXACT请求均拒绝。Folly adapter的staging池留在RPC工程，未增加core/native依赖。
@@ -108,13 +112,23 @@ API 没有隐藏新工作线程来替应用 poll。`RetirementService` 是单独
 
 ```text
 domain = device + transport profile + memory/NUMA policy + permission domain
-domain owns: context + registered arenas + shared TX slots + import cache
-connection owns: Jetty/JFR/JFC/JFCE + RX/control window + stream/credit state
-operation owns: immutable source leases + local completion + remote READ lifetime
-retirement owns: stopped queue closure + pending DMA resources + budget charge
+当前实现：
+  domain owns: context + 固定布局注册arena + shared TX slots + import cache
+  connection owns: Jetty/JFR/JFC/JFCE + RX/control window + stream/credit state
+  operation owns: 本连接TX leases + local completion + remote READ lifetime
+  retirement owns: stopped queue closure + pending DMA resources + budget charge
+
+扩展设计：
+  application owns: 业务对象、分配器、更新/快照策略
+  device domain owns: context + 注册与导入服务，不绑定某种对象布局
+  RegisteredRegion holds: MemoryOwner + context/权限/代际
+  operation holds: region引用 + ReadPin或WriteReservation；由TransferHold保活
+  connection owns: 队列、协议状态、接收承诺；不拥有全部业务对象
 ```
 
-连接不能直接释放注册区，应用不能通过普通 `free` 结束 RX lease。
+注册与安全退役属于公共库；对象分配可由库提供可选arena，也可使用应用自己的arena。
+当前`ProcessMemoryPool`仍是固定TX/RX/control布局，不能据其进程级共享属性把它视为数据库分配器。
+连接不能直接释放仍在使用的注册区，应用不能通过普通 `free` 结束 RX lease。
 SEND 的本地完成、WRITE 的对端消费和 READ 的 ACK 是不同寿命；库内协议统一保持它们。
 进程池减少每连接重复注册与同 peer segment import，但不消除 O(N) distinct peer/进程、O(N²) 全网关系，也不让 RX 承诺容量变成共享空闲内存。
 
@@ -206,7 +220,7 @@ liburma → provider → 驱动 → 设备
 | 设备与字节流核心 | 注册池、设备队列、SEND/WRITE/READ、流顺序、接收窗口和完成判断 | 已有 core/native；`Core` 提供有序字节流，不提供 RPC、RESP 或对象寻址 |
 | 连接推进代码 | 按预算调用 `progress()`，协调写入重试、事件、定时器、回调和关闭 | 拟从 `UrmaAsyncTransport::drive()`、`scheduleProgress()` 等提取；现阶段仍在 Folly/Thrift 适配器中 |
 | 事件循环适配 | 订阅/取消 fd、投递下一轮任务、设置/取消定时器、提供单调时钟 | 每种事件循环提供 `LoopPort`；`PollingPolicy` 已独立，但不执行系统调用或创建线程 |
-| 缓冲区适配 | 将注册输出交给 producer；将接收数据及其引用交给 consumer | 每种缓冲区提供 `BufferBridge`；IOBuf、SDS、普通指针的处理不同 |
+| 缓冲区适配 | 临时输出分配、长期对象只读引用、未发布目标预留，以及接收引用交付 | `BufferBridge`适配IOBuf或业务对象；注册服务独立于具体分配器，详见32.7 |
 | 框架连接包装器 | 将框架的异步连接、读写、future 或协程接口映射到上述操作，转换返回值和错误 | 与事件循环适配分开；同一种事件循环也可能承载多种连接接口 |
 | 应用协议与业务 | 消息边界、请求关联、编码、认证、超时策略、文件偏移或业务确认 | 留在应用；不要求请求/响应模型，也不要求额外 CPU 工作线程 |
 
@@ -218,7 +232,9 @@ liburma → provider → 驱动 → 设备
 
 ### 32.6.2 拟提取接口：应用提供字节，公共代码推进连接
 
-下面是设计接口，不是可编译的当前 SDK 示例。`output` 和 `input` 均包含数据引用，不能仅保存一个裸指针。`submit()` 接收后由回调报告结果；即使立即拒绝，也只回调一次，允许同步回调。
+下面是设计接口，不是可编译的当前 SDK 示例。`output` 和 `input` 均包含数据引用，不能仅保存一个裸指针。
+提交始终消费输入引用；准入返回值、操作结果和安全归还分别定义，回调允许同步发生。
+源/目标类型及拒绝路径遵循[70章第3节](70-shared-registered-memory-model.md#3-分离四个对象)。
 
 ```text
 LoopPort
@@ -232,22 +248,32 @@ LoopPort
 BufferBridge
   wrap_output(registered_output)           -> 应用可写缓冲区
   wrap_input(received_buffer)              -> 只读缓冲区及引用
+  pin_source(application_object)           -> SendSource / 无法直接发送
+  reserve_target(metadata)                 -> ReceiveTarget / 无法直接接收
+                                            # 后两项属于应用扩展，不由字节流自动推断
 
 ConnectionDriver
   attach_connected_core(core, loop, callbacks)
   try_output()                            -> output / 暂无容量 / 已关闭
-  submit(parts, token)                     -> 消费 parts，结果仅经 on_write
+  submit(parts, token)                     -> 消费 parts；返回准入结果
   submit_copy(bytes, token)                -> 显式复制到注册输出
   request_progress()                      -> 合并投递一次后续推进
   close(mode, deadline)                    -> 停止新写入并完成关闭
 
 callbacks
   on_bytes(input)                          -> 应用解析，允许保留未消费数据
-  on_write(token, status, bytes)            -> 一次写入结束
-  on_closed(status)                        -> 此连接不再发出读写回调
+  on_result(token, status, bytes)           -> 操作结果恰好一次；错误可早于设备安全
+  on_safe_release(transfer_id)              -> 安全后归还本次传输引用；不等于销毁业务对象
+  on_closed(status)                        -> 已登记操作的结果已交付；不再主动交付读数据
 ```
 
-`on_closed()` 不表示所有注册内存已经物理释放；仍由库在设备停止访问且引用归还后回收。定时任务句柄分别对应每个截止时间或重试任务，取消后的迟到回调也要检查任务代际和连接状态。底层可以合并使用一个物理 timer，不能把取消某个连接的定时任务实现为取消所有连接的 timer。
+关闭后若晚到producer显式调用`submit()`，仍按拒绝合同消费输入并同步报告结果；
+不能将`on_closed()`解释为以后任何显式调用都不会触发回调。
+`TransferHold`不依赖结果回调上下文；`on_result()`不能释放仍供设备访问的存储。
+`on_safe_release()`通过独立寿命管理执行，可晚于连接关闭；释放执行器也必须活到引用归还。
+无法证明设备或远端访问结束时保留并计入隔离预算，不能承诺有限时间内必然归还。
+`on_closed()`不表示注册内存已释放。定时任务取消后，迟到回调仍检查任务代际和连接状态；
+共享底层timer不能把取消某连接任务实现为取消所有连接任务。
 
 应用侧流程可以写成：
 
@@ -268,14 +294,19 @@ consumer(input):
   若还需后续字节，保留 input 和偏移；禁止只保留 data 指针
   最后一个引用释放后，由核心重新提供接收空间
 
-on_write(token, status, bytes):
-  更新应用状态，释放 token 对应上下文
+on_result(token, status, bytes):
+  更新应用状态，释放业务结果上下文；TransferHold独立保留存储
   若应用仍有待发送数据，安排下一轮尝试
+
+on_safe_release(transfer_id):
+  在合法应用线程归还传输引用；其他业务或快照引用继续有效
 ```
 
 实际 `Core::write()` 还有同步返回值。包装器可以利用返回值更新内部状态，但不能在处理其回调之外再完成一次应用操作。`Status::Ok` 表示核心接受操作，不表示 WR 已提交、对端已读取或业务已完成。若 provider 确认本批完全未提交，核心保留操作以便后续推进；若无法确认提交范围，则按错误处理，不能自动换连接重放。
 
-当前 `Core::writeCopy()` 已支持普通字节输入：它申请本连接的注册 TX、复制数据，然后进入 `write()`。这可用于先验证新应用的通信流程；只有将 producer 的输出分配接到注册内存，才能去掉这次复制。`submit_copy()` 和 `submit()` 的设计名称都不能解释为现有通用连接类已交付。
+当前 `Core::writeCopy()` 已支持普通字节输入：它申请本连接的注册 TX、复制数据，然后进入 `write()`。
+临时编码输出可通过当前TX分配接口消除该复制；已有业务对象则需要拟议的外部源接口，不能先复制到TX再称为对象零拷贝。
+`submit_copy()`、`submit()`及新增回调都是设计名称，不是现有通用连接类的导出符号。
 
 ### 32.6.3 事件、线程和缓冲区的实际要求
 
@@ -365,9 +396,95 @@ Redis 的真实接口与示例验证范围见[33 章](33-generic-sdk-redis-revie
 
 ### 32.6.6 提取顺序和验收边界
 
-1. **先提取连接推进代码。** 保持 Core、Native 和线协议不变，从现有适配器移出调度、重试、状态检查和关闭流程；用可控制时钟与事件的测试循环覆盖同步回调、重复唤醒、没有 CQ 的提交重试、共享 TX 暂满以及关闭后的已排队任务。
-2. **再分离 Folly 缓冲区与连接接口。** `LoopPort` 对接 EventBase，`BufferBridge` 对接 IOBuf；Thrift 的扩展接口留在薄包装中。验收纯 Folly 消费者不包含 Thrift 头，再运行原 fbthrift 功能和关闭回归。
-3. **用第二种应用检验通用范围。** 先提供独立字节流或文件分块示例，覆盖有界背压、消息跨输入边界、跨线程最后释放和错误关闭；若接 Redis，再交付 C 封装与事件接口，单独验证 RESP、pipeline、fork 和持久化顺序。
-4. **分别记录软件与设备结果。** 独立包构建、安装、静态/共享链接和软件 provider 测试只能证明接口与相应路径；新适配器还需匹配源码与 SDK 的双机收发、故障、持续连接及内存回收验证。既有 fbthrift 结果不能直接移作新应用的性能或兼容性结论。
+1. **先固定两类内存合同。** 以32.7与70章为边界，独立定义区域注册、对象源/目标、设备安全归还；不再以“输入必为连接TX”约束公共接口。用短寿命编码输出和跨连接长期对象两个消费者审查接口。
+2. **提取连接推进与注册服务。** 从`UrmaAsyncTransport`提取调度、重试和关闭；从`NativeProcessPool`分离context/注册服务与固定槽分配。两项可分开实现，保留现有Lease路径回归。
+3. **实现源与目标扩展，再绑定应用。** 先完成外部源、每SGE注册引用和有界描述符；最终对象接收另补目标预留、授权、提交及协议协商。Folly包装对接IOBuf，Redis桥对接业务引用与解析器，不把数据库语义写入公共库。
+4. **按能力交付和验证。** 当前字节流包、外部对象源、最终对象目标分别记录软件与设备结果；后两项未完成时，不将包标为数据库业务对象零拷贝交付。具体断言见[69章](69-sdk-functional-stability-test-plan.md)，不新增本版基线采集。
 
 现有交付方式仍见 32.4 和 [SDK.md](../../thrift/transport/urmalab/SDK.md)：Linux C++20 源码、静态/共享库及 CMake package，vendor runtime 另行安装；不承诺稳定 C ABI。设计提取完成前，其他应用可按现有 Core 接口自行接入，也可以先复用源码包和软件示例验证数据流程。
+
+<a id="rpc-database-delivery"></a>
+
+## 32.7 RPC与数据库共同约束的独立交付设计（2026-10-28）
+
+本节是后续库版本的实现要求；不是当前0.3.0已实现能力。按**数据所有权与表示方式**选择接口，
+不在库内添加`ApplicationType::RPC/Database`分支；RPC缓存对象也可能长期存续，数据库协议头也可能是临时输出。
+
+### 32.7.1 数据路径与模块边界
+
+```mermaid
+flowchart TD
+    P[库提供临时arena或应用提供业务arena] -->|MemoryOwner保活存储| G[冷路径：独立注册服务校验context、范围与权限]
+    G --> C[区域准备完成：可分配对象或取得已有对象的注册范围]
+    C --> R[RPC：编码到最终输出，封存为SendSource]
+    C --> D[GET：取得value的ReadPin，构造SendSource]
+    C --> W[SET：预留未发布value，构造ReceiveTarget]
+    R --> V[公共准入：范围与额度校验，保存TransferHold]
+    D --> V
+    W --> V
+    V --> X[公共传输：SGE、批量提交、完成与退役]
+    X -->|成功或失败结果| A[应用处理结果；SET按原顺序校验与发布]
+    X -->|设备及相关远端访问已结束| H[归还本次传输引用]
+    H --> L{业务、快照或其他传输仍有引用?}
+    L -->|有| K[对象继续存续，不由连接回收]
+    L -->|无| F[分配器回收对象或缓冲；区域可继续注册]
+```
+
+图中两类分配器共用注册与传输机制；传输完成只减少本次引用，长期对象可以继续存续，**不必重新注册或再次搬运**。
+结果失败可能早于设备安全，图中结果与引用归还不能合并。区域注销还须等待该区域全部对象与设备访问结束。
+
+| 模块职责（逻辑划分，不是新增CMake目标） | 库负责 | 应用负责 |
+|---|---|---|
+| 设备域与注册服务 | context、注册/注销、权限/范围/代际检查、有界远端导入缓存 | 选择设备、NUMA、信任域，提供可保持地址稳定的存储 |
+| 可选内存分配器 | 临时缓冲池、长期arena的通用二次分配设施及容量接口 | 可直接使用自己的分配器；对象布局、版本、快照和回收策略 |
+| 源/目标引用 | `RegisteredSlice`、`TransferHold`、提交配额、结果与安全归还 | `ReadPin`保证地址稳定且内容不变；`WriteReservation`保证目标未发布且独占写入 |
+| 传输与推进 | SEND/READ/WRITE、批量/CQE、流顺序、轮询策略、错误隔离与退役 | 绑定已有事件循环；消息语义、认证和业务超时策略 |
+| 应用绑定 | 共用驱动的接口合同与参考实现 | RPC编码/IOBuf；Redis连接、RESP解析、对象接管、执行顺序和fork策略 |
+
+业务arena按进程、NUMA、设备context或权限域组织；注册粒度为区段，分配粒度为对象/size class。
+连接持有所需引用，不复制一份业务池。外部源不需要先借TX槽；协议头、完成映射和描述符仍需有界预算。
+同一对象可被多连接并发只读发送，但更新/移动必须等待相应引用结束或创建新版本。
+
+### 32.7.2 两类应用的接入与不可省略的约束
+
+| 接入路径 | 拟议接口组合 | 应用修改 | 验收判断 |
+|---|---|---|---|
+| RPC编码输出 | 临时allocator → RegisteredSlice → SendSource | 输出allocator/IOBuf及最后引用；IDL可保持不变 | 编码直接写注册区，无额外TX搬运；不声称无序列化写入 |
+| 数据库GET | 应用arena注册 → ReadPin → header/value/trailer分散发送 | value分配器、回复引用、覆盖/过期/删除/碎片整理约束 | value无需临时TX槽；连接关闭不释放业务仍持有的对象 |
+| 数据库SET最终目标 | reserve未发布value → ReceiveTarget → data_ready → 原执行阶段publish/abort | 长度解析、对象布局/接管、命令顺序、条件提交与回滚 | payload直接落入最终对象；失败不可见，设备安全前不可复用 |
+| 普通字节流迁移 | 现有Core::writeCopy与RX解析 | 连接、事件、错误/背压映射 | 可先完成功能接入；按复制路径记录，不称为业务对象零拷贝 |
+
+GET的本地源注册不自动授予对端读取或写入整个数据库的权限。READ源、WRITE目标另有授权、范围和远端访问寿命。
+WRITE最终目标必须预留并让对端获知；READ须保持源至远端完成。段描述随建链或已有控制消息携带，
+不能以“无额外通信”为由省略必要授权/完成信息，也不能假定未知目的地址无需协商。
+只有透明字节流接口时，库无法推断任意数据库对象布局和命令提交点；最终目标需要应用协议/分配器接点。
+fork/COW与注册页、DMA并发的规则须由应用和provider联合验证，不能从通用引用接口推出已支持。
+
+### 32.7.3 修改单元、交付物与验证顺序
+
+| 修改单元 | 对应现有文件或边界 | 必须完成的修改 |
+|---|---|---|
+| 注册与分配解耦 | `NativeProvider.h/.cpp`、`ProcessMemoryPool.h/.cpp`、`ArenaMemory` | context/注册服务接受应用存储；原固定槽分配器保留为一种使用方式 |
+| 输入与完成引用 | `Core.h/.cpp`的Lease、writeInput、Part/Flight、close/retire | 接收外部源/独占目标；保留TransferHold至安全；新输入需独立描述符准入，不能沿用“数量≤TX槽”作为唯一证明 |
+| 每段注册信息 | `Span/WorkRequest/ReceiveRequest`、Native `postBatch/receiveBatch` | 携带每段注册引用并校验；单context多region/SGE能力按设备验证，不能仅凭结构中有tseg字段宣称支持 |
+| 远端范围与兼容 | Endpoint、Core READ/WRITE控制帧、Native远端窗口 | 新目标/区域描述、权限与代际；协商能力与协议版本；本地源扩展不强制改变SEND线上格式 |
+| 公共推进与绑定 | `UrmaAsyncTransport`、RPC factory、独立examples | 提取推进/关闭；保留Thrift扩展；交付长期对象参考消费者，再接原生Redis连接与内存 |
+
+以上按文件组和接口变化评估修改量；不是仅增加一个Redis连接文件，也不要求一次改写全部数据库分配器。
+实现可分提交，但长期业务源和最终目标是设计验收项，不能因RPC示例先通过就从独立库目标中删除。
+
+| 交付物 | 当前状态 | 后续交付内容 |
+|---|---|---|
+| 源码/头/静态或共享库/CMake package | core/native 0.3.0已可导出 | 扩展内存接口、实现及兼容表；涉及布局时新ABI，两侧协议变化时单独标记wire版本 |
+| 分配与引用说明 | 当前连接TX/RX规则已提供 | 自有arena与库arena两种接入示例，线程与安全归还合同，注册/保留/隔离预算 |
+| 应用绑定 | fbthrift内已有Folly/Thrift绑定；独立包未含 | 纯Folly绑定及Redis应用内C桥/ConnectionType/ae绑定，按所支持能力分别标注 |
+| 独立参考消费者 | 现有consumer与stream_consumer为软件示例 | 临时编码输出、跨连接长期对象源、未发布最终目标三个示例；不得依赖Thrift内部头 |
+| 验收材料 | 已有软件测试与限定fbthrift实测 | [69章](69-sdk-functional-stability-test-plan.md)的设备寿命断言、应用原生语义、对应双机功能/稳定性/性能证据 |
+
+源包自带的[SDK.md](../../thrift/transport/urmalab/SDK.md)必须说明当前能力和以上缺项；不能只链接源包未携带的仓库章节。
+现有打包器仍只导出现有代码，本次不增加空模块、虚构目标或修改包版本。
+
+热路径验收同时记录：注册/import调用、隐式复制字节、描述符占用、额外保留对象字节、CPU/操作、吞吐与尾时延。
+严格路径的同步注册、临时描述符分配或隐式搬运次数应为零；容量不足返回背压，后台扩容完成且访问权限就绪后才发布。
+复用同源RPC负载确认新抽象未引入锁/分配开销；数据库增加覆盖/删除/慢读者/最终目标失败场景。
+小对象显式复制可作性能对照，不能替代严格路径验收；本节不把既有AA结果推广为新公共接口已达标。

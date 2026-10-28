@@ -10,8 +10,47 @@ Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，�
 独立Core尚无真实双机性能harness。两个consumer只验证软件接口与寿命，不证明Redis已适配。
 事件循环绑定须区分SDK的JFCE通知fd和应用socket读写状态；通知由SDK消费/ACK，实际数据由Core推进取得。
 预备未连接资源与复用已建立会话是不同优化，不能由共享注册池推出池命中免握手。
-完整后续设计保存在fbthrift仓库`docs/fbthrift-analysis/66-developer-handoff-and-open-work.md`及67–69章，
+完整后续设计保存在fbthrift仓库`docs/fbthrift-analysis/32-independent-urma-sdk.md`第32.7节及66–70章，
 不包含在此独立源码包；本次说明更新不改变API、wire或ABI版本。
+
+## RPC与数据库的内存边界
+
+**本节规定后续扩展的设计要求；表中的外部源、最终目标及新类型尚未实现。**
+当前0.3.0可接本Core的TX Lease；`NativeProvider`把本地SGE限定在一个arena，并使用同一注册segment。
+仅链接当前库不能把已注册的数据库value直接传给`Core::write()`；其他Core的TX和RX Lease也不能作为该输入。
+
+| 使用方式 | 应用负责 | 公共库应负责 | 当前能力 |
+|---|---|---|---|
+| 临时编码输出 | 编码到最终注册缓冲，完成后不再修改 | 借还注册缓冲、完成与安全退役 | 本连接TX Lease已有；编解码器需接入分配接口 |
+| 长期业务源 | 在业务arena分配value；只读引用防释放、修改及移动 | 接受应用arena的注册引用；多连接独立持有同一对象至设备安全 | 外部对象接口尚缺；可先用显式复制完成字节流适配 |
+| 最终业务目标 | 预留未发布对象；解析/校验后按业务顺序发布或撤销 | 直接设备写入目标、范围与授权、失败保活和安全归还 | 当前READ目标是连接RX槽；通用最终目标尚缺 |
+
+拟议逻辑对象为`MemoryOwner`（存储所有者）、`RegisteredRegion`（context/权限/代际）、
+`RegisteredSlice`（区域内范围）、`TransferHold`（单次设备访问持有）。应用可使用库的可选arena，
+也可保留自己的allocator；公共注册服务不能依赖固定TX/RX布局，不判断应用属于RPC还是数据库。
+注册按区段进行，对象在区段内二次分配；不按连接复制业务池，也不在GET/SET热路径注册。
+同地址在不同设备context中可能需要不同注册；本地SEND源无需自动授予对端READ/WRITE权限。
+
+```text
+临时输出：编码 → 封存注册缓冲 → 提交 → 设备安全 → 归还传输引用
+长期源：业务对象 → ReadPin → 提交 → 设备安全 → 归还传输引用
+        业务/快照的其他引用仍可使对象继续存活
+最终目标：WriteReservation预留 → 设备写入 → data_ready → 应用校验与发布
+          失败不发布；设备安全前仍保留存储，不重新分配或投递
+```
+
+`ReadPin`须保证地址稳定且内容不变；`WriteReservation`须保证尚未发布的目标独占写入。
+拟议`on_result`报告一次结果，失败可早于设备安全；`on_safe_release`仅在证明安全后归还传输引用，
+无法证明时保持隔离。引用必须独立于结果回调保存，并在应用允许的线程释放；两种回调都可能同步发生。
+连接关闭不销毁业务仍持有的对象；长期对象接管接收块后需补充RX容量，不能耗尽固定连接窗口。
+数据库还需适配parser、对象接管、更新/碎片整理、命令顺序及fork/provider合同；IOBuf包装不能替代这些规则。
+
+实现扩展需修改Core输入与有界描述符、每SGE注册引用、外部接收目标和必要的协议协商。
+READ仍需远端完成依据，WRITE目标须预留授权；控制描述可搭载已有消息，不能省略必要的安全通信。
+后续交付须提供临时输出、跨连接长期源、未发布目标三个独立消费者和相应故障验证。
+现有源包只有下述consumer/stream_consumer；它们未覆盖这些新增合同，不能证明数据库业务对象零拷贝。
+
+## 当前版本与传输行为
 
 2026-10-27：Core/adapter将每操作最大Part矩阵改为有界总描述符池，Core对象布局改变，
 包升级为0.3.0、ABI代号3。Provider、Config及public write签名不变，wire保持v3，
@@ -131,7 +170,8 @@ core-only 应用只请求 `core` 并链接 `UrmaLab::core`。配置消费者时�
 
 当前源包不含 `UrmaAsyncTransport`、Rocket `TransportFactory`、Thrift IDL/编译器或 liburma vendor 二进制。
 Folly/Thrift adapter 在原工程内验证，仍依赖 Thrift 的 BufferedTransport 与 IOBufFactoryProvider；不能把它当通用 Folly 库。
-Redis 是 C 的 ConnectionType/ae 接口，后续接本 SDK 需要 C ABI wrapper 和协议迁移，不是直接链接现有 Redis 传输句柄。
+Redis采用C的ConnectionType/ae接口，可通过应用内C/C++桥调用本SDK；稳定公共C ABI不是接入前置。
+仍需连接/事件/缓冲寿命及两端协议适配，不能直接链接旧Redis URMA传输句柄，业务对象零拷贝另按上节扩展。
 
 ## 产物与验收范围
 

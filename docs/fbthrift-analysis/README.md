@@ -13,6 +13,7 @@
 [68 原生Redis迁移](68-native-redis-sdk-migration.md)、
 [69 原生用例与验收选择](69-sdk-functional-stability-test-plan.md)给出具体测试和覆盖缺口。
 [70 公共注册内存模型](70-shared-registered-memory-model.md)区分RPC序列化输出与数据库业务对象，定义注册区域、传输引用和接收目标的扩展设计。
+[32.7 独立交付要求](32-independent-urma-sdk.md#rpc-database-delivery)据此确定注册/分配/传输/应用绑定边界，以及两类应用共同的验收范围。
 本轮按状态/时序图、接口合同和源码修改清单重整；Redis接入按应用绑定、公共实现和零拷贝接口扩展分类。
 这些是后续开发设计，不改变首版已知缺陷交付，也不表示已完成新应用或长稳测试。
 

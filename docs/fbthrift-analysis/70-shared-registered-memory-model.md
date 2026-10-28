@@ -66,7 +66,7 @@ IOBuf只提供缓冲链与引用管理；它的底层内存必须已注册、适
 // 拟议接口，非当前SDK声明。小对象/请求描述符在启动时有界预留。
 struct RegisteredSlice {
   RegionRef region;                 // 含context、访问权限、generation及存储保活
-  size_t offset, length;             // 以length <= size-offset校验，避免溢出
+  size_t offset, length;             // 先offset <= size，再length <= size-offset，避免溢出
 };
 struct SendSource {
   RegisteredSlice bytes;
@@ -288,6 +288,10 @@ READ源描述可随请求携带，目标由接收方本地选择；WRITE目标�
 ```
 
 ## 7. 公共组件修改清单与验收
+
+[32.7独立交付设计](32-independent-urma-sdk.md#rpc-database-delivery)将本章合同落实到模块、修改文件组和产物；
+[69.7.2验收集合](69-sdk-functional-stability-test-plan.md#72-独立库的内存合同同一传输实现覆盖三种使用方式)逐项区分已有测试与待新增断言。
+临时编码缓冲和长期业务对象是共同设计约束，不能把后者仅留给应用复制适配来满足“通用库”目标。
 
 | 修改单元 | 必须交付的能力 | 对应测试 |
 |---|---|---|

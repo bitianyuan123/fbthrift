@@ -8581,6 +8581,9 @@
     "source_review_revision": "validation/20261028-handoff-review.md",
     "redis_integration_assessment": "Existing Core/native supports an application C/C++ bridge; adapter implementation is required. Public C ABI and generic driver are not prerequisites. External database object zero-copy needs memory API extensions.",
     "change_size_basis": "Source files, interface groups, state transitions and selected native test cases; no person-week estimate.",
-    "registered_memory_design": "70-shared-registered-memory-model.md"
+    "registered_memory_design": "70-shared-registered-memory-model.md",
+    "independent_memory_delivery_design": "32-independent-urma-sdk.md#rpc-database-delivery",
+    "independent_memory_contract_review": "validation/20261028-independent-memory-contract-review.md",
+    "independent_memory_implementation": "design_only; external source, per-SGE region and final object target are not implemented in SDK 0.3.0"
   }
 }
