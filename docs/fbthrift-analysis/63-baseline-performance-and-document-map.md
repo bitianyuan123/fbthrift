@@ -4,6 +4,9 @@
 “相比TCP没有显著URMA附加瓶颈”的严格目标未通过。版本已完成，不以本文列出的研究边界追加基线采集。
 [最终清单](baselines/fbthrift-urma-rpc-v1-final.json)与[AA原始快照](baselines/fbthrift-urma-rpc-v1-known-defects.json)是性能身份依据。
 
+后续开发任务与未尽事项见[2026-10-28交接66](66-developer-handoff-and-open-work.md)，
+其中短连接池、事件循环、原生Redis迁移和稳定性测试均区分当前实现与未来工作。
+
 ## 1. 如何阅读与复用
 
 | 要完成的工作 | 当前入口 | 参考和源码 |

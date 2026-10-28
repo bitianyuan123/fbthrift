@@ -4,6 +4,13 @@ Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，�
 `apache::thrift::urmalab` 命名空间以兼容现有代码；core/native 没有 Thrift、Folly 或 Redis 链接依赖。
 当前交付是 C++ 接口原型，要求匹配编译器/标准库 ABI；不承诺跨版本二进制兼容、C ABI 或与 Redis 线上协议互通。
 
+2026-10-28开发交接：当前包没有通用ConnectionDriver/LoopPort、C ABI、原生Redis连接适配器，
+也没有独立Core的真实双机性能harness。两个consumer只验证软件接口与寿命，不证明第二个应用已经接通。
+事件循环绑定须区分SDK的JFCE通知fd和应用socket读写状态；通知由SDK消费/ACK，实际数据由Core推进取得。
+预备未连接资源与复用已建立会话是不同优化，不能由共享注册池推出池命中免握手。
+完整后续设计保存在fbthrift仓库`docs/fbthrift-analysis/66-developer-handoff-and-open-work.md`及67–69章，
+不包含在此独立源码包；本次说明更新不改变API、wire或ABI版本。
+
 2026-10-27：Core/adapter将每操作最大Part矩阵改为有界总描述符池，Core对象布局改变，
 包升级为0.3.0、ABI代号3。Provider、Config及public write签名不变，wire保持v3，
 但旧Core头编译的消费者不能直接链接新库。安装库使用`liburmalab_core_v3`和`liburmalab_native_v3`，
@@ -72,7 +79,8 @@ diagnostic包含`send_gather_parts`、`advertised_max_send_sge`和`actual_jetty_
 这些统计不能直接换算RPC：一个Part可跨多帧，Rocket一条chain可包含多个请求。
 效果要同时比较实际WR、post、CQE、CPU/RPC、QPS及尾延迟；SG减少WR时WR/post也可能下降，
 不能把较低WR/post本身当回退。聚合帧的RX Lease可能被其中多个请求共同持有，仍按最后引用归还。
-本地fake/shim验证的是字节、寿命和SDK参数合同，目标CPU/NIC收益与同制品非回退尚待验收。
+本地fake/shim验证的是字节、寿命和SDK参数合同。fbthrift已有指定配置的双机gather实测，
+但不能据此宣称独立SDK、第二应用或任意负载的CPU/NIC收益与非回退已经验收。
 
 启用时额外冷分配`txSlots * N`个`(Part*, bytes)`完成映射；默认1不分配该表。
 `WorkRequest`最多13个span，Native使用固定扁平SGE scratch，只初始化有效前缀，热路径不申请描述符。

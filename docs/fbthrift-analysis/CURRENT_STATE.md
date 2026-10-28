@@ -1,6 +1,6 @@
 # 当前工程与性能状态
 
-核对日期：2026-10-27，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
+核对日期：2026-10-28，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
 
 **首版已按用户授权完成带已知缺陷的交付；原严格性能目标仍未通过。**
 [1325最终分析62](62-20261027-ab-final-baseline.md)、[最终交付清单](baselines/fbthrift-urma-rpc-v1-final.json)、
@@ -24,6 +24,12 @@
 实现、本地验证、目标实测、选定基线和部署状态分开记录；后续研究不能自动重新打开本版交付前置。
 
 ## 1. 基线文档与专家接手入口
+
+[66开发交接](66-developer-handoff-and-open-work.md)新增性能后续思路、责任和未尽事项；
+[67连接池/事件循环](67-connection-pooling-and-event-loop.md)区分未连接资源池与已连接会话池；
+[68原生Redis](68-native-redis-sdk-migration.md)给出真实适配边界和工作包；
+[69测试计划](69-sdk-functional-stability-test-plan.md)说明上游用例怎样覆盖URMA。
+本轮只做文档和源码审阅；通用driver、C ABI、原生Redis接入和新增长稳测试仍未交付/执行。
 
 [63性能总览](63-baseline-performance-and-document-map.md)汇总选定AA负载、表现、系统压力与缺陷；
 [26流程](26-current-flow-and-load-model.md)按当前源码重整线程/CQ/写提交与寿命；

@@ -1,0 +1,9 @@
+flowchart TD
+    A[Redis命令、RESP parser、回复队列] --> B[Redis C ConnectionType shim]
+    C[hiredis / benchmark / Tcl测试channel] --> D[客户端C shim]
+    B --> E[拟新增C ABI与ConnectionDriver]
+    D --> E
+    E --> F[已有Core、Pool、PollingPolicy]
+    F --> G[已有NativeProvider / URMA SDK]
+    B --> H[Redis ae与线程移交]
+    E --> I[应用提供的控制握手、地址和连接超时]

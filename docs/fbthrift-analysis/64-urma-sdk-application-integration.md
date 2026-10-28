@@ -5,6 +5,10 @@
 fbthrift首版已按[62章](62-20261027-ab-final-baseline.md)带已知缺陷定版。
 本章解释现有产物和新应用的接入工作，不新增运行时代码，不重新打开本版性能实验。
 
+2026-10-28补充：[67章](67-connection-pooling-and-event-loop.md)细化公共事件驱动和短连接池，
+[68章](68-native-redis-sdk-migration.md)按原生Redis基点评估迁移，
+[69章](69-sdk-functional-stability-test-plan.md)给出拆库后功能/稳定性覆盖；这些接口和适配尚未因文档设计而交付。
+
 ## 1. 先确定拿到的是什么
 
 | 产物/接口 | 现在已有 | 使用边界 |

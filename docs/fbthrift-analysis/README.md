@@ -8,6 +8,12 @@
 
 ## 1 当前阅读与操作入口
 
+**2026-10-28开发交接：** [66 后续开发与未尽事项](66-developer-handoff-and-open-work.md)汇总性能缺陷和优先工作；
+[67 短连接与事件循环](67-connection-pooling-and-event-loop.md)、
+[68 原生Redis迁移](68-native-redis-sdk-migration.md)、
+[69 功能与稳定性测试](69-sdk-functional-stability-test-plan.md)细化独立库和第二应用的实现/验证范围。
+这些是后续开发设计，不改变首版已知缺陷交付，也不表示已完成新应用或长稳测试。
+
 | 读者任务 | 主文档 | 配套参考 |
 |---|---|---|
 | 接手首版，理解性能、范围和剩余缺陷 | [63 基线性能总览](63-baseline-performance-and-document-map.md) | [61 AA结果](61-20261027-aa-baseline-closeout.md)、[62 最后候选](62-20261027-ab-final-baseline.md) |

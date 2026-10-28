@@ -96,6 +96,10 @@ DOCS = [
     "63-baseline-performance-and-document-map.md",
     "64-urma-sdk-application-integration.md",
     "65-developer-performance-manual.md",
+    "66-developer-handoff-and-open-work.md",
+    "67-connection-pooling-and-event-loop.md",
+    "68-native-redis-sdk-migration.md",
+    "69-sdk-functional-stability-test-plan.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
@@ -315,7 +319,7 @@ with sync_playwright() as p:
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         '<title>fbthrift 架构与组件性能分析</title><style>' + css + '</style>'
         '<aside><strong>fbthrift</strong><p>架构 · 流程 · 性能 · URMA<br>'
-        '2026 年 10 月 27 日<br>首版AA已定版 · 已知缺陷保留</p>' +
+        '2026 年 10 月 28 日<br>开发交接 · 首版AA已定版 · 已知缺陷保留</p>' +
         "".join(navigation) + '</aside><main>' + "".join(sections) +
         '</main></html>'
     )
