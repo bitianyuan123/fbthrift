@@ -1,5 +1,7 @@
 # 公共注册内存模型：RPC序列化缓冲与数据库业务对象
 
+**当前实现入口：[71独立库接入](71-installed-library-integration.md)。C公共运行时和Redis安装库接入已实现，原C++Core仍保持原接口；本文有关统一domain/任意外部region的内容是设计，不是新增已交付能力。软件回归与真实设备验收分开记录。**
+
 2026-10-28；源码依据为当前Core/native与原生Redis 8.10.2。本文是接口设计，尚未实现新API或运行设备实验。
 核对范围见[设计审阅记录](validation/20261028-registered-memory-review.md)。
 

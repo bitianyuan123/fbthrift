@@ -1,0 +1,26 @@
+Internal ctest changing into directory: /root/redis_dev/.build-fbthrift-lab/build
+Test project /root/redis_dev/.build-fbthrift-lab/build
+      Start  5: urmalab_transport_test
+ 1/10 Test  #5: urmalab_transport_test ....................   Passed    7.28 sec
+      Start  8: fbthrift_urma_prepared_pool_test
+ 2/10 Test  #8: fbthrift_urma_prepared_pool_test ..........   Passed    0.01 sec
+      Start  9: fbthrift_urma_rocket_shutdown_test
+ 3/10 Test  #9: fbthrift_urma_rocket_shutdown_test ........   Passed    2.12 sec
+      Start 11: fbthrift_transport_lab_client_stage
+ 4/10 Test #11: fbthrift_transport_lab_client_stage .......   Passed    0.00 sec
+      Start 12: fbthrift_transport_lab_request_sampling
+ 5/10 Test #12: fbthrift_transport_lab_request_sampling ...   Passed    0.01 sec
+      Start 13: fbthrift_transport_lab_reply_timestamp
+ 6/10 Test #13: fbthrift_transport_lab_reply_timestamp ....   Passed    0.00 sec
+      Start 15: fbthrift_response_factory
+ 7/10 Test #15: fbthrift_response_factory .................   Passed    0.06 sec
+      Start 16: fbthrift_tcp_tx_buffer_pool
+ 8/10 Test #16: fbthrift_tcp_tx_buffer_pool ...............   Passed    0.01 sec
+      Start 17: fbthrift_tcp_tx_pool_integration
+ 9/10 Test #17: fbthrift_tcp_tx_pool_integration ..........   Passed    3.75 sec
+      Start 18: fbthrift_request_sampling_integration
+10/10 Test #18: fbthrift_request_sampling_integration .....   Passed    1.66 sec
+
+100% tests passed, 0 tests failed out of 10
+
+Total Test time (real) =  14.90 sec

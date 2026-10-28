@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-#include "ArenaMemory.h"
-#include "ProcessMemoryPool.h"
+#include <urmalab/ArenaMemory.h>
+#include <urmalab/ProcessMemoryPool.h>
 #include "FakeProvider.h"
 
 #include <sys/mman.h>

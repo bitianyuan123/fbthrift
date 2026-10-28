@@ -1,0 +1,7 @@
+UrmaLib compatibility stream runtime
+
+Extracted from the independently written BSD-3-Clause URMA transport in Redis on URMA.
+Copyright (c) 2026 Contributors.
+Original source notices are retained; see ORIGIN.json for input hashes.
+This runtime does not contain Redis server, Folly or Thrift code.
+The Redis-compatible wire profile is distinct from UrmaLab Core UBL1 v3.

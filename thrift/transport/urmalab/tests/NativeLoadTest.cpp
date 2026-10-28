@@ -17,9 +17,9 @@
 #include <iostream>
 #include <stdexcept>
 #include <string>
-#include "NativeProvider.h"
-#include "MemoryLayout.h"
-#include "ProcessMemoryPool.h"
+#include <urmalab/NativeProvider.h>
+#include <urmalab/MemoryLayout.h>
+#include <urmalab/ProcessMemoryPool.h>
 
 using namespace apache::thrift::urmalab;
 

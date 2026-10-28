@@ -24,7 +24,7 @@
 #ifdef TRANSPORT_LAB_HAS_URMA
 #include <thrift/transport/urmalab/UrmaAsyncTransport.h>
 #include <thrift/transport/urmalab/tests/FakeProvider.h>
-#include <thrift/transport/urmalab/ProcessMemoryPool.h>
+#include <urmalab/ProcessMemoryPool.h>
 #include "UrmaMetrics.h"
 #endif
 

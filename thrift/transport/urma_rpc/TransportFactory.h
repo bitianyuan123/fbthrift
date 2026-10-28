@@ -10,9 +10,9 @@
 #include <folly/io/async/AsyncTransport.h>
 #include <thrift/lib/cpp2/server/TransportRoutingHandler.h>
 #include <thrift/transport/urma_rpc/PreparedReservoir.h>
-#include <thrift/transport/urmalab/Core.h>
-#include <thrift/transport/urmalab/NativeProvider.h>
-#include <thrift/transport/urmalab/PollingPolicy.h>
+#include <urmalab/Core.h>
+#include <urmalab/NativeProvider.h>
+#include <urmalab/PollingPolicy.h>
 
 namespace apache::thrift {
 class ThriftServer;

@@ -1,12 +1,37 @@
 # SPDX-License-Identifier: Apache-2.0
 cmake_minimum_required(VERSION 3.24)
-project(fbthrift_urmalab VERSION 0.3.0 LANGUAGES CXX)
+project(fbthrift_urmalab VERSION 0.3.0 LANGUAGES C CXX)
 set(URMALAB_ABI_GENERATION 3)
 option(URMALAB_NATIVE "Build the real liburma provider (dlopen runtime)" OFF)
 option(URMALAB_FOLLY "Build the Folly AsyncTransport adapter" OFF)
 option(URMALAB_TESTS "Build deterministic state-machine tests" ON)
 option(URMALAB_INSTALL "Install standalone core/native SDK (no Thrift adapter)" ${PROJECT_IS_TOP_LEVEL})
+set(URMALAB_EXTERNAL_CORE_PREFIX "" CACHE PATH
+  "Use an installed UrmaLab core/native SDK for the application adapter")
 include(GNUInstallDirs)
+find_package(Threads REQUIRED)
+if(URMALAB_EXTERNAL_CORE_PREFIX)
+  set(urmalab_components core)
+  if(URMALAB_NATIVE)
+    list(APPEND urmalab_components native)
+  endif()
+  # The explicit prefix takes precedence over a prior build's package cache.
+  unset(UrmaLab_DIR CACHE)
+  find_package(UrmaLab 0.3.0 EXACT CONFIG REQUIRED
+    COMPONENTS ${urmalab_components}
+    PATHS "${URMALAB_EXTERNAL_CORE_PREFIX}" NO_DEFAULT_PATH)
+  # TransportFactory is a sibling directory. Imported targets/aliases must be
+  # visible there, otherwise CMake mistakes the name for a -l linker argument.
+  set_property(TARGET UrmaLab::core PROPERTY IMPORTED_GLOBAL TRUE)
+  add_library(fbthrift_urmalab_core ALIAS UrmaLab::core)
+  if(URMALAB_NATIVE)
+    set_property(TARGET UrmaLab::native PROPERTY IMPORTED_GLOBAL TRUE)
+    add_library(fbthrift_urmalab_native ALIAS UrmaLab::native)
+  endif()
+  # Only the application adapter is built here. Do not re-export imported
+  # libraries or silently compile another copy of their implementation.
+  set(URMALAB_INSTALL OFF)
+else()
 add_library(fbthrift_urmalab_core ArenaMemory.cpp Core.cpp ProcessMemoryPool.cpp)
 add_library(UrmaLab::core ALIAS fbthrift_urmalab_core)
 target_compile_features(fbthrift_urmalab_core PUBLIC cxx_std_20)
@@ -24,7 +49,6 @@ target_include_directories(fbthrift_urmalab_core PUBLIC
   $<BUILD_INTERFACE:${CMAKE_CURRENT_BINARY_DIR}/include>
   $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}>
   $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}>)
-find_package(Threads REQUIRED)
 target_link_libraries(fbthrift_urmalab_core PUBLIC Threads::Threads)
 target_compile_options(fbthrift_urmalab_core PRIVATE -Wall -Wextra -Wpedantic)
 if(URMALAB_NATIVE)
@@ -34,6 +58,7 @@ if(URMALAB_NATIVE)
   target_compile_features(fbthrift_urmalab_native PUBLIC cxx_std_20)
   target_include_directories(fbthrift_urmalab_native PRIVATE ${URMA_INCLUDE_DIR})
   target_link_libraries(fbthrift_urmalab_native PUBLIC fbthrift_urmalab_core PRIVATE ${CMAKE_DL_LIBS})
+endif()
 endif()
 if(URMALAB_FOLLY)
   if(NOT EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/UrmaAsyncTransport.cpp")
@@ -86,17 +111,20 @@ if(URMALAB_TESTS)
   add_executable(urmalab_free_slots_test tests/FreeSlotBitmapTest.cpp)
   target_link_libraries(urmalab_free_slots_test PRIVATE fbthrift_urmalab_core)
   add_test(NAME urmalab_free_slots_test COMMAND urmalab_free_slots_test)
+  if(NOT URMALAB_EXTERNAL_CORE_PREFIX)
   # Compile the allocator consumers here so syscall wrapping also works when
   # the production core target is configured as a shared library.
   add_executable(urmalab_arena_test tests/ArenaMemoryTest.cpp tests/FakeProvider.cpp
     ArenaMemory.cpp Core.cpp ProcessMemoryPool.cpp)
   target_compile_features(urmalab_arena_test PRIVATE cxx_std_20)
-  target_include_directories(urmalab_arena_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+  target_include_directories(urmalab_arena_test PRIVATE
+    ${CMAKE_CURRENT_BINARY_DIR}/include ${CMAKE_CURRENT_SOURCE_DIR})
   target_link_libraries(urmalab_arena_test PRIVATE Threads::Threads)
   target_link_options(urmalab_arena_test PRIVATE
     -Wl,--wrap=mmap -Wl,--wrap=munmap -Wl,--wrap=madvise
     -Wl,--wrap=posix_memalign -Wl,--wrap=open)
   add_test(NAME urmalab_arena_test COMMAND urmalab_arena_test)
+  endif()
   add_executable(urmalab_core_test tests/CoreTest.cpp tests/FakeProvider.cpp)
   target_link_libraries(urmalab_core_test PRIVATE fbthrift_urmalab_core)
   add_test(NAME urmalab_core_test COMMAND urmalab_core_test)
@@ -113,6 +141,7 @@ if(URMALAB_TESTS AND URMALAB_FOLLY)
   add_test(NAME urmalab_transport_test COMMAND urmalab_transport_test)
 endif()
 if(URMALAB_TESTS AND URMALAB_NATIVE)
+  find_path(URMA_INCLUDE_DIR urma_api.h REQUIRED)
   add_library(urmalab_native_shim SHARED tests/NativeShim.cpp)
   target_compile_features(urmalab_native_shim PRIVATE cxx_std_20)
   target_include_directories(urmalab_native_shim PRIVATE ${URMA_INCLUDE_DIR})
@@ -124,3 +153,6 @@ if(URMALAB_TESTS AND URMALAB_NATIVE)
   add_test(NAME urmalab_native_api_test
     COMMAND urmalab_native_load_test $<TARGET_FILE:urmalab_native_shim>)
 endif()
+
+# Independent C runtime; disabled by default to preserve existing RPC targets.
+add_subdirectory(c)

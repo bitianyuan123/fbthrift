@@ -1,0 +1,80 @@
+{
+  "format": "urmalib-application-validation-v1",
+  "branch": "feature/urmalib-integration-20261028",
+  "base_commit": "5006afe1f206ce712cf67c1b3eac5bc60b028848",
+  "state": "software_validation_passed_hardware_pending",
+  "environment": "Linux x86_64; no UB device and no test-host connection",
+  "source_state": "uncommitted candidate at validation; tested content hashes recorded; final commit includes these files",
+  "packages": {
+    "C": "UrmaLib 0.1.0 ABI 1",
+    "CXX": "UrmaLab 0.3.0 ABI 3"
+  },
+  "checks": [
+    {
+      "name": "native shared standalone package",
+      "passed": 16,
+      "total": 16,
+      "scope": "deterministic C/C++ plus API doubles; native consumer identity only"
+    },
+    {
+      "name": "relocated C++ consumer and stream consumer",
+      "passed": 2,
+      "total": 2
+    },
+    {
+      "name": "relocated C consumers",
+      "passed": 2,
+      "total": 2,
+      "scope": "native identity; object data/lifetime runtime is exercised with mock builds in Redis developer evidence"
+    },
+    {
+      "name": "source tree C++ consumer",
+      "passed": 2,
+      "total": 2
+    },
+    {
+      "name": "full fbthrift installed static regression",
+      "passed": 10,
+      "total": 10
+    },
+    {
+      "name": "full fbthrift installed shared regression",
+      "passed": 10,
+      "total": 10
+    },
+    {
+      "name": "C stream extraction consistency",
+      "passed": 12,
+      "total": 12,
+      "scope": "algorithm equivalence except private pool include"
+    }
+  ],
+  "source_archive_sha256": "8576dc99cae4466b18ae9f7a5aed3aea219110581b958371e52058ba6b96cac3",
+  "unchanged_algorithms": [
+    "Core.cpp",
+    "NativeProvider.cpp",
+    "ProcessMemoryPool.cpp"
+  ],
+  "scope_limits": [
+    "No hardware transfer, ARM performance or stability claim.",
+    "Existing fbthrift known-defect performance release remains unchanged.",
+    "C and C++ protocols/resource backends remain separate; no cross-backend context/pool unification.",
+    "Full fbthrift shared tests used the previous package-delivery prefix; runtime/Core/provider/adapter inputs are unchanged in package-final, whose source changes are SDK documentation and the C O3 negative-test fixture."
+  ],
+  "evidence_directory": "urmalib-integration",
+  "evidence_sha256": {
+    "application-inputs.json": "e7fd6e2b904126672ef2ea6c31de25ec7878d9706e9cea98bb36f303be4f6dd0",
+    "c-consumer.log": "24904ce7d0999eefafe5d409973f63bdb4afd20feb406f28bb7dcb9e4a4f373b",
+    "c-runtime-review.json": "f46a22bdbd804bf0c49608c07d75b399247b15c764d5863b617f241db805108c",
+    "cpp-consumer.log": "885085f0d62906061aff06663d7f077e0d325dfb448d9ec9c6859ce6d45ef14a",
+    "cpp-stream-consumer.log": "ac489a83d2c3f77ae16ce9fd01a28af5ab1ba0f3b19bc7b90889ba89888b86d7",
+    "extraction-audit.json": "72d87d753adfb479d71bc89fa9d5404de367382b29245814b493e3eba92cd784",
+    "fb-shared-ctest.log": "7e5afb3dfa875cc7240433c5e6a8fcd07aa7e57affbb8080bdce9c8df7203ed1",
+    "fb-static-ctest.log": "ab390fa10c340bc46e921e51c16c0f3110e7eb2909196efd29d132c08849a36b",
+    "package-build.json": "64b48848a73c3255eb01d2d202bcf2bf7a0e60c3fa8e4a043969947988fe611a",
+    "package-ctest.log": "ff5c7b5ae5f7f662e0916aad2ce2047304c301304dd0f161a3f434f31a84ab3a",
+    "package-manifest.json": "75c78b6545aeadb66dd5b0a12376066a892ac6c5cba36e795afcea46bb7f9624",
+    "source-consumer.log": "57b33832503c7caf3d509ad407aa2c03bb658ee5e11371142874dc494acf80ce"
+  },
+  "redis_validation": "../../../../redis/docs/evidence/urmalib-migration-validation.json"
+}

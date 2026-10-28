@@ -1,9 +1,9 @@
 {
   "schema_version": 29,
-  "updated_date": "2026-10-27",
+  "updated_date": "2026-10-28",
   "timezone": "Asia/Shanghai",
   "status": "AB_release_complete_AA_known_defects_final_candidate_rejected_by_P99",
-  "development_branch": "dev/urma-two-host-perf-20261021",
+  "development_branch": "feature/urmalib-integration-20261028",
   "guide": "19-performance-diagnostics-workflow.md#ab-finalized",
   "entry": "validation/20261027-ab-delivery/check.py",
   "validation": "validation/20261027-ab-integration.json",
@@ -8585,5 +8585,17 @@
     "independent_memory_delivery_design": "32-independent-urma-sdk.md#rpc-database-delivery",
     "independent_memory_contract_review": "validation/20261028-independent-memory-contract-review.md",
     "independent_memory_implementation": "design_only; external source, per-SGE region and final object target are not implemented in SDK 0.3.0"
+  },
+  "library_integration": {
+    "status": "software_integration_completed_hardware_pending",
+    "guide": "71-installed-library-integration.md",
+    "validation": "validation/urmalib-integration.json",
+    "c_package": "UrmaLib 0.1.0 ABI1",
+    "cxx_package": "UrmaLab 0.3.0 ABI3",
+    "redis": "installed C transport; same old wire and mechanisms",
+    "fbthrift": "optional installed original Core/native; adapter unchanged except dependency includes",
+    "shared_backend_domain": false,
+    "hardware_accessed": false,
+    "existing_performance_release_reopened": false
   }
 }

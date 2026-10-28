@@ -1,34 +1,39 @@
-# 独立 core/native 交付
+# 独立 URMA 源码与安装包
 
-当前包0.3.0、C++ ABI代号3。安装库名带`_v3`，共享库SONAME后缀`.so.3`；
-导出目标仍为`UrmaLab::core/native`。不提供旧无版本库名，消费者必须用本版本头重编。
-Core对象布局改变，旧0.2.0不能只替换库。打包检查旧`0.1.0 EXACT`与`0.2.0 EXACT`请求均被拒绝；共享构建另用`readelf`核验SONAME与消费者NEEDED依赖。
+同一源码包现在提供两个接口：
 
-[边界与接口](../../thrift/transport/urmalab/SDK.md)。从仓库根执行，输出必须是仓库外的新目录：
+| 接口 | 目标与版本 | 应用 |
+| --- | --- | --- |
+| C stream/对象/事件运行时 | `UrmaLib::transport`，0.1.0 / ABI1，`urmalib.pc` | Redis/hiredis；普通C/C++ RPC或数据库消费者 |
+| 原C++ core/native | `UrmaLab::core/native`，0.3.0 / ABI3 | 现有fbthrift AsyncTransport；原wire与算法不改 |
+
+两种协议后端独立，当前不共享context/内存池，不相互线协议兼容。源包不含Redis业务代码、Folly或Thrift绑定。
+完整API、寿命、当前能力与限制随[SDK.md](../../thrift/transport/urmalab/SDK.md)交付。
+
+从本仓根目录执行，输出是仓库外的新目录：
 
 ```bash
-# 源码快照，无网络/构建/目标机访问。
-python3 tools/urma-package/package.py --output /tmp/urmalab-source-export
-# core 编译、状态机测试、安装、迁移安装目录、外部消费者验证、打包。
-python3 tools/urma-package/package.py --output /tmp/urmalab-core-package --build
-# native 增加SDK头；ABI shim测试仍不访问设备。
-python3 tools/urma-package/package.py --output /tmp/urmalab-native-package --build \
-  --urma-include /path/to/deployed-sdk/include --cxx clang++-17 --jobs 4
+# 只导出源码：无构建、无网络、无设备访问。
+python3 tools/urma-package/package.py --output /tmp/urmalib-source-export
+# mock C运行时 + 原C++ Core：软件测试、安装、迁移目录、外部消费者。
+python3 tools/urma-package/package.py --output /tmp/urmalib-mock-export --build --jobs 2
+# native C/C++：匹配部署SDK头；本地测试使用ABI shim，不访问设备。
+python3 tools/urma-package/package.py --output /tmp/urmalib-native-export --build --shared \
+  --urma-include /path/to/deployed/urma/include \
+  --urma-bond-include /path/to/deployed/bond/include --jobs 2
 ```
 
-`--shared` 构建共享库；默认静态库。操作前台串行，任一步失败停止并保留日志及 failed manifest；不会部署或运行实际RPC。
-产物为 `urmalab-source.tar.gz`、构建时的 `urmalab-sdk.tar.gz`、`manifest.json` 和检查日志。
-配置默认本机编译，x86制品不能交给ARM机器运行；在目标架构的构建环境用匹配SDK头和工具链构建。
-无需下载Folly、构建Thrift编译器或生成IDL。SDK头只在native构建时使用，消费者不需要SDK头；运行时liburma仍由设备环境提供。
-当前没有稳定C ABI和自动应用适配；应用必须提供事件循环、控制面/认证、连接、缓冲区寿命和回压。
+`--transport-provider off`保留只导出/构建原C++ SDK的用法；默认auto根据有无`--urma-include`选择native或mock。
+`--cxx`指定本机C++20编译器。Redis链接的是C库，不链接C++标准库；完整包构建含原C++SDK，因此需要C++20编译器。
+默认静态库，`--shared`验证独立SONAME及消费者NEEDED。native/mock C库名分别是
+`liburmalib_transport_native_v1` / `liburmalib_transport_mock_v1`；C++仍为`liburmalab_core_v3/native_v3`。
+不提供旧C++ABI别名，旧0.1/0.2 EXACT请求在打包测试中必须被拒绝。
 
-| 交付范围 | 当前包与后续设计 |
-|---|---|
-| 当前源码/安装包 | core/native、固定TX/RX池、软件消费者；`SDK.md`随包携带，不依赖仓库报告才能理解接口限制 |
-| 原生Redis字节流接入 | 可用应用内C/C++桥适配；公共C ABI不是前置，当前包未含Redis绑定 |
-| RPC临时输出与数据库长期对象 | 后续公共内存接口必须同时覆盖；注册服务与分配器分离，可接库arena或应用arena |
-| 数据库业务对象零拷贝 | 当前同Core TX及单arena约束尚未解除；需要外部源、每SGE注册引用、独占最终目标和安全归还接口 |
+产物为`urmalab-source.tar.gz`、构建时的`urmalab-sdk.tar.gz`、`manifest.json`和检查日志。
+测试先从导出源构建，再安装并迁移安装目录，分别构建C、C++和stream消费者；共享模式核验动态依赖。
+源码包含C公共头、私有runtime、故障fixture、BSD许可证和来源SHA。应用不需要链接未安装的源码或vendor头。
+SDK匹配检查、错误和未执行范围都会保留；打包成功不等于设备功能或性能验收。
 
-拆库修改单元、能力分项及产物定义见[32.7](../../docs/fbthrift-analysis/32-independent-urma-sdk.md#rpc-database-delivery)，
-内存合同见[70章](../../docs/fbthrift-analysis/70-shared-registered-memory-model.md)。这两篇是仓库设计资料，不在源码归档内；
-源包自带说明保留关键合同与当前缺项。打包成功不表示上述扩展或数据库验收完成，本次未改变打包白名单、API或版本。
+在目标架构上用匹配的开发包构建；x86产物不能给ARM执行。本工具不部署、不改系统liburma、不发RPC/Redis负载。
+Redis的完整软件/硬件入口见同级Redis仓库`tools/urma/run_urmalib.sh`；
+fbthrift外部库接入见[实现与回归](../../docs/fbthrift-analysis/71-installed-library-integration.md)。

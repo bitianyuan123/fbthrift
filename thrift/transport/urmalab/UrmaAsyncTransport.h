@@ -8,8 +8,8 @@
 #include <folly/io/async/EventHandler.h>
 #include <thrift/lib/cpp2/transport/core/BufferedTransport.h>
 #include <thrift/lib/cpp2/transport/core/ResponseIOBufFactory.h>
-#include "Core.h"
-#include "PollingPolicy.h"
+#include <urmalab/Core.h>
+#include <urmalab/PollingPolicy.h>
 
 namespace apache::thrift::urmalab {
 

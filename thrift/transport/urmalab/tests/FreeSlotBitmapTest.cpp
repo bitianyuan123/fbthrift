@@ -1,5 +1,5 @@
 /* SPDX-License-Identifier: Apache-2.0 */
-#include "FreeSlotBitmap.h"
+#include <urmalab/FreeSlotBitmap.h>
 #include <cstdlib>
 #include <iostream>
 #include <thread>

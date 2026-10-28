@@ -8,7 +8,7 @@
 #include <sys/eventfd.h>
 #include <folly/init/Init.h>
 #include "FakeProvider.h"
-#include "UrmaAsyncTransport.h"
+#include <thrift/transport/urmalab/UrmaAsyncTransport.h>
 #define REQUIRE(expr)                                              \
   do {                                                             \
     if (!(expr)) {                                                 \

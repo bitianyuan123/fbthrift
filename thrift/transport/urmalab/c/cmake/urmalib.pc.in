@@ -1,0 +1,15 @@
+prefix=${pcfiledir}/@urmalib_pc_prefix@
+exec_prefix=${prefix}
+libdir=${prefix}/@CMAKE_INSTALL_LIBDIR@
+includedir=${prefix}/@CMAKE_INSTALL_INCLUDEDIR@
+provider=@URMALIB_PROVIDER@
+abi_version=1
+library_name=@urmalib_library_name@
+source_sha256=@urmalib_source_sha256@
+
+Name: urmalib
+Description: C ordered URMA stream, application registered storage and event integration
+Version: @URMALIB_VERSION@
+Libs: -L${libdir} -l@urmalib_library_name@
+Libs.private: -pthread @urmalib_dl_flags@
+Cflags: -I${includedir} @urmalib_provider_cflags@

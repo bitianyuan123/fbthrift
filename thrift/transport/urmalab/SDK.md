@@ -1,11 +1,93 @@
-# UrmaLab core/native SDK 0.3.0
+# UrmaLab C++ SDK 0.3.0 / UrmaLib C SDK 0.1.0
+
+
+## 同包交付的两个传输接口
+
+`UrmaLab::core/native`保持0.3.0、C++ ABI3和UBL1 wire v3，原RPC调用、默认配置及收发实现不改。
+新增`UrmaLib::transport`是0.1.0、C ABI1的独立C运行时，公共头在`<urmalib/...>`。
+它从已有Redis URMA传输提取通用字节流、注册对象池、客户端驱动、完成与退役、日志/PROF；
+`compat/redis_runtime`名称表示旧线协议的来源，不依赖Redis、RESP、SDS、robj、Folly或Thrift。
+C运行时保留`ub_*`接口和原wire 1–6，不能与UBL1 v3按相同版本号互通。
+两种接口可以同包构建和安装；当前仍是两套协议实现，不声称已经合并context或注册池。
+C的对象源/最终目标能力没有自动加入旧C++ Core，原RPC的IOBuf fast path也没有改为调用C复制接口。
+
+C运行时已经提供：
+
+| 公开头 | 已有能力与约束 |
+| --- | --- |
+| `ub_stream.h` | 已接受控制fd的建链、短读写、源引用、注册TX reserve/release、WRITE与READ offer、最终注册目标、事件源、初始化/关闭/隔离维护 |
+| `ub_client.h` | 数字地址connect、异步/同步推进、绝对deadline、prepared源、借用RX；通知fd不能直接收发业务字节 |
+| `ub_registered_pool.h` | READY-only分配/free/capacity、后台扩容注册、统计；backend/context/segment/pin结构不公开 |
+| `ub_resource_config.h` / `ub_limits.h` | 保留原配置解析、准入预算及软件上限；不是硬件最大传输能力声明 |
+| `ub_prof.h` / `ub_stats.h` / `ub_log.h` | 原采样与资源/传输计数；禁用采样的C热路径仍只有原单次relaxed load |
+| `ub_stream_adapter.h` / `ub_client_adapter.h` | 高级绑定的同调用fresh-PID接口；不得缓存PID、跨回调沿用或绕过owner检查，普通应用优先使用普通API |
+| `identity.h` | 版本、ABI、provider、wire、源码哈希，结构大小和provider一致性校验；无设备初始化 |
+
+注册对象源可以跨兼容context内的连接共享，但源必须来自公共对象池、内容和地址保持不变。
+任意外部allocator的多region注册、统一跨两种协议后端的MemoryOwner/TransferHold接口仍是后续设计；
+不能把现有对象池当成任意地址均可零拷贝。源retain/release钩子运行于绑定owner，只做引用记账；
+不能阻塞、fork、执行应用回调或重入stream。最终目标跨EAGAIN保留设备访问寿命，
+调用者不得移动/复用或读取未完成目标。结果失败与安全释放仍是不同事件。
+
+### C运行时构建、安装和消费
+
+```bash
+cmake -S urmalab-source -B build-c-mock \
+  -DURMALIB_TRANSPORT=ON -DURMALIB_PROVIDER=mock \
+  -DURMALAB_NATIVE=OFF -DURMALAB_FOLLY=OFF \
+  -DCMAKE_BUILD_TYPE=RelWithDebInfo -DCMAKE_INSTALL_PREFIX=/opt/urmalib-mock
+cmake --build build-c-mock --parallel 4
+ctest --test-dir build-c-mock --output-on-failure
+cmake --install build-c-mock
+```
+
+真实provider改为`-DURMALIB_PROVIDER=native`，并给出`URMA_INCLUDE_DIR`和`URMA_BOND_INCLUDE_DIR`，
+分别包含部署版本的`urma_api.h`、`urma_ubagg.h`。C runtime与旧C++ Native可独立启用，
+`URMALAB_NATIVE=ON`控制后者；没有device时不会把native变成mock。
+推荐native/mock使用不同安装prefix。库名也分开：
+`liburmalib_transport_native_v1` / `liburmalib_transport_mock_v1`，SONAME为`.so.1`。
+C ABI1冻结当前公开结构；未来不兼容变化必须改ABI代号，不能只覆盖同名so。
+
+```cmake
+find_package(UrmaLib 0.1.0 EXACT CONFIG REQUIRED COMPONENTS transport native)
+target_link_libraries(my_c_application PRIVATE UrmaLib::transport)
+```
+
+mock消费者将component `native`改成`mock`。组件不匹配配置失败。
+也可使用`pkg-config --cflags --libs --static urmalib`；`--variable=provider`输出`native`或`mock`，
+`--variable=library_name`输出实际库名。pkg-config只报告安装元数据，应用启动还应调用
+`urmalib_check_abi(URMALIB_ABI_VERSION, sizeof(ub_config), sizeof(ub_stats))`和
+`urmalib_require_provider()`；不匹配直接失败，不允许静默回退。
+
+安装的`share/urmalib/examples/consumer`是独立纯C工程：
+`urmalib_consumer`验证任意二进制字节、短写与信用；`urmalib_object_consumer`验证同一源在两连接发送，
+提前释放业务引用后继续保活，以及READ到最终目标的pending/完成/ACK。
+这些数据测试仅在显式mock运行；native消费者只核对身份，并打印未执行设备测试，不能作为DMA证明。
+CTest还保留提取的pool、注册源、WRITE、READ目标与native API doubles故障测试。
+`c/tests/check_extraction.py --redis-source /path/to/redis`可只读比较冻结Git对象与迁入的C算法，
+不要求Redis工作树仍保留原文件，也不是独立构建依赖。
+
+事件集必须在每次推进后刷新；CQ通知由库消费，不由应用read通知fd。
+同步客户端只在允许阻塞的调用上下文推进；异步客户端按既有合同至少每10ms维护一次，
+用于期限、重试、TX完成和退役。`begin_close`后仍需维护，最终destroy可能转入有预算的隔离。
+`ub_stream_destroy[_ex]`通过owner校验后，无论返回0还是`-1/EBUSY`都已接管stream，
+调用者不得再访问或重试destroy；只有`ECHILD/EPERM`校验拒绝不会转移所有权，须由原owner清理。
+`ub_client_close`在原进程调用时同样消费client，包括超时和隔离失败；fork子进程的`ECHILD`不消费。
+暂不宣称新增多I/O线程、任意fork/provider组合或真实设备性能已经验收。
+原API及native策略保持，软测试证明提取/ABI/寿命，真实收益还要由同配置硬件对照确认。
+
+C runtime及迁入测试使用各文件保留的BSD-3-Clause，完整条款在
+`compat/redis_runtime/LICENSE-BSD-3-Clause.txt`，安装至`share/urmalib`。
+原C++ Core/native仍使用原Apache-2.0，不重新标注迁入C代码的许可证。
+
+## 原C++ Core/native接口及后续公共内存设计
 
 Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，保留
 `apache::thrift::urmalab` 命名空间以兼容现有代码；core/native 没有 Thrift、Folly 或 Redis 链接依赖。
-当前交付是 C++ 接口原型，要求匹配编译器/标准库 ABI；不承诺跨版本二进制兼容、C ABI 或与 Redis 线上协议互通。
+本节的Core/native是C++接口原型，要求匹配编译器/标准库ABI；不承诺跨版本二进制兼容，也不是上节C运行时的wire。
 
 2026-10-28开发交接：当前Core/native可用于原生Redis字节流适配，应用内C/C++桥即可调用。
-公共ConnectionDriver/LoopPort、稳定C ABI和Redis连接绑定尚未实现；前两项可减少重复适配，但不是接入前提。
+针对C++ Core的公共ConnectionDriver/LoopPort和统一外部内存门面仍未实现；上节新增C运行时已提供独立C合同，不改变本Core的输入限制。
 外部数据库对象零拷贝需要扩展当前仅接收本Core TX lease的写接口；普通复制接入不依赖此扩展。
 独立Core尚无真实双机性能harness。两个consumer只验证软件接口与寿命，不证明Redis已适配。
 事件循环绑定须区分SDK的JFCE通知fd和应用socket读写状态；通知由SDK消费/ACK，实际数据由Core推进取得。
@@ -48,7 +130,8 @@ Linux、C++20、CMake 3.24+。这是从 fbthrift 工程提取的传输组件，�
 实现扩展需修改Core输入与有界描述符、每SGE注册引用、外部接收目标和必要的协议协商。
 READ仍需远端完成依据，WRITE目标须预留授权；控制描述可搭载已有消息，不能省略必要的安全通信。
 后续交付须提供临时输出、跨连接长期源、未发布目标三个独立消费者和相应故障验证。
-现有源包只有下述consumer/stream_consumer；它们未覆盖这些新增合同，不能证明数据库业务对象零拷贝。
+原C++ Core的消费者仍是下述consumer/stream_consumer；它们未覆盖本节拟议的统一外部内存合同。
+上节新增的C对象消费者验证C后端已有对象池接口，不能据此宣称Core获得了同一能力。
 
 ## 当前版本与传输行为
 

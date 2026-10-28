@@ -1,0 +1,7 @@
+flowchart LR
+  R["Redis ae / RESP / SDS / robj"] --> RA["Redis connection + memory adapter"]
+  RA --> C["UrmaLib::transport C ABI1"]
+  F["fbthrift EventBase / serializer / IOBuf"] --> FA["UrmaAsyncTransport / TransportFactory"]
+  FA --> X["UrmaLab::core + native ABI3"]
+  C --> U["liburma"]
+  X --> U

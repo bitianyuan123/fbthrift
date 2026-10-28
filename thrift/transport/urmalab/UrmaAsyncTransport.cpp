@@ -1,6 +1,6 @@
 /* SPDX-License-Identifier: Apache-2.0 */
 #include "UrmaAsyncTransport.h"
-#include "FreeSlotBitmap.h"
+#include <urmalab/FreeSlotBitmap.h>
 
 #include <sys/timerfd.h>
 #include <boost/intrusive/list.hpp>

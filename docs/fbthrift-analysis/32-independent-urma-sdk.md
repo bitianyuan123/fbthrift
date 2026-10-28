@@ -1,5 +1,7 @@
 # URMA 传输组件的独立交付：现有代码、接口与应用接入
 
+**当前实现入口：[71独立库接入](71-installed-library-integration.md)。C公共运行时和Redis安装库接入已实现，原C++Core仍保持原接口；本文有关统一domain/任意外部region的内容是设计，不是新增已交付能力。软件回归与真实设备验收分开记录。**
+
 2026-10-27交付复核：当前可交付的是**不依赖Folly/Thrift的Linux C++20 core/native SDK 0.3.0/ABI3**。
 完整`UrmaAsyncTransport`、RPC factory与预备连接管理仍在fbthrift工程；本章32.6的
 `ConnectionDriver`、`LoopPort`、`BufferBridge`是尚未提取的设计名称，不是SDK导出类。
@@ -33,7 +35,7 @@ SDK升级0.2.0/ABI2，C++消费者需同源重建；wire不变，默认gather=1�
 
 2026-10-23。实现基于本仓库 `thrift/transport/urmalab`，保留原命名空间和 wire v3。
 本轮已增加独立源码导出、CMake 安装/导出、静态/共享库构建和迁移安装目录后的外部消费者检查。
-这是 **Linux C++20 core/native SDK 原型**；没有新增稳定 C ABI，也没有迁移 Redis 现有协议。
+这是 **Linux C++20 core/native SDK 原型**；C++接口保持原ABI；同包新增C ABI1及Redis原协议运行时，当前交付见71章。
 本地验证与目标设备验证分别记录在[验证清单](validation/20261023-modular-optimization.json)。
 
 后续审阅见[33章：构建、独立消费者与Redis差距](33-generic-sdk-redis-review.md)。已修复源码嵌入时的公共头路径，新增字节流/背压/跨线程释放软件例子；F.2当时未通过的资源退役见[34章](34-20261023-f2-performance-and-next.md)，后续I已完成指定六条件退役。设备结果不能由SDK构建检查代替，也不扩展为当前AA全部短链验收。
@@ -50,7 +52,7 @@ SDK升级0.2.0/ABI2，C++消费者需同源重建；wire不变，默认gather=1�
 | `UrmaLab::native` | NativeProvider、NativeProcessPool、SDK 装载、注册/import、CQ、队列退役 | 编译时目标 SDK 头；运行时 `dlopen(liburma)` 及其 provider/驱动 | 可选构建；公开头不暴露 SDK 类型；vendor 库不打包 |
 | Folly/Thrift adapter | UrmaAsyncTransport、IOBufFactory、MetadataPool、EventBase 调度 | Folly + Thrift BufferedTransport/IOBufFactoryProvider | 留在原仓库，不伪装成纯 Folly 通用库 |
 | Rocket 集成 | TransportFactory、routing、hello、异步 setup、连接管理 | Thrift/Folly、当前 benchmark/应用参数 | 留在 RPC 工程 |
-| C ABI / Redis adapter | opaque handle、C 回调、ae/ConnectionType、SDS/source pin | 需要单独接口与故障验收 | 尚未实现；设计草案不是导出符号 |
+| C ABI / Redis adapter | opaque handle、C 回调、ae/ConnectionType、SDS/source pin | 需要单独接口与故障验收 | C stream及Redis绑定已实现；统一后端设计仍按71章边界 |
 | 对象直接搬运 API | registered region、对象 descriptor、完成回调 | 对象寻址、权限和已有控制面 | 尚未实现通用 API；现有 Core READ/WRITE 是字节流协议 |
 
 独立部署仍需匹配 Linux 架构、编译器、标准库 ABI、SDK/runtime/provider。
@@ -392,7 +394,7 @@ RPC 请求超时、协程取消或文件块取消也不等于立即取消 DMA。
 
 因此，可复用程度取决于应用是否已分离“生成/消费字节”和“连接如何推进”，而不是是否使用 C++ 或 RPC。仅替换连接函数可以建立复制路径；去掉额外复制还需要把输出分配和接收引用接入应用缓冲区。对于需要按对象地址直接访问的应用，应增加与字节流分开的对象接口，不能让现有 `Core::write()` 接收原本不支持的地址。
 
-Redis 的真实接口与示例验证范围见[33 章](33-generic-sdk-redis-review.md)；跨应用设计取舍见[27 章](27-reusable-urma-adapter-design.md)。这两类工作都不意味着迁移现有 Redis 生产实现已完成。
+Redis 的真实接口与示例验证范围见[33 章](33-generic-sdk-redis-review.md)；跨应用设计取舍见[27 章](27-reusable-urma-adapter-design.md)。Redis安装库接入现已实现，硬件与生产验收仍需独立进行。
 
 ### 32.6.6 提取顺序和验收边界
 
@@ -401,7 +403,7 @@ Redis 的真实接口与示例验证范围见[33 章](33-generic-sdk-redis-revie
 3. **实现源与目标扩展，再绑定应用。** 先完成外部源、每SGE注册引用和有界描述符；最终对象接收另补目标预留、授权、提交及协议协商。Folly包装对接IOBuf，Redis桥对接业务引用与解析器，不把数据库语义写入公共库。
 4. **按能力交付和验证。** 当前字节流包、外部对象源、最终对象目标分别记录软件与设备结果；后两项未完成时，不将包标为数据库业务对象零拷贝交付。具体断言见[69章](69-sdk-functional-stability-test-plan.md)，不新增本版基线采集。
 
-现有交付方式仍见 32.4 和 [SDK.md](../../thrift/transport/urmalab/SDK.md)：Linux C++20 源码、静态/共享库及 CMake package，vendor runtime 另行安装；不承诺稳定 C ABI。设计提取完成前，其他应用可按现有 Core 接口自行接入，也可以先复用源码包和软件示例验证数据流程。
+现有交付方式仍见 32.4 和 [SDK.md](../../thrift/transport/urmalab/SDK.md)：Linux C++20 源码、静态/共享库及 CMake package，vendor runtime 另行安装；C ABI1另由UrmaLib导出，不与C++版本混用。对旧Core接口，其他应用可按现有 Core 接口自行接入，也可以先复用源码包和软件示例验证数据流程。
 
 <a id="rpc-database-delivery"></a>
 

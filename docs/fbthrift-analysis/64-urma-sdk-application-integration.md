@@ -1,5 +1,7 @@
 # 新应用接入URMA：当前SDK、适配位置与可执行示例
 
+**当前实现入口：[71独立库接入](71-installed-library-integration.md)。C公共运行时和Redis安装库接入已实现，原C++Core仍保持原接口；本文有关统一domain/任意外部region的内容是设计，不是新增已交付能力。软件回归与真实设备验收分开记录。**
+
 2026-10-27源码复核。当前独立产物是Linux C++20的 **UrmaLab 0.3.0、C++ ABI3**，
 提供有序字节流、设备资源和内存寿命管理；不是socket替换库，也没有自动适配任意应用。
 fbthrift首版已按[62章](62-20261027-ab-final-baseline.md)带已知缺陷定版。

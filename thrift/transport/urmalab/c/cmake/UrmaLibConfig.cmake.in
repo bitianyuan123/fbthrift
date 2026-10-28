@@ -1,0 +1,10 @@
+@PACKAGE_INIT@
+include(CMakeFindDependencyMacro)
+find_dependency(Threads)
+set(UrmaLib_VERSION "@URMALIB_VERSION@")
+set(UrmaLib_ABI_VERSION 1)
+set(UrmaLib_PROVIDER "@URMALIB_PROVIDER@")
+set(UrmaLib_transport_FOUND TRUE)
+set(UrmaLib_@URMALIB_PROVIDER@_FOUND TRUE)
+include("${CMAKE_CURRENT_LIST_DIR}/UrmaLibTargets.cmake")
+check_required_components(UrmaLib)

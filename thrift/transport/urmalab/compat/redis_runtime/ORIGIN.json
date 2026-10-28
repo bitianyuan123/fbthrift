@@ -1,0 +1,103 @@
+{
+  "format": "urmalib-redis-runtime-origin-v1",
+  "redis_commit": "1951134ec6b9ca6dfce971acd42fe85d2eeb7568",
+  "policy": "Original BSD-3-Clause notices retained. Public/private headers separated; stream algorithms preserved. Not a claim of hardware revalidation.",
+  "files": [
+    {
+      "source": "src/urmatransport/ub_stream.c",
+      "sha256": "53c3a29482c773d1d9387236d117395e2c887bca36f4d3937fe3aac0971d3ca5"
+    },
+    {
+      "source": "src/urmatransport/ub_memory.h",
+      "sha256": "4c7623448a7f3ad9cc51ef44c950cbd589d49a66d71079e1032c487050b0e878"
+    },
+    {
+      "source": "src/urmatransport/ub_prof.h",
+      "sha256": "6355ddafa72e0a329050067d9075af38020004796a86dddcef85d85cf818e777"
+    },
+    {
+      "source": "src/urmatransport/ub_tx_ledger.h",
+      "sha256": "6c30a254f866bb569a39a8f6f528ec59fd22247c4bfdaa7d3d197168e751abc5"
+    },
+    {
+      "source": "src/urmatransport/ub_poll_policy.h",
+      "sha256": "a495ebbea25405950286fc6a62f2ef59623cf9062e225df0ba02719bd2081c51"
+    },
+    {
+      "source": "src/urmatransport/ub_provider_rx_worker.inc",
+      "sha256": "1ee7933e7bff909d4353a107b9f8b1c80854df0381944455cf77bf2f674d54fb"
+    },
+    {
+      "source": "src/urmatransport/ub_resource_config.h",
+      "sha256": "6334e77cb8c91aae7d9a71b66aee8dbe79c6062a313704a875820d703e9a4b48"
+    },
+    {
+      "source": "src/urmatransport/ub_provider.h",
+      "sha256": "60fba6401d23b92701cc7aff39bc76a99ee280197147057c3f14bc2c9c51e885"
+    },
+    {
+      "source": "src/urmatransport/ub_registered_pool.h",
+      "sha256": "4dc359f315c74153e9ac96cdc959cc9d342d8ec2b2e43e8670b70161b6fafdd4"
+    },
+    {
+      "source": "src/urmatransport/ub_provider_native.c",
+      "sha256": "70e6552e369a9429f4ee84009735151d663533daaf283ac9924afc7562c5cbe0"
+    },
+    {
+      "source": "src/urmatransport/ub_provider_mock.c",
+      "sha256": "eb5aa12cfa6d6379045ed3de1f470fb49d8e7dcef7d978fa5227cdc149cd68cb"
+    },
+    {
+      "source": "src/urmatransport/ub_prof.c",
+      "sha256": "01781ffacbd2e0c1c833876aa272a197e395537746ca643bde607eeed747983f"
+    },
+    {
+      "source": "src/urmatransport/ub_memory_stats.h",
+      "sha256": "de7531064b28ecb5729045ae9a1a768dd221dd8cd5b0d5ae72b9c0dbf7708ade"
+    },
+    {
+      "source": "src/urmatransport/ub_stream.h",
+      "sha256": "5ddef89ffd9149815bcec6114410b69bf5de9f5871367526122aac85cd305093"
+    },
+    {
+      "source": "src/urmatransport/ub_log.c",
+      "sha256": "2da2a581de8db8b24684e1b9576f7e59cde16bc7d3d6e0aeb8453ce361210ab0"
+    },
+    {
+      "source": "src/urmatransport/ub_stream_internal.h",
+      "sha256": "6308ab1eaae6d6814dfbaf8d325e06f2f9aab2c5e8573d23e1454b71f7c9eba7"
+    },
+    {
+      "source": "src/urmatransport/ub_prof_json.h",
+      "sha256": "7830d1d5563cc811025f11d1a11b133da05f630d7130e597bf5bb97b1d4d49f0"
+    },
+    {
+      "source": "src/urmatransport/ub_log.h",
+      "sha256": "d339e477fd535f37b71ee117dd9bd4cb279ac5a7fc79bb3c2eef0487e794c104"
+    },
+    {
+      "source": "src/urmatransport/ub_stats.h",
+      "sha256": "dc5a57aa5732f8ae928d1bd06e96749cb0eb40f1a82c3fc481c34904757c2996"
+    },
+    {
+      "source": "src/urmatransport/ub_registered_pool.c",
+      "sha256": "0bc967999a05f2827ffb81c64d936527bb75e6873c405d29dbfd4968e99f4060"
+    },
+    {
+      "source": "src/urmatransport/ub_write_ring.h",
+      "sha256": "b759523c5845b950748831e43933cf7661a0000585e24dda0fe58a1ac4457645"
+    },
+    {
+      "source": "tools/urma/ub_client.c",
+      "sha256": "9c9debb7f822ade0f35b91d76ab2733b358b3c2a30a149830d0c316865eb25c0"
+    },
+    {
+      "source": "tools/urma/ub_client.h",
+      "sha256": "9a45d0d144a370f8c2782ccd14af3a31fddd295106e2e0fc96d94dc49f0bdbf3"
+    },
+    {
+      "source": "tools/urma/ub_client_internal.h",
+      "sha256": "9a4276c9bda19b1d8197eb9aa9490d54c93a4fa492572d2a322f74c74cbb9611"
+    }
+  ]
+}

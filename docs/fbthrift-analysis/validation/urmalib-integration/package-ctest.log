@@ -1,0 +1,38 @@
+Internal ctest changing into directory: /root/redis_dev/.tmp-urmalib-package-final/build
+Test project /root/redis_dev/.tmp-urmalib-package-final/build
+      Start  1: urmalab_free_slots_test
+ 1/16 Test  #1: urmalab_free_slots_test ..........   Passed    0.12 sec
+      Start  2: urmalab_arena_test
+ 2/16 Test  #2: urmalab_arena_test ...............   Passed    0.02 sec
+      Start  3: urmalab_core_test
+ 3/16 Test  #3: urmalab_core_test ................   Passed    0.17 sec
+      Start  4: urmalab_process_pool_test
+ 4/16 Test  #4: urmalab_process_pool_test ........   Passed    0.01 sec
+      Start  5: urmalab_polling_test
+ 5/16 Test  #5: urmalab_polling_test .............   Passed    0.00 sec
+      Start  6: urmalab_native_load_test
+ 6/16 Test  #6: urmalab_native_load_test .........   Passed    0.00 sec
+      Start  7: urmalab_native_api_test
+ 7/16 Test  #7: urmalab_native_api_test ..........   Passed    0.02 sec
+      Start  8: urmalib_c_identity
+ 8/16 Test  #8: urmalib_c_identity ...............   Passed    0.00 sec
+      Start  9: urmalib_public_cpp
+ 9/16 Test  #9: urmalib_public_cpp ...............   Passed    0.00 sec
+      Start 10: urmalib_installed_consumer
+10/16 Test #10: urmalib_installed_consumer .......   Passed    0.68 sec
+      Start 11: urmalib_registered_pool
+11/16 Test #11: urmalib_registered_pool ..........   Passed    0.46 sec
+      Start 12: urmalib_native_lifecycle
+12/16 Test #12: urmalib_native_lifecycle .........   Passed    0.36 sec
+      Start 13: urmalib_native_context
+13/16 Test #13: urmalib_native_context ...........   Passed    0.74 sec
+      Start 14: urmalib_native_read_rendezvous
+14/16 Test #14: urmalib_native_read_rendezvous ...   Passed    0.02 sec
+      Start 15: urmalib_native_object_sources
+15/16 Test #15: urmalib_native_object_sources ....   Passed    0.06 sec
+      Start 16: urmalib_native_repost_ack
+16/16 Test #16: urmalib_native_repost_ack ........   Passed    0.02 sec
+
+100% tests passed, 0 tests failed out of 16
+
+Total Test time (real) =   2.70 sec

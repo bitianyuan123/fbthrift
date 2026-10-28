@@ -100,7 +100,7 @@ DEFINE_int32(
 
 #ifdef TRANSPORT_LAB_HAS_URMA
 #include <thrift/transport/urma_rpc/TransportFactory.h>
-#include <thrift/transport/urmalab/ProcessMemoryPool.h>
+#include <urmalab/ProcessMemoryPool.h>
 #include <thrift/transport/urmalab/UrmaAsyncTransport.h>
 #include "UrmaMetrics.h"
 #endif

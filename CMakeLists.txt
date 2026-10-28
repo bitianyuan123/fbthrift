@@ -354,6 +354,11 @@ if (THRIFT_TESTS)
   include(GoogleTest)
   enable_testing()
 endif ()
+if (THRIFT_URMA AND URMALAB_TESTS)
+  # URMA's deterministic transport/Rocket tests do not need the full upstream
+  # GTest suite. Register them at the root so an SDK consumer can run ctest.
+  enable_testing()
+endif ()
 
 if (thrift_skipped_install)
   list(JOIN thrift_build_local_deps ", " text)

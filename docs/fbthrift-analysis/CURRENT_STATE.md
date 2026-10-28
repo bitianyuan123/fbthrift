@@ -1,6 +1,6 @@
 # 当前工程与性能状态
 
-核对日期：2026-10-28，Asia/Shanghai；分支`dev/urma-two-host-perf-20261021`。
+当前开发分支：`feature/urmalib-integration-20261028`。原性能交付记录与新库化回归分别记账。
 
 **首版已按用户授权完成带已知缺陷的交付；原严格性能目标仍未通过。**
 [1325最终分析62](62-20261027-ab-final-baseline.md)、[最终交付清单](baselines/fbthrift-urma-rpc-v1-final.json)、
@@ -23,25 +23,13 @@
 旧AA副本分别保存在两端`urma-aa-final-A45TJUZ4/fallback/server`、`fallback/client`。
 实现、本地验证、目标实测、选定基线和部署状态分开记录；后续研究不能自动重新打开本版交付前置。
 
-## 1. 基线文档与专家接手入口
+## 1. 独立库工程与专家接手入口
 
-2026-10-28文档修订：现有Core/native可用于原生Redis字节流适配；应用内C/C++桥即可调用。
-公共C ABI和通用驱动未交付是复用实现的缺项，不是无法接入的架构结论；外部对象零拷贝另需接口扩展。
-68章按文件/接口/状态列修改量，69章按原生测试名称与断言选择验收集合；不采用人周估算。
-本文历史简称EVB指EventBase事件循环线程内执行的方法，CPU方法指提交给工作线程执行的方法。
-修订校验见[文档审阅记录](validation/20261028-handoff-review.md)。
+[71库化实现](71-installed-library-integration.md)是当前Redis/fbthrift接入入口。新增C运行时`UrmaLib 0.1.0 / ABI1`，保留旧Redis wire、注册对象源和最终目标、CQ与退役；Redis产品链接安装包。原C++`UrmaLab 0.3.0 / ABI3`及RPC协议不变；fbthrift支持`URMALAB_EXTERNAL_CORE_PREFIX`直接消费安装库。两协议后端仍各自管理资源，不声称通用多region或跨后端池已经统一。
 
-[70公共内存设计](70-shared-registered-memory-model.md)进一步明确：注册属性、存储分配、业务对象引用和设备访问寿命分离。
-现有Core只接收本连接TX lease；跨连接业务源、多region SGE及最终对象接收仍是待实现接口，不属于已交付能力。
-[32.7拆库设计](32-independent-urma-sdk.md#rpc-database-delivery)已将临时编码缓冲与长期业务对象纳入共同交付要求；
-27章同步模块/接口，69章新增三种内存消费者及设备寿命验收，源包SDK.md自带当前能力与目标合同。
-本次为文档同步，SDK仍为0.3.0/ABI3，未实现外部对象接口或新增实测；见[拆库文档校验](validation/20261028-independent-memory-contract-review.md)。
+[验证记录](validation/urmalib-integration.json)分别记录独立包、C/C++消费者、Redis和实际Folly/Rocket回归；没有访问UB硬件，不能据此宣布迁移性能无回退。source/target寿命和公开API见随包[SDK.md](../../thrift/transport/urmalab/SDK.md)。
 
-[66开发交接](66-developer-handoff-and-open-work.md)新增性能后续思路、责任和未尽事项；
-[67连接池/事件循环](67-connection-pooling-and-event-loop.md)区分未连接资源池与已连接会话池；
-[68原生Redis](68-native-redis-sdk-migration.md)给出真实适配边界和工作包；
-[69测试计划](69-sdk-functional-stability-test-plan.md)说明上游用例怎样覆盖URMA。
-本轮只做文档和源码审阅；通用driver、C ABI、原生Redis接入和新增长稳测试仍未交付/执行。
+[32独立交付](32-independent-urma-sdk.md)、[68迁移分析](68-native-redis-sdk-migration.md)、[70公共内存设计](70-shared-registered-memory-model.md)保留原C++边界及后续统一设计。其目标接口不等于当前导出符号；公共C ABI已交付，任意应用allocator注册/跨后端domain仍未新增。原AA交付不因此重新打开；新硬件验证只判断本次库化是否保持行为和性能。
 
 [63性能总览](63-baseline-performance-and-document-map.md)汇总选定AA负载、表现、系统压力与缺陷；
 [26流程](26-current-flow-and-load-model.md)按当前源码重整线程/CQ/写提交与寿命；
