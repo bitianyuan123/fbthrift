@@ -31,6 +31,9 @@
 本文历史简称EVB指EventBase事件循环线程内执行的方法，CPU方法指提交给工作线程执行的方法。
 修订校验见[文档审阅记录](validation/20261028-handoff-review.md)。
 
+[70公共内存设计](70-shared-registered-memory-model.md)进一步明确：注册属性、存储分配、业务对象引用和设备访问寿命分离。
+现有Core只接收本连接TX lease；跨连接业务源、多region SGE及最终对象接收仍是待实现接口，不属于已交付能力。
+
 [66开发交接](66-developer-handoff-and-open-work.md)新增性能后续思路、责任和未尽事项；
 [67连接池/事件循环](67-connection-pooling-and-event-loop.md)区分未连接资源池与已连接会话池；
 [68原生Redis](68-native-redis-sdk-migration.md)给出真实适配边界和工作包；

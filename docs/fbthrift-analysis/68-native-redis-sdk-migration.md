@@ -220,6 +220,10 @@ void transfer_to(EventLoop& destination) {
 
 ## 6. 零拷贝：哪些只改应用，哪些必须改库
 
+RPC临时序列化缓冲与数据库长期业务对象采用同一注册/访问接口、不同分配与所有权策略。
+独立region、业务对象持有、接收目标发布及连接关闭后的寿命见
+[70 公共注册内存模型](70-shared-registered-memory-model.md)。当前TX/RX槽位接口不能直接代表所有业务内存。
+
 ```mermaid
 flowchart TD
     A{应用操作方向} -->|发送| B{能否直接生成在 Core TX 中}

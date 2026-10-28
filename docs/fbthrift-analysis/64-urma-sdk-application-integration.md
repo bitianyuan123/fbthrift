@@ -9,6 +9,8 @@ fbthrift首版已按[62章](62-20261027-ab-final-baseline.md)带已知缺陷定�
 [68章](68-native-redis-sdk-migration.md)按原生Redis源码列出修改点；
 [69章](69-sdk-functional-stability-test-plan.md)盘点原生功能、性能和稳定性用例。
 **现有Core/native可用于Redis适配。公共C ABI和通用事件驱动尚未交付，是复用程度的限制，不是接入前提。**
+RPC输出池与数据库业务arena的统一抽象见[70章](70-shared-registered-memory-model.md)：
+注册、分配和单次设备访问引用分离；长期业务对象不由连接TX/RX槽寿命决定。
 
 ## 1. 先确定拿到的是什么
 

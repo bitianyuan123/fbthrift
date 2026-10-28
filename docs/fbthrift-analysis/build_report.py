@@ -100,6 +100,7 @@ DOCS = [
     "67-connection-pooling-and-event-loop.md",
     "68-native-redis-sdk-migration.md",
     "69-sdk-functional-stability-test-plan.md",
+    "70-shared-registered-memory-model.md",
     "CURRENT_STATE.md",
 ]
 assets = ROOT / "diagrams"
