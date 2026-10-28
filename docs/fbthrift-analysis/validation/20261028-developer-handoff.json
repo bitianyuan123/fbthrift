@@ -200,7 +200,10 @@
     "document68": {
       "local_links_checked": 24,
       "native_function_and_interface_review": "completed",
-      "workload_executed": false
+      "workload_executed": false,
+      "native_git_object_files_checked": 10,
+      "exact_function_source_locations_checked": 19,
+      "reference_review": "Final source-function names and line references corrected against fixed native git objects; no semantic or command changes."
     },
     "primary_event_references": [
       "https://man7.org/linux/man-pages/man7/epoll.7.html",
@@ -231,7 +234,7 @@
     "docs/fbthrift-analysis/64-urma-sdk-application-integration.md": "5121a1a8c9a0d3e7f8d55a756e51844ac22b2e4471b1b341b06e2147ed9afcfa",
     "docs/fbthrift-analysis/66-developer-handoff-and-open-work.md": "279943bf9275bb73226cffbfff40a74147f5a69db7b0c2edfc694e50873d6db0",
     "docs/fbthrift-analysis/67-connection-pooling-and-event-loop.md": "e8f6ac4e82aa63a91d10de2a6ed1fe9acfd531913d93eb582a133e8614fd61df",
-    "docs/fbthrift-analysis/68-native-redis-sdk-migration.md": "1b801de6d8976089af8f198093d16d1bd8b150a45d8f3cc2d559cdf8f6d0db3c",
+    "docs/fbthrift-analysis/68-native-redis-sdk-migration.md": "8b04ee7b8f6bda15f6abb159941531e2deca1fbeac1652b9f213593643d97b19",
     "docs/fbthrift-analysis/69-sdk-functional-stability-test-plan.md": "5b99c8c3246190c4bb3bd2e1d1ed7fc379817f150cf39c4e27729372f704d435",
     "docs/fbthrift-analysis/CURRENT_STATE.md": "464564fe69e7926fc6560168d2918425e6f9982e149b8c2e05cb4b9f32e3b2f8",
     "docs/fbthrift-analysis/README.md": "0bbe541af3ad4943d94a329a7b2b90bf0e906113648b94323cc9816b3219f4c7",
