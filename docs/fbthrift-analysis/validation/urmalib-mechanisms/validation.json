@@ -1,0 +1,94 @@
+{
+  "format": "urmalib-mechanisms-validation-v1",
+  "state": "software_validation_passed_hardware_pending",
+  "source": "independent urmalib; fbthrift thin binding",
+  "cxx_abi": 3,
+  "c_abi": 1,
+  "hardware_accessed": false,
+  "hardware_performance_verified": false,
+  "baseline_release_reopened": false,
+  "checks": [
+    {
+      "name": "SDK static",
+      "passed": 10,
+      "total": 10,
+      "log": "static-source-ctest-final.log"
+    },
+    {
+      "name": "SDK shared Core/native with static Folly",
+      "passed": 10,
+      "total": 10,
+      "log": "shared-source-ctest-final.log"
+    },
+    {
+      "name": "installed static full app",
+      "passed": 13,
+      "total": 13,
+      "log": "static-installed-ctest-final.log"
+    },
+    {
+      "name": "installed shared Core/native with static Folly full app",
+      "passed": 13,
+      "total": 13,
+      "log": "shared-installed-ctest-final.log"
+    },
+    {
+      "name": "TCP-only app",
+      "passed": 9,
+      "total": 9,
+      "log": "tcp-off-ctest-final.log"
+    },
+    {
+      "name": "build-tool tests",
+      "passed": 107,
+      "total": 107,
+      "log": "build-tools-tests-final.log"
+    },
+    {
+      "name": "package tests",
+      "passed": 3,
+      "total": 3,
+      "log": "package-tests-final.log"
+    },
+    {
+      "name": "CPU-probe functional tests",
+      "passed": 16,
+      "total": 16,
+      "log": "scatter-probe-tests-final.log"
+    },
+    {
+      "name": "final build helper installed shared Core/native full app",
+      "passed": 13,
+      "total": 13,
+      "log": "installed-build-helper-ctest-final.log",
+      "identity": "installed-build-helper.json"
+    },
+    {
+      "name": "private runtime relocation",
+      "status": "passed",
+      "programs_inspected": 13,
+      "deterministic_tests_executed": 11,
+      "report": "runtime-relocation.json",
+      "log": "runtime-relocation.log"
+    }
+  ],
+  "source_identity": "migration-source-identity.json",
+  "observed_shared_dependency_failure": "shared-folly-regression.json",
+  "logs_sha256": {
+    "static-source-ctest-final.log": "518f854ffc93423c39f4950e515ea90a3b39b85104ce0da2dca1ee92b3887626",
+    "shared-source-ctest-final.log": "f34a579cd69e6f123aa3b010fbf79034e6a65adf03ce8924fdb606c727a999b3",
+    "static-installed-ctest-final.log": "a5005873d02d3ab29fdb9e872691ad5e6035ad32fb0f7124de592e0ba55b9a63",
+    "shared-installed-ctest-final.log": "b07e26a49487c9f75657baa4efd11a13a246c59db774811fe2614728e4b3b564",
+    "tcp-off-ctest-final.log": "717fe872dd7b0943f2be50f2dc099f9472c8743f79189cef0340f64fb8bed1d0",
+    "build-tools-tests-final.log": "4050d24c5635b3da2d1c12f5aa75c92be16afbdc5b581b2ecbcc33b4b2274598",
+    "package-tests-final.log": "b414d99f1883472b430913e8e37f6a9fbda486eadb9532d0f33e3516ff5d7187",
+    "scatter-probe-tests-final.log": "68434668ac903c7c2aa54b78c0042a68e7c821c5cfb61f7d264da84edaa9aedb",
+    "migration-source-identity.json": "bbd491d429c4ac1f235e90ffb69e1bbe98c105c043201ba45def221c454723dc",
+    "shared-folly-regression.json": "7a36f2bfc418a220947c12a106e94e2d9818f353cba4ac040d02c80036011335",
+    "installed-build-helper-ctest-final.log": "e4a5ef519ecca268b238013bc534fd12b357bd4bd88d66b0de21da14874efbc4",
+    "installed-build-helper.json": "12999c4b5f63023c8475b9041ba170ffe8580d1dcba367f9b4a481a502caaa4c",
+    "runtime-relocation.json": "0335c4c1deedf3b2c08da4d725729f4b254e6df36032b8aa8b05c88284646fb8",
+    "runtime-relocation.log": "9d835c5d8f00dfadfd3f35bdf9b3ee138205ec6b1bd2770b9e6f111780f275b8"
+  },
+  "sdk_commit": "ac4579defadbbc8a51ee1307ae1d0fb2a46d73ec"
+}

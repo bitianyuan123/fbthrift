@@ -1,5 +1,7 @@
 # 原生用例盘点与 app on URMA 工程验收
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 核对日期：2026-10-28。**原生用例可以构成应用语义验收主体；修改测试连接设施后才能验证 URMA。原生 benchmark 可复用负载生成，但不能单独完成注册内存、设备故障及长期资源稳定性验收。** 本页明确“已有用例、采用方式、补充断言”，不把未接入等同于缺少测试能力。
 
 本页不增加 AA 交付前置条件，不声明以下用例已经执行。基线见[第 62 章](62-20261027-ab-final-baseline.md)，构建及人工采集见[第 65 章](65-developer-performance-manual.md)，Redis 适配修改点见[第 68 章](68-native-redis-sdk-migration.md)。独立库应覆盖的三种内存使用方式及验收见第 7.2 节，接口设计见[第 70 章](70-shared-registered-memory-model.md)；这些新增合同不是 SDK 0.3.0 已有能力。
@@ -240,9 +242,9 @@ benchmark 解析回复和检查错误，不等于 GET 字节正确性检查；�
 
 |文件|现有函数|
 |---|---|
-|[CoreTest.cpp](../../thrift/transport/urmalab/tests/CoreTest.cpp)|`batchSelectiveCompletionAndTail`、`callbackBatchUnpostedRetriesAndUncertainDoesNotReplay`、`gatheredSendUsesReadyPartsWithoutWaitingOrCopy`、`receiveReleaseRacingFinalArmIsNeverLost`、`staleSendCompletionCannotCompleteReusedFlight`、`nestedProgressPreservesOuterCompletions`|
-|[ProcessPoolTest.cpp](../../thrift/transport/urmalab/tests/ProcessPoolTest.cpp)|`boundedWindowsAndBudget`、`heldReceiveSurvivesConnection`、`uncertainDmaCannotRecycle`|
-|[NativeLoadTest.cpp](../../thrift/transport/urmalab/tests/NativeLoadTest.cpp)|`checkNativeAbi`、`checkProcessPoolAbi`、`checkRegistrationDiagnostics`、`checkGatherSgeContract`|
+|[CoreTest.cpp](https://gitcode.com/m0_55516326/urmalib/blob/main/tests/CoreTest.cpp)|`batchSelectiveCompletionAndTail`、`callbackBatchUnpostedRetriesAndUncertainDoesNotReplay`、`gatheredSendUsesReadyPartsWithoutWaitingOrCopy`、`receiveReleaseRacingFinalArmIsNeverLost`、`staleSendCompletionCannotCompleteReusedFlight`、`nestedProgressPreservesOuterCompletions`|
+|[ProcessPoolTest.cpp](https://gitcode.com/m0_55516326/urmalib/blob/main/tests/ProcessPoolTest.cpp)|`boundedWindowsAndBudget`、`heldReceiveSurvivesConnection`、`uncertainDmaCannotRecycle`|
+|[NativeLoadTest.cpp](https://gitcode.com/m0_55516326/urmalib/blob/main/tests/NativeLoadTest.cpp)|`checkNativeAbi`、`checkProcessPoolAbi`、`checkRegistrationDiagnostics`、`checkGatherSgeContract`|
 |[RocketShutdownTest.cpp](../../thrift/transport/urma_rpc/RocketShutdownTest.cpp)|`registeredPeerEof`、`registeredPoolExhaustion`、`registeredDebugPayloadRetention`；`tcpPeerHalfClose` 是 TCP 专项|
 
 这些 SDK 测试由 `main()` 顺序调用，不支持通用 `--gtest_filter`。native API 测试加载测试 shim，不是实际打开设备。Folly adapter 测试不包含在独立 SDK 包内。

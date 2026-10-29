@@ -1,0 +1,59 @@
+{
+  "hardware_validated": false,
+  "files": [
+    {
+      "file": "Core.cpp",
+      "exact": true,
+      "old_sha256": "b05f33f8331cc363480dd42a5e71958ced2a7a0f28151bb9de626437a7410c1a",
+      "new_sha256": "b05f33f8331cc363480dd42a5e71958ced2a7a0f28151bb9de626437a7410c1a"
+    },
+    {
+      "file": "ArenaMemory.cpp",
+      "exact": true,
+      "old_sha256": "4cacbf49e823cacca530ddefadb4b101bcce99d6f4bfa47991f5f7d3c9dda59c",
+      "new_sha256": "4cacbf49e823cacca530ddefadb4b101bcce99d6f4bfa47991f5f7d3c9dda59c"
+    },
+    {
+      "file": "ProcessMemoryPool.cpp",
+      "exact": true,
+      "old_sha256": "25a9b70b91d11183a3f5cd15777d5a6655f82a9a7cf78b2363ce623111e591d8",
+      "new_sha256": "25a9b70b91d11183a3f5cd15777d5a6655f82a9a7cf78b2363ce623111e591d8"
+    },
+    {
+      "file": "NativeProvider.cpp",
+      "exact": true,
+      "old_sha256": "6c94a138a2b045782e4fdbb55e8f1f73158d6a1dfaf2441c0e84b121a4d32603",
+      "new_sha256": "6c94a138a2b045782e4fdbb55e8f1f73158d6a1dfaf2441c0e84b121a4d32603"
+    },
+    {
+      "file": "MemoryLayout.h",
+      "exact": true,
+      "old_sha256": "1e77585f99cc762de62e18947de25248143e198516389df5c2937f29cb888ea6",
+      "new_sha256": "1e77585f99cc762de62e18947de25248143e198516389df5c2937f29cb888ea6"
+    },
+    {
+      "file": "FreeSlotBitmap.h",
+      "exact": true,
+      "old_sha256": "f1ba75f6977b7d2c9cf31427bcfa528d3a1136f51c6acc663ef1a2a4f6f3981e",
+      "new_sha256": "f1ba75f6977b7d2c9cf31427bcfa528d3a1136f51c6acc663ef1a2a4f6f3981e"
+    },
+    {
+      "file": "PollingPolicy.h",
+      "exact": true,
+      "old_sha256": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b",
+      "new_sha256": "14ccce6f9c066673602f40d5c2f0d48ee08c1137550d2adfee564b64aa77851b"
+    },
+    {
+      "file": "FollyTransport.cpp",
+      "old_sha256": "13b2f0488a510f85e5e8e245f2dac31fa078b2ca983eba0b3b26752155862059",
+      "new_sha256": "ee38dead196239a3ada881ccbca17e98d4cf2834357a06efcdd260cb8bb7c179",
+      "change": "class naming, public includes, Thrift interface inheritance/protocol moved to thin binding; reviewed with full contract tests"
+    },
+    {
+      "file": "FollyTransport.h",
+      "old_sha256": "72584ad80b6c86a272d6e741a6905764b0e3bc97e58e9fbd2c84207b5cff1eb4",
+      "new_sha256": "924641d13c8b06fd4eeecf4b564043e78abbef892afa162109983f5040b3de01",
+      "change": "class naming, public includes, Thrift interface inheritance/protocol moved to thin binding; reviewed with full contract tests"
+    }
+  ]
+}

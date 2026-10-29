@@ -376,6 +376,12 @@ def verified_build_artifacts(targets, report, output):
         raise RuntimeError("Current source differs from the completed build; rebuild required")
     if completed.get("sdk_headers") != report["urma"]["header_sha256"]:
         raise RuntimeError("Current URMA SDK headers differ from the completed build; rebuild required")
+    from urmalib import identity as urmalib_identity
+    external = completed.get("urmalib")
+    if not external or external.get("mode") != "installed":
+        raise RuntimeError("Deployment requires completed installed-SDK build evidence; use --urmalib-prefix")
+    if urmalib_identity(prefix=external["path"]) != external:
+        raise RuntimeError("Installed UrmaLib changed since the completed build; rebuild required")
     artifacts = completed.get("artifacts", {})
     result = {}
     for name in targets:
@@ -391,10 +397,34 @@ def verified_build_artifacts(targets, report, output):
     save(output / "verified-build.json", {
         "completed_build_sha256": digest(stamp),
         "build_manifest_sha256": digest(manifest), "source_identity_sha256": recorded_source["sha256"],
-        "sdk_headers": completed["sdk_headers"],
+        "sdk_headers": completed["sdk_headers"], "urmalib": external,
         "artifacts": {name: artifacts[name] for name in targets},
     })
     return result
+
+
+def stage_sdk_runtime_libraries(artifacts, output):
+    # Dynamic SDKs are deployed next to the executables. The build helper adds
+    # $ORIGIN/../lib, so copied apps do not depend on server1's installation path.
+    library_dir = ROOT / "install/lib"
+    if library_dir.is_symlink():
+        raise RuntimeError("Private install/lib must not be a symlink directory")
+    library_dir.mkdir(parents=True, exist_ok=True)
+    copied_libraries = {}
+    for binary in artifacts.values():
+        for line in run(["ldd", binary]).splitlines():
+            fields = line.strip().split()
+            if len(fields) >= 3 and fields[0].startswith("liburmalab_") and fields[1] == "=>":
+                source = pathlib.Path(fields[2])
+                if not source.is_file():
+                    raise RuntimeError("Missing linked UrmaLib dependency: " + line)
+                destination = library_dir / fields[0]
+                if destination.is_symlink():
+                    raise RuntimeError("Refusing shared library symlink destination: " + str(destination))
+                shutil.copyfile(source, destination)
+                copied_libraries[fields[0]] = digest(destination)
+    save(output / "sdk-runtime-libraries.json", copied_libraries)
+    return copied_libraries
 
 
 def check_binaries(directory, output):
@@ -404,9 +434,8 @@ def check_binaries(directory, output):
         "fbthrift_tcp_tx_buffer_pool_test",
         "fbthrift_transport_lab_client_stage_test",
         "fbthrift_transport_lab_reply_timestamp_test",
-        "urmalab_core_test", "urmalab_free_slots_test", "urmalab_transport_test",
-        "urmalab_polling_test", "urmalab_native_load_test",
-        "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",
+        "fbthrift_transport_lab_request_sampling_test", "fbthrift_transport_lab_retirement_wait_test",
+        "fbthrift_urma_binding_test", "urma_folly_consumer", "fbthrift_urma_prepared_pool_test",
         "fbthrift_urma_rocket_shutdown_test",
     ]
     result = {}
@@ -980,6 +1009,7 @@ def deploy_peer(args, output, names, report):
     files = [ROOT / "install/bin" / name for name in names]
     files += [p for p in (ROOT / "tools/fbthrift-lab").rglob("*")
               if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"]
+    files += [p for p in (ROOT / "install/lib").glob("liburmalab_*.so*") if p.is_file()]
     files += [SCRIPT]
     for name in ("bundle-manifest.json", ".build-fbthrift-lab/build-manifest.json",
                  ".build-fbthrift-lab/completed-build.json"):
@@ -1153,6 +1183,8 @@ def main():
     parser.add_argument("--expected-eid", default="4245:4944:0000:0000:0000:0000:0100:0000")
     parser.add_argument("--urma-bonding", choices=("none", "standalone-iodie"),
                         default="standalone-iodie")
+    parser.add_argument("--urmalib-prefix", default=os.environ.get("URMALIB_PREFIX", ""),
+                        help="installed independent SDK including Folly/native")
     parser.add_argument("--urma-include", default="")
     parser.add_argument("--urma-library", default="")
     parser.add_argument("--urma-shared-poll-timer", type=int, choices=(0, 1), default=0,
@@ -1282,9 +1314,8 @@ def main():
         "fbthrift_tcp_tx_buffer_pool_test",
         "fbthrift_transport_lab_client_stage_test",
         "fbthrift_transport_lab_reply_timestamp_test",
-        "urmalab_core_test", "urmalab_free_slots_test", "urmalab_transport_test",
-        "urmalab_polling_test", "urmalab_native_load_test",
-        "urmalab_process_pool_test", "urmalab_arena_test", "fbthrift_urma_prepared_pool_test",
+        "fbthrift_transport_lab_request_sampling_test", "fbthrift_transport_lab_retirement_wait_test",
+        "fbthrift_urma_binding_test", "urma_folly_consumer", "fbthrift_urma_prepared_pool_test",
         "fbthrift_urma_rocket_shutdown_test",
     ]
     if "build" in args.stages:
@@ -1292,7 +1323,7 @@ def main():
         persist_workflow(output, workflow)
         # build.py owns selection and the C/C++20 compile/link check for both entries.
         command = [PYTHON, ROOT / "tools/fbthrift-build/build.py", "--lab", "--urma",
-                   "--urma-include", include, "--jobs", args.jobs, "--linker", args.linker]
+                   "--urma-include", include, "--urmalib-prefix", args.urmalib_prefix, "--jobs", args.jobs, "--linker", args.linker]
         if args.compiler:
             command += ["--compiler", args.compiler]
         if args.c_compiler:
@@ -1311,6 +1342,7 @@ def main():
         if destination.is_symlink():
             raise RuntimeError(f"Refusing to overwrite a symlink in private install/bin: {destination}")
         shutil.copy2(artifacts[name], destination)
+    stage_sdk_runtime_libraries(artifacts, output)
     names = check_binaries(bin_dir, output)
     if "build" in args.stages or "run" in args.stages:
         run([PYTHON, source_root(ROOT) / "thrift/benchmark/transport_lab/smoke_test.py",

@@ -1,0 +1,51 @@
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_server
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_client
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_histogram_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_response_factory_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_tcp_tx_buffer_pool_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_client_stage_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_reply_timestamp_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_request_sampling_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_transport_lab_retirement_wait_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_urma_binding_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/urma_folly_consumer
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_urma_prepared_pool_test
++ ldd /root/redis_dev/.build-fbthrift-lab/build/bin/fbthrift_urma_rocket_shutdown_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_server
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_server
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_client
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_client
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_histogram_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_histogram_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_response_factory_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_response_factory_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_tcp_tx_buffer_pool_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_tcp_tx_buffer_pool_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_client_stage_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_client_stage_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_reply_timestamp_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_reply_timestamp_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_request_sampling_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_request_sampling_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_retirement_wait_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_retirement_wait_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_binding_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_binding_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/urma_folly_consumer
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/urma_folly_consumer
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_prepared_pool_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_prepared_pool_test
++ ldd /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_rocket_shutdown_test
++ readelf -h /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_rocket_shutdown_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_histogram_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_response_factory_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_tcp_tx_buffer_pool_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_client_stage_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_reply_timestamp_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_request_sampling_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_transport_lab_retirement_wait_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_binding_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/urma_folly_consumer
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_prepared_pool_test
++ /root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation/install/bin/fbthrift_urma_rocket_shutdown_test
+{"state": "passed", "programs": 13, "libraries": ["liburmalab_native_v3.so.3", "liburmalab_core_v3.so.3"], "root": "/root/redis_dev/.tmp-urmalib-mechanisms/runtime-relocation"}

@@ -1,9 +1,9 @@
 {
-  "schema_version": 29,
-  "updated_date": "2026-10-28",
+  "schema_version": 30,
+  "updated_date": "2026-10-29",
   "timezone": "Asia/Shanghai",
   "status": "AB_release_complete_AA_known_defects_final_candidate_rejected_by_P99",
-  "development_branch": "feature/urmalib-integration-20261028",
+  "development_branch": "feature/standalone-urmalib-20261029",
   "guide": "19-performance-diagnostics-workflow.md#ab-finalized",
   "entry": "validation/20261027-ab-delivery/check.py",
   "validation": "validation/20261027-ab-integration.json",
@@ -8587,15 +8587,58 @@
     "independent_memory_implementation": "design_only; external source, per-SGE region and final object target are not implemented in SDK 0.3.0"
   },
   "library_integration": {
-    "status": "software_integration_completed_hardware_pending",
-    "guide": "71-installed-library-integration.md",
-    "validation": "validation/urmalib-integration.json",
-    "c_package": "UrmaLib 0.1.0 ABI1",
+    "status": "mechanisms_extracted_local_software_passed_hardware_pending",
+    "guide": "72-independent-mechanisms.md",
+    "validation": "validation/urmalib-mechanisms/validation.json",
+    "repository": "git@gitcode.com:m0_55516326/urmalib.git",
+    "c_package": "UrmaLib 0.2.0 ABI1",
     "cxx_package": "UrmaLab 0.3.0 ABI3",
-    "redis": "installed C transport; same old wire and mechanisms",
-    "fbthrift": "optional installed original Core/native; adapter unchanged except dependency includes",
+    "fbthrift": "installed Core/native/Folly; only Thrift capability discovery, URMARPC3 framing, Wangle admission and Rocket routing remain",
+    "generic_components": [
+      "Core",
+      "NativeProvider",
+      "FollyTransport",
+      "registered IOBuf",
+      "EventBase/CQ/timer driver",
+      "ProcessMemoryPool",
+      "PreparedReservoir",
+      "NativePreparedCore",
+      "RetirementService"
+    ],
+    "redis": "installed C transport; independent C endpoint/output queue/watch components",
+    "software_counts": {
+      "library_static": 10,
+      "library_shared": 10,
+      "installed_static": 13,
+      "installed_shared": 13,
+      "tcp_only": 9,
+      "build_tools": 107,
+      "package": 3,
+      "cpu_probe_functional": 16,
+      "final_installed_build_helper_ctest": 13,
+      "relocated_deterministic_tests": 11
+    },
+    "shared_validation": "shared Core/native; STATIC+PIC Folly because this build uses static Folly",
     "shared_backend_domain": false,
     "hardware_accessed": false,
-    "existing_performance_release_reopened": false
+    "migration_hardware_performance_verified": false,
+    "existing_performance_release_reopened": false,
+    "strict_performance_accepted": false,
+    "deployment_validation": "13 copied programs resolve SDK shared dependencies from private install/lib; 11 deterministic tests pass; no SSH or hardware workload",
+    "sdk_commit": "ac4579defadbbc8a51ee1307ae1d0fb2a46d73ec"
+  },
+  "library_integration_history": {
+    "initial_c_runtime": {
+      "status": "software_integration_completed_hardware_pending",
+      "guide": "71-installed-library-integration.md",
+      "validation": "validation/urmalib-integration.json",
+      "c_package": "UrmaLib 0.1.0 ABI1",
+      "cxx_package": "UrmaLab 0.3.0 ABI3",
+      "redis": "installed C transport; same old wire and mechanisms",
+      "fbthrift": "optional installed original Core/native; adapter unchanged except dependency includes",
+      "shared_backend_domain": false,
+      "hardware_accessed": false,
+      "existing_performance_release_reopened": false
+    }
   }
 }

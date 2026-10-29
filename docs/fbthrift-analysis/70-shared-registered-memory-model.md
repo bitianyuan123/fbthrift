@@ -1,5 +1,7 @@
 # 公共注册内存模型：RPC序列化缓冲与数据库业务对象
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 **当前实现入口：[71独立库接入](71-installed-library-integration.md)。C公共运行时和Redis安装库接入已实现，原C++Core仍保持原接口；本文有关统一domain/任意外部region的内容是设计，不是新增已交付能力。软件回归与真实设备验收分开记录。**
 
 2026-10-28；源码依据为当前Core/native与原生Redis 8.10.2。本文是接口设计，尚未实现新API或运行设备实验。
@@ -41,10 +43,10 @@ IOBuf只提供缓冲链与引用管理；它的底层内存必须已注册、适
 | 源码 | 当前合同 | 支持长期业务对象所需变化 |
 |---|---|---|
 | [Core.h](../../thrift/transport/urmalab/Core.h) `Lease` | 包含连接Resources、slot、TX/RX标记；没有公开业务对象引用接口 | 新增独立注册区域、字节范围和对象持有接口；保留现有Lease兼容路径 |
-| [Core.cpp](../../thrift/transport/urmalab/Core.cpp) `writeInput` | 仅接受本Core、非RX的TX lease | 源引用不再必须来自当前连接；显式保留操作和描述符配额 |
+| [Core.cpp](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp) `writeInput` | 仅接受本Core、非RX的TX lease | 源引用不再必须来自当前连接；显式保留操作和描述符配额 |
 | [ProcessMemoryPool.h](../../thrift/transport/urmalab/ProcessMemoryPool.h) | TX槽及连接RX/control窗口的分配器 | 不把它直接改称数据库分配器；增加可选长期对象arena或接入应用arena |
 | [NativeProvider.h](../../thrift/transport/urmalab/NativeProvider.h) `NativeProcessPool` | 共享context/注册服务绑定固定ProcessMemoryPool布局 | 提取设备上下文与注册服务，使同context可管理不同应用arena |
-| [NativeProvider.cpp](../../thrift/transport/urmalab/NativeProvider.cpp) `postBatch` | 校验地址属于arena，每个本地SGE使用同一`segment_` | 每个范围携带适用的注册引用；校验context、权限、边界、代际与设备SGE上限 |
+| [NativeProvider.cpp](https://gitcode.com/m0_55516326/urmalib/blob/main/NativeProvider.cpp) `postBatch` | 校验地址属于arena，每个本地SGE使用同一`segment_` | 每个范围携带适用的注册引用；校验context、权限、边界、代际与设备SGE上限 |
 | Core READ与Native远端访问 | READ目的为RX槽；offer/远端偏移属于既有连接窗口协议 | 增加独立目标与授权范围；多区域描述需要协议协商 |
 
 判断：普通字节流接入是应用适配工作；**任意业务对象零拷贝需要扩展当前公共内存接口及实现**。

@@ -1,5 +1,7 @@
 # URMA 传输组件的独立交付：现有代码、接口与应用接入
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 **当前实现入口：[71独立库接入](71-installed-library-integration.md)。C公共运行时和Redis安装库接入已实现，原C++Core仍保持原接口；本文有关统一domain/任意外部region的内容是设计，不是新增已交付能力。软件回归与真实设备验收分开记录。**
 
 2026-10-27交付复核：当前可交付的是**不依赖Folly/Thrift的Linux C++20 core/native SDK 0.3.0/ABI3**。
@@ -230,7 +232,7 @@ liburma → provider → 驱动 → 设备
 
 连接准备与数据推进也要分开。地址解析、认证、设备资源准备和 `Endpoint` 交换可由控制线程完成，检查 `Prepared` 并成功 `connect()` 后，再移交事件线程。通用推进层可以接收已经连接的 `Core`，不强制应用增加一种 TCP 握手。两端仍须使用兼容的 Core 线协议和配置；C++ 接口相似不代表能与现有 Redis URMA 协议或 UBSocket 直接互通。
 
-源码依据：[SDK 依赖范围](../../thrift/transport/urmalab/SDK.md)、[独立构建目标](../../thrift/transport/urmalab/CMakeLists.txt)、[当前适配器的继承关系](../../thrift/transport/urmalab/UrmaAsyncTransport.h)、[事件推进实现](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)。
+源码依据：[SDK 依赖范围](../../thrift/transport/urmalab/SDK.md)、[独立构建目标](../../thrift/transport/urmalab/CMakeLists.txt)、[当前适配器的继承关系](../../thrift/transport/urmalab/UrmaAsyncTransport.h)、[事件推进实现](https://gitcode.com/m0_55516326/urmalib/blob/main/FollyTransport.cpp)。
 
 ### 32.6.2 拟提取接口：应用提供字节，公共代码推进连接
 
@@ -358,7 +360,7 @@ Core 交付的是有序字节，不保证一次读取对应一条消息：一次
 
 当前按 EventBase 共享的 timer 已在 `UrmaAsyncTransport` 中实现，但尚不是独立 `LoopPort` 能力。提取时可由某种 `LoopPort` 共享底层 timer，保留每连接截止时间；不能据此声称当前已经共享 CQ 或提供任意事件循环的 timer 实现。
 
-源码依据：[Core 的提交、复制与归还](../../thrift/transport/urmalab/Core.cpp)、[轮询决策与 CQ 订阅条件](../../thrift/transport/urmalab/PollingPolicy.h)、[进程池范围](../../thrift/transport/urmalab/ProcessMemoryPool.h)、[Native 共享注册范围](../../thrift/transport/urmalab/NativeProvider.h)。
+源码依据：[Core 的提交、复制与归还](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp)、[轮询决策与 CQ 订阅条件](../../thrift/transport/urmalab/PollingPolicy.h)、[进程池范围](../../thrift/transport/urmalab/ProcessMemoryPool.h)、[Native 共享注册范围](../../thrift/transport/urmalab/NativeProvider.h)。
 
 ### 32.6.4 错误和关闭应怎样从应用传到核心
 

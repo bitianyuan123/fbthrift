@@ -33,7 +33,7 @@ class PortabilityTests(unittest.TestCase):
         (source / "CMakeLists.txt").write_text("# root fixture\n")
         tools = root / "tools/fbthrift-build"
         tools.mkdir(parents=True)
-        for name in ("layout.py", "build.py", "bundle.py", "toolchain.py"):
+        for name in ("layout.py", "build.py", "bundle.py", "toolchain.py", "urmalib.py"):
             shutil.copy2(HERE / name, tools / name)
         for org, name in DEPENDENCIES:
             pin = source / f"build/deps/github_hashes/{org}/{name}-rev.txt"

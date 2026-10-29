@@ -1,5 +1,7 @@
 # 68. 原生 Redis 接入 UrmaLab：可复用边界、修改点与接口约束
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 **当前实现入口：[71独立库接入](71-installed-library-integration.md)。C公共运行时和Redis安装库接入已实现，原C++Core仍保持原接口；本文有关统一domain/任意外部region的内容是设计，不是新增已交付能力。软件回归与真实设备验收分开记录。**
 
 2026-10-28 源码审阅。**现有 Core/native 可以用于原生 Redis 接入。尚未完成的是 Redis 适配实现；稳定 C ABI 和通用事件驱动的独立发布不是接入前提。**
@@ -46,8 +48,8 @@ git -C ../redis show "$REDIS_NATIVE_REF:src/iothread.c"
 | SET 直接 READ 到最终数据库对象 | Core READ 目标为传输 RX 资源，没有公共外部目标接口 | **需要扩展库接口及应用对象接管。** 协议扩展须版本协商；不影响复制适配的可行性 |
 | RDB/AOF 后台 fork | 当前 SDK 无 fork/PID 约束；注册区无已验证的继承策略 | **设备与内存生命周期约束尚未实现、验证。** 影响持久化功能组合，不等于连接层不能接入 |
 
-源码：[Core.h](../../thrift/transport/urmalab/Core.h)、[Core.cpp](../../thrift/transport/urmalab/Core.cpp)、
-[NativeProvider.h](../../thrift/transport/urmalab/NativeProvider.h)、[ArenaMemory.cpp](../../thrift/transport/urmalab/ArenaMemory.cpp)、
+源码：[Core.h](../../thrift/transport/urmalab/Core.h)、[Core.cpp](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp)、
+[NativeProvider.h](../../thrift/transport/urmalab/NativeProvider.h)、[ArenaMemory.cpp](https://gitcode.com/m0_55516326/urmalib/blob/main/ArenaMemory.cpp)、
 [独立构建](../../thrift/transport/urmalab/CMakeLists.txt)。`UrmaLab::core/native` 不依赖 Folly、Thrift 或 IDL；C++ 头与库按同一版本重编。
 
 **架构评价：** 连接传输与应用框架已分离，满足 Redis 字节流适配的基础。内存接口目前面向 Core 管理的传输槽位；若交付目标是“任意应用仅换连接层，即得到任意业务对象零拷贝”，则接口抽象范围不足，需要设计扩展。不能将后一个目标的缺口写成前一个目标不可行。

@@ -1,5 +1,7 @@
 # 新应用接入URMA：当前SDK、适配位置与可执行示例
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 **当前实现入口：[71独立库接入](71-installed-library-integration.md)。C公共运行时和Redis安装库接入已实现，原C++Core仍保持原接口；本文有关统一domain/任意外部region的内容是设计，不是新增已交付能力。软件回归与真实设备验收分开记录。**
 
 2026-10-27源码复核。当前独立产物是Linux C++20的 **UrmaLab 0.3.0、C++ ABI3**，

@@ -163,7 +163,7 @@ def capacity_model(config):
             "logical": "tx + rx_padding + rx + control; not connections * tx_quota * tx_stride",
             "reservation": "system=logical; hugetlb=round_up(logical, resolved hugepage_bytes); once per pool, once per private connection",
         },
-        "source": "fbthrift/thrift/transport/urmalab/ProcessMemoryPool.cpp",
+        "source": "urmalib/ProcessMemoryPool.cpp",
         "excluded": [
             "C++ metadata, per-connection queues/descriptors and allocator overhead",
             "URMA context/jetty/JFC/JFR/import-cache objects and kernel/driver memory",

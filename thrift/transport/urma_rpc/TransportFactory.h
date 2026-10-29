@@ -12,6 +12,7 @@
 #include <thrift/transport/urma_rpc/PreparedReservoir.h>
 #include <urmalab/Core.h>
 #include <urmalab/NativeProvider.h>
+#include <urmalab/NativePreparedCore.h>
 #include <urmalab/PollingPolicy.h>
 
 namespace apache::thrift {
@@ -19,12 +20,7 @@ class ThriftServer;
 namespace urma_rpc {
 
 namespace detail {
-struct PreparedCore {
-  std::unique_ptr<urmalab::Core> core;
-  std::shared_ptr<urmalab::RetirementService> retirement;
-  std::optional<size_t> slot;
-  ~PreparedCore();
-};
+using PreparedCore = urmalab::PreparedCore;
 } // namespace detail
 using PreparedCorePool = PreparedReservoir<detail::PreparedCore>;
 

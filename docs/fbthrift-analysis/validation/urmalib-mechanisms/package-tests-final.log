@@ -1,0 +1,8 @@
+test_existing_output_rejected (test_package.PackageTest.test_existing_output_rejected) ... ok
+test_missing_application_copy_rejected (test_package.PackageTest.test_missing_application_copy_rejected) ... ok
+test_snapshot_has_generic_folly_without_thrift (test_package.PackageTest.test_snapshot_has_generic_folly_without_thrift) ... ok
+
+----------------------------------------------------------------------
+Ran 3 tests in 0.017s
+
+OK

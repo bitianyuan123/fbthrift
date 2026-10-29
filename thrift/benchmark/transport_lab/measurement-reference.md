@@ -378,7 +378,7 @@ payload 上限；两者独立。2 MiB 普通字段的输出还包含协议头和
 [ResponseFactoryTest.cpp](ResponseFactoryTest.cpp) 使用配对 FakeProvider，
 验证 64 KiB/2 MiB 普通 binary 的真实序列化、Rocket 元数据与帧、工厂来源、
 严格传输、内容一致性和跨线程接收缓冲释放。
-[`AsyncTransportTest.cpp`](../../transport/urmalab/tests/AsyncTransportTest.cpp)
+[独立库 `AsyncTransportTest.cpp`](https://gitcode.com/m0_55516326/urmalib/blob/main/tests/AsyncTransportTest.cpp)
 另覆盖 48 个注册节点的批量写入。这些测试不替代真实设备功能和性能验证。
 
 ## 进程池、prepared 与同进程短连接

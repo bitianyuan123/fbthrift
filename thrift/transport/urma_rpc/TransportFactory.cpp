@@ -30,27 +30,6 @@ constexpr size_t kHelloSize = kMagic.size() + urmalab::Endpoint{}.size();
 
 using Prepared = detail::PreparedCore;
 
-std::unique_ptr<Prepared> makePrepared(
-    urmalab::Config queues,
-    urmalab::NativeConfig native,
-    std::shared_ptr<urmalab::RetirementService> retirement,
-    std::shared_ptr<urmalab::NativeProcessPool> processPool) {
-  auto prepared = std::make_unique<Prepared>();
-  prepared->retirement = std::move(retirement);
-  prepared->slot = prepared->retirement->reserve();
-  auto provider = processPool
-      ? urmalab::makeNativeProvider(std::move(native), processPool)
-      : urmalab::makeNativeProvider(std::move(native));
-  prepared->core = std::make_unique<urmalab::Core>(
-      queues,
-      std::move(provider),
-      processPool ? processPool->memoryPool() : nullptr);
-  if (prepared->core->state() != urmalab::State::Prepared) {
-    throw std::runtime_error(
-        "URMA resource preparation failed: " + prepared->core->diagnostic());
-  }
-  return prepared;
-}
 
 class Handshake final : public wangle::ManagedConnection,
                         public folly::AsyncTimeout,
@@ -212,7 +191,7 @@ class Handshake final : public wangle::ManagedConnection,
          preparedPool]() mutable {
           auto prepared = preparedPool
               ? preparedPool->take()
-              : makePrepared(
+              : urmalab::makePreparedCore(
                     queues, std::move(native), retirement, processPool);
           // Startup/refill may have used another cold thread.
           prepared->core->bindOwner();
@@ -439,18 +418,6 @@ void validate(const Options& options) {
 }
 } // namespace
 
-detail::PreparedCore::~PreparedCore() {
-  if (!slot)
-    return;
-  if (core) {
-    core->bindOwner();
-    core->close();
-    retirement->submit(*slot, core->resources());
-    core.reset();
-  } else {
-    retirement->releaseReservation(*slot);
-  }
-}
 
 void prewarmPrepared(Options& options, size_t capacity) {
   validate(options);
@@ -465,7 +432,7 @@ void prewarmPrepared(Options& options, size_t capacity) {
                   native = options.native,
                   retirement = options.retirement,
                   processPool = options.processPool]() {
-    return makePrepared(queues, native, retirement, processPool);
+    return urmalab::makePreparedCore(queues, native, retirement, processPool);
   };
   options.preparedPool = std::make_shared<PreparedCorePool>(
       capacity, std::move(executor), std::move(factory));

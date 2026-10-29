@@ -38,9 +38,13 @@ class EntryTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory(prefix="fbthrift-entry-test-")
         self.root = Path(self.temporary.name)
+        self.sdk_identity = {"mode": "installed", "path": "/fixture/sdk", "sha256": "fixture"}
+        self.sdk_patch = mock.patch("urmalib.identity", return_value=self.sdk_identity)
+        self.sdk_patch.start()
         NAMESPACE["ROOT"] = self.root
 
     def tearDown(self):
+        self.sdk_patch.stop()
         self.temporary.cleanup()
 
     def test_tcp_pool_and_timing_tests_run_in_one_click_software_gate(self):
@@ -51,6 +55,7 @@ class EntryTests(unittest.TestCase):
                      and any(isinstance(target, ast.Name) and target.id == "names"
                              for target in node.targets))
         required = (
+            "fbthrift_urma_binding_test", "urma_folly_consumer",
             "fbthrift_tcp_tx_buffer_pool_test",
             "fbthrift_transport_lab_client_stage_test",
             "fbthrift_transport_lab_reply_timestamp_test",
@@ -72,6 +77,27 @@ class EntryTests(unittest.TestCase):
         for name in required:
             self.assertIn(name, actual)
             runner.assert_any_call([directory / name], log=self.root / f"{name}.log")
+
+    def test_shared_sdk_is_copied_under_private_origin_lib(self):
+        sdk = self.root / "external-sdk"
+        sdk.mkdir()
+        library = sdk / "liburmalab_core_v3.so.3.0.0"
+        library.write_bytes(b"sdk-shared-image")
+        output = self.root / "result"
+        output.mkdir()
+        linked = "liburmalab_core_v3.so.3 => " + str(library) + " (0x1)\nlibc.so.6 => /system/libc.so.6 (0x2)\n"
+        with mock.patch.dict(NAMESPACE, run=mock.Mock(return_value=linked)):
+            files = NAMESPACE["stage_sdk_runtime_libraries"]({"app": self.root/"app"}, output)
+        self.assertEqual(list(files), ["liburmalab_core_v3.so.3"])
+        self.assertEqual((self.root/"install/lib/liburmalab_core_v3.so.3").read_bytes(), library.read_bytes())
+        self.assertEqual(json.loads((output/"sdk-runtime-libraries.json").read_text()), files)
+
+    def test_shared_sdk_missing_dependency_is_explicit(self):
+        output = self.root / "result"
+        output.mkdir()
+        with mock.patch.dict(NAMESPACE, run=mock.Mock(return_value="liburmalab_core_v3.so.3 => not found")):
+            with self.assertRaisesRegex(RuntimeError, "Missing linked UrmaLib"):
+                NAMESPACE["stage_sdk_runtime_libraries"]({"app": self.root/"app"}, output)
 
     def test_hugepage_inventory_separates_base_page_default_and_numa_pool(self):
         proc = self.root / 'proc'
@@ -226,7 +252,7 @@ class EntryTests(unittest.TestCase):
         headers = {"urma_api.h": "fixture-header-sha256"}
         completed = {
             "build_manifest_sha256": NAMESPACE["digest"](manifest),
-            "sdk_headers": headers, "source_identity": source,
+            "sdk_headers": headers, "source_identity": source, "urmalib": self.sdk_identity,
             "artifacts": {"test-target": {"path": str(binary),
                                          "sha256": NAMESPACE["digest"](binary)}},
         }
@@ -820,6 +846,9 @@ class RemoteReportTests(unittest.TestCase):
         self.temporary = tempfile.TemporaryDirectory(prefix="fbthrift-ssh-test-")
         self.addCleanup(self.temporary.cleanup)
         self.root = Path(self.temporary.name)
+        self.sdk_identity = {"mode": "installed", "path": "/fixture/sdk", "sha256": "fixture"}
+        self.sdk_patch = mock.patch("urmalib.identity", return_value=self.sdk_identity)
+        self.sdk_patch.start()
         self.args = types.SimpleNamespace(
             peer="test-host", peer_root="/private/fbthrift", peer_python=sys.executable,
             peer_cpus="0-3", peer_numa=0, peer_urma_device="bonding_dev_0",

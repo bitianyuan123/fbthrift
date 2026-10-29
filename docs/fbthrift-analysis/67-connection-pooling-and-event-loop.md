@@ -1,5 +1,7 @@
 # 连接池、建链成本与事件循环接入
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 源码核对：2026-10-28；运行时依据提交 `a06d0dcd1f4e3be2434cf5e75fd9e7935ee56f5e`。
 本文区分**已有实现**与**设计方案**；无新设备实测，不改变[AA 已知缺陷基线](63-baseline-performance-and-document-map.md)。
 

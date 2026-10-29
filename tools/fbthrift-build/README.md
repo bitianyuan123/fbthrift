@@ -427,62 +427,56 @@ cmake --build .build-fbthrift-lab/tcp-intro/build --parallel 2 --target Protocol
 不传 `--lab` 也不传 `--target` 时，脚本保留默认目标 `thriftcpp2` 和 `ProtocolBench`，
 因此该用法仍需要 Google Benchmark。
 
-## 8. 增加 URMA 构建与软件回归
+## 8. 使用独立 URMA 库构建
 
-下面按前期 Redis 双机环境使用已采集的 SDK 路径 `/usr/include/ub/umdk/urma`，无需手工填写。另建工作目录并复用 TCP 步骤已准备的四份归档；如果接下来直接进行双机实验，跳到[双机操作指南](../../docs/fbthrift-analysis/16-two-host-workflow.md)，无需重复这份独立教学构建：
+URMA 机制已移到独立 [urmalib](https://gitcode.com/m0_55516326/urmalib)。
+fbthrift 仅保留 Thrift 能力接口、URMARPC3 建链封装、Wangle admission 和 Rocket 路由。
+先准备含 `UrmaLab::core/native/folly` 的安装目录；工具链、Folly 版本须与本应用一致。
+C++ 协议仍是原 ABI3，与 Redis C ABI1 协议分别使用。
 
 ```bash
+export URMALIB_PREFIX=/path/to/urmalib-install
 python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
   --dependency-cache .build-fbthrift-lab/tcp-intro/deps --offline \
-  --compiler clang++-17 --c-compiler clang-17 --linker default \
-  --lab --urma --urma-include /usr/include/ub/umdk/urma --configure-only
-```
-
-上例延续第 4.1 步的 Clang 17；若 TCP 已用其他工具链通过，请同时把两项编译器参数
-换成那一对。新 `native-intro` 目录不会继承 `tcp-intro` 的 CMake 缓存，仅复用源码归档。
-
-`--urma` 增加传输 Core、NativeProvider、Folly AsyncTransport 和 Rocket 建链工厂。
-构建阶段需要 SDK 头；NativeProvider 运行时才通过 `dlopen` 加载 `liburma.so`。
-编译、FakeProvider 和 ABI shim 测试不要求设备，但真实 URMA RPC 需要匹配的两端
-SDK/runtime/provider、内核驱动、设备/EID 和网络配置。
-
-一次构建以下完整 **12 个目标**，与一键入口的目标集一致：
-
-```bash
-python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
   --compiler clang++-17 --c-compiler clang-17 --linker default \
   --lab --urma --urma-include /usr/include/ub/umdk/urma --jobs 2 \
   --target fbthrift_transport_lab_server fbthrift_transport_lab_client \
     fbthrift_transport_lab_histogram_test fbthrift_response_factory_test \
-    urmalab_core_test urmalab_transport_test urmalab_polling_test \
-    urmalab_native_load_test urmalab_process_pool_test urmalab_arena_test \
-    fbthrift_urma_prepared_pool_test \
+    fbthrift_tcp_tx_buffer_pool_test fbthrift_transport_lab_client_stage_test \
+    fbthrift_transport_lab_reply_timestamp_test fbthrift_transport_lab_request_sampling_test \
+    fbthrift_transport_lab_retirement_wait_test fbthrift_urma_binding_test \
+    urma_folly_consumer fbthrift_urma_prepared_pool_test \
     fbthrift_urma_rocket_shutdown_test
+ctest --test-dir .build-fbthrift-lab/native-intro/build --output-on-failure
 ```
 
-应用之外的 10 个程序分别检查直方图、响应分配器、传输状态机、Folly 适配、轮询策略、
-Native 加载、进程内存池、大页分配与回退、预备连接池，以及真实 Rocket 的注册内存 EOF/耗尽、请求调试留存和 TCP 半关闭。
-直接运行它们，不依赖顶层 CTest 的测试发现：
+上面的 13 个目标和一键硬件入口保持一致。`urma_folly_consumer` 使用安装包中的
+公开接口测试程序，覆盖传输、缓冲所有权、CQ/EventBase、取消、关闭等；
+`fbthrift_urma_binding_test` 和 Rocket shutdown 测试核验应用绑定。
+库的 Core、native ABI shim、内存池、大页回退测试在独立库运行，不再由 fbthrift 复制实现。
+软件测试不证明真实 DMA 或硬件性能。
+
+没有独立 Folly 安装包时，可以显式借用应用构建中的 Folly target 构建外部 SDK：
 
 ```bash
-for test in fbthrift_transport_lab_histogram_test fbthrift_response_factory_test \
-  urmalab_core_test urmalab_transport_test urmalab_polling_test \
-  urmalab_native_load_test urmalab_process_pool_test urmalab_arena_test \
-  fbthrift_urma_prepared_pool_test fbthrift_urma_rocket_shutdown_test; do
-  ".build-fbthrift-lab/native-intro/build/bin/$test" || exit 1
-done
+python3 tools/fbthrift-build/build.py --work .build-fbthrift-lab/native-intro \
+  --compiler clang++-17 --c-compiler clang-17 --linker default \
+  --lab --urma --urmalib-prefix '' --urmalib-source /path/to/urmalib \
+  --urma-include /usr/include/ub/umdk/urma --jobs 2 \
+  --target fbthrift_urmalab_core fbthrift_urmalab_native urmalab_folly
+cmake --install .build-fbthrift-lab/native-intro/build/thrift/transport/urmalab/sdk \
+  --prefix /path/to/urmalib-install
 ```
 
-Native 无参分支检查缺失库等错误；另显式传入随目标构建的 shim，验证 SDK 调用参数：
+安装后回到 PREFIX 模式完成应用测试和硬件分发。`--urmalib-source` 仅显式开发模式，
+不会复制库源码，也不是一键分发入口。`build.py --prepare-only` 仍只准备依赖归档，不要求已安装库。
 
-```bash
-.build-fbthrift-lab/native-intro/build/bin/urmalab_native_load_test \
-  .build-fbthrift-lab/native-intro/build/lib/liburmalab_native_shim.so
-```
-
-shim 不执行设备 DMA。当前顶层 `ctest -N` 可能发现零测试，不以空测试集作为通过。
-真正的 URMA 功能、性能及双机分发继续按[第 16 章](../../docs/fbthrift-analysis/16-two-host-workflow.md)执行。
-一键入口使用默认 `.build-fbthrift-lab/build`，不会自动使用 `native-intro` 的二进制。
+共享 Core/native 可以配合静态 Folly 组件；Folly 依赖为静态时，适配组件也保持静态，
+避免应用和共享库分别静态合入 Folly 产生两次全局注册。
+硬件入口 `run-server1.sh --urmalib-prefix /path/to/urmalib-install ...` 自动把链接的
+UrmaLab 共享依赖放入私有 `install/lib`，通过 `$ORIGIN/../lib` 查找并随应用分发。
+它记录库头、库文件与二进制 hash，跳过构建时核对实际安装输入。
+不传 `--urma` 的 TCP 构建不需要此库。
 
 ## 9. 保存哪些构建结果
 

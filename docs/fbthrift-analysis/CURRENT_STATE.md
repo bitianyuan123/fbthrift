@@ -1,6 +1,6 @@
 # 当前工程与性能状态
 
-当前开发分支：`feature/urmalib-integration-20261028`。原性能交付记录与新库化回归分别记账。
+当前开发分支：`feature/standalone-urmalib-20261029`。原性能交付记录与新库化回归分别记账。
 
 **首版已按用户授权完成带已知缺陷的交付；原严格性能目标仍未通过。**
 [1325最终分析62](62-20261027-ab-final-baseline.md)、[最终交付清单](baselines/fbthrift-urma-rpc-v1-final.json)、
@@ -25,16 +25,26 @@
 
 ## 1. 独立库工程与专家接手入口
 
-[71库化实现](71-installed-library-integration.md)是当前Redis/fbthrift接入入口。新增C运行时`UrmaLib 0.1.0 / ABI1`，保留旧Redis wire、注册对象源和最终目标、CQ与退役；Redis产品链接安装包。原C++`UrmaLab 0.3.0 / ABI3`及RPC协议不变；fbthrift支持`URMALAB_EXTERNAL_CORE_PREFIX`直接消费安装库。两协议后端仍各自管理资源，不声称通用多region或跨后端池已经统一。
+[72独立机制实现](72-independent-mechanisms.md)是当前接入入口。
+通用Core/native、Folly AsyncTransport、注册IOBuf、CQ/EventBase/timer驱动、
+Prepared储备/冷准备与后台退役均位于独立[urmalib仓库](https://gitcode.com/m0_55516326/urmalib)。
+fbthrift只保留Thrift能力发现、URMARPC3 hello封装、Wangle admission和Rocket路由；
+标准构建使用`URMALIB_PREFIX`安装消费，旧头路径是薄转发。
 
-[验证记录](validation/urmalib-integration.json)分别记录独立包、C/C++消费者、Redis和实际Folly/Rocket回归；没有访问UB硬件，不能据此宣布迁移性能无回退。source/target寿命和公开API见随包[SDK.md](../../thrift/transport/urmalab/SDK.md)。
+C运行时`UrmaLib 0.2.0/ABI1`与C++`UrmaLab 0.3.0/ABI3`保留各自wire与资源合同，未统一跨后端domain。
+库static/shared源测试各10项、安装消费各13项、TCP-only9项、构建工具107项已本地通过。
+共享组是shared Core/native+static Folly；静态Folly重复合入两个ELF的问题已修复。
+[验证边界与原始日志](validation/urmalib-mechanisms/validation.json)单独记账，没有访问硬件，
+不能将旧AA优势或缺陷收敛结果直接归于新安装制品。
 
-[32独立交付](32-independent-urma-sdk.md)、[68迁移分析](68-native-redis-sdk-migration.md)、[70公共内存设计](70-shared-registered-memory-model.md)保留原C++边界及后续统一设计。其目标接口不等于当前导出符号；公共C ABI已交付，任意应用allocator注册/跨后端domain仍未新增。原AA交付不因此重新打开；新硬件验证只判断本次库化是否保持行为和性能。
+[71](71-installed-library-integration.md)保存此前C库接入；[32](32-independent-urma-sdk.md)、
+[68](68-native-redis-sdk-migration.md)、[70](70-shared-registered-memory-model.md)保留设计沿革。
+新的C/C++库化不重新打开旧性能交付，也不证明任意allocator注册、跨后端池或全部应用零拷贝。
 
 [63性能总览](63-baseline-performance-and-document-map.md)汇总选定AA负载、表现、系统压力与缺陷；
 [26流程](26-current-flow-and-load-model.md)按当前源码重整线程/CQ/写提交与寿命；
 [28方法](28-app-on-urma-performance-method.md)对照Redis/RPC经验；
-[64接入](64-urma-sdk-application-integration.md)区分已交付core/native与待提取公共驱动；
+[64接入](64-urma-sdk-application-integration.md)保留原core/native边界，公共Folly驱动已由72章实现；
 [65手工指南](65-developer-performance-manual.md)供新专家构建、运行和采样，不新增本版实验要求。
 
 ## 2. 已实现的传输与资源机制
@@ -52,7 +62,7 @@
 | 内存页 | `system`、`hugetlb`、`prefer_hugetlb`；显式映射、预触页、预算和回退记录 | 默认 system；指南推荐 prefer_hugetlb。实际页型参与结果分组，HugeTLB 独立收益未测定 |
 | 寿命 | lease、代际校验、两阶段停止、后台退役及不确定 DMA 隔离 | RPC 完成、业务最后引用释放和设备可安全回收是不同事件 |
 
-源码入口：[PollingPolicy](../../thrift/transport/urmalab/PollingPolicy.h)、[Core](../../thrift/transport/urmalab/Core.cpp)、[AsyncTransport](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)、[ProcessMemoryPool](../../thrift/transport/urmalab/ProcessMemoryPool.cpp)、[NativeProvider](../../thrift/transport/urmalab/NativeProvider.cpp)、[建链](../../thrift/transport/urma_rpc/TransportFactory.cpp)。协议和资源合同见[第 14 章](14-v2-transport-and-validation.md)、[第 15 章](15-process-pool-and-short-connections.md)。
+源码入口：[PollingPolicy](../../thrift/transport/urmalab/PollingPolicy.h)、[Core](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp)、[FollyTransport](https://gitcode.com/m0_55516326/urmalib/blob/main/FollyTransport.cpp)、[ProcessMemoryPool](https://gitcode.com/m0_55516326/urmalib/blob/main/ProcessMemoryPool.cpp)、[NativeProvider](https://gitcode.com/m0_55516326/urmalib/blob/main/NativeProvider.cpp)、[建链](../../thrift/transport/urma_rpc/TransportFactory.cpp)。协议和资源合同见[第 14 章](14-v2-transport-and-validation.md)、[第 15 章](15-process-pool-and-short-connections.md)。
 
 每次 hello 内联远端池和本连接所需描述，缓存未命中可直接 import，不先查询池 ID 再补描述。READ 仍有 offer/ACK，信用没有捎带机会时也会单独发控制帧；预注册与缓存不能解释为“没有额外控制通信”。SEND 不需要远端数据段导入；WRITE/READ 对每个不同远端池仍可能需要一份 import。N 个进程完全互连时，缓存不能消除 distinct peer 的 O(N²) 全局导入规模。
 

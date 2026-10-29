@@ -1,5 +1,7 @@
 # Redis 与 fbthrift 消费独立 URMA 库
 
+当前通用机制已迁入独立仓库，Folly驱动与预备资源也已下沉；现状与构建请读[72独立机制](72-independent-mechanisms.md)。本章保留此前C运行时接入的设计与证据。
+
 当前工程已将Redis的通用C传输移入独立源码/安装包，并让Redis服务端、hiredis和工具链接安装库。fbthrift可以选择安装后的原Core/native，保留原AsyncTransport、IOBuf、EventBase和RPC算法。
 
 这是新的库化工程验证，不重开已完成的带已知缺陷性能版本。新制品的真实设备行为和性能仍需测试，旧AA选择和缺陷记录不变。

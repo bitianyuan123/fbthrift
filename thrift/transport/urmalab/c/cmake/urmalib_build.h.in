@@ -1,2 +1,0 @@
-/* Generated build identity; no runtime environment-dependent fallback. */
-#define URMALIB_SOURCE_SHA256 "@urmalib_source_sha256@"

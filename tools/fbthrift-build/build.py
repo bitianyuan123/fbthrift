@@ -3,6 +3,7 @@
 import argparse
 import hashlib
 import json
+import os
 import pathlib
 import platform
 import shutil
@@ -11,6 +12,7 @@ import tarfile
 import time
 import urllib.request
 from layout import dependency_pins, discover_layout, revision, source_identity, urma_include
+from urmalib import identity as urmalib_identity
 from toolchain import check_toolchain, linker_flags, select_compilers
 
 LAYOUT = discover_layout()
@@ -22,6 +24,7 @@ LAB_TARGETS = [
     "fbthrift_transport_lab_client_stage_test",
     "fbthrift_transport_lab_request_sampling_test",
     "fbthrift_transport_lab_reply_timestamp_test",
+    "fbthrift_transport_lab_retirement_wait_test",
 ]
 
 def digest(path):
@@ -100,6 +103,10 @@ def main():
     parser.add_argument("--benchmarks", action="store_true",
                         help="configure ProtocolBench (requires Google Benchmark); also enabled when explicitly targeted")
     parser.add_argument("--urma", action="store_true")
+    parser.add_argument("--urmalib-prefix", type=lambda value: pathlib.Path(value) if value else None, default=os.environ.get("URMALIB_PREFIX"),
+                        help="installed independent SDK including UrmaLab::folly/native")
+    parser.add_argument("--urmalib-source", type=lambda value: pathlib.Path(value) if value else None, default=os.environ.get("URMALIB_SOURCE_DIR"),
+                        help="explicit developer-only independent SDK source")
     parser.add_argument("--urma-include", type=pathlib.Path,
                         help="deployed SDK header directory; otherwise discover system/bundled headers")
     parser.add_argument("--target", nargs="+",
@@ -107,6 +114,10 @@ def main():
     args = parser.parse_args()
     if args.target is None:
         args.target = LAB_TARGETS.copy() if args.lab else ["thriftcpp2", "ProtocolBench"]
+        if args.lab and args.urma:
+            args.target += ["fbthrift_urma_binding_test", "fbthrift_urma_prepared_pool_test",
+                            "fbthrift_urma_rocket_shutdown_test",
+                            "urmalab_transport_test" if args.urmalib_source else "urma_folly_consumer"]
     benchmarks = args.benchmarks or "ProtocolBench" in args.target
     if args.jobs < 1:
         parser.error("--jobs must be positive")
@@ -119,6 +130,7 @@ def main():
     toolchain = None
     try:
         include = urma_include(LAYOUT, args.urma_include) if args.urma else None
+        external = urmalib_identity(args.urmalib_prefix, args.urmalib_source) if args.urma and (not args.prepare_only or args.urmalib_prefix or args.urmalib_source) else None
         if not args.prepare_only:
             selected = select_compilers(work, args.compiler, args.c_compiler)
             flags = linker_flags(work, selected["cxx"], args.linker)
@@ -154,6 +166,7 @@ def main():
         },
         "urma": {
             "enabled": args.urma,
+            "urmalib": external,
             "include_directory": str(include) if include else None,
             "sdk_headers": sdk,
         },
@@ -172,7 +185,7 @@ def main():
         "-DTHRIFT_RPC=ON", "-DTHRIFT_TESTS=OFF",
         f"-DTHRIFT_BENCHMARKS={'ON' if benchmarks else 'OFF'}",
         "-DTHRIFT_PY_DEPRECATED=OFF", "-DTHRIFT_PYTHON=OFF",
-        "-DBUILD_TESTS=OFF", "-DBUILD_EXAMPLES=OFF",
+        "-DBUILD_TESTS=OFF", "-DBUILD_EXAMPLES=OFF", "-DBUILD_TESTING=ON",
         # Use the pinned source trees even when the host has other installations.
         "-DCMAKE_DISABLE_FIND_PACKAGE_folly=ON",
         "-DCMAKE_DISABLE_FIND_PACKAGE_fizz=ON",
@@ -186,6 +199,10 @@ def main():
         f"-DTHRIFT_URMA={'ON' if args.urma else 'OFF'}",
     ]
     command.append(f"-DCMAKE_EXE_LINKER_FLAGS={toolchain['linker_flags']}")
+    command.extend([f"-DURMALIB_PREFIX={args.urmalib_prefix or ''}",
+                    f"-DURMALIB_SOURCE_DIR={args.urmalib_source or ''}",
+                    "-DURMALAB_EXTERNAL_CORE_PREFIX=", "-DURMALIB_TRANSPORT=OFF",
+                    "-DURMALAB_TESTS=ON", "-DCMAKE_BUILD_RPATH=$ORIGIN/../lib"])
     if args.urma:
         command.append(f"-DURMA_INCLUDE_DIR={include}")
     for name, item in deps.items():
@@ -197,6 +214,8 @@ def main():
             raise RuntimeError("Project source changed during the build; completed-build.json not updated")
         if args.urma and sdk_headers(include) != sdk:
             raise RuntimeError("URMA SDK headers changed during the build")
+        if args.urma and urmalib_identity(args.urmalib_prefix, args.urmalib_source) != external:
+            raise RuntimeError("UrmaLib SDK inputs changed during the build")
         artifacts = {}
         for name in args.target:
             path = work / "build/bin" / name
@@ -205,7 +224,7 @@ def main():
         completed = {
             "schema_version": 1, "completed_unix_ns": time.time_ns(),
             "build_manifest_sha256": digest(work / "build-manifest.json"),
-            "sdk_headers": sdk, "targets": args.target, "artifacts": artifacts,
+            "urmalib": external, "sdk_headers": sdk, "targets": args.target, "artifacts": artifacts,
             "source_identity": manifest["source_identity"],
         }
         (work / "completed-build.json").write_text(

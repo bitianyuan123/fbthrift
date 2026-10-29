@@ -1,7 +1,0 @@
-@PACKAGE_INIT@
-include(CMakeFindDependencyMacro)
-find_dependency(Threads)
-include("${CMAKE_CURRENT_LIST_DIR}/UrmaLabTargets.cmake")
-set(UrmaLab_core_FOUND TRUE)
-set(UrmaLab_native_FOUND @URMALAB_NATIVE@)
-check_required_components(UrmaLab)

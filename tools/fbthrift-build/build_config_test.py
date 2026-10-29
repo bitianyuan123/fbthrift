@@ -22,6 +22,7 @@ class BuildConfigurationTests(unittest.TestCase):
                     mock.patch.object(build, "linker_flags", return_value=""), \
                     mock.patch.object(build, "sources", return_value={}), \
                     mock.patch.object(build, "urma_include", return_value=root), \
+                    mock.patch.object(build, "urmalib_identity", return_value={"mode": "installed", "path": "/sdk", "sha256": "fixture"}), \
                     mock.patch.object(build, "sdk_headers", return_value={}), \
                     mock.patch.object(build, "revision", return_value="a" * 40), \
                     mock.patch.object(build, "source_identity", return_value={}), \
@@ -48,7 +49,10 @@ class BuildConfigurationTests(unittest.TestCase):
         self.assertNotIn("ProtocolBench", manifest["targets"])
 
     def test_native_lab_keeps_timing_tests_in_default_targets(self):
-        command, manifest = self.configure("--lab", "--urma")
+        command, manifest = self.configure("--lab", "--urma", "--urmalib-prefix", "/sdk")
+        self.assertIn("-DURMALIB_PREFIX=/sdk", command)
+        self.assertIn("-DURMALIB_SOURCE_DIR=", command)
+        self.assertEqual(manifest["urma"]["urmalib"]["path"], "/sdk")
         self.assertIn("-DTHRIFT_URMA=ON", command)
         self.assertIn("-DTHRIFT_BENCHMARKS=OFF", command)
         self.assertIn("fbthrift_transport_lab_client_stage_test", manifest["targets"])

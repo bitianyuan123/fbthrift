@@ -12,7 +12,7 @@
 #include <vector>
 
 #include <folly/io/IOBuf.h>
-#include <thrift/transport/urmalab/FreeSlotBitmap.h>
+#include "FreeSlotBitmap.h"
 
 namespace apache::thrift::transport_lab {
 
@@ -86,7 +86,7 @@ class TcpTxBufferPool final
     }
     auto owner = shared_from_this();
     const auto index = freeSlots_.acquire();
-    if (index == urmalab::FreeSlotBitmap::npos) {
+    if (index == FreeSlotBitmap::npos) {
       misses_.fetch_add(1, std::memory_order_relaxed);
       throw std::bad_alloc();
     }
@@ -186,7 +186,7 @@ class TcpTxBufferPool final
 
   const size_t capacity_;
   std::vector<Slot> slots_;
-  urmalab::FreeSlotBitmap freeSlots_;
+  FreeSlotBitmap freeSlots_;
   std::atomic<uint64_t> acquireCalls_{0}, successfulBuffers_{0},
       returnedSlots_{0};
   std::atomic<uint64_t> misses_{0}, oversizedRequests_{0}, metadataFailures_{0};

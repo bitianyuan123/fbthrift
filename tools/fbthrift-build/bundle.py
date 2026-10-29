@@ -70,6 +70,7 @@ def main():
         "sdk": {"included": bool(headers), "headers": headers,
                 "scope": "Explicit public headers for compilation only; verify the deployed SDK/runtime ABI before native runs."},
         "files": {name: file_digest(path) for name, path in sorted(files.items())},
+        "urmalib": {"included": False, "required_for_urma_build": "Separate independent SDK install (--urmalib-prefix) or explicit source (--urmalib-source). See tools/urma-package."},
         "runtime": "No binaries, URMA runtime/provider, or driver included or installed.",
     }
     output.parent.mkdir(parents=True, exist_ok=True)

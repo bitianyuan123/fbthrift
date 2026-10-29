@@ -1,5 +1,7 @@
 # 28. 应用 on URMA：工作量、所有权与性能验收方法
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 核对日期：2026-10-27。本章依据当前 fbthrift 源码、[AA 基线](61-20261027-aa-baseline-closeout.md)、
 [AB 最终判定](62-20261027-ab-final-baseline.md)，以及平级 Redis `d06076e7ac125b41bf938220af15cf0238be37af`
 的源码和实测记录。Redis 当前入口为 [URMA.md](../../../redis/docs/URMA.md)；其单机真实 UB 基线、双机旧布局和 GET 接口实验分别引用，不拼接成一套成绩。
@@ -117,7 +119,7 @@ owner_capacity_rps <= available_owner_cpu_ns_per_second / owner_cpu_ns_per_opera
 
 Redis 1MiB GET 的同 stream 合同对照中，C1/P1 owner 为 9798.16 QPS、thread-read 为 8812.90，删除交接提高 11.18%；C4/P16 两组范围重叠，不能统一选择 owner。两者 TCP 对照都使用 owned reply，因此 stream 相对 TCP 的收益还包含消费合同变化；它不是普通 hiredis 的透明提速。[Redis owner 证据](../../../redis/docs/urma/history/performance-20261020-owner-get.md)
 
-fbthrift 早期 `retainedWriteBytes()` 扫描预分配 `128×272` 个 Part，旧 server record self 为 30.68%–35.89%；现有 [Core](../../thrift/transport/urmalab/Core.cpp) 已改为增量计数。旧热点证明删除扫描有依据，不是最终 AA 的热点比例，也不能把多轮累计收益全归这一项。[历史热点](25-20261022-os-record-analysis.md)
+fbthrift 早期 `retainedWriteBytes()` 扫描预分配 `128×272` 个 Part，旧 server record self 为 30.68%–35.89%；现有 [Core](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp) 已改为增量计数。旧热点证明删除扫描有依据，不是最终 AA 的热点比例，也不能把多轮累计收益全归这一项。[历史热点](25-20261022-os-record-analysis.md)
 
 选定 AA 的 C64/K4/SEND64 CPU 方法 QPS 相比 TCP 高 8.31%，但 client CPU/RPC 高 57.55%；EVB 方法 QPS 低 22.81%、client CPU/RPC 高 19.39%。业务交给 CPU worker 与直接在 EventBase 执行会改变排队、回复发布和批量形成。CPU 方法的吞吐胜出不能证明 URMA 已无额外成本，单个 owner 接近满核也不能独自证明是硬件队列容量不足。[AA 实测与边界](61-20261027-aa-baseline-closeout.md)
 
@@ -144,7 +146,7 @@ on_successful_anchor_cqe(id, generation) {
 }
 ```
 
-Redis bond 产品仍逐 WR 请求完成，历史计划没有放开选择性完成，理由涉及物理 SQ 分流和内部记账；这不能直接判定 fbthrift 同样必须禁用。fbthrift 的完成组不跨 `postBatch`，每批强制尾 signaled；Native 请求 strong placement、完成排序，READ 加 fence。本地 UMDK 的 `bondp_post_send_wr_no_store` 对一条 WR 链只调度一次，链内同 path；`standalone-iodie` 也不能等同所有 bonding 配置。**能力须按完成组、排序域、目标 SDK 版本验证，不能由另一个项目推断启用或禁止。** 目标 SDK、`outorder_comp` 以及按 WR 增/可见 CQ 减的长期 `sqe_cnt` 合同仍须核对；正常短压测不足以证明错误和恢复路径。配置 `signal_every=16` 也不等于实测每 16 WR 只有一个 CQE。[Redis 第 8 项边界](../../../redis/docs/urma/performance/optimization-plan.md)、[fbthrift Native post](../../thrift/transport/urmalab/NativeProvider.cpp)、[Core 完成账本](../../thrift/transport/urmalab/Core.cpp)、[当前源码与负载模型](26-current-flow-and-load-model.md)
+Redis bond 产品仍逐 WR 请求完成，历史计划没有放开选择性完成，理由涉及物理 SQ 分流和内部记账；这不能直接判定 fbthrift 同样必须禁用。fbthrift 的完成组不跨 `postBatch`，每批强制尾 signaled；Native 请求 strong placement、完成排序，READ 加 fence。本地 UMDK 的 `bondp_post_send_wr_no_store` 对一条 WR 链只调度一次，链内同 path；`standalone-iodie` 也不能等同所有 bonding 配置。**能力须按完成组、排序域、目标 SDK 版本验证，不能由另一个项目推断启用或禁止。** 目标 SDK、`outorder_comp` 以及按 WR 增/可见 CQ 减的长期 `sqe_cnt` 合同仍须核对；正常短压测不足以证明错误和恢复路径。配置 `signal_every=16` 也不等于实测每 16 WR 只有一个 CQE。[Redis 第 8 项边界](../../../redis/docs/urma/performance/optimization-plan.md)、[fbthrift Native post](https://gitcode.com/m0_55516326/urmalib/blob/main/NativeProvider.cpp)、[Core 完成账本](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp)、[当前源码与负载模型](26-current-flow-and-load-model.md)
 
 ## 6. 主动 CQ 推进可以不依赖中断，仍须有预算和明确所有者
 
@@ -166,7 +168,7 @@ on_owner_turn() {
 
 busy 和 adaptive/timer 无须订阅 CQ 通知 fd；timer 等待或 EventBase 自身仍可能有系统调用，不能说整个应用无中断。共享 EventBase 时，忙轮询也必须让其他连接、timer、错误、关闭和普通业务回调得到进展。独占 CQ 核纯 busy 是另一种资源配置，要记录额外核与空闲成本。
 
-fbthrift 旧实现虽然 `cq_arm_calls=0`，仍注册 CQ fd，busy/adaptive+timer 进入 `wait_jfc`，服务端 10 秒 BPF 出现百万级 epoll/ioctl。修复必须改变**订阅行为**，不只是把 arm 开关置零。当前 `PollingConfig::usesCqEvents()` 约束构造与 reattach；跨线程 lease release 和 async error watcher 仍保留。[轮询合同](../../thrift/transport/urmalab/PollingPolicy.h)、[事件接入](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)
+fbthrift 旧实现虽然 `cq_arm_calls=0`，仍注册 CQ fd，busy/adaptive+timer 进入 `wait_jfc`，服务端 10 秒 BPF 出现百万级 epoll/ioctl。修复必须改变**订阅行为**，不只是把 arm 开关置零。当前 `PollingConfig::usesCqEvents()` 约束构造与 reattach；跨线程 lease release 和 async error watcher 仍保留。[轮询合同](../../thrift/transport/urmalab/PollingPolicy.h)、[事件接入](https://gitcode.com/m0_55516326/urmalib/blob/main/FollyTransport.cpp)
 
 Redis 单机真实 UB 的 64KiB SET/C1/P1，owner 直接 CQ 检查 32µs 得到 49677 QPS，TCP 为 36711（+35.32%）；同组 0µs URMA 为 22800。两端活动 CPU 各接近一核，stat 近似窗合计 CPU/命令为 40.598µs，对照 TCP 24.347µs（+66.7%）。因此这是吞吐换 CPU 的实测，不是全场景效率最优；活动窗满核也不能证明空闲时持续满核。其 `OWNER_SPIN_US`（检查 readiness）、`RX_WORKER_SPIN_US`（worker 查 RX CQ）、`DIRECT_CQ_US`（owner 推进）不是同一个开关。不能以“已 busy”替代核对谁 poll 哪个 CQ，也不能把 Redis 的 32 µs 当作 fbthrift 最优参数。[Redis 轮询与资源](../../../redis/docs/urma/performance/status.md)、[owner 推进入口](../../../redis/src/urma.c)、[RX worker](../../../redis/src/urmatransport/ub_provider_rx_worker.inc)
 
@@ -176,7 +178,7 @@ DataSystem 也说明不能只读策略名：本地基线 `8fc5f28ae8219ad8dfbd05
 
 ### 6.1 共享 timer 的预算影响业务回调与批量，不能只数系统调用
 
-当前 [SharedPollTimer](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp) 在 EventBase 的 after-loop 回调合并待重设 timer；
+当前 [SharedPollTimer](https://gitcode.com/m0_55516326/urmalib/blob/main/FollyTransport.cpp) 在 EventBase 的 after-loop 回调合并待重设 timer；
 这里是普通 loop callback 之后，**不是保证晚于同轮所有其他 after-loop 回调**。
 到期工作通过下一轮 callback 续跑，取消、重入、detach/attach 仍须维护节点与回调寿命。
 每个 owner 进入 `drive()` 后可在 `Core::progress(64)` 内同步交付 RX、执行 Rocket parser 和短 handler；
@@ -287,7 +289,7 @@ if (!buffer) { count_miss(); backpressure_or_explicit_fallback(); }
 
 进程池可按 device/context/NUMA/权限域共享 arena 和 segment，再按连接分配窗口/credit；不能把承诺给多个 peer 的同一 RX 范围重复借出。N 个进程完全互连时，独立 peer 导入仍可能有 O(N²) 全局规模；共享池删除每连接重复注册，不删除每个不同 peer 的授权关系。
 
-建链 hello 一次携版本、能力、端点身份、池 epoch、segment/import 所需信息和本连接窗口，避免“先问 pool ID，再请求描述”的额外往返。JFC/JFCE/JFR 的本地指针不传给远端；只传协议实际需要的标识和授权。预备 Jetty/窗口、远端 segment cache、后台回收都要有上限、失效和隔离；缓存命中、未命中、重连、短连接及 N×N 是不同实验。[fbthrift 进程池/短连接](15-process-pool-and-short-connections.md)、[池实现](../../thrift/transport/urmalab/ProcessMemoryPool.cpp)、[建链](../../thrift/transport/urma_rpc/TransportFactory.cpp)
+建链 hello 一次携版本、能力、端点身份、池 epoch、segment/import 所需信息和本连接窗口，避免“先问 pool ID，再请求描述”的额外往返。JFC/JFCE/JFR 的本地指针不传给远端；只传协议实际需要的标识和授权。预备 Jetty/窗口、远端 segment cache、后台回收都要有上限、失效和隔离；缓存命中、未命中、重连、短连接及 N×N 是不同实验。[fbthrift 进程池/短连接](15-process-pool-and-short-connections.md)、[池实现](https://gitcode.com/m0_55516326/urmalib/blob/main/ProcessMemoryPool.cpp)、[建链](../../thrift/transport/urma_rpc/TransportFactory.cpp)
 
 ### 9.1 描述符也要按同时存活的工作预算，不能给每个空操作预留最坏容量
 

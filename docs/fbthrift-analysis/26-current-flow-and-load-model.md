@@ -1,5 +1,7 @@
 # 当前处理流程、线程交接与负载模型
 
+当前机制与接入边界见[72独立机制](72-independent-mechanisms.md)：通用Core/native、Folly驱动及Prepared资源已迁到独立库。本章的流程/历史性能证据保留；此前标为待提取的能力以72章和公开头为准，不作为新制品硬件结果。
+
 2026-10-27源码核对。本文描述当前实现的执行、等待和内存寿命；选定AA制品的实测范围见
 [基线性能总览63](63-baseline-performance-and-document-map.md)，最后候选的独立数据见[62章](62-20261027-ab-final-baseline.md)。
 首版已按已知缺陷定版。当前源码含后来增加的显式派发预算选项，不能把重新构建当前源码等同于恢复AA二进制。
@@ -15,8 +17,8 @@
 | Core | lease/WR/CQE → 流顺序、批量post、credit和完成 → 回调 | 单owner修改协议状态；跨线程归还经原子队列 |
 | NativeProvider/liburma | 注册地址/WR → post/poll/arm/event → CQE | post成功不等于DMA完成；建链和退役控制调用可能等待 |
 
-[AsyncTransport](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)、[Core](../../thrift/transport/urmalab/Core.cpp)、
-[NativeProvider](../../thrift/transport/urmalab/NativeProvider.cpp)、[Folly边界](08-folly-boundary-and-wakeup.md)。
+[AsyncTransport](https://gitcode.com/m0_55516326/urmalib/blob/main/FollyTransport.cpp)、[Core](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp)、
+[NativeProvider](https://gitcode.com/m0_55516326/urmalib/blob/main/NativeProvider.cpp)、[Folly边界](08-folly-boundary-and-wakeup.md)。
 CPU worker可能进入futex等待，EventBase可能进入epoll等待；一次RPC不固定对应一次futex/eventfd唤醒。
 
 ![建链、稳态与退役](diagrams/26-01-lifecycle.svg)
@@ -115,7 +117,7 @@ preparation包含解码、handler、编码和可能的抢占；handoff含投递�
 | READ | 发送注册源offer；对端取得目的RX槽并post READ，READ CQE后交付 | offer本地完成且收到READ完成ACK才释放源；目的RX仍等应用最后引用 |
 
 READ ACK证明读取完成，不等于远端应用释放RX。没有反向数据捎带时，credit/ACK会单独发送。
-建链交换段和窗口避免热路径补查描述，不意味着READ没有控制通信。[Core::pumpSend/pumpBulk/completeBulk](../../thrift/transport/urmalab/Core.cpp)。
+建链交换段和窗口避免热路径补查描述，不意味着READ没有控制通信。[Core::pumpSend/pumpBulk/completeBulk](https://gitcode.com/m0_55516326/urmalib/blob/main/Core.cpp)。
 
 批次尾保持signaled，低负载也能完成；完成组不跨postBatch拼接。`batch_size=16`是上限而不是实际批量。
 当前SEND gather最多12个已就绪注册payload Part，默认1，AA显式8；它不等待凑批、不跨write/连接，
@@ -135,7 +137,7 @@ Native选择性完成依赖RC/OL、strong placement和completion order配置；�
 
 ### 4.1 CQ、定时器和同步工作
 
-[drive](../../thrift/transport/urmalab/UrmaAsyncTransport.cpp)调用有界`Core::progress(64)`，内部provider每批最多取16个CQE。
+[drive](https://gitcode.com/m0_55516326/urmalib/blob/main/FollyTransport.cpp)调用有界`Core::progress(64)`，内部provider每批最多取16个CQE。
 处理CQE时可能同步进入Rocket、EVB handler和回复编码。因此`maxPollsPerTurn=1`不是一个CQE或一个RPC，
 25µs的turn预算也不能抢占正在执行的provider或业务回调。
 
