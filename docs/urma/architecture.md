@@ -2,7 +2,7 @@
 
 本文描述本仓 C++2 常规生成代码、`ThriftServer`、Rocket 和 TCP 的架构，并给出 URMA 的接入边界。源码核对基点为 `d375dd87a3867676c4c903404e80bfdc895cc8b6`；独立传输库为 [`urmalib@ac4579de`](https://gitcode.com/m0_55516326/urmalib/tree/ac4579defadbbc8a51ee1307ae1d0fb2a46d73ec)。源码结构分析不代表当前安装制品的硬件性能。
 
-详细 URMA 设计见[传输设计](transport-design.md)，改动与必要性见[修改分析](change-analysis.md)，实测结果见[综合性能分析](performance.md)。构建与运行见[开发者指南](developer-guide.md)。本文不把 Header、FastTransport、自定义 Processor 或其他语言运行时套入同一条时序。
+详细 URMA 设计见[传输设计](transport-design.md)，修改发生的阶段、线程和源码见[修改场景图](change-analysis.md#scenario-changes)、[修改开发视图](change-analysis.md#development-changes)及[逐项源码对照](change-analysis.md#change-source-map)，实测结果见[综合性能分析](performance.md)。构建与运行见[开发者指南](developer-guide.md)。本文不把 Header、FastTransport、自定义 Processor 或其他语言运行时套入同一条时序。
 
 ## 1. 分层与 4+1 视图
 
@@ -87,18 +87,30 @@ if (requestPile && executor && concurrencyController) {
 
 ## 3. 开发视图：源码及依赖边界
 
+下图描述原生源码的调用/生成依赖，阶段号与第 6 节一致。原生 `IOBufFactory` 是调用方可提供的能力，不表示已经实现 URMA 注册池。
+
 ```mermaid
-flowchart LR
-  IDL["业务 IDL + annotation"] -->|编译生成| GEN["types / Client / Processor"]
-  GEN -->|编码与解码| PROT["cpp2/protocol"]
-  GEN -->|请求与完成| ASYNC["cpp2/async"]
-  ASYNC -->|服务端准入与执行| SERVER["cpp2/server"]
-  ASYNC -->|帧与连接| ROCKET["cpp2/transport/rocket"]
-  ROCKET -->|AsyncTransport 接口| FOLLY["Folly：事件、缓冲、executor"]
-  FOLLY -->|TCP 实现| SOCK["AsyncSocket / 系统 socket"]
-  ROCKET -->|本仓薄绑定| BRIDGE["UrmaAsyncTransport + TransportFactory"]
-  BRIDGE -->|安装头与库| LIB["独立 urmalib：FollyTransport / Core / native"]
+flowchart TD
+  IDL["业务IDL + annotation"] -->|编译生成；不属于每RPC开销| GEN["types / Client / Processor"]
+  GEN -->|S2 客户端编码| PRE["preprocessSendT：已有factory参数"]
+  PRE -->|请求IOBuf及metadata| RC["RocketClientChannelBase / RocketClient"]
+  RC -->|S3 Frame::serialize；已有factory参数| F["Folly AsyncTransport → AsyncSocket"]
+  F -->|S4 read callback| PARSE["Rocket Parser → ThriftRocketServerHandler"]
+  PARSE -->|请求准入/分派| POOL["Cpp2Worker → ResourcePool / executor"]
+  POOL -->|S5 executeRequest| PROC["生成Processor → Handler → 结果编码"]
+  PROC -->|S6 sendReply| HC["HandlerCallbackBase → reply queue / 直接回复"]
+  HC -->|metadata和帧| SC["RocketServerConnection → WriteBatcher"]
+  SC -->|S6 flushWrites| F
+  F -->|S7 write callback| SC
+  DEP["Folly依赖：EventBase、IOBuf、Executor"] -.线程、内存和事件接口.-> PRE
+  DEP -.线程、内存和事件接口.-> POOL
+  DEP -.线程、内存和事件接口.-> SC
+  EXT["URMA修改：M01连接；M02缓冲；M03/M04服务端factory；M06测点"] -.具体边与源码见修改开发视图.-> F
+  EXT -.S5/S6扩展.-> PROC
+  EXT -.S6/S7扩展.-> SC
 ```
+
+原生图中的客户端 factory、`Frame::serialize(factory)`、线程调度及 parser 未由本工程新增。M01–M06 的实际修改、独立库 L01–L03 的调用关系及 CMake 链接边均在[修改开发视图](change-analysis.md#development-changes)单独展开；不能把这里的虚线扩展标记解读成原生已交付 URMA。
 
 | 目录/接口 | 开发者首先阅读的函数或文件 | 适合修改/观测的问题 |
 |---|---|---|
@@ -107,7 +119,7 @@ flowchart LR
 | [cpp2/async](../../thrift/lib/cpp2/async) | `RocketClientChannel`、`PooledRequestChannel`、`FutureRequest` | 请求封装、Channel 线程安全、结果执行位置 |
 | [cpp2/server](../../thrift/lib/cpp2/server) | `ThriftServer`、`Cpp2Worker`、`ResourcePool`、`IOWorkerContext` | 线程与准入、队列、执行并发、回复通知 |
 | [cpp2/transport/rocket](../../thrift/lib/cpp2/transport/rocket) | Parser、RocketServerConnection、WriteBatcher | 分片/合并、流状态、写批量和背压 |
-| [cpp2/transport/core](../../thrift/lib/cpp2/transport/core) | `ThriftRequest`、`RequestStateMachine`、`BufferedTransport`、`ResponseIOBufFactory` | 超时、单次完成、缓冲统计、编码输出能力 |
+| [cpp2/transport/core](../../thrift/lib/cpp2/transport/core) | 原有 `ThriftRequest`、`RequestStateMachine`；新增 `BufferedTransport`、`ResponseIOBufFactory` | 原有超时/单次完成；新增能力的 S1/S5/S7 接线见修改视图 |
 | [本仓 URMA binding](../../thrift/transport/urma_rpc/TransportFactory.cpp) | `connect()`、`Handshake::establish()`、routing handler | Thrift hello、Wangle admission、Rocket 路由 |
 | [UrmaAsyncTransport](../../thrift/transport/urmalab/UrmaAsyncTransport.h) | `getIOBufFactory()`、`setBufferCallback()`、`getApplicationProtocol()` | Thrift 能力发现；数据面算法已由独立库承担 |
 | [urmalib/FollyTransport.cpp](https://gitcode.com/m0_55516326/urmalib/blob/ac4579defadbbc8a51ee1307ae1d0fb2a46d73ec/FollyTransport.cpp) | `writeChain()`、`drive()`、注册 IOBuf 工厂 | CQ 推进、缓冲租约、回调和关闭；无需复制到 fbthrift |
@@ -140,24 +152,24 @@ sequenceDiagram
   participant Q as ResourcePool / executor 队列
   participant W as CPU worker
   participant R as reply queue
-  CI->>CI: 生成 Client 编码请求
-  CI->>SI: TCP / Rocket 帧
-  SI->>SI: Parser、metadata、准入与方法选择
+  CI->>CI: S2 生成 Client 编码请求
+  CI->>SI: S3 TCP / Rocket 帧
+  SI->>SI: S4 Parser、metadata、准入与方法选择
   alt serializeCpu 普通方法
     SI->>Q: enqueue / onEnqueued
     Note over SI,Q: 提交返回后 EventBase 可处理其他连接
     Q-->>W: worker 取得执行任务
-    W->>W: 参数解码、sync_serializeCpu、结果编码
-    W->>R: 发布 QueueReplyInfo
+    W->>W: S5 参数解码、sync_serializeCpu、结果编码
+    W->>R: S6 发布 QueueReplyInfo
     R-->>SI: 需要时通知；连接 EventBase 消费
   else serializeEvb 方法
-    SI->>SI: 参数解码、async_eb_serializeEvb、结果编码
+    SI->>SI: S5 参数解码、async_eb_serializeEvb、结果编码
     Note over SI: callback 立即 result；本例没有异步业务等待
   end
-  SI->>SI: WriteBatcher 入队，当前调用栈返回
+  SI->>SI: S6 WriteBatcher 入队，当前调用栈返回
   SI->>SI: loop callback / timer 触发 flushWrites
   SI->>CI: AsyncTransport 发送响应字节
-  CI->>CI: recv_* 解码、校验、释放接收引用
+  CI->>CI: recv_* 解码、校验；S7 释放接收引用
   CI->>CI: complete 记录 RTT；后续 loop callback 补发
 ```
 
@@ -242,35 +254,39 @@ flowchart LR
 
 ## 6. 场景视图与 IPO
 
-### 6.1 已建立连接上的 unary RPC
+<a id="scenario-stages"></a>
+### 6.1 场景阶段与原生 IPO
 
-IPO 指 Input–Process–Output。表中“同步”表示当前线程执行此步骤；“异步”表示提交后等待其他事件完成，不意味着无 CPU 成本。
+S0–S8 是跨架构/设计/修改分析的稳定阶段号；已建立连接上的 unary 稳态为 S2–S7。S7 是每个方向独立推进的完成/归还状态机，并不要求等到 RPC 结束才执行。下表是原生 TCP 的输入–处理–输出；对应 URMA 差异见[相同阶段的修改图](change-analysis.md#scenario-changes)。
 
-| 阶段 | Input | Process / 位置 | Output / 后续事件 | 源码定位 |
+| 阶段 | Input | Process / 位置 | Output / 后续事件 | 原生源码定位 |
 |---|---|---|---|---|
-| 1. 客户端发起 | 参数、RpcOptions、可用请求槽 | 记录 start，生成序列号，协议编码；客户端 EventBase 同步执行 | IOBuf 与 request callback | [Worker::issue](../../thrift/benchmark/transport_lab/client.cpp) |
-| 2. RPC 封装与发送 | IOBuf、metadata | Rocket 建帧、stream ID、异步写 | 字节提交；写回调与响应回调分别到达 | [RocketClientChannel](../../thrift/lib/cpp2/async/RocketClientChannel.cpp) |
-| 3. 接收与准入 | 分片字节、frame metadata | Parser 组帧、合法性/准入校验；服务端 EventBase | ServerRequest 或拒绝/异常 | [Rocket handler](../../thrift/lib/cpp2/transport/rocket/server/ThriftRocketServerHandler.cpp) |
-| 4. 调度 | ServerRequest 与方法 metadata | pool 选择、入队或内联 | 可执行请求 | [Cpp2Worker::dispatchRequest](../../thrift/lib/cpp2/server/Cpp2Worker.cpp) |
-| 5. 执行 | 编码参数、request context | 解码、Handler、结果编码；CPU 或 EventBase | SerializedResponse | [executeRequest 模板](../../thrift/compiler/generate/templates/cpp2/service_tcc/process_and_return.whisker) |
-| 6. 回复交接 | SerializedResponse | payload 处理，直接消费或发布 reply queue | 连接 EventBase 中的回复 | [HandlerCallbackBase::sendReply](../../thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp) |
-| 7. 写出 | 回复 IOBuf、SendCallback | WriteBatcher 排队，flush，transport 写；连接 EventBase | 写入提交/完成，缓冲释放 | [RocketServerConnection::flushWrites](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.cpp) |
-| 8. 客户端完成 | 响应帧、request ID | recv 解码、校验、释放引用，记录 end | RTT 样本，可再次使用请求槽 | [Callback::replyReceived / Worker::complete](../../thrift/benchmark/transport_lab/client.cpp) |
+| S0 冷准备 | server 配置、处理器与执行器配置 | 建立 I/O worker/CPU executor、监听资源；启动线程 | 可接入服务；不计入持久连接每 RPC RTT | [ThriftServer](../../thrift/lib/cpp2/server/ThriftServer.cpp) |
+| S1 建链/路由 | 地址与 socket | connect/accept、协议判别、构建 Rocket connection；连接 EventBase | 与 EventBase 绑定的 AsyncTransport、connection context | [RocketRoutingHandler](../../thrift/lib/cpp2/transport/rocket/server/RocketRoutingHandler.cpp) |
+| S2 客户端编码 | 参数、RpcOptions、可用请求槽 | 记录 start；`preprocessSendT` 计算编码容量、生成 IOBuf；本例客户端 EventBase | 编码请求与 callback；已有 factory 可由应用传入 | [Worker::issue](../../thrift/benchmark/transport_lab/client.cpp#L772)、[preprocessSendT](../../thrift/lib/cpp2/async/RequestChannel.h#L317) |
+| S3 请求成帧/提交 | IOBuf、metadata、factory | 原 Rocket stream ID/建帧、AsyncTransport 异步写；客户端 EventBase | 有序字节提交；写完成与 RPC 响应分别到达 | [RocketClientChannelBase](../../thrift/lib/cpp2/async/RocketClientChannelBase.cpp#L1187)、[RequestResponseFrame::serialize](../../thrift/lib/cpp2/transport/rocket/framing/Frames.cpp#L275) |
+| S4 接收/分派 | 分片字节、frame metadata | Parser 组帧、校验/准入；ResourcePool 选择，入队或内联；服务端 EventBase | ServerRequest/可执行任务，或拒绝 | [Parser](../../thrift/lib/cpp2/transport/rocket/framing/Parser.h)、[Cpp2Worker::dispatchRequest](../../thrift/lib/cpp2/server/Cpp2Worker.cpp#L587) |
+| S5 业务/响应编码 | 编码参数、request context | 解码、Handler、结果编码；CPU worker 或连接 EventBase | SerializedResponse | [executeRequest 模板](../../thrift/compiler/generate/templates/cpp2/service_tcc/process_and_return.whisker)、[serializeResponseImpl](../../thrift/lib/cpp2/async/processor/GeneratedAsyncProcessorBase.h#L266) |
+| S6 回复交接/flush | SerializedResponse、metadata、SendCallback | 直接消费或 reply queue；payload/framing；WriteBatcher 入队与 flush；最终在连接 EventBase | 响应交给 AsyncTransport；反方向复用传输流程 | [HandlerCallbackBase::sendReply](../../thrift/lib/cpp2/async/processor/HandlerCallbackBase.cpp#L175)、[flushWrites](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.cpp#L205) |
+| S7 完成/缓冲归还 | transport 写回调、客户端响应帧、剩余引用 | 写回调与缓冲计费；客户端 recv 解码、校验、释放引用并记录 RTT；位置由回调归属决定 | 写缓冲可回收、RPC 槽可复用；二者不是同一事件 | [RocketServerConnection](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.cpp)、[Worker::complete](../../thrift/benchmark/transport_lab/client.cpp#L833) |
+| S8 关闭/退役 | 超时、错误、服务停止或主动关闭 | Rocket drain/关闭帧、transport 回调与销毁；连接 EventBase | 回调终止、连接资源释放；已经执行的业务不因此强制停止 | [RocketServerConnection::close](../../thrift/lib/cpp2/transport/rocket/server/RocketServerConnection.cpp#L647) |
+
+以上本仓链接包含 M03/M05/M06 等修改，因此阅读代码时应按[修改源码表](change-analysis.md#change-source-map)区分原有路径与新增条件；原生对照版本为 `ed498f3ec3500706322fe761a69513d72a8e9a70`。原生输出未提供工厂时采用普通堆；URMA 的注册池、设备完成与后台退役不属于原生 TCP 场景。
 
 ```cpp
-// TransportLab 的主要数据路径；与上表编号对应。
-client_EventBase: {
+// TransportLab 的主要数据路径；S0/S1已完成。
+client_EventBase: {                            // S2/S3
   slot.start = now();
   client.serializeCpu(options, callback, slot.serializedRequest);
   // 返回后继续处理连接/计时/其他请求，不等待本次 RPC。
 }
-server_executor: {
+server_executor: {                            // S5
   request = generated_decode(serialized_request);
   response = Handler::fillSerialized(request); // 包含 string response 构造
   payload = generated_encode(response);
-  sendReply(payload);                          // 回到连接 EventBase
+  sendReply(payload);                          // S6：回到连接 EventBase
 }
-client_callback: {
+client_callback: {                            // 响应消费与S7归还
   Client::recv_serializeCpu(response, state);
   verify(response);
   complete(slot);                              // RTT 终点在校验之后
@@ -360,12 +376,12 @@ assert sum(segments) == writeEnd - readEnd
 
 | 区间 | 测量内容 | 不能据此断言 |
 |---|---|---|
-| readEnd → processBegin | 服务端请求可处理到开始执行，含框架调度与等待 | 全部都是 executor 队列或内核调度 |
-| processBegin → replyReady | 解码、Handler、编码、payload 处理和抢占 | 等于 on-CPU 时间 |
-| replyReady → processEnd | 回复发布/排队/消费或同线程调用 | 一定发生线程切换 |
-| processEnd → writeBegin | 回复处理至 WriteBatcher 入队 | 单纯网络发送 |
-| writeBegin → writeSubmitted | 排队、当前栈、loop/batch 调度至 transport 调用 | 一定来自显式 timer 延迟 |
-| writeSubmitted → writeEnd | transport 提交、协议/设备进展、完成观察与回调 | 纯网络 RTT 或纯 DMA 时间 |
+| S4，readEnd → processBegin | 服务端请求可处理到开始执行，含框架调度与等待 | 全部都是 executor 队列或内核调度 |
+| S5，processBegin → replyReady | 解码、Handler、编码、payload 处理和抢占 | 等于 on-CPU 时间 |
+| S6，replyReady → processEnd | 回复发布/排队/消费或同线程调用 | 一定发生线程切换 |
+| S6，processEnd → writeBegin | 回复处理至 WriteBatcher 入队 | 单纯网络发送 |
+| S6，writeBegin → writeSubmitted | 排队、当前栈、loop/batch 调度至 transport 调用 | 一定来自显式 timer 延迟 |
+| S6→S7，writeSubmitted → writeEnd | transport 提交、协议/设备进展、完成观察与回调 | 纯网络 RTT 或纯 DMA 时间 |
 
 测点：[TServerObserver 时间结构](../../thrift/lib/cpp/server/TServerObserver.h)、[ThriftRequest](../../thrift/lib/cpp2/transport/core/ThriftRequest.cpp)、[ServerStageProfile](../../thrift/benchmark/transport_lab/ServerStageProfile.h)、[stage_evidence](../../tools/fbthrift-lab/stage_evidence.py)。
 

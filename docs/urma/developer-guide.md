@@ -190,16 +190,24 @@ auto options = prepare_options_on_control_thread(); // setupExecutor、retiremen
 server.addRoutingHandler(urma_rpc::makeRoutingHandler(server, options));
 server.serve();
 
-// 客户端：在连接所属EventBase发起；Future完成仍交回该EventBase。
-urma_rpc::connect(evb, server_address, options).thenValue(
+// 客户端：S1建链完成后接入S2编码工厂；在连接所属EventBase执行。
+// 省略命名空间，TransportLabAsyncClient是本工程IDL生成的客户端。
+auto clientFuture = urma_rpc::connect(evb, server_address, options).thenValue(
     [] (folly::AsyncTransport::UniquePtr transport) {
+      auto* urma = dynamic_cast<urmalab::UrmaAsyncTransport*>(transport.get());
+      if (!urma) throw std::runtime_error("unexpected transport type");
+      GeneratedAsyncClient::Options clientOptions;
+      clientOptions.setIOBufFactory(urma->makeIOBufFactory());
       auto channel = RocketClientChannel::newChannel(std::move(transport));
-      // 用生成AsyncClient管理请求；保存channel/client寿命。
+      return std::make_unique<TransportLabAsyncClient>(
+          std::move(channel), std::move(clientOptions));
     });
+// 保存Future返回的client，直到在途请求排空；不能只创建channel后丢弃它。
 ```
 
 实际API见[TransportFactory.h](../../thrift/transport/urma_rpc/TransportFactory.h)、
-[服务端](../../thrift/benchmark/transport_lab/server.cpp)、[客户端](../../thrift/benchmark/transport_lab/client.cpp)。
+[服务端](../../thrift/benchmark/transport_lab/server.cpp)、[客户端建链与工厂接线](../../thrift/benchmark/transport_lab/client.cpp#L294)。
+`setIOBufFactory`是显式接入点；仅替换transport会留下普通堆编码输出，严格模式可能拒绝。S编号见[修改场景图](change-analysis.md)。
 应用保留setup executor和退役服务，直到全部EventBase、连接和外部IOBuf引用完成退役；不要在IO线程join控制线程。
 业务IDL通常无需改变；普通string编码仍写字节，反序列化仍可能分配对象。外部IOBuf不能因被包装就自动获得注册属性。
 严格模式支持范围及所修改的响应/metadata分配点见[修改分析](change-analysis.md)。
