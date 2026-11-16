@@ -320,59 +320,49 @@ class BaselineTerminalTests(unittest.TestCase):
         self.assertTrue(rest[-1]['selection_complete'])
         self.assertEqual(before, {str(p): p.read_bytes() for p in self.root.rglob('*') if p.is_file()})
 
-    def test_real_1030_prefix_atomic_budget_and_unknown_tail_fixture(self):
-        log = Path(__file__).resolve().parents[3] / 'tmp_log/20261026/1030-002'
-        if not log.is_file():
-            self.skipTest('private terminal evidence is not distributed with the repository')
-        recorded = []
-        for line in log.read_text().splitlines():
-            try:
-                row = json.loads(line)
-            except ValueError:
-                continue
-            if not isinstance(row, dict):
-                continue
-            if row.get('event') == 'scope' and 'contract_flags' in row.get('columns', {}):
-                recorded = [row]
-            elif recorded and row.get('event') in ('identity', 'contract', 'condition', 'run', 'summary', 'baseline_end'):
-                recorded.append(row)
-                if row['event'] == 'baseline_end':
-                    break
-        old_end = recorded.pop()
-        self.assertEqual((old_end['conditions'], old_end['runs'], old_end['printed_runs']), (16, 48, 45))
-        self.assertEqual(recorded[-1]['event'], 'condition')
-        self.assertEqual(recorded[-1]['c'], 15)
-        self.assertGreater(sum(len(baseline.encoded_row(r).encode()) + 1 for r in recorded), 99000)
-        # The three unprinted measurements are unavailable. Add only synthetic
-        # shape/length placeholders, with no latency/CPU/transport observations.
-        # Their IDs deliberately cannot be confused with the actual missing IDs.
-        reference_run = next(r for r in recorded if r['event'] == 'run' and r['c'] == 14)
-        target_size = len(baseline.encoded_row(reference_run).encode())
-        for i in range(3):
-            row = {'event': 'run', 'c': 15, 'run_id': 'fixture-unprinted-' + str(i),
-                   'status': ['unknown'] * 4, 'windows': [], 'transport': {}, 'fixture_padding': ''}
-            row['fixture_padding'] = 'x' * max(0, target_size - len(baseline.encoded_row(row).encode()))
-            recorded.append(row)
-        recorded.append({'event': 'summary', 'c': 15, 'runs': 3, 'eligible_runs': 0,
-                         'v': [[None, None, None, 0] for _ in baseline.SUMMARY],
-                         'missing_metric_counts': [0] * len(baseline.SUMMARY)})
+    def test_synthetic_prefix_atomic_budget_and_unknown_tail_fixture(self):
+        # Small deliberately padded rows isolate pagination. No timing, CPU or
+        # device values are copied from a capture or invented as observations.
+        recorded = [
+            {'event': 'scope', 'columns': {'contract_flags': []},
+             'scope': 'Synthetic pagination contract, no measurements'},
+            {'event': 'identity', 'id': 'client-fixture'},
+            {'event': 'identity', 'id': 'server-fixture'},
+            {'event': 'contract', 'id': 'contract-fixture'},
+        ]
+        for condition in range(3):
+            recorded.append({'event': 'condition', 'c': condition, 'runs': 3,
+                'identities': {'client': 'client-fixture', 'server': 'server-fixture'},
+                'contract': 'contract-fixture'})
+            for repeat in range(3):
+                recorded.append({'event': 'run', 'c': condition,
+                    'run_id': f'synthetic-{condition}-{repeat}',
+                    'status': ['unknown'] * 4, 'windows': [], 'transport': {},
+                    'fixture_padding': 'x' * 900})
+            recorded.append({'event': 'summary', 'c': condition, 'runs': 3,
+                'eligible_runs': 0,
+                'v': [[None, None, None, 0] for _ in baseline.SUMMARY],
+                'missing_metric_counts': [3] * len(baseline.SUMMARY)})
         original = copy.deepcopy(recorded)
-        with mock.patch.object(baseline, 'build_rows', return_value=(recorded, [], 16, 48)):
-            code, first, text = self.report()
+        with mock.patch.object(baseline, 'build_rows', return_value=(recorded, [], 3, 9)):
+            code, first, text = self.report(max_bytes=12288)
             self.assertEqual(code, 2)
-            self.assertLessEqual(len(text.encode()), 102400)
-            self.assertEqual((first[-1]['printed_conditions'], first[-1]['printed_runs']), (15, 45))
-            self.assertEqual(first[-1]['next_condition'], 15)
+            self.assertLessEqual(len(text.encode()), 12288)
+            self.assertEqual((first[-1]['printed_conditions'], first[-1]['printed_runs']), (2, 6))
+            self.assertEqual(first[-1]['next_condition'], 2)
+            self.assertGreater(first[-1]['omitted_records'], 0)
+            self.assertEqual(first[-1]['omitted_runs'], 3)
             self.assert_complete_blocks(first)
-            code, last, text = self.report(condition_ids=[15], max_bytes=32768)
+            code, last, text = self.report(condition_ids=[2], max_bytes=16384)
             self.assertEqual(code, 0)
             self.assertLess(len(text.encode()), 16384)
             self.assertEqual((last[-1]['selected_conditions'], last[-1]['selected_runs']), (1, 3))
-            self.assertEqual((last[-1]['conditions'], last[-1]['runs']), (16, 48))
+            self.assertEqual((last[-1]['conditions'], last[-1]['runs']), (3, 9))
             self.assertFalse(last[-1]['whole_population_printed'])
             self.assertEqual(len([r for r in last if r['event'] == 'contract']), 1)
             self.assertEqual(len([r for r in last if r['event'] == 'identity']), 2)
             self.assertTrue(all(r['windows'] == [] for r in last if r['event'] == 'run'))
+            self.assertEqual(next(r for r in last if r['event'] == 'summary')['eligible_runs'], 0)
             self.assert_complete_blocks(last)
         self.assertEqual(recorded, original)
 

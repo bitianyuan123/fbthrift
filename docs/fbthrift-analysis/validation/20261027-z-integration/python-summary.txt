@@ -1,5 +1,0 @@
-Final frozen tools suite
-Ran 715 tests in 23.122s
-
-OK
-

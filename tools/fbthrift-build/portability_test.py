@@ -10,7 +10,7 @@ import tarfile
 import tempfile
 import unittest
 
-from layout import DEPENDENCIES, discover_layout, source_identity
+from layout import DEPENDENCIES, discover_layout, source_files, source_identity
 
 
 HERE = Path(__file__).resolve().parent
@@ -85,7 +85,8 @@ class PortabilityTests(unittest.TestCase):
         before = source_identity(layout)
         for name in ("docs/report.md", ".build-other/file.cpp", "install/payload",
                      ".fbthrift-lab-results/build.log", ".fbthrift-lab-peer-check/result.json",
-                     ".fbthrift-lab-deployment.json", ".vscode/settings.json"):
+                     ".fbthrift-lab-deployment.json", ".vscode/settings.json",
+                     "tmp_log/session", "docs/fbthrift-analysis/evidence/run.json"):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("ignored output\n")
@@ -99,7 +100,8 @@ class PortabilityTests(unittest.TestCase):
         headers.mkdir()
         (headers / "urma_api.h").write_text("/* explicit SDK fixture */\n")
         for name in (".build-other/executable", "install/bin/executable", ".fbthrift-lab-owned",
-                     ".vscode/settings.json"):
+                     ".vscode/settings.json", "tmp_log/session",
+                     "docs/fbthrift-analysis/evidence/run.json"):
             path = source / name
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("must not be bundled\n")
@@ -113,6 +115,8 @@ class PortabilityTests(unittest.TestCase):
             self.assertNotIn(".fbthrift-lab-owned", names)
             self.assertFalse(any(name.startswith("install/") or name.startswith(".build-other/")
                                  or name.startswith(".vscode/")
+                                 or name.startswith("tmp_log/")
+                                 or name.startswith("docs/fbthrift-analysis/")
                                  for name in names))
             self.assertIn("third-party/urma/include/urma_api.h", names)
             archive.extractall(extracted, filter="data")
@@ -123,6 +127,21 @@ class PortabilityTests(unittest.TestCase):
         manifest = json.loads((extracted / ".build-fbthrift-lab/build-manifest.json").read_text())
         self.assertEqual(manifest["fbthrift_revision"], REVISION)
         self.assertIn("urma_api.h", manifest["urma"]["sdk_headers"])
+
+    def test_nested_bundle_uses_current_docs_and_renderer(self):
+        root, source, _ = self.fixture("nested-docs", nested=True)
+        current = ("docs/urma/README.md", "docs/urma/performance-data.csv",
+                   "tools/urma-docs/render.py")
+        obsolete = ("docs/fbthrift-analysis/report.md", "tmp_log/session")
+        for name in current + obsolete:
+            path = root / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("synthetic bundle input\n")
+        files = source_files(discover_layout(root))
+        for name in current:
+            self.assertEqual(files[name], root / name)
+        for name in obsolete:
+            self.assertNotIn(name, files)
 
     def test_bundle_requires_prepared_dependency_archives(self):
         root, _, _ = self.fixture("no-deps")

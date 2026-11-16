@@ -1,4 +1,0 @@
-python3 -m unittest discover -s tools/fbthrift-lab/tests
-Ran 637 tests in 19.066s
-
-OK

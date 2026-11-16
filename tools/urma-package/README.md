@@ -25,3 +25,5 @@ fbthrift安装库接入：`-DTHRIFT_URMA=ON -DURMALIB_PREFIX=/path/to/sdk`。
 
 `--output`要求新目录；输出记录源码hash、Git提交（未提交初始仓为null）、编译器、测试和迁移安装目录的消费者结果。
 所有测试为本地软件测试，native使用ABI shim，不代表UB设备或硬件性能验证。
+
+完整应用构建见 [开发者指南](../../docs/urma/developer-guide.md)，组件边界与未覆盖能力见 [传输设计](../../docs/urma/transport-design.md)。输出目录位于仓库外，不提交打包验证记录。

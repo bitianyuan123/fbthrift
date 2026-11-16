@@ -12,13 +12,11 @@ from unittest.mock import patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import urma_perftest_workflow as sdk
 from host_agent import Agent
-
-ROOT = Path(__file__).resolve().parents[3]
+from synthetic_sdk_fixtures import capability_probes
 
 
 def probes():
-    return [json.loads(line) for line in (ROOT / 'tmp_log/20261026/1106-004').read_text().splitlines()
-            if line.startswith('{')]
+    return capability_probes()
 
 
 class SdkWorkflowTests(unittest.TestCase):
@@ -382,14 +380,17 @@ class SdkWorkflowTests(unittest.TestCase):
                     self.assertEqual(result['endpoints']['server']['failure_evidence']['text'],
                                      'Failed to bind jetty: 0!')
 
-    def test_recorded_terminal_bind_failure_is_classifiable(self):
-        path = ROOT / 'docs/fbthrift-analysis/evidence/20261026-m-sdk-bind-terminal.txt'
-        records = [json.loads(line) for line in path.read_text().splitlines() if line.startswith('{')]
-        run = next(record for record in records if record.get('event') == 'sdk_run')
-        self.assertEqual(run['status'], 'failed')
-        for role in ('server', 'client'):
-            evidence = sdk.stderr_failure_evidence(run['endpoints'][role]['stderr']['text'])
+    def test_synthetic_multiline_bind_failure_preserves_index_not_errno(self):
+        # Deliberately different endpoint indices; warnings alone are not an
+        # error classification and an index must never become a return code.
+        for index in (0, 7):
+            text = ('Warning: ctp should set priority to 7.\n'
+                    'Set jetty id 0, actually jetty id 2048\n'
+                    f'  Failed to bind jetty: {index}!  \n'
+                    'Failed to create resources.\n')
+            evidence = sdk.stderr_failure_evidence(text)
             self.assertEqual(evidence['stage'], 'bind_jetty')
+            self.assertEqual(evidence['text'], f'Failed to bind jetty: {index}!')
             self.assertIn('index, not return code', evidence['scope'])
 
     def test_bind_journal_failure_does_not_replace_original_endpoint_failure(self):

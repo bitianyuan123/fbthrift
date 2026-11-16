@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Paths shared by checkout builds and historical workspace/source bundles."""
+"""Paths shared by checkout builds and portable source bundles."""
 from dataclasses import dataclass
 import hashlib
 import json
@@ -89,10 +89,11 @@ def excluded(path):
             or parts[0].startswith(".build")
             or parts[0].startswith(".fbthrift-lab")
             or parts[0].startswith("build-urmalab")
-            or parts[0] in ("install", "results", "output", "outputs", "dist", ".vscode")
+            or parts[0] in ("install", "results", "output", "outputs", "dist", ".vscode", "tmp_log")
             or parts[0] in ("bundle-manifest.json", ".fbthrift-lab-owned")
             or (len(parts) == 1 and (parts[0].endswith(".tar.gz")
                                     or parts[0].endswith(".tar.gz.sha256")))
+            or parts[:2] == ("docs", "fbthrift-analysis")
             or pathlib.PurePath(path).suffix in (".pyc", ".o", ".a", ".so"))
 
 
@@ -118,7 +119,7 @@ def source_files(layout):
             raise RuntimeError(f"Source symlink escapes checkout: {path}")
         result[pathlib.PurePath(name).as_posix()] = path
     if layout.root != layout.source:
-        for folder in ("tools/fbthrift-build", "tools/fbthrift-lab", "docs/fbthrift-analysis"):
+        for folder in ("tools/fbthrift-build", "tools/fbthrift-lab", "docs/urma", "tools/urma-docs"):
             for path in (layout.root / folder).rglob("*"):
                 name = path.relative_to(layout.root)
                 if path.is_file() and not excluded(name):

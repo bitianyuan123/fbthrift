@@ -1,1 +1,0 @@
-{"status": "passed", "success": 136105, "client_samples": 136, "server_samples": 150, "process_split": "valid", "write_split": "valid", "path": "/tmp/fbthrift-s-tcp-submit-smoke/validation.json"}

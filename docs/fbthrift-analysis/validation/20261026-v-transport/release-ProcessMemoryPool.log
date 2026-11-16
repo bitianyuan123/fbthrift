@@ -1,5 +1,0 @@
-In file included from /tmp/fbthrift-v-timer-release/snapshot/ProcessMemoryPool.cpp:2:
-/tmp/fbthrift-v-timer-release/snapshot/ProcessMemoryPool.h:62:14: warning: private field 'capacity_' is not used [-Wunused-private-field]
-   62 |     uint32_t capacity_;
-      |              ^
-1 warning generated.

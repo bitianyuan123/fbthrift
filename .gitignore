@@ -62,7 +62,8 @@ cmake_install.cmake
 /.fbthrift-lab-results/
 /.fbthrift-lab-peer-check/
 /bundle-manifest.json
-/docs/fbthrift-analysis/fbthrift-analysis.html
-/docs/fbthrift-analysis/validation.json
-/docs/fbthrift-analysis/*preview.png
+/tmp_log/
+/docs/fbthrift-analysis/
+/thrift/transport/urmalab/validation/
+/tools/fbthrift-lab/tests/validation.json
 __pycache__/

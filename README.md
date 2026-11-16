@@ -25,12 +25,12 @@ Facebook Thrift is not a distribution of [Apache Thrift](https://thrift.apache.o
 
 You can also learn more about this project in the original Facebook Code [blog post](https://code.facebook.com/posts/1468950976659943/under-the-hood-building-and-open-sourcing-fbthrift/).
 
-This development branch adds an experimental URMA transport and a two-host RPC
-measurement workflow. Start with the [two-host test and profiling guide](docs/fbthrift-analysis/16-two-host-workflow.md)
-for pinned builds, deployment, TCP/URMA functional checks, comparable baselines,
-connection-pool tests, and separate application/perf/BPF diagnostics. The
-[architecture and implementation report](docs/fbthrift-analysis/README.md) records
-the design and the distinction between local validation and native device results.
+This development branch adds an experimental URMA transport through an installed
+UrmaLab library and a two-host Rocket RPC measurement workflow. Start with the
+[developer documentation](docs/urma/README.md) for build dependencies, usage,
+configuration, architecture, implementation changes, and testing. The
+[consolidated performance analysis](docs/urma/performance.md) distinguishes measured
+results and remaining bottlenecks from local software validation.
 
 Table of Contents
 =========================
@@ -130,7 +130,9 @@ CMake options:
 * `THRIFT_TRANSPORT_LAB` (default `OFF`): build the controlled Rocket RPC
   benchmark and its local validation targets.
 * `THRIFT_URMA` (default `OFF`): build the experimental URMA transport;
-  requires `THRIFT_RPC` and the deployed SDK's headers via `URMA_INCLUDE_DIR`.
+  requires `THRIFT_RPC` and an installed UrmaLab 0.3.0 SDK with `core`, `native`,
+  and `folly` components via `URMALIB_PREFIX`. See the [build guide](docs/urma/developer-guide.md)
+  for native headers, dependency compatibility and explicit source-development mode.
 
 ### `getdeps.py`
 

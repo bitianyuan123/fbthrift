@@ -28,5 +28,7 @@ SDK必须提供 `UrmaLab 0.3.0` 的 `core native folly` 三个组件。`THRIFT_U
 
 本地测试覆盖安装库的完整Folly合同、两项Thrift能力发现、Rocket关闭/保留对象、response factory、
 实际TCP实验程序等；软件测试不代表UB硬件性能已经验证。
-原目录 `validation/` 和分析文档中的历史数据对应原制品，不能直接作为新安装交付的硬件结果。
+[综合性能](../../../docs/urma/performance.md)的数据对应其明确标识的制品，不能直接作为新安装交付的硬件结果。
 详见[打包入口](../../../tools/urma-package/README.md)和[独立库接口](SDK.md)。
+
+架构、配置及使用统一见 [开发文档](../../../docs/urma/README.md)。

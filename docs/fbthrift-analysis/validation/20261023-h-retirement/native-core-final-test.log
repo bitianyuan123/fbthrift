@@ -1,8 +1,0 @@
-Internal ctest changing into directory: /tmp/fbthrift-native-retirement-20261023
-Test project /tmp/fbthrift-native-retirement-20261023
-    Start 3: urmalab_core_test
-1/1 Test #3: urmalab_core_test ................   Passed    1.34 sec
-
-100% tests passed, 0 tests failed out of 1
-
-Total Test time (real) =   1.34 sec

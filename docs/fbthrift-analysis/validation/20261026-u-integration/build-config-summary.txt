@@ -1,4 +1,0 @@
-python3 -B tools/fbthrift-build/build_config_test.py
-Ran 7 tests in 0.016s
-
-OK

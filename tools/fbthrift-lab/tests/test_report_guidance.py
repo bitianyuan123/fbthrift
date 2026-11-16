@@ -127,21 +127,32 @@ class GuidanceTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertTrue(rows[-1]['guidance']['summary_complete'])
 
-    def test_1156_real_profile_detail_rows_count_each_page_once_without_recapture(self):
+    def test_synthetic_profile_detail_rows_count_each_page_once_without_recapture(self):
         self.index('perf-record')
-        source = Path(__file__).resolve().parents[3] / 'tmp_log/20261027/1156-004'
-        pages, pending = [], []
-        for line in source.read_text().splitlines():
-            if not line.startswith('{'):
-                continue
-            row = json.loads(line)
-            if row.get('event') in ('profile_thread_selection', 'perf_thread', 'profile_end'):
-                pending.append(row)
-            if row.get('event') == 'profile_end':
-                pages.append(pending)
-                pending = []
-        self.assertEqual(len(pages), 2)
-        self.assertEqual(sum(row.get('event') == 'perf_thread' for page in pages for row in page), 32)
+        # Distinct omission counts make double-counting a prior page visible.
+        # These are formatter inputs, not profile samples or real TIDs.
+        pages = [
+            [
+                {'event': 'profile_thread_selection', 'role': 'server', 'omitted_tids': 1},
+                {'event': 'profile_thread_selection', 'role': 'client', 'omitted_tids': 2},
+                {'event': 'perf_thread', 'report': 'self', 'omitted_symbols': 3},
+                {'event': 'perf_thread', 'report': 'self', 'omitted_symbols': 5},
+                {'event': 'perf_thread', 'report': 'children', 'omitted_symbols': 7},
+                {'event': 'perf_thread', 'report': 'children', 'omitted_symbols': 11},
+                {'event': 'profile_end', 'status': 'page_complete',
+                 'read_errors': 0, 'next_offset': 1},
+            ],
+            [
+                {'event': 'profile_thread_selection', 'role': 'server', 'omitted_tids': 4},
+                {'event': 'profile_thread_selection', 'role': 'client', 'omitted_tids': 6},
+                {'event': 'perf_thread', 'report': 'self', 'omitted_symbols': 13},
+                {'event': 'perf_thread', 'report': 'self', 'omitted_symbols': 17},
+                {'event': 'perf_thread', 'report': 'children', 'omitted_symbols': 19},
+                {'event': 'perf_thread', 'report': 'children', 'omitted_symbols': 23},
+                {'event': 'profile_end', 'status': 'page_complete',
+                 'read_errors': 0, 'next_offset': None},
+            ],
+        ]
         def profile_page(*args, **kwargs):
             for row in pages[kwargs['offset']]:
                 kwargs['output'](json.dumps(row))
@@ -153,10 +164,10 @@ class GuidanceTests(unittest.TestCase):
         self.assertTrue(state['summary_complete'])
         self.assertEqual(state['detail_status'], 'known_omissions')
         self.assertEqual(state['sections'][1]['detail_omissions'], {
-            'profile_omitted_tids': 27, 'profile_omitted_self_symbol_rows': 2247,
-            'profile_omitted_children_symbol_rows': 3669})
+            'profile_omitted_tids': 13, 'profile_omitted_self_symbol_rows': 38,
+            'profile_omitted_children_symbol_rows': 60})
         self.assertEqual(state['actions'], [])
-        self.assertIn('3669', human)
+        self.assertIn('60', human)
         with mock.patch.object(workflow, 'print_metrics') as metrics, \
                 mock.patch.object(workflow, 'print_profile', side_effect=profile_page):
             code, rows, _ = self.call(workflow.print_results, self.root,
@@ -164,8 +175,8 @@ class GuidanceTests(unittest.TestCase):
         metrics.assert_not_called()
         self.assertEqual(code, 0)
         self.assertEqual(rows[-1]['guidance']['sections'][0]['detail_omissions'], {
-            'profile_omitted_tids': 17, 'profile_omitted_self_symbol_rows': 1169,
-            'profile_omitted_children_symbol_rows': 2034})
+            'profile_omitted_tids': 10, 'profile_omitted_self_symbol_rows': 30,
+            'profile_omitted_children_symbol_rows': 42})
         self.assertEqual(rows[-1]['guidance']['actions'], [])
 
     def test_cpu_atomic_page_grows_budget_without_skipping_and_stops_at_cap(self):

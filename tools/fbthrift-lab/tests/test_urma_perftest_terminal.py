@@ -1,4 +1,3 @@
-import copy
 import contextlib
 import hashlib
 import io
@@ -10,22 +9,21 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import urma_perftest_terminal as terminal
-
-ROOT = Path(__file__).resolve().parents[3]
+from synthetic_sdk_fixtures import send_bw_stdout
 
 
 class SDKTerminalTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.root = Path(self.temp.name)
-        log = ROOT / 'tmp_log/20261026/1403-007'
-        records = [json.loads(line) for line in log.read_text().splitlines() if line.startswith('{')]
-        self.runs = [r for r in records if r.get('event') == 'sdk_run' and r['case'] == 'send_bw']
         plan = {'kind': 'urma_sdk_baseline', 'order_policy': 'tool-default',
                 'order_contract': {'effective_default_order': 'unknown'}, 'cases': []}
-        for source in self.runs:
-            row = copy.deepcopy(source)
-            row['argv'] = {}
+        for repeat, index in enumerate((1, 11, 12)):
+            row = {'event': 'sdk_run', 'index': index, 'case': 'send_bw',
+                   'repeat': repeat, 'bytes': 64, 'port': 22000 + index,
+                   'status': 'completed', 'order_policy': 'tool-default',
+                   'fixture_scope': 'synthetic input; no device measurement',
+                   'argv': {}, 'endpoints': {}}
             child = self.root / ('%02d-send_bw' % row['index'])
             child.mkdir()
             for role in ('server', 'client'):
@@ -34,18 +32,12 @@ class SDKTerminalTests(unittest.TestCase):
                     'send_bw', '-s', '64', '-D', '10', '-T', '64', '-R', '512', '-C', '2048',
                     '-l', '16', '-r', '16', '-Q', '16', '-N', '-I', '0', '-P', str(row['port'])]
                 row['argv'][role] = argv
-                endpoint = row['endpoints'][role]
-                if row['repeat'] == 0:
-                    text = endpoint['configuration_excerpt']['text']
-                    self.assertEqual(hashlib.sha256(text.encode()).hexdigest(), endpoint['stdout_sha256'])
-                else:
-                    # The terminal deliberately omitted these configurations.
-                    # Reconstruct test-only saved files from first-run config
-                    # and each recorded result table, with NEW fixture hashes.
-                    first = self.runs[0]['endpoints'][role]['configuration_excerpt']['text']
-                    header = endpoint['table']['tables'][0]['header']
-                    text = first.split(' bytes   iterations')[0] + header + '\n' + ' '.join(
-                        str(v) for v in endpoint['table']['tables'][0]['values']) + '\n'
+                text = send_bw_stdout(repeat)
+                endpoint = row['endpoints'][role] = {
+                    'exit': {'returncode': 0}, 'binary_sha256': 'b' * 64,
+                    'configuration_excerpt': ({'text': text} if repeat == 0
+                                              else {'status': 'omitted'}),
+                }
                 raw = text.encode()
                 (child / (role + '.stdout')).write_bytes(raw)
                 endpoint['stdout'] = {'text': text[:128], 'bytes': len(raw), 'omitted_bytes': max(0, len(raw) - 128)}
